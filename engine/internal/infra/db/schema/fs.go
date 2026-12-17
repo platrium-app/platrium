@@ -88,9 +88,13 @@ func (DriveItem) Fields() []ent.Field {
 		// File-only columns; NULL for folders (enforced by a CHECK).
 		field.Int64("size").Optional().Nillable(),
 		field.String("mime_type").MaxLen(255).Optional().Nillable(),
-		// Hex chunk hashes for small files; larger files page their manifest
-		// into the KV store. Opaque, never queried into.
-		field.JSON("inline_chunks", []string{}).Optional(),
+		// The version that is the file's current content. It has no foreign
+		// key because the version points back at its file; the application
+		// sets both in one transaction.
+		field.String("current_version_id").MaxLen(idLen).SchemaType(idType).Optional().Nillable(),
+		// That version's number. The current version is always the newest, so
+		// this is also how many versions the file has ever had.
+		field.Int("version").Positive().Optional().Nillable(),
 	}
 }
 
@@ -103,6 +107,7 @@ func (DriveItem) Edges() []ent.Edge {
 		edge.To("children", DriveItem.Type).
 			Annotations(entsql.OnDelete(entsql.Restrict)).
 			From("parent").Field("parent_id").Unique(),
+		edge.To("versions", FileVersion.Type),
 	}
 }
 
@@ -122,7 +127,7 @@ func (DriveItem) Annotations() []schema.Annotation {
 			// Only a drive's root has no parent, and its ID is the drive's ID.
 			"drive_item_root": "parent_id IS NOT NULL OR id = drive_id",
 			// File metadata exists only on files.
-			"drive_item_file_columns": "kind = 'FILE' OR (size IS NULL AND mime_type IS NULL AND inline_chunks IS NULL)",
+			"drive_item_file_columns": "kind = 'FILE' OR (size IS NULL AND mime_type IS NULL AND current_version_id IS NULL AND version IS NULL)",
 			"drive_item_size_nonneg":  "size IS NULL OR size >= 0",
 		}},
 	}

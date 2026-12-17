@@ -64,6 +64,105 @@ func (e AuthPushRequestTransport) Valid() bool {
 	}
 }
 
+// Defines values for FilesDownloadEntryKind.
+const (
+	FilesDownloadEntryKindFile   FilesDownloadEntryKind = "file"
+	FilesDownloadEntryKindFolder FilesDownloadEntryKind = "folder"
+)
+
+// Valid indicates whether the value is a known member of the FilesDownloadEntryKind enum.
+func (e FilesDownloadEntryKind) Valid() bool {
+	switch e {
+	case FilesDownloadEntryKindFile:
+		return true
+	case FilesDownloadEntryKindFolder:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for FilesEntryErrorCode.
+const (
+	Conflict  FilesEntryErrorCode = "conflict"
+	Forbidden FilesEntryErrorCode = "forbidden"
+	Internal  FilesEntryErrorCode = "internal"
+	Invalid   FilesEntryErrorCode = "invalid"
+	NotFound  FilesEntryErrorCode = "not_found"
+)
+
+// Valid indicates whether the value is a known member of the FilesEntryErrorCode enum.
+func (e FilesEntryErrorCode) Valid() bool {
+	switch e {
+	case Conflict:
+		return true
+	case Forbidden:
+		return true
+	case Internal:
+		return true
+	case Invalid:
+		return true
+	case NotFound:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for FilesUploadAction.
+const (
+	Create     FilesUploadAction = "create"
+	NewVersion FilesUploadAction = "new_version"
+)
+
+// Valid indicates whether the value is a known member of the FilesUploadAction enum.
+func (e FilesUploadAction) Valid() bool {
+	switch e {
+	case Create:
+		return true
+	case NewVersion:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for FilesUploadEntryKind.
+const (
+	FilesUploadEntryKindFile   FilesUploadEntryKind = "file"
+	FilesUploadEntryKindFolder FilesUploadEntryKind = "folder"
+)
+
+// Valid indicates whether the value is a known member of the FilesUploadEntryKind enum.
+func (e FilesUploadEntryKind) Valid() bool {
+	switch e {
+	case FilesUploadEntryKindFile:
+		return true
+	case FilesUploadEntryKindFolder:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for FilesUploadEntryStatus.
+const (
+	Error FilesUploadEntryStatus = "error"
+	Ok    FilesUploadEntryStatus = "ok"
+)
+
+// Valid indicates whether the value is a known member of the FilesUploadEntryStatus enum.
+func (e FilesUploadEntryStatus) Valid() bool {
+	switch e {
+	case Error:
+		return true
+	case Ok:
+		return true
+	default:
+		return false
+	}
+}
+
 // AuthAuthMeResponse defines model for Auth.AuthMeResponse.
 type AuthAuthMeResponse struct {
 	// AuthKind How this request authenticated: SESSION (browser), DEVICE or APP (bearer token).
@@ -216,61 +315,270 @@ type ErrorsUnauthorized struct {
 // FilesChunkHash Strict SHA-256 Hex Hash validation pattern (64 characters, lowercase hex)
 type FilesChunkHash = string
 
+// FilesDownloadChunksItem defines model for Files.DownloadChunksItem.
+type FilesDownloadChunksItem struct {
+	// Indices Chunk indices to presign. Capped at 512 across all items.
+	Indices []int32 `json:"indices"`
+
+	// Ticket Ticket of the file to read from.
+	Ticket string `json:"ticket"`
+}
+
+// FilesDownloadChunksItemResult defines model for Files.DownloadChunksItemResult.
+type FilesDownloadChunksItemResult struct {
+	// Chunks Maps each requested index (as string) to its presigned chunk download details. Indices past the end of the file are left out.
+	Chunks map[string]FilesDownloadSessionPresignedChunk `json:"chunks"`
+}
+
+// FilesDownloadEntry defines model for Files.DownloadEntry.
+type FilesDownloadEntry struct {
+	FileId *string `json:"file_id,omitempty"`
+
+	// Kind What an entry of a download is.
+	Kind     FilesDownloadEntryKind `json:"kind"`
+	MimeType *string                `json:"mime_type,omitempty"`
+
+	// Path Path relative to the selection, '/'-separated, such as 'Photos/Trip/beach.jpg'.
+	Path string `json:"path"`
+
+	// Size Size of the file in bytes.
+	Size *int64 `json:"size,omitempty"`
+
+	// Ticket A signed ticket for reading this version of this file. Send it to the chunks endpoint. It grants read access until it expires.
+	Ticket *string `json:"ticket,omitempty"`
+
+	// Version Number of that version, starting at 1.
+	Version *int32 `json:"version,omitempty"`
+
+	// VersionId The version that will be downloaded.
+	VersionId *string `json:"version_id,omitempty"`
+}
+
+// FilesDownloadEntryKind What an entry of a download is.
+type FilesDownloadEntryKind string
+
+// FilesDownloadRefreshRequest defines model for Files.DownloadRefreshRequest.
+type FilesDownloadRefreshRequest struct {
+	// Tickets Tickets to renew, including ones that expired recently.
+	Tickets []string `json:"tickets"`
+}
+
+// FilesDownloadRefreshedTicket defines model for Files.DownloadRefreshedTicket.
+type FilesDownloadRefreshedTicket struct {
+	Error *string `json:"error,omitempty"`
+
+	// ErrorCode Why one entry of a batch could not be processed. The rest of the batch is unaffected.
+	ErrorCode *FilesEntryErrorCode `json:"error_code,omitempty"`
+
+	// Ticket A fresh ticket, if access is still allowed.
+	Ticket *string `json:"ticket,omitempty"`
+}
+
+// FilesDownloadSelection defines model for Files.DownloadSelection.
+type FilesDownloadSelection struct {
+	// Id ID of a file or folder to download.
+	Id string `json:"id"`
+
+	// VersionId ID of an older version of the file to download. If not provided, the current version. Ignored for a folder.
+	VersionId *string `json:"version_id,omitempty"`
+}
+
 // FilesDownloadSessionChunksRequest defines model for Files.DownloadSessionChunksRequest.
 type FilesDownloadSessionChunksRequest struct {
-	// Indices Batch of chunk indices to request presigned download URLs for. Capped at 512 items.
-	Indices []int32 `json:"indices"`
+	// Items Chunks of one or many files.
+	Items []FilesDownloadChunksItem `json:"items"`
 }
 
 // FilesDownloadSessionChunksResponse defines model for Files.DownloadSessionChunksResponse.
 type FilesDownloadSessionChunksResponse struct {
-	// Chunks A key-value map mapping each requested index (as string) to its presigned chunk download details.
-	Chunks map[string]FilesDownloadSessionPresignedChunk `json:"chunks"`
+	// Items One result per request item, in order.
+	Items []FilesDownloadChunksItemResult `json:"items"`
 }
 
 // FilesDownloadSessionInitRequest defines model for Files.DownloadSessionInitRequest.
 type FilesDownloadSessionInitRequest struct {
-	// FileId ID of the file to download
-	FileId string `json:"file_id"`
+	// Cursor Continues a previous listing: the next_cursor of the last response.
+	Cursor *string `json:"cursor,omitempty"`
 
-	// Version Optional file version to target. If not provided, the latest version is used.
-	Version *string `json:"version,omitempty"`
+	// Items Files and folders to download. Folders are expanded, a page at a time.
+	Items []FilesDownloadSelection `json:"items"`
+
+	// Limit Most entries in one page. Defaults to 500.
+	Limit *int32 `json:"limit,omitempty"`
 }
 
 // FilesDownloadSessionInitResponse defines model for Files.DownloadSessionInitResponse.
 type FilesDownloadSessionInitResponse struct {
-	// FileName Name of the file
-	FileName string `json:"file_name"`
+	// Entries This page of the listing: every file with a ticket, and every folder so empty ones can be recreated.
+	Entries []FilesDownloadEntry `json:"entries"`
 
-	// FileSize Total size of the file in bytes
-	FileSize int64 `json:"file_size"`
+	// NextCursor Pass as cursor to get the next page. Absent when the listing is complete.
+	NextCursor *string `json:"next_cursor,omitempty"`
 
-	// MimeType MIME Content-Type of the file
-	MimeType string `json:"mime_type"`
+	// Skipped How many items were left out because you can see them but may not download them.
+	Skipped int32 `json:"skipped"`
 
-	// SessionId Cryptographically sealed JWT token acting as the download passport
-	SessionId string `json:"session_id"`
+	// TicketsExpireAt Unix time in seconds after which the tickets stop working. Refresh them before then to keep going.
+	TicketsExpireAt int64 `json:"tickets_expire_at"`
 }
 
 // FilesDownloadSessionPresignedChunk defines model for Files.DownloadSessionPresignedChunk.
 type FilesDownloadSessionPresignedChunk struct {
 	// DownloadUrl The client-direct Presigned download URL for the chunk.
 	DownloadUrl string `json:"download_url"`
+
+	// ExpiresAt Unix time in seconds after which the URL stops working. Until then it can be reused for any number of ranges of the chunk.
+	ExpiresAt int64 `json:"expires_at"`
 }
+
+// FilesDownloadSessionRefreshResponse defines model for Files.DownloadSessionRefreshResponse.
+type FilesDownloadSessionRefreshResponse struct {
+	// Tickets One result per ticket, in order.
+	Tickets         []FilesDownloadRefreshedTicket `json:"tickets"`
+	TicketsExpireAt int64                          `json:"tickets_expire_at"`
+}
+
+// FilesEntryErrorCode Why one entry of a batch could not be processed. The rest of the batch is unaffected.
+type FilesEntryErrorCode string
+
+// FilesUploadAction What committing a planned file will do.
+type FilesUploadAction string
+
+// FilesUploadChunksItem defines model for Files.UploadChunksItem.
+type FilesUploadChunksItem struct {
+	// ContainsEofChunk Set when the last hash is the final chunk of the file. That chunk may be smaller than 4MiB.
+	ContainsEofChunk *bool `json:"contains_eof_chunk,omitempty"`
+
+	// Hashes SHA-256 hashes of this file's chunks to authorize, in file order.
+	Hashes []FilesChunkHash `json:"hashes"`
+
+	// Ticket The ticket of the file these chunks belong to.
+	Ticket string `json:"ticket"`
+}
+
+// FilesUploadChunksItemResult defines model for Files.UploadChunksItemResult.
+type FilesUploadChunksItemResult struct {
+	// Receipts Maps each requested hash to its HMAC receipt, bound to this file's upload.
+	Receipts map[string]string `json:"receipts"`
+}
+
+// FilesUploadCommitItem defines model for Files.UploadCommitItem.
+type FilesUploadCommitItem struct {
+	// Chunks Strictly ordered chunks of the file. Empty for an empty file. Max items support a 2TiB file.
+	Chunks []FilesUploadSessionCommitChunk `json:"chunks"`
+
+	// MimeType MIME type of the content, as the client determined it from the file's first bytes (such as application/pdf). Anything unrecognized or malformed is stored as application/octet-stream.
+	MimeType *string `json:"mime_type,omitempty"`
+
+	// Ticket The ticket of the file being committed.
+	Ticket string `json:"ticket"`
+}
+
+// FilesUploadCommitResult defines model for Files.UploadCommitResult.
+type FilesUploadCommitResult struct {
+	Error *string `json:"error,omitempty"`
+
+	// ErrorCode Why one entry of a batch could not be processed. The rest of the batch is unaffected.
+	ErrorCode *FilesEntryErrorCode `json:"error_code,omitempty"`
+	FileId    *string              `json:"file_id,omitempty"`
+
+	// Ok ok if the file was committed, or had already been (replayed).
+	Ok bool `json:"ok"`
+
+	// Ref The ref of the entry, from its ticket.
+	Ref string `json:"ref"`
+
+	// Replayed True if this ticket had already been committed: nothing was written, and the original result is returned.
+	Replayed *bool `json:"replayed,omitempty"`
+
+	// Version The file's version number after the commit, starting at 1.
+	Version   *int32  `json:"version,omitempty"`
+	VersionId *string `json:"version_id,omitempty"`
+}
+
+// FilesUploadEntry One file or folder to upload.
+type FilesUploadEntry struct {
+	// BaseVersionId The version the new content was made from. The commit fails with a conflict if the file has moved on since.
+	BaseVersionId *string `json:"base_version_id,omitempty"`
+
+	// FileId An existing file to add a new version to, whatever its name. Needs base_version_id or force.
+	FileId *string `json:"file_id,omitempty"`
+
+	// FileSize Size of the file in bytes. Zero is allowed. Max size 2TiB. Required for files.
+	FileSize *int64 `json:"file_size,omitempty"`
+
+	// Force With file_id: replace whatever version is current, even if it is not base_version_id.
+	Force *bool `json:"force,omitempty"`
+
+	// Kind What an entry of an upload is.
+	Kind FilesUploadEntryKind `json:"kind"`
+
+	// Name Name of the file or folder. Names need not be unique: items are addressed by ID. Ignored with file_id.
+	Name *string `json:"name,omitempty"`
+
+	// ParentId An existing folder or drive to put the entry in. Exactly one of parent_id and parent_ref is required, except for an explicit new version (file_id).
+	ParentId *string `json:"parent_id,omitempty"`
+
+	// ParentRef A folder entry earlier in this request to put this entry in.
+	ParentRef *string `json:"parent_ref,omitempty"`
+
+	// Ref Your name for this entry, unique within the request. Results carry it back.
+	Ref string `json:"ref"`
+
+	// VersionName Optional label for the version this upload creates, such as 'Sent to client'. Up to 255 characters.
+	VersionName *string `json:"version_name,omitempty"`
+}
+
+// FilesUploadEntryKind What an entry of an upload is.
+type FilesUploadEntryKind string
+
+// FilesUploadEntryPlan defines model for Files.UploadEntryPlan.
+type FilesUploadEntryPlan struct {
+	// Action For a file: what committing it does.
+	Action *FilesUploadAction `json:"action,omitempty"`
+	Error  *string            `json:"error,omitempty"`
+
+	// ErrorCode Why one entry of a batch could not be processed. The rest of the batch is unaffected.
+	ErrorCode *FilesEntryErrorCode `json:"error_code,omitempty"`
+
+	// Id For a folder, the ID of the folder that was created. For a file, the file that will be created or versioned.
+	Id *string `json:"id,omitempty"`
+
+	// Kind What an entry of an upload is.
+	Kind FilesUploadEntryKind `json:"kind"`
+
+	// Name The name the entry has.
+	Name *string `json:"name,omitempty"`
+
+	// Ref The ref the entry was sent with.
+	Ref string `json:"ref"`
+
+	// Status The outcome for one entry of an upload plan.
+	Status FilesUploadEntryStatus `json:"status"`
+
+	// Ticket For a file: the signed ticket that authorizes uploading it. Send it with the chunks and the commit. It holds the plan, so nothing is remembered server-side.
+	Ticket *string `json:"ticket,omitempty"`
+
+	// VersionId For a file: the version the upload creates. Chunk receipts are bound to it.
+	VersionId *string `json:"version_id,omitempty"`
+}
+
+// FilesUploadEntryStatus The outcome for one entry of an upload plan.
+type FilesUploadEntryStatus string
 
 // FilesUploadSessionChunksRequest defines model for Files.UploadSessionChunksRequest.
 type FilesUploadSessionChunksRequest struct {
-	// ContainsEofChunk Flag indicating if last element in hashes is the last (EOF) chunk in the file. Allows Chunk to be < 4MiB.
-	ContainsEofChunk *bool `json:"contains_eof_chunk,omitempty"`
-
-	// Hashes Batch of SHA-256 chunk hashes to authorize. Capped at 512 items (2GiB window).
-	Hashes []FilesChunkHash `json:"hashes"`
+	// Items Chunks of one or many files. At most 512 hashes in total across all items.
+	Items []FilesUploadChunksItem `json:"items"`
 }
 
 // FilesUploadSessionChunksResponse defines model for Files.UploadSessionChunksResponse.
 type FilesUploadSessionChunksResponse struct {
-	// Chunks A key-value map mapping each authorized ChunkHash string directly to its metadata and receipts.
-	Chunks map[string]FilesUploadSessionPresignedChunk `json:"chunks"`
+	// Items One result per request item, in order.
+	Items []FilesUploadChunksItemResult `json:"items"`
+
+	// UploadUrls Where to PUT each chunk that still needs uploading, keyed by hash. A chunk that already exists has no entry, and a chunk that appears in several files has just one.
+	UploadUrls map[string]string `json:"upload_urls"`
 }
 
 // FilesUploadSessionCommitChunk defines model for Files.UploadSessionCommitChunk.
@@ -284,65 +592,32 @@ type FilesUploadSessionCommitChunk struct {
 
 // FilesUploadSessionCommitRequest defines model for Files.UploadSessionCommitRequest.
 type FilesUploadSessionCommitRequest struct {
-	// Chunks Strictly ordered list of chunks forming the master file manifest sequence. Max items support a 2TiB file.
-	Chunks []FilesUploadSessionCommitChunk `json:"chunks"`
+	// Files The files to commit. They need not be the whole plan: commit as files finish.
+	Files []FilesUploadCommitItem `json:"files"`
 }
 
 // FilesUploadSessionCommitResponse defines model for Files.UploadSessionCommitResponse.
 type FilesUploadSessionCommitResponse struct {
-	// FileId The created FileNode ID
-	FileId string `json:"file_id"`
+	// Results One result per file, in request order. A failure is reported on its file and leaves the rest alone.
+	Results []FilesUploadCommitResult `json:"results"`
 }
 
 // FilesUploadSessionInitRequest defines model for Files.UploadSessionInitRequest.
 type FilesUploadSessionInitRequest struct {
-	// FileName Name of the file
-	FileName string `json:"file_name"`
-
-	// FileSize Size of the file in bytes. Max size 2TiB.
-	FileSize int64 `json:"file_size"`
-
-	// MimeType MIME Content-Type of the file (e.g. application/pdf, image/png)
-	MimeType string `json:"mime_type"`
-
-	// ParentId ID of the parent folder or drive
-	ParentId string `json:"parent_id"`
+	// Entries The files and folders to plan. A folder must come before anything that names it as parent_ref.
+	Entries []FilesUploadEntry `json:"entries"`
 }
 
 // FilesUploadSessionInitResponse defines model for Files.UploadSessionInitResponse.
 type FilesUploadSessionInitResponse struct {
-	// SessionId Cryptographically sealed JWT token acting as the session_id passport
-	SessionId string `json:"session_id"`
-}
-
-// FilesUploadSessionPresignedChunk defines model for Files.UploadSessionPresignedChunk.
-type FilesUploadSessionPresignedChunk struct {
-	// Receipt Symmetric HMAC authorization receipt bound to this specific session and chunk.
-	Receipt string `json:"receipt"`
-
-	// UploadUrl The client-direct Presigned upload URL. Null if the chunk already exists.
-	UploadUrl *string `json:"upload_url"`
+	// Entries One plan per requested entry, in request order.
+	Entries []FilesUploadEntryPlan `json:"entries"`
 }
 
 // AuthIdpRedirectParams defines parameters for AuthIdpRedirect.
 type AuthIdpRedirectParams struct {
 	Idp      string  `form:"idp" json:"idp"`
 	ReturnTo *string `form:"return_to,omitempty" json:"return_to,omitempty"`
-}
-
-// DownloadSessionChunksParams defines parameters for DownloadSessionChunks.
-type DownloadSessionChunksParams struct {
-	XPlatriumDownloadsession string `json:"x-platrium-downloadsession"`
-}
-
-// UploadSessionChunksParams defines parameters for UploadSessionChunks.
-type UploadSessionChunksParams struct {
-	XPlatriumUploadsession string `json:"x-platrium-uploadsession"`
-}
-
-// UploadSessionCommitParams defines parameters for UploadSessionCommit.
-type UploadSessionCommitParams struct {
-	XPlatriumUploadsession string `json:"x-platrium-uploadsession"`
 }
 
 // AuthAuthorizeJSONRequestBody defines body for AuthAuthorize for application/json ContentType.
@@ -368,6 +643,9 @@ type DownloadSessionChunksJSONRequestBody = FilesDownloadSessionChunksRequest
 
 // DownloadSessionInitializeJSONRequestBody defines body for DownloadSessionInitialize for application/json ContentType.
 type DownloadSessionInitializeJSONRequestBody = FilesDownloadSessionInitRequest
+
+// DownloadSessionRefreshJSONRequestBody defines body for DownloadSessionRefresh for application/json ContentType.
+type DownloadSessionRefreshJSONRequestBody = FilesDownloadRefreshRequest
 
 // UploadSessionChunksJSONRequestBody defines body for UploadSessionChunks for application/json ContentType.
 type UploadSessionChunksJSONRequestBody = FilesUploadSessionChunksRequest

@@ -37,8 +37,9 @@ func folderFromEnt(i *ent.DriveItem, caps authz.Capability) *Folder {
 // CreateFolder creates a new folder and attaches it to the parent. Requires
 // CREATE on the parent.
 func (f *FSOps) CreateFolder(ctx context.Context, p authz.Principal, parentID string, name string) (*Folder, error) {
-	if name == "" {
-		return nil, fmt.Errorf("%w: folder name cannot be empty", ErrInvalid)
+	name, err := CleanName(name)
+	if err != nil {
+		return nil, err
 	}
 	parentCaps, err := f.requireCaps(ctx, p, parentID, authz.CapCreate)
 	if err != nil {

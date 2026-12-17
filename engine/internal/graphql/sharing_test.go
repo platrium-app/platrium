@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -12,10 +13,13 @@ import (
 	"platrium/internal/authz"
 	"platrium/internal/authz/sqlauthz"
 	"platrium/internal/fsops"
+	"platrium/internal/fstransfer"
+	"platrium/internal/fstransfer/transfertest"
 	"platrium/internal/identity"
 	"platrium/internal/infra/db"
 	"platrium/internal/infra/db/dbtest"
 	"platrium/internal/infra/db/ent"
+	"platrium/internal/infra/kvstore"
 	"platrium/internal/notifications"
 	"platrium/internal/orchestrator"
 )
@@ -25,6 +29,7 @@ import (
 type harness struct {
 	db                *db.DB
 	r                 *Resolver
+	tr                *fstransfer.Transfers
 	tenant            string
 	alice, bob, carol string
 	admin             string // a tenant administrator
@@ -36,11 +41,18 @@ func newHarness(t *testing.T) *harness {
 	ctx := context.Background()
 	d := dbtest.New(t)
 	az := sqlauthz.New(d)
-	fs := fsops.NewFSOps(d, nil, az)
+	kv, err := kvstore.NewInMemoryStore()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { kv.Close() })
+	ms := fsops.NewManifestStore(kv)
+	fs := fsops.NewFSOps(d, ms, az)
+	tr := fstransfer.New(d, ms, az, fs)
 
 	broker := notifications.NewBroker()
 	users := identity.NewUserStore(d)
-	h := &harness{db: d, r: &Resolver{
+	h := &harness{db: d, tr: tr, r: &Resolver{
 		Actors:      actor.NewResolver(az, users),
 		DriveOrch:   orchestrator.NewDriveOrchestrator(d, fs, az, identity.NewUserStore(d), identity.NewPolicyStore(d)),
 		FSOps:       fs,
@@ -51,7 +63,7 @@ func newHarness(t *testing.T) *harness {
 		TenantStore: identity.NewTenantStore(d),
 	}}
 
-	err := d.WithTx(ctx, func(tx *ent.Tx) error {
+	err = d.WithTx(ctx, func(tx *ent.Tx) error {
 		tn, err := tx.Tenant.Create().SetAlias("acme").SetName("Acme Inc").Save(ctx)
 		if err != nil {
 			return err
@@ -102,7 +114,7 @@ func newHarness(t *testing.T) *harness {
 		t.Fatal(err)
 	}
 	h.docs = docs.ID
-	if h.file, err = fs.CreateFile(ctx, fsops.CreateFileParams{Actor: alice, ParentID: h.docs, Name: "a.txt", Size: 3, MimeType: "text/plain", HexHashes: []string{"aabb"}}); err != nil {
+	if h.file, err = transfertest.CreateFile(ctx, tr, transfertest.FileParams{Actor: alice, ParentID: h.docs, Name: "a.txt", Size: 3, MimeType: "text/plain", HexHashes: []string{strings.Repeat("aa", 32)}}); err != nil {
 		t.Fatal(err)
 	}
 	return h

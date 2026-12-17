@@ -9,6 +9,8 @@ import (
 
 	"platrium/internal/authz"
 	"platrium/internal/fsops"
+	"platrium/internal/fstransfer"
+	"platrium/internal/fstransfer/transfertest"
 	"platrium/internal/infra/db/ent"
 )
 
@@ -33,7 +35,7 @@ func newScene(t *testing.T, e *env) scene {
 	s.w = e.newWorld(t, "acme")
 	s.bob, s.carol = e.member(t, s.w, "bob"), e.member(t, s.w, "carol")
 	s.docs = e.folder(t, s.w, s.w.drive.ID, "docs").ID
-	s.file = e.file(t, s.w, s.docs, "a.txt", "aabb")
+	s.file = e.file(t, s.w, s.docs, "a.txt", hashA)
 	s.sub = e.folder(t, s.w, s.docs, "sub").ID
 	s.open = e.folder(t, s.w, s.w.drive.ID, "open").ID
 	s.prv = e.folder(t, s.w, s.w.drive.ID, "private").ID
@@ -61,16 +63,16 @@ func TestViewerCanReadButNotWrite(t *testing.T) {
 	if _, err := e.fs.GetFile(ctx, s.bob, s.file); err != nil {
 		t.Errorf("GetFile: %v", err)
 	}
-	if _, err := e.fs.GetFileForDownload(ctx, s.bob, s.file); err != nil {
+	if _, err := e.fs.GetFileForDownload(ctx, s.bob, s.file, ""); err != nil {
 		t.Errorf("download: %v", err)
 	}
 
 	denied := map[string]error{}
 	_, denied["CreateFolder"] = e.fs.CreateFolder(ctx, s.bob, s.docs, "x")
-	_, denied["CreateFile"] = e.fs.CreateFile(ctx, fsops.CreateFileParams{Actor: s.bob, ParentID: s.docs, Name: "x"})
+	_, denied["CreateFile"] = transfertest.CreateFile(ctx, e.tr, transfertest.FileParams{Actor: s.bob, ParentID: s.docs, Name: "x"})
 	_, denied["Rename"] = e.fs.RenameItem(ctx, s.bob, s.file, "x")
 	_, denied["Move"] = e.fs.MoveItem(ctx, s.bob, s.file, s.sub)
-	_, denied["Copy"] = e.fs.CopyFile(ctx, s.bob, s.file, s.sub, "")
+	_, denied["Copy"] = e.fs.CopyFile(ctx, s.bob, s.file, "", s.sub, "")
 	for op, err := range denied {
 		if !isForbidden(err) {
 			t.Errorf("%s as a viewer: got %v, want forbidden", op, err)
@@ -92,10 +94,10 @@ func TestViewOnlyShareCannotDownloadOrCopy(t *testing.T) {
 	if _, err := e.fs.GetFile(ctx, s.bob, s.file); err != nil {
 		t.Errorf("a view-only share can still see the file: %v", err)
 	}
-	if _, err := e.fs.GetFileForDownload(ctx, s.bob, s.file); !isForbidden(err) {
+	if _, err := e.fs.GetFileForDownload(ctx, s.bob, s.file, ""); !isForbidden(err) {
 		t.Errorf("download must be refused: %v", err)
 	}
-	if _, err := e.fs.CopyFile(ctx, s.bob, s.file, s.open, ""); !isForbidden(err) {
+	if _, err := e.fs.CopyFile(ctx, s.bob, s.file, "", s.open, ""); !isForbidden(err) {
 		t.Errorf("copying exposes the content and must be refused: %v", err)
 	}
 }
@@ -109,7 +111,7 @@ func TestContributorCreatesAndEditsButCannotMoveOrCopyOut(t *testing.T) {
 	if _, err := e.fs.CreateFolder(ctx, s.bob, s.docs, "new"); err != nil {
 		t.Errorf("CreateFolder: %v", err)
 	}
-	if _, err := e.fs.CreateFile(ctx, fsops.CreateFileParams{Actor: s.bob, ParentID: s.docs, Name: "b.txt"}); err != nil {
+	if _, err := transfertest.CreateFile(ctx, e.tr, transfertest.FileParams{Actor: s.bob, ParentID: s.docs, Name: "b.txt"}); err != nil {
 		t.Errorf("CreateFile: %v", err)
 	}
 	if _, err := e.fs.RenameItem(ctx, s.bob, s.file, "renamed.txt"); err != nil {
@@ -119,11 +121,11 @@ func TestContributorCreatesAndEditsButCannotMoveOrCopyOut(t *testing.T) {
 		t.Errorf("a contributor cannot move: %v", err)
 	}
 	// Copy within the folder works (download + create), and the copy lands there.
-	if cp, err := e.fs.CopyFile(ctx, s.bob, s.file, s.sub, "copy.txt"); err != nil || cp.Name != "copy.txt" {
+	if cp, err := e.fs.CopyFile(ctx, s.bob, s.file, "", s.sub, "copy.txt"); err != nil || cp.Name != "copy.txt" {
 		t.Errorf("copy inside the shared folder: %+v %v", cp, err)
 	}
 	// ...but not into a folder bob cannot write to.
-	if _, err := e.fs.CopyFile(ctx, s.bob, s.file, s.open, ""); !isNotFound(err) {
+	if _, err := e.fs.CopyFile(ctx, s.bob, s.file, "", s.open, ""); !isNotFound(err) {
 		t.Errorf("copy to an invisible folder: %v", err)
 	}
 }
@@ -200,7 +202,7 @@ func TestAnonymousCallersCannotWriteOrSeePrivateItems(t *testing.T) {
 		_, r1 := e.fs.GetItem(ctx, p, s.docs)
 		_, r2 := e.fs.GetFolderContents(ctx, p, s.docs, 10, "")
 		_, r3 := e.fs.GetFile(ctx, p, s.file)
-		_, r4 := e.fs.GetFileForDownload(ctx, p, s.file)
+		_, r4 := e.fs.GetFileForDownload(ctx, p, s.file, "")
 		_, r5 := e.fs.GetItemPath(ctx, p, s.file)
 		for i, err := range []error{r1, r2, r3, r4, r5} {
 			if !isNotFound(err) {
@@ -212,8 +214,8 @@ func TestAnonymousCallersCannotWriteOrSeePrivateItems(t *testing.T) {
 		_, w2 := e.fs.GetUserDrives(ctx, p)
 		_, w3 := e.fs.MoveItem(ctx, p, s.file, s.sub)
 		_, w4 := e.fs.RenameItem(ctx, p, s.file, "x")
-		_, w5 := e.fs.CopyFile(ctx, p, s.file, s.sub, "")
-		_, w6 := e.fs.CreateFile(ctx, fsops.CreateFileParams{Actor: p, ParentID: s.docs, Name: "x"})
+		_, w5 := e.fs.CopyFile(ctx, p, s.file, "", s.sub, "")
+		_, w6 := transfertest.CreateFile(ctx, e.tr, transfertest.FileParams{Actor: p, ParentID: s.docs, Name: "x"})
 		_, w7 := e.fs.GetFolderChanges(ctx, p, s.docs, time.Now().Add(-time.Hour))
 		_, w8 := e.fs.GetItems(ctx, p, []string{s.docs})
 		for i, err := range []error{w1, w2, w3, w4, w5, w6, w7, w8} {
@@ -232,8 +234,9 @@ func TestRefusedUploadWritesNothing(t *testing.T) {
 	s := newScene(t, e)
 	e.share(t, s.w, s.docs, s.bob, authz.RoleViewer)
 
-	manyChunks := []string{"aa", "bb", "cc", "dd", "ee"} // more than the inline limit
-	_, err := e.fs.CreateFile(context.Background(), fsops.CreateFileParams{Actor: s.bob, ParentID: s.docs, Name: "big", HexHashes: manyChunks})
+	manyChunks := []string{hashN(0), hashN(1), hashN(2), hashN(3), hashN(4)} // more than the inline limit
+	tr := fstransfer.New(e.db, nil, e.az, fsops.NewFSOps(e.db, nil, e.az))
+	_, err := transfertest.CreateFile(context.Background(), tr, transfertest.FileParams{Actor: s.bob, ParentID: s.docs, Name: "big", HexHashes: manyChunks})
 	if !isForbidden(err) {
 		t.Fatalf("got %v", err)
 	}

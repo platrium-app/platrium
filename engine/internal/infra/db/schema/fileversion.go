@@ -1,0 +1,57 @@
+package schema
+
+import (
+	"entgo.io/ent"
+	"entgo.io/ent/dialect/entsql"
+	"entgo.io/ent/schema/edge"
+	"entgo.io/ent/schema/field"
+	"entgo.io/ent/schema/index"
+)
+
+// FileVersion is one committed upload of a file. Content is immutable: a new
+// upload, a restore and a copy each add a version rather than change one. The
+// file row (DriveItem.current_version_id) says which version is current.
+//
+// The chunk list lives in a manifest. Small manifests are stored right here in
+// the manifest column; larger ones are paged into the KV store and the column
+// holds a reference to them. Either way the column is opaque to SQL.
+type FileVersion struct{ ent.Schema }
+
+func (FileVersion) Mixin() []ent.Mixin { return []ent.Mixin{IDMixin{}, TimeMixin{}} }
+
+func (FileVersion) Fields() []ent.Field {
+	return []ent.Field{
+		field.String("tenant_id").MaxLen(idLen).SchemaType(idType).Immutable(),
+		field.String("file_id").MaxLen(idLen).SchemaType(idType).Immutable(),
+		// 1 for the first upload, then counting up. Never reused.
+		field.Int("number").Positive().Immutable(),
+		// A label the user gives the version, such as "Sent to client".
+		field.String("name").MaxLen(nameLen).Optional().Nillable(),
+		field.Int64("size").NonNegative().Immutable(),
+		field.String("mime_type").MaxLen(255).Immutable(),
+		field.Int("chunk_count").NonNegative().Immutable(),
+		// Serialized manifest reference. Opaque outside fsops.ManifestStore.
+		field.Bytes("manifest").Immutable(),
+		// The KV manifest behind a paged manifest, NULL for an inline one.
+		// Versions that share content share it, so counting rows with the same
+		// value says whether the pages are still in use.
+		field.String("manifest_id").MaxLen(idLen).Optional().Nillable().Immutable(),
+		// Who uploaded it. Plain column: it must survive the user.
+		field.String("created_by").MaxLen(idLen).SchemaType(idType).Optional().Nillable().Immutable(),
+	}
+}
+
+func (FileVersion) Edges() []ent.Edge {
+	return []ent.Edge{
+		edge.From("file", DriveItem.Type).Ref("versions").
+			Field("file_id").Unique().Required().Immutable().
+			Annotations(entsql.OnDelete(entsql.Restrict)),
+	}
+}
+
+func (FileVersion) Indexes() []ent.Index {
+	return []ent.Index{
+		index.Fields("file_id", "number").Unique(),
+		index.Fields("manifest_id"),
+	}
+}

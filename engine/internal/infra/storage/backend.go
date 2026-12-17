@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"path"
+	"time"
+
 	"platrium/internal/fsops"
 )
 
@@ -28,6 +30,14 @@ func GetShardedPath(objectType ObjectType, hash string) string {
 	)
 }
 
+// DownloadURL is a presigned read target and the moment it stops working. A
+// client may keep and reuse the URL until then, which is what lets it read many
+// small ranges of a chunk without asking the server each time.
+type DownloadURL struct {
+	URL       string
+	ExpiresAt time.Time
+}
+
 // ChunkUploadInfo contains metadata required by backends to generate precise upload URLs.
 type ChunkUploadInfo struct {
 	Path string
@@ -47,7 +57,7 @@ type Backend interface {
 	GenerateChunkUploadURLs(ctx context.Context, chunks map[string]ChunkUploadInfo) (map[string]string, error)
 
 	// GenerateChunkDownloadURLs builds direct-to-client presigned read targets to bypass the double download tax.
-	GenerateChunkDownloadURLs(ctx context.Context, chunkHashes []string) (map[string]string, error)
+	GenerateChunkDownloadURLs(ctx context.Context, chunkHashes []string) (map[string]DownloadURL, error)
 
 	// SubscribeUploadEvents hooks into the backend's notification stream and funnels clean hashes to the app layer.
 	// Used to add VALIDATED chunks to the store.

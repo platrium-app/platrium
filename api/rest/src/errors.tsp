@@ -39,3 +39,9 @@ model Forbidden {
     @statusCode _: 403;
     message?: string;
 }
+
+@error
+model Conflict {
+    @statusCode _: 409;
+    message?: string;
+}

@@ -149,14 +149,18 @@ type DriveMetadata struct {
 }
 
 type File struct {
-	ID             string         `json:"id"`
-	ParentID       string         `json:"parentId"`
-	Name           string         `json:"name"`
-	Type           DriveItemType  `json:"type"`
-	Size           int64          `json:"size"`
-	MimeType       string         `json:"mimeType"`
-	Version        int            `json:"version"`
-	Versions       []*FileVersion `json:"versions,omitempty"`
+	ID       string        `json:"id"`
+	ParentID string        `json:"parentId"`
+	Name     string        `json:"name"`
+	Type     DriveItemType `json:"type"`
+	Size     int64         `json:"size"`
+	MimeType string        `json:"mimeType"`
+	// Number of the current version.
+	Version int `json:"version"`
+	// ID of the current version. Pass it as base_version_id when uploading a new version.
+	VersionID string `json:"versionId"`
+	// Every retained version, newest first.
+	Versions       []*FileVersion `json:"versions"`
 	Path           []*Folder      `json:"path"`
 	MyCapabilities []string       `json:"myCapabilities"`
 	CreatedAt      time.Time      `json:"createdAt"`
@@ -193,10 +197,20 @@ func (this File) GetMyCapabilities() []string {
 func (this File) GetCreatedAt() time.Time { return this.CreatedAt }
 func (this File) GetUpdatedAt() time.Time { return this.UpdatedAt }
 
+// One immutable upload of a file. Content never changes: uploading, restoring and copying all add versions.
 type FileVersion struct {
-	Version   int       `json:"version"`
-	Size      int64     `json:"size"`
+	ID string `json:"id"`
+	// 1 for the first upload, then counting up. Never reused.
+	Version int `json:"version"`
+	// A label given to the version, such as "Sent to client". Null when it has none.
+	Name     *string `json:"name,omitempty"`
+	Size     int64   `json:"size"`
+	MimeType string  `json:"mimeType"`
+	// The ID of the user who uploaded it, if they still exist.
+	CreatedBy *string   `json:"createdBy,omitempty"`
 	CreatedAt time.Time `json:"createdAt"`
+	// True for the version the file shows today.
+	IsCurrent bool `json:"isCurrent"`
 }
 
 type Folder struct {

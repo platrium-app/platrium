@@ -12,6 +12,27 @@ import (
 	"time"
 )
 
+// Versions is the resolver for the versions field.
+func (r *fileResolver) Versions(ctx context.Context, obj *File) ([]*FileVersion, error) {
+	p, err := r.Actors.PrincipalOrAnonymous(ctx)
+	if err != nil {
+		return nil, err
+	}
+	// Version history is for signed-in users; a public link shows one version.
+	if p.IsAnonymous() {
+		return []*FileVersion{}, nil
+	}
+	versions, err := r.FSOps.ListFileVersions(ctx, p, obj.ID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]*FileVersion, len(versions))
+	for i, v := range versions {
+		out[i] = mapFileVersion(v)
+	}
+	return out, nil
+}
+
 // Path is the resolver for the path field.
 func (r *fileResolver) Path(ctx context.Context, obj *File) ([]*Folder, error) {
 	return r.resolveItemPath(ctx, obj.ID)
@@ -92,13 +113,13 @@ func (r *mutationResolver) MoveItem(ctx context.Context, id string, newParentID 
 }
 
 // CopyFile is the resolver for the copyFile field.
-func (r *mutationResolver) CopyFile(ctx context.Context, fileID string, newParentID string, newName string) (*File, error) {
+func (r *mutationResolver) CopyFile(ctx context.Context, fileID string, newParentID string, newName string, versionID *string) (*File, error) {
 	p, err := r.Actors.Principal(ctx)
 	if err != nil {
 		return nil, err
 	}
 
-	file, err := r.FSOps.CopyFile(ctx, p, fileID, newParentID, newName)
+	file, err := r.FSOps.CopyFile(ctx, p, fileID, deref(versionID, ""), newParentID, newName)
 	if err != nil {
 		return nil, err
 	}
@@ -112,6 +133,47 @@ func (r *mutationResolver) CopyFile(ctx context.Context, fileID string, newParen
 	})
 
 	return res, nil
+}
+
+// RenameFileVersion is the resolver for the renameFileVersion field.
+func (r *mutationResolver) RenameFileVersion(ctx context.Context, fileID string, versionID string, name *string) (*FileVersion, error) {
+	p, err := r.Actors.Principal(ctx)
+	if err != nil {
+		return nil, err
+	}
+	v, err := r.FSOps.RenameFileVersion(ctx, p, fileID, versionID, deref(name, ""))
+	if err != nil {
+		return nil, err
+	}
+	r.publishFileUpdated(ctx, p, fileID)
+	return mapFileVersion(v), nil
+}
+
+// RestoreFileVersion is the resolver for the restoreFileVersion field.
+func (r *mutationResolver) RestoreFileVersion(ctx context.Context, fileID string, versionID string, name *string) (*FileVersion, error) {
+	p, err := r.Actors.Principal(ctx)
+	if err != nil {
+		return nil, err
+	}
+	v, err := r.FSOps.RestoreFileVersion(ctx, p, fileID, versionID, deref(name, ""))
+	if err != nil {
+		return nil, err
+	}
+	r.publishFileUpdated(ctx, p, fileID)
+	return mapFileVersion(v), nil
+}
+
+// DeleteFileVersion is the resolver for the deleteFileVersion field.
+func (r *mutationResolver) DeleteFileVersion(ctx context.Context, fileID string, versionID string) (bool, error) {
+	p, err := r.Actors.Principal(ctx)
+	if err != nil {
+		return false, err
+	}
+	if err := r.FSOps.DeleteFileVersion(ctx, p, fileID, versionID); err != nil {
+		return false, err
+	}
+	r.publishFileUpdated(ctx, p, fileID)
+	return true, nil
 }
 
 // DeleteItem is the resolver for the deleteItem field.

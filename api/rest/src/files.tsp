@@ -11,54 +11,145 @@ namespace Platrium.Files;
 @pattern("^[a-f0-9]{64}$")
 scalar ChunkHash extends string;
 
+/* Shared */
+
+@doc("Why one entry of a batch could not be processed. The rest of the batch is unaffected.")
+enum EntryErrorCode {
+    not_found: "not_found",
+    forbidden: "forbidden",
+    conflict: "conflict",
+    invalid: "invalid",
+    internal: "internal",
+}
+
 /* Upload Session Core Models */
 
-model UploadSessionInitRequest {
-    @doc("ID of the parent folder or drive")
-    parent_id: string;
+@doc("What an entry of an upload is.")
+enum UploadEntryKind {
+    file: "file",
+    folder: "folder",
+}
 
-    @doc("Name of the file")
-    file_name: string;
+@doc("One file or folder to upload.")
+model UploadEntry {
+    @doc("Your name for this entry, unique within the request. Results carry it back.")
+    ref: string;
 
-    @doc("Size of the file in bytes. Max size 2TiB.")
+    kind: UploadEntryKind;
+
+    @doc("An existing folder or drive to put the entry in. Exactly one of parent_id and parent_ref is required, except for an explicit new version (file_id).")
+    parent_id?: string;
+
+    @doc("A folder entry earlier in this request to put this entry in.")
+    parent_ref?: string;
+
+    @doc("Name of the file or folder. Names need not be unique: items are addressed by ID. Ignored with file_id.")
+    name?: string;
+
+    @doc("Size of the file in bytes. Zero is allowed. Max size 2TiB. Required for files.")
     @maxValue(2199023255552)
-    @minValue(1)
-    file_size: int64;
+    @minValue(0)
+    file_size?: int64;
 
-    @doc("MIME Content-Type of the file (e.g. application/pdf, image/png)")
-    mime_type: string;
+    @doc("An existing file to add a new version to, whatever its name. Needs base_version_id or force.")
+    file_id?: string;
+
+    @doc("The version the new content was made from. The commit fails with a conflict if the file has moved on since.")
+    base_version_id?: string;
+
+    @doc("With file_id: replace whatever version is current, even if it is not base_version_id.")
+    force?: boolean;
+
+    @doc("Optional label for the version this upload creates, such as 'Sent to client'. Up to 255 characters.")
+    version_name?: string;
+}
+
+model UploadSessionInitRequest {
+    @doc("The files and folders to plan. A folder must come before anything that names it as parent_ref.")
+    @minItems(1)
+    @maxItems(1000)
+    entries: UploadEntry[];
+}
+
+@doc("The outcome for one entry of an upload plan.")
+enum UploadEntryStatus {
+    @doc("Planned. Files carry a ticket to upload against.")
+    ok: "ok",
+    error: "error",
+}
+
+@doc("What committing a planned file will do.")
+enum UploadAction {
+    create: "create",
+    new_version: "new_version",
+}
+
+model UploadEntryPlan {
+    @doc("The ref the entry was sent with.")
+    ref: string;
+
+    kind: UploadEntryKind;
+    status: UploadEntryStatus;
+
+    @doc("For a folder, the ID of the folder that was created. For a file, the file that will be created or versioned.")
+    id?: string;
+
+    @doc("For a file: what committing it does.")
+    action?: UploadAction;
+
+    @doc("The name the entry has.")
+    name?: string;
+
+    @doc("For a file: the version the upload creates. Chunk receipts are bound to it.")
+    version_id?: string;
+
+    @doc("For a file: the signed ticket that authorizes uploading it. Send it with the chunks and the commit. It holds the plan, so nothing is remembered server-side.")
+    ticket?: string;
+
+    error_code?: EntryErrorCode;
+    error?: string;
 }
 
 model UploadSessionInitResponse {
-    @statusCode _: 201;
+    @statusCode _: 200;
 
-    @doc("Cryptographically sealed JWT token acting as the session_id passport")
-    session_id: string;
+    @doc("One plan per requested entry, in request order.")
+    entries: UploadEntryPlan[];
 }
 
-model UploadSessionChunksRequest {
-    @doc("Batch of SHA-256 chunk hashes to authorize. Capped at 512 items (2GiB window).")
+model UploadChunksItem {
+    @doc("The ticket of the file these chunks belong to.")
+    ticket: string;
+
+    @doc("SHA-256 hashes of this file's chunks to authorize, in file order.")
     @minItems(1)
     @maxItems(512)
     hashes: ChunkHash[];
 
-    @doc("Flag indicating if last element in hashes is the last (EOF) chunk in the file. Allows Chunk to be < 4MiB.")
+    @doc("Set when the last hash is the final chunk of the file. That chunk may be smaller than 4MiB.")
     contains_eof_chunk?: boolean;
 }
 
-model UploadSessionPresignedChunk {
-    @doc("The client-direct Presigned upload URL. Null if the chunk already exists.")
-    upload_url: string | null;
+model UploadSessionChunksRequest {
+    @doc("Chunks of one or many files. At most 512 hashes in total across all items.")
+    @minItems(1)
+    @maxItems(512)
+    items: UploadChunksItem[];
+}
 
-    @doc("Symmetric HMAC authorization receipt bound to this specific session and chunk.")
-    receipt: string;
+model UploadChunksItemResult {
+    @doc("Maps each requested hash to its HMAC receipt, bound to this file's upload.")
+    receipts: Record<string>;
 }
 
 model UploadSessionChunksResponse {
     @statusCode _: 200;
 
-    @doc("A key-value map mapping each authorized ChunkHash string directly to its metadata and receipts.")
-    chunks: Record<UploadSessionPresignedChunk>;
+    @doc("Where to PUT each chunk that still needs uploading, keyed by hash. A chunk that already exists has no entry, and a chunk that appears in several files has just one.")
+    upload_urls: Record<string>;
+
+    @doc("One result per request item, in order.")
+    items: UploadChunksItemResult[];
 }
 
 model UploadSessionCommitChunk {
@@ -69,18 +160,50 @@ model UploadSessionCommitChunk {
     receipt: string;
 }
 
-model UploadSessionCommitRequest {
-    @doc("Strictly ordered list of chunks forming the master file manifest sequence. Max items support a 2TiB file.")
-    @minItems(1)
+model UploadCommitItem {
+    @doc("The ticket of the file being committed.")
+    ticket: string;
+
+    @doc("Strictly ordered chunks of the file. Empty for an empty file. Max items support a 2TiB file.")
     @maxItems(524288)
     chunks: UploadSessionCommitChunk[];
+
+    @doc("MIME type of the content, as the client determined it from the file's first bytes (such as application/pdf). Anything unrecognized or malformed is stored as application/octet-stream.")
+    mime_type?: string;
+}
+
+model UploadSessionCommitRequest {
+    @doc("The files to commit. They need not be the whole plan: commit as files finish.")
+    @minItems(1)
+    @maxItems(1000)
+    files: UploadCommitItem[];
+}
+
+model UploadCommitResult {
+    @doc("The ref of the entry, from its ticket.")
+    ref: string;
+
+    @doc("ok if the file was committed, or had already been (replayed).")
+    ok: boolean;
+
+    file_id?: string;
+    version_id?: string;
+
+    @doc("The file's version number after the commit, starting at 1.")
+    version?: int32;
+
+    @doc("True if this ticket had already been committed: nothing was written, and the original result is returned.")
+    replayed?: boolean;
+
+    error_code?: EntryErrorCode;
+    error?: string;
 }
 
 model UploadSessionCommitResponse {
     @statusCode _: 200;
 
-    @doc("The created FileNode ID")
-    file_id: string;
+    @doc("One result per file, in request order. A failure is reported on its file and leaves the rest alone.")
+    results: UploadCommitResult[];
 }
 
 /* Upload Session Routes */
@@ -90,74 +213,163 @@ model UploadSessionCommitResponse {
 interface UploadSession {
     @route("/init")
     @post
-    @summary("Initialize a new upload session")
-    @doc("Initialize a file upload session. Verifies destination folder ACLs and returns a sealed passport token.")
+    @summary("Plan an upload of files and folders")
+    @doc("Plans a batch of files and folders in one request: checks access once for the whole batch, creates the folders and returns a signed ticket per file. A single file is a batch of one.")
     initialize(@body body: UploadSessionInitRequest):
         | UploadSessionInitResponse
+        | Platrium.Errors.BadRequest
+        | Platrium.Errors.Unauthorized
         | Platrium.Errors.EngineInternal;
 
     @route("/chunks")
     @post
-    @summary("Presign a batch of chunks for upload")
-    @doc("Batch request presigned URLs and cryptographic authorization receipts for chunk uploading.")
-    chunks(
-        @header("x-platrium-uploadsession") sessionId: string,
-        @body body: UploadSessionChunksRequest,
-    ): UploadSessionChunksResponse | Platrium.Errors.EngineInternal;
+    @summary("Presign chunks of one or many files")
+    @doc("Batch request presigned URLs and cryptographic authorization receipts for chunks of any of the planned files.")
+    chunks(@body body: UploadSessionChunksRequest):
+        | UploadSessionChunksResponse
+        | Platrium.Errors.BadRequest
+        | Platrium.Errors.Unauthorized
+        | Platrium.Errors.EngineInternal;
 
     @route("/commit")
     @post
-    @summary("Commit an upload session and finalize the file")
-    @doc("Commit an upload session and finalize the file layout using the provided cryptographic receipts.")
-    commit(
-        @header("x-platrium-uploadsession") sessionId: string,
-        @body body: UploadSessionCommitRequest,
-    ): UploadSessionCommitResponse | Platrium.Errors.EngineInternal;
+    @summary("Commit uploaded files")
+    @doc("Commits files whose chunks are uploaded, using the tickets and receipts. New files and versions appear only now. The reply has one result per file.")
+    commit(@body body: UploadSessionCommitRequest):
+        | UploadSessionCommitResponse
+        | Platrium.Errors.BadRequest
+        | Platrium.Errors.Unauthorized
+        | Platrium.Errors.EngineInternal;
 }
 
 /* Download Session Core Models */
 
+model DownloadSelection {
+    @doc("ID of a file or folder to download.")
+    id: string;
+
+    @doc("ID of an older version of the file to download. If not provided, the current version. Ignored for a folder.")
+    version_id?: string;
+}
+
 model DownloadSessionInitRequest {
-    @doc("ID of the file to download")
-    file_id: string;
-
-    @doc("Optional file version to target. If not provided, the latest version is used.")
-    version?: string;
-}
-
-model DownloadSessionInitResponse {
-    @statusCode _: 200;
-
-    @doc("Cryptographically sealed JWT token acting as the download passport")
-    session_id: string;
-
-    @doc("Name of the file")
-    file_name: string;
-
-    @doc("Total size of the file in bytes")
-    file_size: int64;
-
-    @doc("MIME Content-Type of the file")
-    mime_type: string;
-}
-
-model DownloadSessionChunksRequest {
-    @doc("Batch of chunk indices to request presigned download URLs for. Capped at 512 items.")
+    @doc("Files and folders to download. Folders are expanded, a page at a time.")
     @minItems(1)
-    @maxItems(512)
-    indices: int32[];
+    @maxItems(1000)
+    items: DownloadSelection[];
+
+    @doc("Continues a previous listing: the next_cursor of the last response.")
+    cursor?: string;
+
+    @doc("Most entries in one page. Defaults to 500.")
+    @minValue(1)
+    @maxValue(1000)
+    limit?: int32;
+}
+
+@doc("What an entry of a download is.")
+enum DownloadEntryKind {
+    file: "file",
+    folder: "folder",
 }
 
 model DownloadSessionPresignedChunk {
     @doc("The client-direct Presigned download URL for the chunk.")
     download_url: string;
+
+    @doc("Unix time in seconds after which the URL stops working. Until then it can be reused for any number of ranges of the chunk.")
+    expires_at: int64;
+}
+
+model DownloadEntry {
+    kind: DownloadEntryKind;
+
+    @doc("Path relative to the selection, '/'-separated, such as 'Photos/Trip/beach.jpg'.")
+    path: string;
+
+    file_id?: string;
+
+    @doc("The version that will be downloaded.")
+    version_id?: string;
+
+    @doc("Number of that version, starting at 1.")
+    version?: int32;
+
+    @doc("Size of the file in bytes.")
+    size?: int64;
+
+    mime_type?: string;
+
+    @doc("A signed ticket for reading this version of this file. Send it to the chunks endpoint. It grants read access until it expires.")
+    ticket?: string;
+}
+
+model DownloadSessionInitResponse {
+    @statusCode _: 200;
+
+    @doc("This page of the listing: every file with a ticket, and every folder so empty ones can be recreated.")
+    entries: DownloadEntry[];
+
+    @doc("Pass as cursor to get the next page. Absent when the listing is complete.")
+    next_cursor?: string;
+
+    @doc("How many items were left out because you can see them but may not download them.")
+    skipped: int32;
+
+    @doc("Unix time in seconds after which the tickets stop working. Refresh them before then to keep going.")
+    tickets_expire_at: int64;
+}
+
+model DownloadChunksItem {
+    @doc("Ticket of the file to read from.")
+    ticket: string;
+
+    @doc("Chunk indices to presign. Capped at 512 across all items.")
+    @minItems(1)
+    @maxItems(512)
+    indices: int32[];
+}
+
+model DownloadSessionChunksRequest {
+    @doc("Chunks of one or many files.")
+    @minItems(1)
+    @maxItems(512)
+    items: DownloadChunksItem[];
+}
+
+model DownloadChunksItemResult {
+    @doc("Maps each requested index (as string) to its presigned chunk download details. Indices past the end of the file are left out.")
+    chunks: Record<DownloadSessionPresignedChunk>;
 }
 
 model DownloadSessionChunksResponse {
     @statusCode _: 200;
 
-    @doc("A key-value map mapping each requested index (as string) to its presigned chunk download details.")
-    chunks: Record<DownloadSessionPresignedChunk>;
+    @doc("One result per request item, in order.")
+    items: DownloadChunksItemResult[];
+}
+
+model DownloadRefreshRequest {
+    @doc("Tickets to renew, including ones that expired recently.")
+    @minItems(1)
+    @maxItems(1000)
+    tickets: string[];
+}
+
+model DownloadRefreshedTicket {
+    @doc("A fresh ticket, if access is still allowed.")
+    ticket?: string;
+
+    error_code?: EntryErrorCode;
+    error?: string;
+}
+
+model DownloadSessionRefreshResponse {
+    @statusCode _: 200;
+
+    @doc("One result per ticket, in order.")
+    tickets: DownloadRefreshedTicket[];
+    tickets_expire_at: int64;
 }
 
 /* Download Session Routes */
@@ -167,24 +379,37 @@ model DownloadSessionChunksResponse {
 interface DownloadSession {
     @route("/init")
     @post
-    @summary("Initialize a new download session")
-    @doc("Initialize a file download session. Verifies file ACLs and returns a sealed download session token and metadata.")
+    @summary("List a download and get tickets")
+    @doc("Lists the files and folders a download covers, a page at a time, with a signed ticket per file. Checks access once per page. A single file is a selection of one.")
     initialize(
         @body body: DownloadSessionInitRequest
     ):
         | DownloadSessionInitResponse
+        | Platrium.Errors.BadRequest
         | Platrium.Errors.EngineInternal
         | Platrium.Errors.NotFound;
 
     @route("/chunks")
     @post
-    @summary("Presign a batch of chunks for download")
-    @doc("Generates time-bound client-direct download URLs for specific file chunk indices using a download session token.")
+    @summary("Presign chunks for download")
+    @doc("Generates time-bound client-direct download URLs for chunk indices of one or many files, using their tickets. Needs no session: the tickets are the grant.")
     chunks(
-        @header("x-platrium-downloadsession") download_session: string,
         @body body: DownloadSessionChunksRequest
     ):
         | DownloadSessionChunksResponse
+        | Platrium.Errors.BadRequest
         | Platrium.Errors.EngineInternal
         | Platrium.Errors.Unauthorized;
+
+    @route("/refresh")
+    @post
+    @summary("Renew download tickets")
+    @doc("Re-checks access and returns fresh tickets for ones about to expire (or that expired recently). This is how a long download keeps going: tickets are short-lived so that removing someone's access takes effect quickly.")
+    refresh(
+        @body body: DownloadRefreshRequest
+    ):
+        | DownloadSessionRefreshResponse
+        | Platrium.Errors.BadRequest
+        | Platrium.Errors.Unauthorized
+        | Platrium.Errors.EngineInternal;
 }

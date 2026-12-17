@@ -18,6 +18,25 @@ pub enum TransferMetadata {
         file_name: String,
     },
 
+    /// Several files and folders uploaded together as one transfer.
+    BatchUploadEvent {
+        folder_id: String,
+        /// What to call the transfer: the folder's name, or "12 files".
+        label: String,
+    },
+
+    /// Several files and folders downloaded together as one transfer.
+    BatchDownloadEvent {
+        /// What to call the transfer: the folder's name, or "12 files".
+        label: String,
+    },
+
+    /// New content for an existing file, uploaded as its next version.
+    FileVersionUploadEvent {
+        file_id: String,
+        file_name: String,
+    },
+
     FileDownloadEvent {
         file_id: String,
     },
@@ -49,5 +68,9 @@ pub struct NetTransferEvent {
     pub status: TransferStatus,
     pub bytes_transferred: u64,
     pub total_bytes: u64,
+    /// How many files the transfer covers, and how many are finished. A single
+    /// file is 1 of 1 once it completes.
+    pub files_total: u32,
+    pub files_done: u32,
     pub metadata: TransferMetadata,
 }

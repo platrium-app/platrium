@@ -1,5 +1,12 @@
 pub mod download;
 pub mod upload;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod engine_tests;
+pub(crate) mod tree;
+pub(crate) mod zip;
+
+#[cfg(test)]
+pub(crate) mod testutil;
 
 pub use download::*;
 pub use upload::*;

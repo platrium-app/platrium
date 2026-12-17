@@ -1,3 +1,74 @@
 ---
 title: Chunks
+description: Files are cut into 4 MiB pieces named by their own fingerprint. Everything else is built from that.
 ---
+
+import { Accordion, Accordions } from 'fumadocs-ui/components/accordion';
+
+Platrium never stores a "file". It stores **chunks**: fixed 4 MiB slices of bytes, each named by its SHA-256 hash. A file is just an ordered list of chunk hashes (its [manifest](./manifests)), and the list is all the server needs to rebuild it.
+
+That one idea gives us a lot for free:
+
+- **Deduplication.** The same bytes have the same hash, so they are stored once, whoever uploads them and however many files contain them.
+- **Resumable, parallel transfers.** A chunk is independent. Upload them in any order, skip the ones that are already there, retry one without touching the rest.
+- **Cheap range reads.** Chunks are a fixed size, so byte `offset` lives in chunk `offset / 4 MiB`. No search, no index.
+- **Integrity.** A chunk whose bytes don't hash to its name is simply wrong, and anyone can tell.
+
+## The 4 MiB Rule
+
+Every chunk is exactly 4 MiB, except the last chunk of a file, which holds whatever is left. The server relies on that: a file of `size` bytes has exactly `ceil(size / 4 MiB)` chunks, and a commit that disagrees is rejected.
+
+```text
+size = 9 MiB + 13 bytes
+
+ chunk 0        chunk 1        chunk 2
+[ 4 MiB ]      [ 4 MiB ]      [ 1 MiB + 13 B ]
+```
+
+:::note
+Because chunks are fixed-size, an insertion in the middle of a file shifts every later chunk, so later chunks no longer match the old version's. Re-uploading an edited file still dedupes everything *before* the edit (and everything, for an overwrite in place or an append). Content-defined chunking would fix that, but would give up the arithmetic offset-to-chunk lookup. Files are immutable and every new version is a whole new upload, so we took the simple, fast road.
+:::
+
+## The Chunk Store
+
+The **chunk store** is a map in the key-value store from a chunk's hash to what the server knows about it:
+
+```go
+type ChunkMetadata struct {
+	State             ChunkState // VALIDATED | GC_MARKED
+	StorageBackend    string     // which backend holds the bytes
+	LastReferencedDay int64      // when it was last asked about
+}
+```
+
+It's packed into a few bytes with no reflection, because it's read for every presign. Multi-gets keep it cheap: a presign for 512 chunks is one lookup.
+
+### Chunk States
+
+```mermaid
+stateDiagram-v2
+    [*] --> Unknown: hash never seen
+    Unknown --> VALIDATED: storage confirms the bytes arrived
+    VALIDATED --> VALIDATED: referenced again (dedupe hit)
+    VALIDATED --> GC_MARKED: no live manifest uses it (planned)
+    GC_MARKED --> [*]: swept after a grace period (planned)
+```
+
+- **Unknown chunks aren't recorded.** Presigning an upload writes nothing: the server hands out a URL and forgets.
+- **`VALIDATED` comes from storage, not from the client.** The backend reports each arrival (S3 event notifications, or for the attached filesystem the write handler itself after it has checked the bytes against their hash). The client's say-so is never trusted, which is why a commit can be [zero-read](../../e2e-flows/upload-sessions).
+- **A chunk is readable once it is `VALIDATED`**, so there's a short window after an upload before it can be downloaded. A chunk with no URL is reported as unavailable, never skipped.
+
+:::warning
+**Garbage collection isn't built yet.** `GC_MARKED` and `LastReferencedDay` exist so the sweep can be added without changing the data, and deleting a file version deliberately leaves its chunks alone. Chunks are shared across files, so they can only be reclaimed by a mark-and-sweep over the live manifests, with a grace period for in-flight uploads.
+:::
+
+## Known Limits
+
+<Accordions>
+  <Accordion title="Deduplication is global, not per tenant">
+    The chunk store is keyed by hash alone. Anyone who learns a chunk's hash can ask for a receipt for it (the server answers "already stored, no upload needed") and commit a file listing it, then download the content. A SHA-256 isn't guessable, but hashes can leak, and this matters for multi-tenant deployments. The planned fix is tenant-scoped dedupe (the chunk key includes the tenant), which keeps commits zero-read. It will be a separate change.
+  </Accordion>
+  <Accordion title="Why not smaller or variable chunks?">
+    4 MiB is a Goldilocks size: small enough that an interrupted transfer loses little and memory stays tiny, large enough that a 50 GB file is about 12,800 chunks, not millions of records and requests. See the [SDK's chunking](../../sdk-internals/fs/chunking) for how the client keeps memory bounded.
+  </Accordion>
+</Accordions>

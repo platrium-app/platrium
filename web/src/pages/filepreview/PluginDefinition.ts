@@ -5,6 +5,9 @@ export interface FilePreviewInfo {
   fileName: string;
   mimeType: string;
   sizeBytes?: number;
+  /** What the signed-in user may do with the file, when the server told us. */
+  capabilities?: readonly string[];
+  parentId?: string | null;
 }
 
 export type MenuCategory = "File" | "Edit" | "View" | "Tools" | (string & {});

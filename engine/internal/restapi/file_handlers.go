@@ -2,396 +2,544 @@ package restapi
 
 import (
 	"context"
-	"crypto/hmac"
-	"crypto/sha256"
-	"encoding/hex"
+	"errors"
 	"fmt"
+	"mime"
+	"slices"
+	"strconv"
+	"strings"
 	"time"
 
-	"github.com/golang-jwt/jwt/v5"
-	nanoid "github.com/matoous/go-nanoid/v2"
-
-	"platrium/internal/auth/session"
+	"platrium/internal/apperr"
+	"platrium/internal/auth/actor"
 	"platrium/internal/authz"
 	"platrium/internal/fsops"
+	"platrium/internal/fstransfer"
+	"platrium/internal/infra/storage"
 	"platrium/internal/notifications/events"
+	"platrium/internal/ticket"
 )
 
-type UploadSessionPassportClaims struct {
-	SessionID      string `json:"session_id"`
-	ParentFolderID string `json:"parent_folder_id"`
-	Filename       string `json:"filename"`
-	FileSize       int64  `json:"file_size"`
-	MimeType       string `json:"mime_type"`
-	TenantID       string `json:"tenant_id"`
-	// UserID is who opened the upload. The commit step re-authorizes as this
-	// user, so a passport can never write somewhere its owner could not.
-	UserID string `json:"user_id"`
-	jwt.RegisteredClaims
+// How long each kind of ticket lives.
+//
+// An upload ticket only has to outlast the upload, and the commit re-checks the
+// uploader's access anyway, so it can be long. A download ticket is the access
+// itself: it is short, so that removing someone's access takes effect soon, and
+// a transfer that runs longer renews it through /refresh.
+const (
+	uploadTicketTTL   = 24 * time.Hour
+	downloadTicketTTL = 30 * time.Minute
+	// refreshGrace is how long after expiry a ticket may still be renewed. Renewal
+	// checks access from scratch, so an old ticket only names what to renew.
+	refreshGrace = 24 * time.Hour
+
+	// maxChunksPerCall caps the chunks presigned in one request.
+	maxChunksPerCall = 512
+)
+
+// downloadClaims is what a download ticket says: this tenant may read this
+// version of this file, whose chunks are listed by this manifest.
+type downloadClaims struct {
+	TenantID  string `json:"t"`
+	FileID    string `json:"f"`
+	VersionID string `json:"v"`
+	Version   int    `json:"n"`
+	Manifest  []byte `json:"m"`
+	Size      int64  `json:"s"`
+	MimeType  string `json:"y"`
 }
 
-type DownloadSessionPassportClaims struct {
-	FileID       string   `json:"file_id"`
-	Version      string   `json:"version,omitempty"`
-	InlineChunks []string `json:"inline_chunks"`
-	jwt.RegisteredClaims
+func claimsFor(f *fsops.File) downloadClaims {
+	return downloadClaims{
+		TenantID: f.TenantID, FileID: f.ID, VersionID: f.VersionID, Version: f.Version,
+		Manifest: f.Manifest.Bytes(), Size: f.Size, MimeType: f.MimeType,
+	}
 }
 
-// GenerateUploadSessionPassport issues a cryptographically signed JWT passport for the upload session.
-func (api *RestAPI) GenerateUploadSessionPassport(sessionID, parentFolderID, filename string, fileSize int64, mimeType string, tenantID, userID string) (string, error) {
-	claims := UploadSessionPassportClaims{
-		SessionID:      sessionID,
-		ParentFolderID: parentFolderID,
-		Filename:       filename,
-		FileSize:       fileSize,
-		MimeType:       mimeType,
-		TenantID:       tenantID,
-		UserID:         userID,
-		RegisteredClaims: jwt.RegisteredClaims{
-			ExpiresAt: jwt.NewNumericDate(time.Now().Add(24 * time.Hour)),
-			IssuedAt:  jwt.NewNumericDate(time.Now()),
-		},
+// cleanMimeType returns the media type the client reported, or
+// application/octet-stream when it is missing or malformed. The server does not
+// guess from the file name.
+func cleanMimeType(v string) string {
+	if v == "" || len(v) > 255 {
+		return "application/octet-stream"
 	}
-
-	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
-	return token.SignedString([]byte(api.HMACSecret))
+	mt, _, err := mime.ParseMediaType(v)
+	if err != nil || !strings.Contains(mt, "/") {
+		return "application/octet-stream"
+	}
+	return mt
 }
 
-// VerifyUploadSessionPassport parses and validates an incoming JWT session passport token.
-func (api *RestAPI) VerifyUploadSessionPassport(sessionToken string) (*UploadSessionPassportClaims, error) {
-	token, err := jwt.ParseWithClaims(sessionToken, &UploadSessionPassportClaims{}, func(token *jwt.Token) (interface{}, error) {
-		if _, ok := token.Method.(*jwt.SigningMethodHMAC); !ok {
-			return nil, fmt.Errorf("unexpected signing method")
-		}
-		return []byte(api.HMACSecret), nil
-	})
-	if err != nil {
-		return nil, err
+func deref[T any](p *T) T {
+	var zero T
+	if p == nil {
+		return zero
 	}
-	claims, ok := token.Claims.(*UploadSessionPassportClaims)
-	if !ok || !token.Valid {
-		return nil, fmt.Errorf("invalid token claims")
-	}
-	return claims, nil
+	return *p
 }
 
-// GenerateDownloadSessionPassport issues a cryptographically signed JWT passport for the download session.
-func (api *RestAPI) GenerateDownloadSessionPassport(fileID string, version string, inlineChunks []string) (string, error) {
-	claims := DownloadSessionPassportClaims{
-		FileID:       fileID,
-		Version:      version,
-		InlineChunks: inlineChunks,
-		RegisteredClaims: jwt.RegisteredClaims{
-			ExpiresAt: jwt.NewNumericDate(time.Now().Add(24 * time.Hour)),
-			IssuedAt:  jwt.NewNumericDate(time.Now()),
-		},
-	}
+func ptr[T any](v T) *T { return &v }
 
-	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
-	return token.SignedString([]byte(api.HMACSecret))
+// entryError describes a failure of one entry of a batch.
+func entryError(err error) (FilesEntryErrorCode, string) {
+	switch {
+	case errors.Is(err, apperr.ErrNotFound):
+		return NotFound, err.Error()
+	case errors.Is(err, apperr.ErrForbidden):
+		return Forbidden, err.Error()
+	case errors.Is(err, apperr.ErrConflict):
+		return Conflict, err.Error()
+	case errors.Is(err, apperr.ErrInvalid):
+		return Invalid, err.Error()
+	}
+	return Internal, "internal error"
 }
 
-// VerifyDownloadSessionPassport parses and validates an incoming JWT session passport token.
-func (api *RestAPI) VerifyDownloadSessionPassport(sessionToken string) (*DownloadSessionPassportClaims, error) {
-	token, err := jwt.ParseWithClaims(sessionToken, &DownloadSessionPassportClaims{}, func(token *jwt.Token) (interface{}, error) {
-		if _, ok := token.Method.(*jwt.SigningMethodHMAC); !ok {
-			return nil, fmt.Errorf("unexpected signing method")
-		}
-		return []byte(api.HMACSecret), nil
-	})
-	if err != nil {
-		return nil, err
-	}
-	claims, ok := token.Claims.(*DownloadSessionPassportClaims)
-	if !ok || !token.Valid {
-		return nil, fmt.Errorf("invalid token claims")
-	}
-	return claims, nil
-}
-
-// GenerateHMACReceipt calculates a symmetric cryptographic authorization signature for a chunk hash.
-func (api *RestAPI) GenerateHMACReceipt(sessionID, hash string, isEOF bool) string {
-	h := hmac.New(sha256.New, []byte(api.HMACSecret))
-	payload := sessionID + ":" + hash
-	if isEOF {
-		payload += ":EOF_CHUNK"
-	}
-	h.Write([]byte(payload))
-	return hex.EncodeToString(h.Sum(nil))
-}
-
-// UploadSessionInitialize handles POST /files/uploadsession (Stage 1: Session Init).
-func (api *RestAPI) UploadSessionInitialize(ctx context.Context, request UploadSessionInitializeRequestObject) (UploadSessionInitializeResponseObject, error) {
-	// TODO: see if we can use a validator to make this simpler.
-	if request.Body == nil || request.Body.FileName == "" || request.Body.ParentId == "" || request.Body.MimeType == "" {
-		return UploadSessionInitialize500JSONResponse{Debuginfo: "file_name, parent_id, and mime_type are required"}, nil
-	}
-
-	sessionID := nanoid.Must()
-	sess, ok := session.FromContext(ctx)
-	if !ok {
-		return UploadSessionInitialize500JSONResponse{Debuginfo: "unauthorized: missing session"}, nil
-	}
-
-	// Fail early: there is no point streaming chunks to a folder the user cannot write to.
-	principal, err := api.Actors.Principal(ctx)
-	if err != nil {
-		return UploadSessionInitialize500JSONResponse{Debuginfo: "unauthorized"}, nil
-	}
-	if err := api.FSOps.Require(ctx, principal, request.Body.ParentId, authz.CapCreate); err != nil {
-		return UploadSessionInitialize500JSONResponse{Debuginfo: fmt.Sprintf("cannot upload here: %v", err)}, nil
-	}
-
-	token, err := api.GenerateUploadSessionPassport(sessionID, request.Body.ParentId, request.Body.FileName, request.Body.FileSize, request.Body.MimeType, sess.TenantID, sess.UserID)
-	if err != nil {
-		return UploadSessionInitialize500JSONResponse{Debuginfo: fmt.Sprintf("failed to generate session passport: %v", err)}, nil
-	}
-
-	return UploadSessionInitialize201JSONResponse{
-		SessionId: token,
-	}, nil
-}
-
-// UploadSessionChunks handles POST /files/uploadsession/chunks (Stage 2: Batch Presigning).
-func (api *RestAPI) UploadSessionChunks(ctx context.Context, request UploadSessionChunksRequestObject) (UploadSessionChunksResponseObject, error) {
-	claims, err := api.VerifyUploadSessionPassport(request.Params.XPlatriumUploadsession)
-	if err != nil {
-		return UploadSessionChunks500JSONResponse{Debuginfo: err.Error()}, nil
-	}
-
-	if request.Body == nil || len(request.Body.Hashes) == 0 {
-		return UploadSessionChunks500JSONResponse{Debuginfo: "hashes array cannot be empty"}, nil
-	}
-
-	hashes := request.Body.Hashes
-	containsEOF := request.Body.ContainsEofChunk != nil && *request.Body.ContainsEofChunk
-
-	// 1. Query ChunkStore for existing VALIDATED chunks (Read-Only Stateless Presign)
-	existingChunks, err := api.ChunkStore.ReferenceExistingChunks(ctx, hashes)
-	if err != nil {
-		return UploadSessionChunks500JSONResponse{Debuginfo: fmt.Sprintf("failed to query chunk store: %v", err)}, nil
-	}
-
-	// 2. Identify missing chunk hashes that require presigned upload URLs
-	missingHashes := make([]string, 0, len(hashes))
-	for _, hash := range hashes {
-		meta, exists := existingChunks[hash]
-		if !exists || meta.State != fsops.ChunkStateValidated {
-			missingHashes = append(missingHashes, hash)
-		}
-	}
-
-	// 3. Request presigned upload targets from StorageManager for missing chunks
-	var presignedURLs map[string]string
-	if len(missingHashes) > 0 {
-		urls, err := api.StorageManager.GenerateChunkUploadURLs(ctx, missingHashes)
-		if err != nil {
-			return UploadSessionChunks500JSONResponse{Debuginfo: fmt.Sprintf("failed to generate upload URLs: %v", err)}, nil
-		}
-		presignedURLs = urls
-	}
-
-	// 4. Construct presigned metadata and HMAC receipts for every chunk in the batch
-	responseMap := make(map[string]FilesUploadSessionPresignedChunk, len(hashes))
-	lastIndex := len(hashes) - 1
-
-	for i, hash := range hashes {
-		meta, exists := existingChunks[hash]
-		isValidated := exists && meta.State == fsops.ChunkStateValidated
-
-		isEOF := containsEOF && (i == lastIndex)
-		receipt := api.GenerateHMACReceipt(claims.SessionID, hash, isEOF)
-
-		if isValidated {
-			// Chunk already exists on disk -> Deduplicate (UploadUrl = nil)
-			responseMap[hash] = FilesUploadSessionPresignedChunk{
-				UploadUrl: nil,
-				Receipt:   receipt,
-			}
-		} else {
-			url, ok := presignedURLs[hash]
-			if !ok {
-				return UploadSessionChunks500JSONResponse{Debuginfo: fmt.Sprintf("missing presigned URL for chunk %s", hash)}, nil
-			}
-			urlPtr := url
-			responseMap[hash] = FilesUploadSessionPresignedChunk{
-				UploadUrl: &urlPtr,
-				Receipt:   receipt,
-			}
-		}
-	}
-
-	return UploadSessionChunks200JSONResponse{
-		Chunks: responseMap,
-	}, nil
-}
-
-// UploadSessionCommit handles POST /files/uploadsession/commit (Stage 3: Zero-Read Commit).
-func (api *RestAPI) UploadSessionCommit(ctx context.Context, request UploadSessionCommitRequestObject) (UploadSessionCommitResponseObject, error) {
-	claims, err := api.VerifyUploadSessionPassport(request.Params.XPlatriumUploadsession)
-	if err != nil {
-		return UploadSessionCommit500JSONResponse{Debuginfo: err.Error()}, nil
-	}
-
-	if request.Body == nil || len(request.Body.Chunks) == 0 {
-		return UploadSessionCommit500JSONResponse{Debuginfo: "chunks manifest array cannot be empty"}, nil
-	}
-
-	chunks := request.Body.Chunks
-	lastIndex := len(chunks) - 1
-	hexHashes := make([]string, len(chunks))
-
-	// 1. Zero-Read In-Memory Structural Geometry Validation
-	for i, chunk := range chunks {
-		isEOF := (i == lastIndex)
-		expectedReceipt := api.GenerateHMACReceipt(claims.SessionID, chunk.Hash, isEOF)
-
-		if chunk.Receipt != expectedReceipt {
-			return UploadSessionCommit500JSONResponse{
-				Debuginfo: fmt.Sprintf("unauthorized or invalid HMAC receipt for chunk index %d (%s)", i, chunk.Hash),
-			}, nil
-		}
-		hexHashes[i] = chunk.Hash
-	}
-
-	// 2. Commit file node and chunk manifest sequence to database / Manifest KV Store,
-	// authorized as the user who opened the session, with their current access.
-	// ForUser applies the same rules as a session: a user disabled since they
-	// opened the upload cannot finish it.
-	caller, err := api.Actors.ForUser(ctx, claims.TenantID, claims.UserID)
-	if err != nil {
-		return UploadSessionCommit500JSONResponse{Debuginfo: "unauthorized"}, nil
-	}
-	uploader := caller.Principal
-	fileId, err := api.FSOps.CreateFile(ctx, fsops.CreateFileParams{
-		Actor:     uploader,
-		ParentID:  claims.ParentFolderID,
-		Name:      claims.Filename,
-		Size:      claims.FileSize,
-		MimeType:  claims.MimeType,
-		HexHashes: hexHashes,
-	})
-
-	if err != nil {
-		return UploadSessionCommit500JSONResponse{
-			Debuginfo: fmt.Sprintf("failed to commit file node: %v", err),
-		}, nil
-	}
-
-	if sess, ok := session.FromContext(ctx); ok {
-		api.NotificationsBroker.Publish(ctx, []string{sess.UserID}, events.DriveEvent{
+// publishChanged tells the user's clients which folders changed, once each,
+// however many files were added to them. Clients refetch a folder on any
+// event, so one per folder is all they need.
+func (api *RestAPI) publishChanged(ctx context.Context, userID string, folderToItem map[string]string) {
+	for parent, item := range folderToItem {
+		api.NotificationsBroker.Publish(ctx, []string{userID}, events.DriveEvent{
 			EventType: events.EventUpdated,
-			ItemID:    fileId,
-			ParentID:  &claims.ParentFolderID,
+			ItemID:    item,
+			ParentID:  ptr(parent),
 			Timestamp: time.Now(),
 		})
 	}
-
-	return UploadSessionCommit200JSONResponse{
-		FileId: fileId,
-	}, nil
 }
 
-// DownloadSessionInitialize handles POST /files/downloadsession (Stage 1: Passport Issuance).
-func (api *RestAPI) DownloadSessionInitialize(ctx context.Context, request DownloadSessionInitializeRequestObject) (DownloadSessionInitializeResponseObject, error) {
+// UploadSessionInitialize handles POST /files/uploadsession/init: plan a batch.
+func (api *RestAPI) UploadSessionInitialize(ctx context.Context, request UploadSessionInitializeRequestObject) (UploadSessionInitializeResponseObject, error) {
 	if request.Body == nil {
-		return DownloadSessionInitialize500JSONResponse{Debuginfo: "missing request body"}, nil
+		return UploadSessionInitialize400JSONResponse{Message: ptr("missing request body")}, nil
 	}
-	fileID := request.Body.FileId
+	principal, err := api.Actors.Principal(ctx)
+	if err != nil {
+		if errors.Is(err, actor.ErrUnauthenticated) {
+			return UploadSessionInitialize401JSONResponse{Message: ptr("sign in to upload")}, nil
+		}
+		return nil, err
+	}
 
-	// 1. Fetch File Metadata from FSOps, which verifies the user may download it
+	body := request.Body
+	entries := make([]fstransfer.PlanEntry, len(body.Entries))
+	for i, e := range body.Entries {
+		entries[i] = fstransfer.PlanEntry{
+			Ref: e.Ref, Kind: fstransfer.EntryKind(e.Kind),
+			ParentID: deref(e.ParentId), ParentRef: deref(e.ParentRef), Name: deref(e.Name),
+			Size:   deref(e.FileSize),
+			FileID: deref(e.FileId), BaseVersionID: deref(e.BaseVersionId), Force: deref(e.Force),
+			VersionName: deref(e.VersionName),
+		}
+	}
+	planned, err := api.Transfers.PlanUploads(ctx, fstransfer.PlanParams{
+		Actor: principal, Entries: entries,
+	})
+	if err != nil {
+		if errors.Is(err, apperr.ErrInvalid) {
+			return UploadSessionInitialize400JSONResponse{Message: ptr(err.Error())}, nil
+		}
+		return nil, err
+	}
+
+	resp := UploadSessionInitialize200JSONResponse{Entries: make([]FilesUploadEntryPlan, len(planned))}
+	changed := map[string]string{} // existing folders that gained a new subfolder
+	for i, pe := range planned {
+		out := FilesUploadEntryPlan{
+			Ref: pe.Ref, Kind: FilesUploadEntryKind(pe.Kind), Status: Ok,
+			Name: ptr(pe.Name),
+		}
+		if pe.ID != "" {
+			out.Id = ptr(pe.ID)
+		}
+		switch {
+		case pe.Err != nil:
+			code, msg := entryError(pe.Err)
+			out.Status, out.ErrorCode, out.Error, out.Name = Error, &code, &msg, nil
+		case pe.Kind == fstransfer.EntryFolder:
+			if entries[i].ParentID != "" {
+				changed[entries[i].ParentID] = pe.ID
+			}
+		case pe.Claims != nil:
+			tok, err := api.Tickets.Seal(ticket.KindUpload, uploadTicketTTL, pe.Claims)
+			if err != nil {
+				return nil, err
+			}
+			out.Ticket, out.VersionId, out.Action = &tok, ptr(pe.Claims.VersionID), ptr(FilesUploadAction(pe.Claims.Action))
+		}
+		resp.Entries[i] = out
+	}
+	api.publishChanged(ctx, principal.UserID, changed)
+	return resp, nil
+}
+
+// UploadSessionChunks handles POST /files/uploadsession/chunks: presign and receipt chunks of any planned files.
+func (api *RestAPI) UploadSessionChunks(ctx context.Context, request UploadSessionChunksRequestObject) (UploadSessionChunksResponseObject, error) {
+	if request.Body == nil || len(request.Body.Items) == 0 {
+		return UploadSessionChunks400JSONResponse{Message: ptr("items cannot be empty")}, nil
+	}
+
+	type item struct {
+		claims fstransfer.UploadClaims
+		hashes []string
+		eof    bool
+	}
+	items := make([]item, len(request.Body.Items))
+	total := 0
+	seen := map[string]bool{}
+	var unique []string
+	for i, it := range request.Body.Items {
+		if err := api.Tickets.Open(ticket.KindUpload, it.Ticket, &items[i].claims); err != nil {
+			return UploadSessionChunks401JSONResponse{Message: ptr(ticketMessage(err))}, nil
+		}
+		items[i].hashes, items[i].eof = it.Hashes, deref(it.ContainsEofChunk)
+		if len(it.Hashes) == 0 {
+			return UploadSessionChunks400JSONResponse{Message: ptr("every item needs at least one hash")}, nil
+		}
+		total += len(it.Hashes)
+		for _, h := range it.Hashes {
+			if !seen[h] {
+				seen[h] = true
+				unique = append(unique, h)
+			}
+		}
+	}
+	if total > maxChunksPerCall {
+		return UploadSessionChunks400JSONResponse{Message: ptr(fmt.Sprintf("at most %d hashes per call, got %d", maxChunksPerCall, total))}, nil
+	}
+
+	// Which chunks the store already holds (and so need no upload), in one lookup for the whole call.
+	existing, err := api.ChunkStore.ReferenceExistingChunks(ctx, unique)
+	if err != nil {
+		return nil, fmt.Errorf("failed to query chunk store: %w", err)
+	}
+	var missing []string
+	for _, h := range unique {
+		if meta, ok := existing[h]; !ok || meta.State != fsops.ChunkStateValidated {
+			missing = append(missing, h)
+		}
+	}
+	urls := map[string]string{}
+	if len(missing) > 0 {
+		if urls, err = api.StorageManager.GenerateChunkUploadURLs(ctx, missing); err != nil {
+			return nil, fmt.Errorf("failed to generate upload URLs: %w", err)
+		}
+		for _, h := range missing {
+			if _, ok := urls[h]; !ok {
+				return nil, fmt.Errorf("missing presigned URL for chunk %s", h)
+			}
+		}
+	}
+
+	resp := UploadSessionChunks200JSONResponse{UploadUrls: urls, Items: make([]FilesUploadChunksItemResult, len(items))}
+	for i, it := range items {
+		receipts := make(map[string]string, len(it.hashes))
+		for k, h := range it.hashes {
+			receipts[h] = api.Tickets.Receipt(it.claims.VersionID, h, it.eof && k == len(it.hashes)-1)
+		}
+		resp.Items[i] = FilesUploadChunksItemResult{Receipts: receipts}
+	}
+	return resp, nil
+}
+
+func ticketMessage(err error) string {
+	if errors.Is(err, ticket.ErrExpired) {
+		return "ticket expired"
+	}
+	return "invalid ticket"
+}
+
+// UploadSessionCommit handles POST /files/uploadsession/commit: commit finished files.
+func (api *RestAPI) UploadSessionCommit(ctx context.Context, request UploadSessionCommitRequestObject) (UploadSessionCommitResponseObject, error) {
+	if request.Body == nil || len(request.Body.Files) == 0 {
+		return UploadSessionCommit400JSONResponse{Message: ptr("files cannot be empty")}, nil
+	}
+	files := request.Body.Files
+	results := make([]FilesUploadCommitResult, len(files))
+	fail := func(i int, ref string, code FilesEntryErrorCode, msg string) {
+		results[i] = FilesUploadCommitResult{Ref: ref, Ok: false, ErrorCode: &code, Error: &msg}
+	}
+
+	// Check each ticket and its chunk receipts in memory: no lookup needed. The
+	// last chunk must carry the final-chunk receipt, and no other may.
+	var commits []fstransfer.UploadCommit
+	var at []int // request index of each commit
+	var holder *authz.Principal
+	var holderKey string
+	for i, f := range files {
+		var claims fstransfer.UploadClaims
+		if err := api.Tickets.Open(ticket.KindUpload, f.Ticket, &claims); err != nil {
+			fail(i, "", Invalid, ticketMessage(err))
+			continue
+		}
+		hashes := make([]string, len(f.Chunks))
+		bad := -1
+		for k, ch := range f.Chunks {
+			if !api.Tickets.ReceiptValid(claims.VersionID, ch.Hash, k == len(f.Chunks)-1, ch.Receipt) {
+				bad = k
+				break
+			}
+			hashes[k] = ch.Hash
+		}
+		if bad >= 0 {
+			fail(i, claims.Ref, Invalid, fmt.Sprintf("unauthorized or invalid receipt for chunk index %d (%s)", bad, f.Chunks[bad].Hash))
+			continue
+		}
+
+		// Commit as the user the ticket was issued to, with their access today.
+		key := claims.TenantID + "/" + claims.UserID
+		if holder == nil {
+			caller, err := api.Actors.ForUser(ctx, claims.TenantID, claims.UserID)
+			if err != nil {
+				fail(i, claims.Ref, Forbidden, "unauthorized")
+				continue
+			}
+			holder, holderKey = &caller.Principal, key
+		} else if key != holderKey {
+			fail(i, claims.Ref, Forbidden, "tickets in one commit must belong to one user")
+			continue
+		}
+		claims.MimeType = cleanMimeType(deref(f.MimeType))
+		commits = append(commits, fstransfer.UploadCommit{Claims: claims, HexHashes: hashes})
+		at = append(at, i)
+	}
+
+	if len(commits) > 0 {
+		res, err := api.Transfers.CommitUploads(ctx, *holder, commits)
+		if err != nil {
+			if errors.Is(err, apperr.ErrInvalid) {
+				return UploadSessionCommit400JSONResponse{Message: ptr(err.Error())}, nil
+			}
+			return nil, err
+		}
+		changed := map[string]string{}
+		for k, r := range res {
+			i := at[k]
+			if r.Err != nil {
+				code, msg := entryError(r.Err)
+				fail(i, r.Ref, code, msg)
+				continue
+			}
+			results[i] = FilesUploadCommitResult{
+				Ref: r.Ref, Ok: true, FileId: ptr(r.FileID), VersionId: ptr(r.VersionID),
+				Version: ptr(int32(r.Version)), Replayed: ptr(r.Replayed),
+			}
+			if !r.Replayed && r.ParentID != "" {
+				changed[r.ParentID] = r.FileID
+			}
+		}
+		api.publishChanged(ctx, holder.UserID, changed)
+	}
+	return UploadSessionCommit200JSONResponse{Results: results}, nil
+}
+
+// DownloadSessionInitialize handles POST /files/downloadsession/init: list a download and issue tickets.
+func (api *RestAPI) DownloadSessionInitialize(ctx context.Context, request DownloadSessionInitializeRequestObject) (DownloadSessionInitializeResponseObject, error) {
+	body := request.Body
+	if body == nil {
+		return DownloadSessionInitialize400JSONResponse{Message: ptr("missing request body")}, nil
+	}
 	// Visitors without a session may download what is shared publicly.
 	principal, err := api.Actors.PrincipalOrAnonymous(ctx)
 	if err != nil {
-		return DownloadSessionInitialize404JSONResponse{}, nil
+		return nil, err
 	}
-	fileNode, err := api.FSOps.GetFileForDownload(ctx, principal, fileID)
+	sel := make([]fstransfer.DownloadSelection, len(body.Items))
+	for i, it := range body.Items {
+		sel[i] = fstransfer.DownloadSelection{ID: it.Id, VersionID: deref(it.VersionId)}
+	}
+	listing, err := api.Transfers.ListForDownload(ctx, principal, sel, deref(body.Cursor), int(deref(body.Limit)))
 	if err != nil {
-		// Log error internally, but return generic 404 to client
-		return DownloadSessionInitialize404JSONResponse{}, nil
+		switch {
+		case errors.Is(err, apperr.ErrInvalid):
+			return DownloadSessionInitialize400JSONResponse{Message: ptr(err.Error())}, nil
+		case errors.Is(err, apperr.ErrNotFound), errors.Is(err, apperr.ErrForbidden):
+			// Whether it is missing or merely off limits is not for the caller to learn.
+			return DownloadSessionInitialize404JSONResponse{}, nil
+		}
+		return nil, err
 	}
 
-	// // Default to version "" if not provided
-	// // TODO: In the future, fsops.File will consist of current and existing versions where a version is a UUID.
-	// var version string = ""
-	// if request.Body.Version != nil {
-	// 	version = *request.Body.Version
-	// }
-	var version string = "" // Temporarily hardcoded until versioning is fully implemented
-
-	// 2. Generate the Download Passport
-	token, err := api.GenerateDownloadSessionPassport(fileID, version, fileNode.InlineChunks)
-	if err != nil {
-		return DownloadSessionInitialize500JSONResponse{Debuginfo: "failed to sign session passport"}, nil
+	expires := time.Now().Add(downloadTicketTTL)
+	resp := DownloadSessionInitialize200JSONResponse{
+		Entries: make([]FilesDownloadEntry, len(listing.Entries)), Skipped: int32(listing.Skipped),
+		TicketsExpireAt: expires.Unix(),
+	}
+	if listing.NextCursor != "" {
+		resp.NextCursor = &listing.NextCursor
+	}
+	for i, en := range listing.Entries {
+		out := FilesDownloadEntry{Kind: FilesDownloadEntryKind(en.Kind), Path: en.Path}
+		if en.File != nil {
+			tok, err := api.Tickets.Seal(ticket.KindDownload, downloadTicketTTL, claimsFor(en.File))
+			if err != nil {
+				return nil, err
+			}
+			out.FileId, out.VersionId, out.Version = ptr(en.File.ID), ptr(en.File.VersionID), ptr(int32(en.File.Version))
+			out.Size, out.MimeType, out.Ticket = ptr(en.File.Size), ptr(en.File.MimeType), &tok
+		}
+		resp.Entries[i] = out
 	}
 
-	return DownloadSessionInitialize200JSONResponse{
-		SessionId: token,
-		FileName:  fileNode.Name,
-		FileSize:  fileNode.Size,
-		MimeType:  fileNode.MimeType,
-	}, nil
+	return resp, nil
 }
 
-// DownloadSessionChunks handles POST /files/downloadsession/chunks (Stage 2: Batch Presigning).
+func presigned(u storage.DownloadURL) FilesDownloadSessionPresignedChunk {
+	return FilesDownloadSessionPresignedChunk{DownloadUrl: u.URL, ExpiresAt: u.ExpiresAt.Unix()}
+}
+
+func uniqueStrings(in []string) []string {
+	seen := make(map[string]struct{}, len(in))
+	out := make([]string, 0, len(in))
+	for _, s := range in {
+		if _, ok := seen[s]; !ok {
+			seen[s] = struct{}{}
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// DownloadSessionChunks handles POST /files/downloadsession/chunks: presign chunks of any ticketed files.
 func (api *RestAPI) DownloadSessionChunks(ctx context.Context, request DownloadSessionChunksRequestObject) (DownloadSessionChunksResponseObject, error) {
-	// 1. Verify Passport
-	claims, err := api.VerifyDownloadSessionPassport(request.Params.XPlatriumDownloadsession)
-	if err != nil {
-		return DownloadSessionChunks500JSONResponse{Debuginfo: "invalid or expired download session"}, nil
+	if request.Body == nil || len(request.Body.Items) == 0 {
+		return DownloadSessionChunks400JSONResponse{Message: ptr("items cannot be empty")}, nil
 	}
 
-	// 2. Extract requested indices
-	if request.Body == nil || len(request.Body.Indices) == 0 {
-		return DownloadSessionChunks500JSONResponse{Debuginfo: "indices array cannot be empty"}, nil
-	}
-
-	indices := request.Body.Indices
-	fileID := claims.FileID
-	version := claims.Version
-	inlineChunks := claims.InlineChunks
-
-	// 3. Map to hold our resolved hashes (index to SHA256 Chunk Hash)
-	resolvedHashes := make(map[int32]string)
-
-	if inlineChunks != nil {
-		for _, idx := range indices {
-			if int(idx) >= 0 && int(idx) < len(inlineChunks) {
-				resolvedHashes[idx] = inlineChunks[idx]
-			}
+	total := 0
+	resolved := make([]map[int32]string, len(request.Body.Items))
+	var all []string
+	for i, it := range request.Body.Items {
+		var claims downloadClaims
+		if err := api.Tickets.Open(ticket.KindDownload, it.Ticket, &claims); err != nil {
+			return DownloadSessionChunks401JSONResponse{Message: ptr(ticketMessage(err))}, nil
 		}
-	} else {
-		// TODO: File > 4 chunks -> Read manifest from ManifestRepo
-		// manifestRepo.ResolveIndices(fileID, version, indices)
-	}
-
-	// 4. Extract the hashes for the StorageManager
-	var chunkHashes []string
-	for _, hash := range resolvedHashes {
-		chunkHashes = append(chunkHashes, hash)
-	}
-
-	// 5. Fetch presigned URLs from StorageManager
-	downloadUrls, err := api.StorageManager.GenerateChunkDownloadURLs(ctx, chunkHashes)
-	if err != nil {
-		return DownloadSessionChunks500JSONResponse{Debuginfo: "failed to generate chunk download URLs"}, nil
-	}
-
-	// 6. Map URLs back to the requested indices
-	responseChunks := make(map[string]FilesDownloadSessionPresignedChunk)
-	for idx, hash := range resolvedHashes {
-		if url, ok := downloadUrls[hash]; ok {
-			responseChunks[fmt.Sprintf("%d", idx)] = FilesDownloadSessionPresignedChunk{
-				DownloadUrl: url,
-			}
+		if total += len(it.Indices); total > maxChunksPerCall {
+			return DownloadSessionChunks400JSONResponse{Message: ptr(fmt.Sprintf("at most %d indices per call", maxChunksPerCall))}, nil
+		}
+		ref, err := fsops.ParseManifestRef(claims.Manifest)
+		if err != nil {
+			return DownloadSessionChunks401JSONResponse{Message: ptr("invalid ticket")}, nil
+		}
+		hashes, err := api.resolveChunkIndices(ctx, ref, it.Indices)
+		if err != nil {
+			return nil, fmt.Errorf("failed to read file manifest: %w", err)
+		}
+		resolved[i] = hashes
+		for _, h := range hashes {
+			all = append(all, h)
 		}
 	}
 
-	// TODO: Temporary ignore to pass compiler checks until manifest logic is added
-	_ = fileID
-	_ = version
+	urls, err := api.StorageManager.GenerateChunkDownloadURLs(ctx, uniqueStrings(all))
+	if err != nil {
+		return nil, fmt.Errorf("failed to generate chunk download URLs: %w", err)
+	}
+	resp := DownloadSessionChunks200JSONResponse{Items: make([]FilesDownloadChunksItemResult, len(resolved))}
+	for i, hashes := range resolved {
+		chunks := make(map[string]FilesDownloadSessionPresignedChunk, len(hashes))
+		for idx, h := range hashes {
+			if u, ok := urls[h]; ok {
+				chunks[strconv.Itoa(int(idx))] = presigned(u)
+			}
+		}
+		resp.Items[i] = FilesDownloadChunksItemResult{Chunks: chunks}
+	}
+	return resp, nil
+}
 
-	return DownloadSessionChunks200JSONResponse{
-		Chunks: responseChunks,
-	}, nil
+// DownloadSessionRefresh handles POST /files/downloadsession/refresh: renew tickets after re-checking access.
+func (api *RestAPI) DownloadSessionRefresh(ctx context.Context, request DownloadSessionRefreshRequestObject) (DownloadSessionRefreshResponseObject, error) {
+	if request.Body == nil || len(request.Body.Tickets) == 0 {
+		return DownloadSessionRefresh400JSONResponse{Message: ptr("tickets cannot be empty")}, nil
+	}
+	principal, err := api.Actors.PrincipalOrAnonymous(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	tickets := request.Body.Tickets
+	results := make([]FilesDownloadRefreshedTicket, len(tickets))
+	claims := make([]*downloadClaims, len(tickets))
+	var sel []fstransfer.DownloadSelection
+	seen := map[string]bool{}
+	for i, t := range tickets {
+		var c downloadClaims
+		if err := api.Tickets.OpenExpired(ticket.KindDownload, t, &c, refreshGrace); err != nil {
+			results[i] = FilesDownloadRefreshedTicket{ErrorCode: ptr(Invalid), Error: ptr(ticketMessage(err))}
+			continue
+		}
+		claims[i] = &c
+		if key := c.FileID + "@" + c.VersionID; !seen[key] {
+			seen[key] = true
+			sel = append(sel, fstransfer.DownloadSelection{ID: c.FileID, VersionID: c.VersionID})
+		}
+	}
+
+	// One access check for everything being renewed.
+	current := map[string]*fsops.File{}
+	if len(sel) > 0 {
+		listing, err := api.Transfers.ListForDownload(ctx, principal, sel, "", fstransfer.MaxListLimit)
+		if err != nil && !errors.Is(err, apperr.ErrNotFound) && !errors.Is(err, apperr.ErrForbidden) {
+			return nil, err
+		}
+		if listing != nil {
+			for _, en := range listing.Entries {
+				if en.File != nil {
+					current[en.File.ID+"@"+en.File.VersionID] = en.File
+				}
+			}
+		}
+	}
+
+	expires := time.Now().Add(downloadTicketTTL)
+	for i, c := range claims {
+		if c == nil {
+			continue
+		}
+		f := current[c.FileID+"@"+c.VersionID]
+		if f == nil {
+			results[i] = FilesDownloadRefreshedTicket{ErrorCode: ptr(NotFound), Error: ptr("no longer available")}
+			continue
+		}
+		tok, err := api.Tickets.Seal(ticket.KindDownload, downloadTicketTTL, claimsFor(f))
+		if err != nil {
+			return nil, err
+		}
+		results[i] = FilesDownloadRefreshedTicket{Ticket: &tok}
+	}
+	return DownloadSessionRefresh200JSONResponse{Tickets: results, TicketsExpireAt: expires.Unix()}, nil
+}
+
+// resolveChunkIndices looks up the hash at each requested chunk index.
+// Clients ask for consecutive runs, so the indices are read run by run, which
+// keeps a batch to a page or two of the manifest.
+func (api *RestAPI) resolveChunkIndices(ctx context.Context, ref fsops.ManifestRef, indices []int32) (map[int32]string, error) {
+	total := int32(ref.Chunks())
+	valid := make([]int32, 0, len(indices))
+	for _, idx := range indices {
+		if idx >= 0 && idx < total {
+			valid = append(valid, idx)
+		}
+	}
+	slices.Sort(valid)
+	valid = slices.Compact(valid)
+
+	out := make(map[int32]string, len(valid))
+	for i := 0; i < len(valid); {
+		j := i + 1
+		for j < len(valid) && valid[j] == valid[j-1]+1 {
+			j++
+		}
+		hashes, err := api.FSOps.Chunks(ctx, ref, int(valid[i]), j-i)
+		if err != nil {
+			return nil, err
+		}
+		for k, h := range hashes {
+			out[valid[i]+int32(k)] = h
+		}
+		i = j
+	}
+	return out, nil
 }

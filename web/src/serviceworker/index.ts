@@ -1,10 +1,14 @@
 /// <reference lib="webworker" />
 
 import initWasm from 'platrium-sdk';
-import { handleDownloadRequest } from './downloads';
+import { handleArchiveRequest, handleDownloadRequest } from './downloads';
+import { installFetchTrace } from './perf';
 import { createLogger } from '../lib/logging';
 
 const logger = createLogger("Platrium SW");
+
+// Debug builds only: time the SDK's network calls. Must run before the SDK does.
+installFetchTrace();
 
 declare const self: ServiceWorkerGlobalScope & {
     __WB_MANIFEST: Array<unknown>;
@@ -47,6 +51,11 @@ self.addEventListener('fetch', (event) => {
         if (downloadMatch) {
             const fileId = downloadMatch[1];
             return handleDownloadRequest(event, fileId, url);
+        }
+
+        // Several files and folders as one zip
+        if (url.pathname === '/rawarchive') {
+            return handleArchiveRequest(event, url);
         }
 
         // Future offline page routing can go here

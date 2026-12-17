@@ -93,7 +93,7 @@ function Collapse({
 export function ShareItemModal({ isOpen, onClose, item }: ShareItemModalProps) {
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="sm:max-w-xl" data-testid="share-dialog">
+      <DialogContent className="grid-cols-[minmax(0,1fr)] sm:max-w-xl" data-testid="share-dialog">
         {/* Mounted only while open, and per item, so every opening starts with a clean form. */}
         {isOpen && item ? (
           <ShareItemBody key={item.id} item={item} onClose={onClose} />
@@ -287,7 +287,7 @@ function ShareItemBody({
   return (
     <>
       <DialogHeader>
-        <DialogTitle className="truncate">
+        <DialogTitle className="truncate pr-8" title={item.name}>
           {isSharedDriveRoot(item) ? "Manage access to" : "Share"} “{item.name}”
         </DialogTitle>
         <DialogDescription className="sr-only">

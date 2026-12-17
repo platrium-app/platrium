@@ -24,7 +24,7 @@ async fn main() {
 
     let download_session = client
         .files()
-        .create_download_session("db616064-7e3c-4433-8470-c8ed0d1bc428".to_string())
+        .create_download_session("db616064-7e3c-4433-8470-c8ed0d1bc428".to_string(), None)
         .await
         .unwrap();
 

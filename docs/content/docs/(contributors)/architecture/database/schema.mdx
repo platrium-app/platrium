@@ -37,6 +37,7 @@ Foreign key relationships enforce the hierarchy (e.g., all identities and storag
 |---|---|---|
 | `drives` | A distinct container of files/folders. | Belongs to `tenants` (`tenant_id`), owned by `users` (`owner_id`). |
 | `drive_items` | Unified table for both FOLDERS and FILES. | Belongs to `drives` (`drive_id`), references itself (`parent_id`). |
+| `file_versions` | One row per committed upload of a file: its size, type and [manifest](../storage-engine/manifests). | Belongs to `drive_items` (`file_id`). See [File Versions](../storage-engine/versions). |
 
 ## The Drive Tree
 
@@ -49,7 +50,9 @@ Files and folders share one table, `drive_items`, with a `kind` of `FOLDER` or `
 | `drive_id` | The drive this item belongs to. |
 | `tenant_id` | The owning tenant. |
 | `kind` | `FOLDER` or `FILE`. |
-| `size`, `mime_type`, `inline_chunks` | File-only columns. `NULL` for folders (enforced by a `CHECK`). |
+| `name` | The name as shown, in Unicode NFC. Names are **not** unique within a folder: items are addressed by `id`. |
+| `size`, `mime_type` | File-only. The **current** version's size and type, kept here so listing a folder never touches versions. `NULL` for folders. |
+| `current_version_id`, `version` | File-only. Which version is current, and its number. `NULL` for folders (all file-only columns are enforced by a `CHECK`). |
 
 ```mermaid
 flowchart LR
@@ -117,7 +120,16 @@ Where possible, we rely on the database schema to enforce rules rather than read
 | **Native Tenant** | Unique Index | At most one **native** tenant can exist. The `native_slot` column is `1` for the native tenant and `NULL` otherwise. A unique index ignores `NULL`s on all supported databases. |
 | **User Identity** | Unique Index | Users are strictly unique across `(idp_id, external_id)`. |
 | **Drive Structure** | `CHECK` constraint | Only a drive's root folder has no parent (`parent_id IS NULL`), and folders cannot carry file-specific metadata (e.g., size, mime_type). |
+| **Version Numbers** | Unique Index | A file's versions are numbered once each: `UNIQUE (file_id, number)`. |
 | **No Orphans** | `RESTRICT` | Foreign keys use `RESTRICT`. Nothing is silently orphaned or nulled. |
+
+### Names Are Labels
+
+A name is not an identity. Two files, or two folders, can share a name in one folder, as in Google Drive, so there is no unique index on names and nothing to settle when an upload or a rename uses a name that is already taken. The server validates a name (not empty, at most 255 characters, no `/`, backslash or control characters) and stores it in Unicode NFC.
+
+:::warning
+**Alpha:** `AutoMigrate` adds new tables and columns but can't backfill them. A development database from before versions has files with no version rows, so reset it.
+:::
 
 ### Error Handling
 

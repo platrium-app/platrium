@@ -42,6 +42,7 @@ static CHUNK_SEMAPHORE: Semaphore = Semaphore::const_new(5);
 
 #[derive(Debug, Clone)]
 pub struct ChunkMetadata {
+    #[allow(dead_code)]
     pub index: usize,
     pub hash: String,
 }

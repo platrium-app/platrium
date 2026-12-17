@@ -21,6 +21,40 @@ export function triggerFileDownload(fileId: string, fileName?: string): void {
   document.body.removeChild(link)
 }
 
+/** What the download actions need to know about a selected item. */
+export type DownloadableItem = { id: string; name: string; type: string; capabilities?: readonly string[] | null }
+
+/** Files need DOWNLOAD; a folder is downloaded with what is in it, which needs LIST. */
+export function canDownloadItems(items: readonly DownloadableItem[]): boolean {
+  return (
+    items.length > 0 &&
+    items.every((i) => (i.capabilities ?? []).includes(i.type === "FOLDER" ? "LIST" : "DOWNLOAD"))
+  )
+}
+
+/** Most items one archive link carries: the ids travel in the URL. */
+const MAX_ARCHIVE_ITEMS = 100
+
+/**
+ * Downloads the selection. One file is streamed as itself; anything else (several
+ * files, or any folder) comes back as a single zip, with folders included whole.
+ */
+export function downloadItems(items: readonly DownloadableItem[]): void {
+  if (items.length === 1 && items[0].type !== "FOLDER") {
+    triggerFileDownload(items[0].id, items[0].name)
+    return
+  }
+  const picked = items.slice(0, MAX_ARCHIVE_ITEMS)
+  const name = picked.length === 1 ? `${picked[0].name}.zip` : "Download.zip"
+  const params = new URLSearchParams({ ids: picked.map((i) => i.id).join(","), name })
+  const link = document.createElement("a")
+  link.href = `/rawarchive?${params}`
+  link.download = name
+  document.body.appendChild(link)
+  link.click()
+  document.body.removeChild(link)
+}
+
 export function parseFilenameFromContentDisposition(disposition?: string | null, fallback = ""): string {
   if (!disposition) return fallback
 

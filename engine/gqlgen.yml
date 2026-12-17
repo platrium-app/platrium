@@ -18,7 +18,7 @@ resolver:
 models:
   DateTime: { model: github.com/99designs/gqlgen/graphql.Time }
   Int64: { model: github.com/99designs/gqlgen/graphql.Int64 }
-  File: { fields: { path: { resolver: true } } }
+  File: { fields: { path: { resolver: true }, versions: { resolver: true } } }
   Folder: { fields: { path: { resolver: true } } }
   Permission:
     model: platrium/internal/authz.Permission

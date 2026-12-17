@@ -1,0 +1,81 @@
+---
+title: Manifests
+description: The ordered list of chunks that rebuilds a file, and why nothing outside one source file knows how it's stored.
+---
+
+import { Accordion, Accordions } from 'fumadocs-ui/components/accordion';
+
+A **manifest** is the ordered list of [chunk](./chunks) hashes that reconstructs one version of a file. That's all it is. A 50 GB file has about 12,800 hashes, and a tiny one has a single hash.
+
+Everything about *how* a manifest is stored lives in one file, `fsops/manifests.go`. The rest of the engine holds an opaque value and asks two questions:
+
+```go
+type ManifestRef struct{ /* private */ }
+
+func (m *ManifestStore) Put(ctx, hexHashes []string) (ManifestRef, error)
+func (m *ManifestStore) Chunks(ctx, ref ManifestRef, first, count int) ([]string, error)
+```
+
+Callers ask for chunks by **index**, and the answer is just hashes. Pages and keys never leak out. A byte offset is a chunk index with one division (`offset / 4 MiB`), done by whoever has the offset.
+
+## Two Shapes, One Interface
+
+How a manifest is kept depends on its size, and the caller never sees the difference.
+
+```mermaid
+flowchart LR
+    Put["Put(hashes)"] --> Q{"4 chunks or fewer?"}
+    Q -->|Yes| I["Inline: the hashes live inside the ref itself"]
+    Q -->|No| P["Paged: written to the KV store, the ref names the pages"]
+    I --> R["ManifestRef, stored in one column"]
+    P --> R
+```
+
+- **Inline (up to 4 chunks, 16 MiB).** The hashes (32 bytes each) are packed right into the `ManifestRef`. Reading them needs **no KV access at all**, and committing such a file is one SQL transaction with nothing in the KV store.
+- **Paged (5 chunks and up).** Hashes go into the KV store in **pages of 256** (8 KiB, which covers 1 GiB of file), under a **content-addressed** ID: the SHA-256 of all the hashes concatenated.
+
+Because most files are small, the common case touches the key-value store only for chunk metadata, never for the manifest.
+
+### The Ref
+
+A `ManifestRef` serializes to a few bytes: a format byte, then either the packed hashes (inline) or the chunk count and the 32-byte manifest ID (paged). It's stored in a single opaque column on the version row, and sealed inside [download tickets](../../e2e-flows/download-sessions), so a download never reads the database for chunk geometry.
+
+## Paging Without Searching
+
+To find chunk `i`, the page is `i / 256` and the position in it is `(i % 256) * 32`. Nothing is discovered or scanned: the chunk count lives in the ref, so the number of pages is known, and reading is always a **point get** of a page key `mfst:<id>:<page>`.
+
+A seek is one division to find the chunk index, then one small read: seeking into a 50 GB video touches a single page.
+
+## Content-Addressed on Purpose
+
+The manifest ID is the hash of its chunk list, so:
+
+- **Writes are idempotent.** Retrying a commit rewrites the same bytes under the same keys. A failed commit can't leave a half-different manifest.
+- **Identical files share one manifest.** [Copying a file, or restoring a version](./versions), just points a new version row at the same ref. No manifest is copied.
+- **No orphan bookkeeping at write time.** A manifest written before its SQL row is harmless if the insert then fails.
+
+:::warning
+**Manifests aren't deleted when a version is.** Pages are shared by every version with identical content, so "count references, then delete" races with an identical upload happening at the same moment, and losing that race would corrupt a live file. There is no delete operation yet. Reclaiming manifests belongs to the garbage collector, with a grace period. Until then deleted versions leak about 8 KiB of manifest per GB, which is the safe way to fail.
+:::
+
+## What It Asks of the KV Store
+
+The key-value store is pluggable (Badger today, TiKV and DynamoDB are targets), so manifests ask very little of it:
+
+- point reads, multi-reads and multi-writes of small values,
+- **no** scans, TTLs or atomicity across requests,
+- reads that see completed writes (a commit reads back what `Put` just wrote, so DynamoDB must use strongly consistent reads).
+
+Every request is sized for the strictest backend: DynamoDB caps a transaction or batch get at **100 items and 4 MB**, so reads and writes go in groups of **64 pages**. A 2 TiB file (524,288 chunks, 2,048 pages) is written in 32 small transactions. That's safe because nothing refers to a manifest until `Put` returns its ref.
+
+<Accordions>
+  <Accordion title="Why not keep chunk lists in SQL?">
+    Chunk lists are bulk, opaque and read by point lookup, which is what the KV store is for. SQL keeps the small, relational facts: which file, which version, how big, which manifest. Putting 12,800 hashes per file in relational rows would bloat the tables that folder listings and permission checks scan.
+  </Accordion>
+  <Accordion title="Why keep tiny manifests inline at all?">
+    Reading a small file's chunk list becomes free (no KV round trip), and committing one is a single SQL transaction, so there is no cross-store consistency question for the common case. The inline limit of 4 chunks also bounds the size of a ticket.
+  </Accordion>
+  <Accordion title="Why is the 4-chunk limit not higher?">
+    Download tickets carry the ref, and tickets travel in request bodies. Four hashes is 128 bytes. A bigger inline manifest would make every ticket bigger for the benefit of a few mid-size files.
+  </Accordion>
+</Accordions>

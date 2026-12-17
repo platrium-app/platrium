@@ -2,166 +2,294 @@ package fsops
 
 import (
 	"context"
-	"encoding/hex"
 	"fmt"
-	"slices"
+	"strings"
 	"time"
+	"unicode/utf8"
 
+	"entgo.io/ent/dialect/sql"
 	nanoid "github.com/matoous/go-nanoid/v2"
 
 	"platrium/internal/authz"
 	"platrium/internal/infra/db"
 	"platrium/internal/infra/db/ent"
 	"platrium/internal/infra/db/ent/driveitem"
+	"platrium/internal/infra/db/ent/fileversion"
 )
+
+// maxVersionNameLen bounds a version label, in characters.
+const maxVersionNameLen = 255
 
 // FSOps encapsulates the domain logic for Platrium file system operations.
 type FSOps struct {
-	db           *db.DB
-	manifestRepo *ManifestRepo
-	authz        authz.Checker
+	db        *db.DB
+	manifests *ManifestStore
+	authz     authz.Checker
 }
 
-// File represents a file in a drive's tree.
+// File is a file in a drive's tree as of one version: its current one unless
+// a specific version was asked for. Size, MimeType and Manifest describe that
+// version's content.
 type File struct {
-	ID           string    `json:"id"`
-	TenantID     string    `json:"tenant_id"`
-	Name         string    `json:"name"`
-	Size         int64     `json:"size"`
-	MimeType     string    `json:"mime_type"`
-	CreatedAt    time.Time `json:"created_at"`
-	UpdatedAt    time.Time `json:"updated_at"`
-	InlineChunks []string  `json:"inline_chunks,omitempty"`
+	ID        string    `json:"id"`
+	TenantID  string    `json:"tenant_id"`
+	ParentID  string    `json:"parent_id"`
+	Name      string    `json:"name"`
+	Size      int64     `json:"size"`
+	MimeType  string    `json:"mime_type"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+	// Version is the number of the version described, and VersionID its ID.
+	Version   int    `json:"version"`
+	VersionID string `json:"version_id"`
+	// Manifest lists the chunks of that version. Read it through ManifestStore.
+	Manifest ManifestRef `json:"-"`
 	// Caps is what the calling principal may do with the file.
 	Caps authz.Capability `json:"-"`
 }
 
-// CreateFileParams encapsulates the input fields required to create a new File node.
-type CreateFileParams struct {
-	Actor     authz.Principal
-	ParentID  string
-	Name      string
-	Size      int64
-	MimeType  string
-	HexHashes []string
+// FileVersion is one immutable upload of a file.
+type FileVersion struct {
+	ID     string `json:"id"`
+	FileID string `json:"file_id"`
+	// Number counts up from 1 and is never reused.
+	Number int `json:"number"`
+	// Name is the label the user gave the version, empty when it has none.
+	Name      string      `json:"name,omitempty"`
+	Size      int64       `json:"size"`
+	MimeType  string      `json:"mime_type"`
+	Manifest  ManifestRef `json:"-"`
+	CreatedBy string      `json:"created_by,omitempty"`
+	CreatedAt time.Time   `json:"created_at"`
+	// IsCurrent is true for the version the file shows today.
+	IsCurrent bool `json:"is_current"`
 }
 
-func NewFSOps(d *db.DB, m *ManifestRepo, az authz.Checker) *FSOps {
-	return &FSOps{db: d, manifestRepo: m, authz: az}
+func NewFSOps(d *db.DB, m *ManifestStore, az authz.Checker) *FSOps {
+	return &FSOps{db: d, manifests: m, authz: az}
 }
 
-// processHashes decodes hex strings and executes the Hybrid Manifest strategy.
-// If <= 4 chunks, they are returned to be stored inline on the file row.
-// If > 4 chunks, they are paged out to the KVStore.
-func (f *FSOps) processHashes(ctx context.Context, fileId string, version string, hexHashes []string) ([]string, error) {
-	var binaryHashes [][]byte
-	for _, hexHash := range hexHashes {
-		bin, err := hex.DecodeString(hexHash)
-		if err != nil {
-			return nil, fmt.Errorf("invalid hex hash %s: %v", hexHash, err)
-		}
-		binaryHashes = append(binaryHashes, bin)
+// CheckGeometry rejects content whose chunk count cannot belong to its size.
+// Every chunk but the last is exactly ChunkSize, so the count is determined.
+func CheckGeometry(size int64, chunks int) error {
+	if size < 0 {
+		return fmt.Errorf("%w: negative file size", ErrInvalid)
 	}
-
-	var inlineChunks []string
-
-	if len(hexHashes) == 0 {
-		inlineChunks = []string{} // Explicitly non-nil empty array for empty files
-	} else if len(hexHashes) <= 4 {
-		inlineChunks = hexHashes
-	} else {
-		if err := f.manifestRepo.SaveManifest(ctx, fileId, version, binaryHashes); err != nil {
-			return nil, fmt.Errorf("failed to save manifest: %v", err)
-		}
+	want := (size + ChunkSize - 1) / ChunkSize
+	if int64(chunks) != want {
+		return fmt.Errorf("%w: %d chunks cannot hold %d bytes (expected %d)", ErrInvalid, chunks, size, want)
 	}
-
-	return inlineChunks, nil
+	return nil
 }
 
-// CreateFile adds a file under a parent folder. The actor needs CREATE on the
-// parent, and the parent must exist in their tenant and be a folder.
-func (f *FSOps) CreateFile(ctx context.Context, params CreateFileParams) (string, error) {
-	// Authorize before anything is written, including the KV manifest.
-	if err := f.Require(ctx, params.Actor, params.ParentID, authz.CapCreate); err != nil {
-		return "", err
+// CleanVersionName trims a label and treats blank as no label.
+func CleanVersionName(name string) (*string, error) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return nil, nil
 	}
-
-	fileId := nanoid.Must()
-	version := "1" // TODO: Change to NanoID or smth else, Initial creation is always v1
-
-	// TODO: a manifest written for a file whose insert then fails is orphaned in the KV store.
-	inlineChunks, err := f.processHashes(ctx, fileId, version, params.HexHashes)
-	if err != nil {
-		return "", err
+	if utf8.RuneCountInString(name) > maxVersionNameLen {
+		return nil, fmt.Errorf("%w: version name is longer than %d characters", ErrInvalid, maxVersionNameLen)
 	}
+	return &name, nil
+}
 
-	err = f.db.WithTx(ctx, func(tx *ent.Tx) error {
-		parent, err := tx.DriveItem.Query().
-			Where(driveitem.ID(params.ParentID), driveitem.TenantID(params.Actor.TenantID), driveitem.KindEQ(driveitem.KindFOLDER)).
-			Only(ctx)
-		if err != nil {
-			if ent.IsNotFound(err) {
-				return fmt.Errorf("%w: invalid parent resource or permission denied", ErrNotFound)
-			}
-			return err
-		}
+// Content is what a new version holds.
+type Content struct {
+	Size     int64
+	MimeType string
+	Ref      ManifestRef
+	Name     *string
+}
 
-		create := tx.DriveItem.Create().
-			SetID(fileId).
-			SetTenantID(params.Actor.TenantID).
-			SetDriveID(parent.DriveID).
-			SetParentID(parent.ID).
+// versionCreate prepares the insert of a version row.
+func versionCreate(tx *ent.Tx, tenantID, fileID, versionID string, number int, c Content, createdBy string) *ent.FileVersionCreate {
+	create := tx.FileVersion.Create().
+		SetID(versionID).
+		SetTenantID(tenantID).
+		SetFileID(fileID).
+		SetNumber(number).
+		SetNillableName(c.Name).
+		SetSize(c.Size).
+		SetMimeType(c.MimeType).
+		SetChunkCount(c.Ref.Chunks()).
+		SetManifest(c.Ref.Bytes())
+	if id := c.Ref.StoreID(); id != "" {
+		create.SetManifestID(id)
+	}
+	if createdBy != "" {
+		create.SetCreatedBy(createdBy)
+	}
+	return create
+}
+
+// writeVersion inserts a version row for an existing file.
+func writeVersion(ctx context.Context, tx *ent.Tx, tenantID, fileID, versionID string, number int, c Content, createdBy string) (*ent.FileVersion, error) {
+	return versionCreate(tx, tenantID, fileID, versionID, number, c, createdBy).Save(ctx)
+}
+
+// NewFile is one file to insert, with its first version.
+type NewFile struct {
+	FileID, VersionID, DriveID, ParentID, Name string
+	C                                          Content
+}
+
+// CreateFilesTx inserts files and their first versions, however many, in two
+// statements.
+func CreateFilesTx(ctx context.Context, tx *ent.Tx, tenantID, createdBy string, files []NewFile) error {
+	items := make([]*ent.DriveItemCreate, len(files))
+	versions := make([]*ent.FileVersionCreate, len(files))
+	for i, nf := range files {
+		items[i] = tx.DriveItem.Create().
+			SetID(nf.FileID).
+			SetTenantID(tenantID).
+			SetDriveID(nf.DriveID).
+			SetParentID(nf.ParentID).
 			SetKind(driveitem.KindFILE).
-			SetName(params.Name).
-			SetSize(params.Size).
-			SetMimeType(params.MimeType)
-		if inlineChunks != nil {
-			create.SetInlineChunks(inlineChunks)
-		}
-		if err := create.Exec(ctx); err != nil {
-			return fmt.Errorf("failed to create file: %w", err)
-		}
-		return nil
+			SetName(nf.Name).
+			SetSize(nf.C.Size).
+			SetMimeType(nf.C.MimeType).
+			SetCurrentVersionID(nf.VersionID).
+			SetVersion(1)
+		versions[i] = versionCreate(tx, tenantID, nf.FileID, nf.VersionID, 1, nf.C, createdBy)
+	}
+	if err := tx.DriveItem.CreateBulk(items...).Exec(ctx); err != nil {
+		return fmt.Errorf("failed to create files: %w", err)
+	}
+	if err := tx.FileVersion.CreateBulk(versions...).Exec(ctx); err != nil {
+		return fmt.Errorf("failed to create file versions: %w", err)
+	}
+	return nil
+}
+
+// appendVersion adds a version to a file and makes it current. When base is
+// set the swap only succeeds if base is still the current version.
+func (f *FSOps) appendVersion(ctx context.Context, actor authz.Principal, fileID, base string, c Content) (*FileVersion, error) {
+	var created *ent.FileVersion
+	err := f.db.WithTx(ctx, func(tx *ent.Tx) error {
+		var err error
+		created, _, err = AppendVersionTx(ctx, tx, actor.TenantID, actor.UserID, fileID, nanoid.Must(), base, c)
+		return err
 	})
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	return fileId, nil
+	return versionFromEnt(created, true), nil
 }
 
-func fileFromEnt(i *ent.DriveItem, caps authz.Capability) *File {
-	file := &File{
-		Caps:         caps,
-		ID:           i.ID,
-		TenantID:     i.TenantID,
-		Name:         i.Name,
-		CreatedAt:    i.CreatedAt,
-		UpdatedAt:    i.UpdatedAt,
-		InlineChunks: i.InlineChunks,
+// AppendVersionTx is the compare-and-swap that makes a new version current. It
+// returns the version and the file's folder. With base set it fails with
+// ErrConflict unless base is still current.
+func AppendVersionTx(ctx context.Context, tx *ent.Tx, tenantID, userID, fileID, versionID, base string, c Content) (*ent.FileVersion, string, error) {
+	// The conditional update is the compare-and-swap. It also locks the file
+	// row, so concurrent commits number their versions one at a time.
+	upd := tx.DriveItem.Update().
+		Where(driveitem.ID(fileID), driveitem.TenantID(tenantID), driveitem.KindEQ(driveitem.KindFILE)).
+		SetSize(c.Size).
+		SetMimeType(c.MimeType).
+		SetCurrentVersionID(versionID).
+		AddVersion(1)
+	if base != "" {
+		upd.Where(driveitem.CurrentVersionID(base))
 	}
-	if i.Size != nil {
-		file.Size = *i.Size
+	n, err := upd.Save(ctx)
+	if err != nil {
+		return nil, "", err
 	}
-	if i.MimeType != nil {
-		file.MimeType = *i.MimeType
+	if n == 0 {
+		exists, err := tx.DriveItem.Query().
+			Where(driveitem.ID(fileID), driveitem.TenantID(tenantID), driveitem.KindEQ(driveitem.KindFILE)).
+			Exist(ctx)
+		if err != nil {
+			return nil, "", err
+		}
+		if !exists {
+			return nil, "", fmt.Errorf("%w: file not found", ErrNotFound)
+		}
+		return nil, "", fmt.Errorf("%w: the file changed since version %s", ErrConflict, base)
 	}
-	return file
+
+	// The file row is locked now, so this is the number we just assigned.
+	item, err := tx.DriveItem.Get(ctx, fileID)
+	if err != nil {
+		return nil, "", err
+	}
+	number := 0
+	if item.Version != nil {
+		number = *item.Version
+	}
+	created, err := writeVersion(ctx, tx, tenantID, fileID, versionID, number, c, userID)
+	parent := ""
+	if item.ParentID != nil {
+		parent = *item.ParentID
+	}
+	return created, parent, err
 }
 
-// GetFile retrieves file metadata. Requires VIEW. Anonymous callers may read
-// publicly shared files.
+func FileFromEnt(i *ent.DriveItem, v *ent.FileVersion, caps authz.Capability) (*File, error) {
+	ref, err := ParseManifestRef(v.Manifest)
+	if err != nil {
+		return nil, fmt.Errorf("file %s version %d: %w", i.ID, v.Number, err)
+	}
+	parent := ""
+	if i.ParentID != nil {
+		parent = *i.ParentID
+	}
+	return &File{
+		Caps:      caps,
+		ID:        i.ID,
+		TenantID:  i.TenantID,
+		ParentID:  parent,
+		Name:      i.Name,
+		Size:      v.Size,
+		MimeType:  v.MimeType,
+		CreatedAt: i.CreatedAt,
+		UpdatedAt: i.UpdatedAt,
+		Version:   v.Number,
+		VersionID: v.ID,
+		Manifest:  ref,
+	}, nil
+}
+
+func versionFromEnt(v *ent.FileVersion, current bool) *FileVersion {
+	ref, _ := ParseManifestRef(v.Manifest)
+	out := &FileVersion{
+		ID:        v.ID,
+		FileID:    v.FileID,
+		Number:    v.Number,
+		Size:      v.Size,
+		MimeType:  v.MimeType,
+		Manifest:  ref,
+		CreatedAt: v.CreatedAt,
+		IsCurrent: current,
+	}
+	if v.Name != nil {
+		out.Name = *v.Name
+	}
+	if v.CreatedBy != nil {
+		out.CreatedBy = *v.CreatedBy
+	}
+	return out
+}
+
+// GetFile retrieves a file at its current version. Requires VIEW. Anonymous
+// callers may read publicly shared files.
 func (f *FSOps) GetFile(ctx context.Context, p authz.Principal, fileId string) (*File, error) {
-	return f.getFile(ctx, p, fileId, authz.CapView)
+	return f.getFile(ctx, p, fileId, "", authz.CapView)
 }
 
-// GetFileForDownload retrieves a file and the chunk list needed to download
-// it. Requires DOWNLOAD, which a view-only share does not carry. Anonymous
-// callers may download publicly shared files.
-func (f *FSOps) GetFileForDownload(ctx context.Context, p authz.Principal, fileId string) (*File, error) {
-	return f.getFile(ctx, p, fileId, authz.CapDownload)
+// GetFileForDownload retrieves a file and the manifest needed to download it.
+// An empty versionID means the current version. Requires DOWNLOAD, which a
+// view-only share does not carry. Anonymous callers may download publicly
+// shared files, but only their current version.
+func (f *FSOps) GetFileForDownload(ctx context.Context, p authz.Principal, fileId, versionID string) (*File, error) {
+	return f.getFile(ctx, p, fileId, versionID, authz.CapDownload)
 }
 
-func (f *FSOps) getFile(ctx context.Context, p authz.Principal, fileId string, need authz.Capability) (*File, error) {
+func (f *FSOps) getFile(ctx context.Context, p authz.Principal, fileId, versionID string, need authz.Capability) (*File, error) {
+	if versionID != "" && p.IsAnonymous() {
+		return nil, fmt.Errorf("%w: sign in to open older versions", ErrForbidden)
+	}
 	tenantID, caps, err := f.readAccess(ctx, p, fileId, need)
 	if err != nil {
 		return nil, err
@@ -175,27 +303,181 @@ func (f *FSOps) getFile(ctx context.Context, p authz.Principal, fileId string, n
 		}
 		return nil, fmt.Errorf("failed to fetch file: %w", err)
 	}
-	return fileFromEnt(i, caps), nil
+	if versionID == "" {
+		if i.CurrentVersionID == nil {
+			return nil, fmt.Errorf("file %s has no content version", i.ID)
+		}
+		versionID = *i.CurrentVersionID
+	}
+	v, err := f.db.FileVersion.Query().
+		Where(fileversion.ID(versionID), fileversion.FileID(i.ID), fileversion.TenantID(tenantID)).
+		Only(ctx)
+	if err != nil {
+		if ent.IsNotFound(err) {
+			return nil, fmt.Errorf("%w: version not found", ErrNotFound)
+		}
+		return nil, fmt.Errorf("failed to fetch file version: %w", err)
+	}
+	return FileFromEnt(i, v, caps)
 }
 
-// CopyFile copies a file to a new parent folder. Requires DOWNLOAD on the
-// source (copying exposes the content) and CREATE on the destination.
-func (f *FSOps) CopyFile(ctx context.Context, p authz.Principal, fileID string, newParentID string, newName string) (*File, error) {
-	if err := requireActor(p); err != nil {
+// ListFileVersions returns a file's versions, newest first. Requires VIEW.
+func (f *FSOps) ListFileVersions(ctx context.Context, p authz.Principal, fileID string) ([]*FileVersion, error) {
+	if _, err := f.requireCaps(ctx, p, fileID, authz.CapView); err != nil {
+		return nil, err
+	}
+	item, err := f.db.DriveItem.Query().
+		Where(driveitem.ID(fileID), driveitem.TenantID(p.TenantID), driveitem.KindEQ(driveitem.KindFILE)).
+		Only(ctx)
+	if err != nil {
+		if ent.IsNotFound(err) {
+			return nil, fmt.Errorf("%w: file not found or access denied", ErrNotFound)
+		}
+		return nil, err
+	}
+	rows, err := f.db.FileVersion.Query().
+		Where(fileversion.FileID(fileID), fileversion.TenantID(p.TenantID)).
+		Order(fileversion.ByNumber(sql.OrderDesc())).
+		All(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]*FileVersion, len(rows))
+	for i, v := range rows {
+		out[i] = versionFromEnt(v, item.CurrentVersionID != nil && *item.CurrentVersionID == v.ID)
+	}
+	return out, nil
+}
+
+// RenameFileVersion sets or clears a version's label. Requires EDIT. A blank
+// name clears the label.
+func (f *FSOps) RenameFileVersion(ctx context.Context, p authz.Principal, fileID, versionID, name string) (*FileVersion, error) {
+	if err := f.Require(ctx, p, fileID, authz.CapEdit); err != nil {
+		return nil, err
+	}
+	label, err := CleanVersionName(name)
+	if err != nil {
+		return nil, err
+	}
+	var out *ent.FileVersion
+	var current bool
+	err = f.db.WithTx(ctx, func(tx *ent.Tx) error {
+		v, err := tx.FileVersion.Query().
+			Where(fileversion.ID(versionID), fileversion.FileID(fileID), fileversion.TenantID(p.TenantID)).
+			Only(ctx)
+		if err != nil {
+			if ent.IsNotFound(err) {
+				return fmt.Errorf("%w: version not found", ErrNotFound)
+			}
+			return err
+		}
+		upd := tx.FileVersion.UpdateOne(v)
+		if label == nil {
+			upd.ClearName()
+		} else {
+			upd.SetName(*label)
+		}
+		if out, err = upd.Save(ctx); err != nil {
+			return err
+		}
+		item, err := tx.DriveItem.Get(ctx, fileID)
+		if err != nil {
+			return err
+		}
+		current = item.CurrentVersionID != nil && *item.CurrentVersionID == v.ID
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return versionFromEnt(out, current), nil
+}
+
+// RestoreFileVersion makes an old version's content current again by adding a
+// new version that shares its manifest, so history is never rewritten and no
+// bytes move. Requires EDIT. name optionally labels the new version.
+func (f *FSOps) RestoreFileVersion(ctx context.Context, p authz.Principal, fileID, versionID, name string) (*FileVersion, error) {
+	if err := f.Require(ctx, p, fileID, authz.CapEdit); err != nil {
+		return nil, err
+	}
+	label, err := CleanVersionName(name)
+	if err != nil {
+		return nil, err
+	}
+	src, err := f.db.FileVersion.Query().
+		Where(fileversion.ID(versionID), fileversion.FileID(fileID), fileversion.TenantID(p.TenantID)).
+		Only(ctx)
+	if err != nil {
+		if ent.IsNotFound(err) {
+			return nil, fmt.Errorf("%w: version not found", ErrNotFound)
+		}
+		return nil, err
+	}
+	ref, err := ParseManifestRef(src.Manifest)
+	if err != nil {
+		return nil, err
+	}
+	return f.appendVersion(ctx, p, fileID, "", Content{Size: src.Size, MimeType: src.MimeType, Ref: ref, Name: label})
+}
+
+// DeleteFileVersion permanently removes one version from a file's history.
+// Requires DELETE. The current version cannot be deleted: make another
+// version current first.
+//
+// Chunk data and manifest pages are not freed here. Manifests are shared
+// between versions and files with identical content, so reclaiming them
+// safely needs the garbage collector's grace period.
+func (f *FSOps) DeleteFileVersion(ctx context.Context, p authz.Principal, fileID, versionID string) error {
+	if err := f.Require(ctx, p, fileID, authz.CapDelete); err != nil {
+		return err
+	}
+	return f.db.WithTx(ctx, func(tx *ent.Tx) error {
+		item, err := tx.DriveItem.Query().
+			Where(driveitem.ID(fileID), driveitem.TenantID(p.TenantID), driveitem.KindEQ(driveitem.KindFILE)).
+			Only(ctx)
+		if err != nil {
+			if ent.IsNotFound(err) {
+				return fmt.Errorf("%w: file not found or access denied", ErrNotFound)
+			}
+			return err
+		}
+		if item.CurrentVersionID != nil && *item.CurrentVersionID == versionID {
+			return fmt.Errorf("%w: the current version cannot be deleted", ErrInvalid)
+		}
+		n, err := tx.FileVersion.Delete().
+			Where(fileversion.ID(versionID), fileversion.FileID(fileID), fileversion.TenantID(p.TenantID)).
+			Exec(ctx)
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			return fmt.Errorf("%w: version not found", ErrNotFound)
+		}
+		return nil
+	})
+}
+
+// CopyFile copies a file to a new parent folder as a new file at version 1.
+// The copy starts from versionID, or from the current version when it is
+// empty. Requires DOWNLOAD on the source (copying exposes the content) and
+// CREATE on the destination. The copy shares the source's manifest, so no
+// chunk data is duplicated.
+func (f *FSOps) CopyFile(ctx context.Context, p authz.Principal, fileID, versionID, newParentID, newName string) (*File, error) {
+	if err := RequireActor(p); err != nil {
 		return nil, err
 	}
 	caps, err := f.authz.CapsMany(ctx, p, []string{fileID, newParentID})
 	if err != nil {
 		return nil, err
 	}
-	if err := denyUnless(caps[fileID], authz.CapDownload, "source file"); err != nil {
+	if err := DenyUnless(caps[fileID], authz.CapDownload, "source file"); err != nil {
 		return nil, err
 	}
-	if err := denyUnless(caps[newParentID], authz.CapCreate, "destination folder"); err != nil {
+	if err := DenyUnless(caps[newParentID], authz.CapCreate, "destination folder"); err != nil {
 		return nil, err
 	}
 
-	var copied *ent.DriveItem
+	var copied *File
 	err = f.db.WithTx(ctx, func(tx *ent.Tx) error {
 		src, err := tx.DriveItem.Query().
 			Where(driveitem.ID(fileID), driveitem.TenantID(p.TenantID), driveitem.KindEQ(driveitem.KindFILE)).
@@ -216,34 +498,59 @@ func (f *FSOps) CopyFile(ctx context.Context, p authz.Principal, fileID string, 
 			return err
 		}
 
+		if versionID == "" {
+			if src.CurrentVersionID == nil {
+				return fmt.Errorf("file %s has no content version", src.ID)
+			}
+			versionID = *src.CurrentVersionID
+		}
+		sv, err := tx.FileVersion.Query().
+			Where(fileversion.ID(versionID), fileversion.FileID(src.ID), fileversion.TenantID(p.TenantID)).
+			Only(ctx)
+		if err != nil {
+			if ent.IsNotFound(err) {
+				return fmt.Errorf("%w: version not found", ErrNotFound)
+			}
+			return err
+		}
+		ref, err := ParseManifestRef(sv.Manifest)
+		if err != nil {
+			return err
+		}
+
+		// The copy keeps the source's name unless given another.
 		name := newName
 		if name == "" {
 			name = src.Name
+		} else if name, err = CleanName(name); err != nil {
+			return err
 		}
-
-		create := tx.DriveItem.Create().
-			SetTenantID(p.TenantID).
-			SetDriveID(dest.DriveID).
-			SetParentID(dest.ID).
-			SetKind(driveitem.KindFILE).
-			SetName(name).
-			SetNillableSize(src.Size).
-			SetNillableMimeType(src.MimeType)
-		if src.InlineChunks != nil {
-			create.SetInlineChunks(slices.Clone(src.InlineChunks))
+		fileID, newVersionID := nanoid.Must(), nanoid.Must()
+		if err := CreateFilesTx(ctx, tx, dest.TenantID, p.UserID, []NewFile{{
+			FileID: fileID, VersionID: newVersionID, DriveID: dest.DriveID, ParentID: dest.ID, Name: name,
+			C: Content{Size: sv.Size, MimeType: sv.MimeType, Ref: ref},
+		}}); err != nil {
+			return err
 		}
-		copied, err = create.Save(ctx)
+		item, err := tx.DriveItem.Get(ctx, fileID)
 		if err != nil {
-			return fmt.Errorf("failed to copy file: %w", err)
+			return err
 		}
-		return nil
+		v, err := tx.FileVersion.Get(ctx, newVersionID)
+		if err != nil {
+			return err
+		}
+		copied, err = FileFromEnt(item, v, caps[newParentID])
+		return err
 	})
 	if err != nil {
 		return nil, err
 	}
+	return copied, nil
+}
 
-	// TODO: If the file was > 4 chunks, we must also duplicate the KVStore manifest
-	// pointing to the new file_id. For now, this perfectly copies inline_chunks!
-
-	return fileFromEnt(copied, caps[newParentID]), nil
+// Chunks reads hashes from a manifest by chunk index. The ref must come from a
+// File or FileVersion the caller was authorized to read.
+func (f *FSOps) Chunks(ctx context.Context, ref ManifestRef, first, count int) ([]string, error) {
+	return f.manifests.Chunks(ctx, ref, first, count)
 }

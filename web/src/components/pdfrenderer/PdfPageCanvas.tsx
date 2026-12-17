@@ -3,6 +3,7 @@ import * as pdfjsLib from 'pdfjs-dist';
 import 'pdfjs-dist/web/pdf_viewer.css';
 
 import { Spinner } from '../ui/spinner';
+import { startPageTrace } from './pdfPerf';
 
 interface PdfPageCanvasProps {
   doc: pdfjsLib.PDFDocumentProxy;
@@ -34,7 +35,9 @@ export const PdfPageCanvas: React.FC<PdfPageCanvasProps> = ({
       setIsRendered(false);
 
       try {
+        const trace = startPageTrace(pageIndex, scale);
         const page = await doc.getPage(pageIndex);
+        trace.gotPage();
         if (!active) return;
 
         // Get viewport at the required zoom scale and rotation
@@ -65,6 +68,7 @@ export const PdfPageCanvas: React.FC<PdfPageCanvasProps> = ({
         renderTaskRef.current = renderTask;
 
         await renderTask.promise;
+        trace.rendered();
 
         if (active) {
           setIsRendered(true);

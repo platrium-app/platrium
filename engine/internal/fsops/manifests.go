@@ -2,52 +2,254 @@ package fsops
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/binary"
+	"encoding/hex"
+	"errors"
 	"fmt"
 
 	"platrium/internal/infra/kvstore"
 )
 
+// A manifest is the ordered list of chunk hashes that rebuilds a file. This
+// file is the only code that knows how one is laid out: callers hold a
+// ManifestRef, hand it to a ManifestStore, and ask for chunks by index.
+//
+// Small manifests (up to inlineMaxChunks) travel inside the ref itself, so a
+// file of a few chunks needs no KV access at all. Larger ones are written to
+// the KV store in fixed-size pages under a content-addressed ID, so identical
+// chunk lists share storage and a repeated Put rewrites identical bytes.
+//
+// The KV store is pluggable (Badger, TiKV, DynamoDB), so this file asks little
+// of it: point reads, multi-reads and multi-writes of small values, with no
+// scans, TTLs or atomicity across requests. It does need a read to see a
+// completed write, because a commit reads back what Put wrote. Eventually
+// consistent reads, the DynamoDB default, must be turned off in that adapter.
 const (
-	ManifestPageSize = 1000
+	// ChunkSize is the size of every chunk but the last. Fixed-size chunks
+	// turn a byte offset into a chunk index with plain arithmetic.
+	ChunkSize int64 = 4 * 1024 * 1024
+
+	hashLen        = sha256.Size
+	inlineMaxChunk = 4
+	pageChunks     = 256 // 8 KiB per page, 1 GiB of file
+
+	// pagesPerTx bounds every KV round trip, reads and writes. The KV store may
+	// be Badger, TiKV or DynamoDB, so it is sized for the strictest: Dynamo
+	// caps a transaction or batch get at 100 items and 4 MB. A 2 TiB file has
+	// 2048 pages, far more than one request can carry.
+	pagesPerTx = 64
 )
 
-// ManifestRepo manages the storage of file chunk hashes in the KV Store.
-type ManifestRepo struct {
+// Ref encoding: one format byte, then a format-specific body.
+const (
+	refInline byte = 1 // body: chunk hashes, 32 bytes each
+	refPaged  byte = 2 // body: uvarint chunk count, 32-byte manifest ID
+)
+
+// ManifestRef identifies a manifest. It is a small immutable value that is
+// stored in one column and carried in download passports. Its contents are
+// private to this file.
+type ManifestRef struct {
+	raw []byte
+}
+
+// Chunks reports how many chunks the manifest lists.
+func (r ManifestRef) Chunks() int {
+	n, _, _ := r.parse()
+	return n
+}
+
+// Bytes returns the serialized ref for storage or transport.
+func (r ManifestRef) Bytes() []byte { return append([]byte(nil), r.raw...) }
+
+// StoreID is the key of the KV pages backing a paged manifest, and empty for
+// an inline one. Versions that share content share a StoreID, which is how a
+// manifest is reference-counted.
+func (r ManifestRef) StoreID() string {
+	if len(r.raw) > 0 && r.raw[0] == refPaged {
+		_, id, _ := r.parse()
+		return hex.EncodeToString(id)
+	}
+	return ""
+}
+
+// ParseManifestRef validates and wraps serialized ref bytes.
+func ParseManifestRef(b []byte) (ManifestRef, error) {
+	r := ManifestRef{raw: append([]byte(nil), b...)}
+	if _, _, err := r.parse(); err != nil {
+		return ManifestRef{}, err
+	}
+	return r, nil
+}
+
+var errBadRef = errors.New("malformed manifest ref")
+
+// parse returns the chunk count and, for a paged ref, the manifest ID. For an
+// inline ref it returns the packed hashes in place of the ID.
+func (r ManifestRef) parse() (chunks int, body []byte, err error) {
+	if len(r.raw) == 0 {
+		return 0, nil, errBadRef
+	}
+	switch r.raw[0] {
+	case refInline:
+		body = r.raw[1:]
+		if len(body)%hashLen != 0 || len(body)/hashLen > inlineMaxChunk {
+			return 0, nil, errBadRef
+		}
+		return len(body) / hashLen, body, nil
+	case refPaged:
+		n, w := binary.Uvarint(r.raw[1:])
+		if w <= 0 || n <= inlineMaxChunk || len(r.raw[1+w:]) != hashLen {
+			return 0, nil, errBadRef
+		}
+		return int(n), r.raw[1+w:], nil
+	}
+	return 0, nil, errBadRef
+}
+
+// ManifestStore writes and reads manifests.
+type ManifestStore struct {
 	store kvstore.KVStore
 }
 
-// NewManifestRepo initializes a ManifestRepo.
-func NewManifestRepo(store kvstore.KVStore) *ManifestRepo {
-	return &ManifestRepo{store: store}
+// NewManifestStore returns a store backed by the KV store.
+func NewManifestStore(store kvstore.KVStore) *ManifestStore {
+	return &ManifestStore{store: store}
 }
 
-// SaveManifest chunks the binary hashes into pages of 32KB and writes them.
-func (r *ManifestRepo) SaveManifest(ctx context.Context, fileId string, version string, hashes [][]byte) error {
-	prefix := fmt.Sprintf("%s:v%s", fileId, version)
-
-	return r.store.WriteTx(ctx, func(tx kvstore.Tx) error {
-		total := len(hashes)
-		if total == 0 {
-			// Write empty page 0
-			return tx.Set(kvstore.Key{Namespace: kvstore.NSManifest, ID: fmt.Sprintf("%s:0", prefix)}, []byte{})
+func decodeHashes(hexHashes []string) ([][]byte, error) {
+	out := make([][]byte, len(hexHashes))
+	for i, h := range hexHashes {
+		b, err := hex.DecodeString(h)
+		if err != nil || len(b) != hashLen {
+			return nil, fmt.Errorf("%w: chunk %d is not a SHA-256 hash", ErrInvalid, i)
 		}
+		out[i] = b
+	}
+	return out, nil
+}
 
-		kvs := make(map[kvstore.Key][]byte)
-		page := 0
-		for i := 0; i < total; i += ManifestPageSize {
-			end := min(i+ManifestPageSize, total)
+// Put records the ordered chunk hashes (lowercase hex SHA-256) and returns the
+// ref that reads them back. It is idempotent: the same list always yields the
+// same ref and rewrites the same bytes, so a retried commit is harmless.
+func (m *ManifestStore) Put(ctx context.Context, hexHashes []string) (ManifestRef, error) {
+	hashes, err := decodeHashes(hexHashes)
+	if err != nil {
+		return ManifestRef{}, err
+	}
 
-			// Flatten the slice of 32-byte hashes into a contiguous byte slice
-			var payload []byte
-			for _, h := range hashes[i:end] {
-				payload = append(payload, h...)
+	if len(hashes) <= inlineMaxChunk {
+		raw := []byte{refInline}
+		for _, h := range hashes {
+			raw = append(raw, h...)
+		}
+		return ManifestRef{raw: raw}, nil
+	}
+
+	sum := sha256.New()
+	for _, h := range hashes {
+		sum.Write(h)
+	}
+	id := sum.Sum(nil)
+	idHex := hex.EncodeToString(id)
+
+	npages := (len(hashes) + pageChunks - 1) / pageChunks
+	pages := make([][]byte, npages)
+	for p := range pages {
+		end := min((p+1)*pageChunks, len(hashes))
+		payload := make([]byte, 0, (end-p*pageChunks)*hashLen)
+		for _, h := range hashes[p*pageChunks : end] {
+			payload = append(payload, h...)
+		}
+		pages[p] = payload
+	}
+	// Pages are written in several transactions. That is safe: nothing refers
+	// to the manifest until the ref below is returned, and a retry rewrites
+	// the same bytes.
+	for p := 0; p < npages; p += pagesPerTx {
+		batch := make(map[kvstore.Key][]byte, pagesPerTx)
+		for q := p; q < min(p+pagesPerTx, npages); q++ {
+			batch[pageKey(idHex, q)] = pages[q]
+		}
+		if err := m.store.WriteTx(ctx, func(tx kvstore.Tx) error { return tx.MultiSet(batch) }); err != nil {
+			return ManifestRef{}, fmt.Errorf("failed to write manifest: %w", err)
+		}
+	}
+
+	raw := binary.AppendUvarint([]byte{refPaged}, uint64(len(hashes)))
+	return ManifestRef{raw: append(raw, id...)}, nil
+}
+
+func pageKey(id string, page int) kvstore.Key {
+	return kvstore.Key{Namespace: kvstore.NSManifest, ID: fmt.Sprintf("%s:%d", id, page)}
+}
+
+// Chunks returns up to count hashes (lowercase hex) starting at chunk index
+// first. The result is shorter than count when the manifest ends first.
+func (m *ManifestStore) Chunks(ctx context.Context, ref ManifestRef, first, count int) ([]string, error) {
+	total, body, err := ref.parse()
+	if err != nil {
+		return nil, err
+	}
+	if first < 0 || count < 0 || first > total {
+		return nil, fmt.Errorf("%w: chunk range out of bounds", ErrInvalid)
+	}
+	end := min(first+count, total)
+	if first == end {
+		return []string{}, nil
+	}
+
+	out := make([]string, 0, end-first)
+	if ref.raw[0] == refInline {
+		for i := first; i < end; i++ {
+			out = append(out, hex.EncodeToString(body[i*hashLen:(i+1)*hashLen]))
+		}
+		return out, nil
+	}
+
+	id := hex.EncodeToString(body)
+	loaded, err := m.loadPages(ctx, id, first/pageChunks, (end-1)/pageChunks)
+	if err != nil {
+		return nil, err
+	}
+	for i := first; i < end; i++ {
+		page := loaded[i/pageChunks]
+		off := (i % pageChunks) * hashLen
+		if off+hashLen > len(page) {
+			return nil, fmt.Errorf("manifest %s page %d is truncated", id, i/pageChunks)
+		}
+		out = append(out, hex.EncodeToString(page[off:off+hashLen]))
+	}
+	return out, nil
+}
+
+// loadPages reads pages [from, to].
+func (m *ManifestStore) loadPages(ctx context.Context, id string, from, to int) (map[int][]byte, error) {
+	fetched := make(map[string][]byte, to-from+1)
+	for p := from; p <= to; p += pagesPerTx {
+		keys := make([]kvstore.Key, 0, pagesPerTx)
+		for q := p; q <= min(p+pagesPerTx-1, to); q++ {
+			keys = append(keys, pageKey(id, q))
+		}
+		err := m.store.ReadTx(ctx, func(tx kvstore.Tx) error {
+			res, err := tx.MultiGet(keys)
+			for k, v := range res {
+				fetched[k] = v
 			}
-
-			key := kvstore.Key{Namespace: kvstore.NSManifest, ID: fmt.Sprintf("%s:%d", prefix, page)}
-			kvs[key] = payload
-			page++
+			return err
+		})
+		if err != nil {
+			return nil, fmt.Errorf("failed to read manifest: %w", err)
 		}
-
-		return tx.MultiSet(kvs)
-	})
+	}
+	got := make(map[int][]byte, to-from+1)
+	for p := from; p <= to; p++ {
+		b, ok := fetched[pageKey(id, p).ID]
+		if !ok {
+			return nil, fmt.Errorf("manifest %s page %d is missing", id, p)
+		}
+		got[p] = b
+	}
+	return got, nil
 }

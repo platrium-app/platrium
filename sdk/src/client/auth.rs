@@ -94,17 +94,8 @@ impl AuthApi {
     }
 }
 
-/// Maps a generated-client error onto the SDK's error type, keeping the HTTP
-/// statuses apps need to react to.
 fn map_error<E: std::fmt::Debug>(err: Error<E>) -> PlatriumError {
-    match err {
-        Error::ResponseError(resp) => match resp.status.as_u16() {
-            401 => PlatriumError::Unauthorized(resp.content),
-            400 => PlatriumError::BadRequest(resp.content),
-            _ => PlatriumError::ApiError(format!("HTTP {}: {}", resp.status, resp.content)),
-        },
-        other => PlatriumError::ApiError(other.to_string()),
-    }
+    PlatriumError::from_api(err)
 }
 
 #[cfg(test)]
@@ -175,7 +166,7 @@ mod tests {
     async fn me_maps_the_identity() {
         let (base, _) = serve_once(
             "200 OK",
-            r#"{"user_id":"u1","tenant_id":"t1","email":"a@b.c","auth_kind":"DEVICE","device_id":"d1"}"#,
+            r#"{"user_id":"u1","tenant_id":"t1","email":"a@b.c","display_name":"Ada","auth_kind":"DEVICE","device_id":"d1"}"#,
         )
         .await;
         let me = api(base).me().await.unwrap();
