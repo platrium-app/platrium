@@ -179,12 +179,14 @@ struct ShareItemSheet: View {
     private var peopleWithAccessSection: some View {
         if let access = viewModel.access {
             Section {
-                PersonRow(
-                    name: access.owner.name + (access.owner.isYou ? " (you)" : ""),
-                    detail: access.owner.type == "TENANT" ? "Your organization" : access.owner.email,
-                    isGroup: access.owner.isGroup
-                ) {
-                    Text("Owner").foregroundStyle(.secondary)
+                if let owner = access.owner {
+                    PersonRow(
+                        name: owner.name + (owner.isYou ? " (you)" : ""),
+                        detail: owner.type == "TENANT" ? "Your organization" : owner.email,
+                        isGroup: owner.isGroup
+                    ) {
+                        Text("Owner").foregroundStyle(.secondary)
+                    }
                 }
 
                 ForEach(access.grants) { grant in

@@ -50,6 +50,43 @@ enum FileProviderDomainManager {
         }
     }
 
+    /// Takes the account out of Finder and Files. On the Mac the system keeps a
+    /// copy of anything it had not uploaded yet.
+    static func removeDomain(for account: Account) async {
+        let id = NSFileProviderDomainIdentifier(rawValue: account.id)
+        do {
+            guard let domain = try await NSFileProviderManager.domains().first(where: { $0.identifier == id }) else { return }
+            #if os(macOS)
+            _ = try await NSFileProviderManager.remove(domain, mode: .preserveDirtyUserData)
+            #else
+            try await NSFileProviderManager.remove(domain)
+            #endif
+            try? FileManager.default.removeItem(at: AppDatabase.syncStateFile(forAccount: account.id))
+        } catch {
+            logger.error("Could not remove File Provider domain: \(error.localizedDescription, privacy: .public)")
+        }
+    }
+
+    /// Nil when the account has no domain, or the user turned it off.
+    static func manager(forAccount accountId: String) async -> NSFileProviderManager? {
+        let id = NSFileProviderDomainIdentifier(rawValue: accountId)
+        guard let domain = try? await NSFileProviderManager.domains().first(where: { $0.identifier == id }),
+              domain.userEnabled else { return nil }
+        return NSFileProviderManager(for: domain)
+    }
+
+    /// Asks the system to look for changes: the app just made one, or somebody else may have.
+    /// The server can't wake the extension, so nothing is noticed without this.
+    static func signalChanges(for accounts: [Account]) async {
+        let ids = Set(accounts.filter { $0.status == .active }.map(\.id))
+        for domain in (try? await NSFileProviderManager.domains()) ?? [] where ids.contains(domain.identifier.rawValue) {
+            guard let manager = NSFileProviderManager(for: domain) else { continue }
+            // Downloads that failed while offline wait for this.
+            try? await manager.signalErrorResolved(NSFileProviderError(.serverUnreachable))
+            try? await manager.signalEnumerator(for: .workingSet)
+        }
+    }
+
     /// Tells the system an account that could not authenticate can now try again.
     static func signalSignedBackIn(_ account: Account) async {
         let id = NSFileProviderDomainIdentifier(rawValue: account.id)

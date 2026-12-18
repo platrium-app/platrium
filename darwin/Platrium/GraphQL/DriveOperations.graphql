@@ -1,0 +1,28 @@
+query CanCreateSharedDrive {
+  canCreateSharedDrive
+}
+
+mutation CreateSharedDrive($name: String!) {
+  createSharedDrive(name: $name) {
+    id
+  }
+}
+
+mutation CreateFolder($parentId: ID!, $name: String!) {
+  createFolder(parentId: $parentId, name: $name) {
+    id
+  }
+}
+
+mutation CopyFile($fileId: ID!, $newParentId: ID!, $newName: String!) {
+  copyFile(fileId: $fileId, newParentId: $newParentId, newName: $newName) {
+    id
+  }
+}
+
+mutation RenameItem($id: ID!, $newName: String!) {
+  renameItem(id: $id, newName: $newName) {
+    id
+    name
+  }
+}

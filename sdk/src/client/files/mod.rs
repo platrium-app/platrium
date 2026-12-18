@@ -45,14 +45,43 @@ pub trait TransferEventListener: Send + Sync {
 #[cfg(not(target_arch = "wasm32"))]
 #[uniffi::export]
 impl Api {
-    /// Subscribes to transfer events natively for Swift / Kotlin / C++.
-    pub fn on_transfer_event(&self, listener: Box<dyn TransferEventListener>) {
+    /// Subscribes to transfer events natively for Swift / Kotlin / C++. The listener is
+    /// called until the subscription is cancelled; dropping the subscription does not stop it.
+    pub fn on_transfer_event(&self, listener: Box<dyn TransferEventListener>) -> Arc<EventSubscription> {
+        use tokio::sync::broadcast::error::RecvError;
         let mut rx = self.0.transfer_manager.subscribe_events();
+        let cancel_token = tokio_util::sync::CancellationToken::new();
+        let cancelled = cancel_token.clone();
         crate::xplat::runtime::get_runtime().spawn(async move {
-            while let Ok(event) = rx.recv().await {
-                listener.on_event(event);
+            loop {
+                tokio::select! {
+                    _ = cancelled.cancelled() => break,
+                    event = rx.recv() => match event {
+                        Ok(event) => listener.on_event(event),
+                        // A slow listener misses events, it doesn't lose the subscription.
+                        Err(RecvError::Lagged(_)) => continue,
+                        Err(RecvError::Closed) => break,
+                    },
+                }
             }
         });
+        Arc::new(EventSubscription { cancel_token })
+    }
+}
+
+/// A listener registered with `on_transfer_event`.
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(uniffi::Object)]
+pub struct EventSubscription {
+    cancel_token: tokio_util::sync::CancellationToken,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[uniffi::export]
+impl EventSubscription {
+    /// Stops the listener.
+    pub fn cancel(&self) {
+        self.cancel_token.cancel();
     }
 }
 

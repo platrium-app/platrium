@@ -548,6 +548,30 @@ impl DownloadSession {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+#[uniffi::export(async_runtime = "tokio")]
+impl DownloadSession {
+    /// Reads bytes `start..=end` into memory, for a player that asks for small pieces as it
+    /// goes. Not a transfer: it sends no progress events, and any number can run at once.
+    /// Stops early if the file does.
+    pub async fn read_range(&self, start: u64, end: u64) -> Result<Vec<u8>, PlatriumError> {
+        let inner = &self.0;
+        if start > end || start >= inner.file_size {
+            return Err(PlatriumError::BadRequest("the range is outside the file".into()));
+        }
+        let end = end.min(inner.file_size - 1);
+        let indices: Vec<usize> = crate::fs::chunks::byte_range_to_chunk_indices(start, end).collect();
+        let mut out = Vec::with_capacity((end - start + 1) as usize);
+        let urls = inner.urls_for(&indices).await?;
+        for index in indices {
+            let (from, to) = crate::fs::chunks::get_chunk_local_range(start, end, index);
+            let _slot = inner.transfer_manager.acquire_slot().await;
+            out.extend_from_slice(&inner.fetch_chunk(index, &urls[&index], from, to).await?);
+        }
+        Ok(out)
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Many files
 // ---------------------------------------------------------------------------
@@ -577,6 +601,12 @@ pub struct DownloadRequest {
     #[cfg_attr(target_arch = "wasm32", tsify(optional))]
     #[serde(default)]
     pub label: Option<String>,
+    /// The ID progress events carry, to tell which download they belong to and to cancel it.
+    /// Must be unique. Defaults to a random one.
+    #[cfg_attr(target_arch = "wasm32", tsify(optional))]
+    #[serde(default)]
+    #[uniffi(default = None)]
+    pub transfer_id: Option<String>,
 }
 
 /// A file that could not be downloaded.
@@ -727,7 +757,7 @@ impl super::ApiInner {
         let label = request.label.clone().unwrap_or_else(|| {
             if request.items.len() == 1 { "download".to_string() } else { format!("{} items", request.items.len()) }
         });
-        let transfer_id = uuid::Uuid::new_v4().to_string();
+        let transfer_id = request.transfer_id.clone().unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
         let cancel = self
             .transfer_manager
             .init_batch_transfer(&transfer_id, TransferDirection::Download, 0, 0, TransferMetadata::BatchDownloadEvent { label })

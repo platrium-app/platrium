@@ -1,0 +1,25 @@
+query GetItemDetails($id: ID!) {
+  item(id: $id) {
+    ...DriveEntryFields
+    path {
+      id
+      name
+    }
+    ... on File {
+      versions {
+        id
+        name
+        isCurrent
+      }
+    }
+  }
+  # Drive metadata is only filled in on this list, not on an item.
+  drives {
+    id
+    driveMetadata {
+      driveType
+      storageUsed
+      storageQuota
+    }
+  }
+}

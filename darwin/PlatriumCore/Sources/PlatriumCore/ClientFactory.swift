@@ -70,6 +70,19 @@ public enum ClientFactory {
         return ApolloClient(networkTransport: transport, store: store)
     }
 
+    /// Ends the credential on the server, so a token that was signed out can't be used again.
+    public static func revoke(token: String, on server: Server) async throws {
+        guard let url = URL(string: server.restBaseURL + "/auth/logout") else { throw ClientError.invalidServerURL }
+        var request = URLRequest(url: url, timeoutInterval: 10)
+        request.httpMethod = "POST"
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        let (_, response) = try await URLSession.shared.data(for: request)
+        // 401: the server already stopped accepting it.
+        guard let status = (response as? HTTPURLResponse)?.statusCode, status == 204 || status == 401 else {
+            throw URLError(.badServerResponse)
+        }
+    }
+
     /// A REST/transfer client carrying the account's current token. The token is
     /// baked in when the client is created, so rebuild it after signing in again.
     public static func makeSDK(server: Server, account: Account, vault: any TokenVault) throws -> PlatriumClient {

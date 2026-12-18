@@ -63,7 +63,7 @@ struct Opener {
     refuse: Arc<Mutex<HashSet<String>>>,
 }
 impl FileOpener for Opener {
-    fn open(&self, token: String) -> i32 {
+    fn open_file(&self, token: String) -> i32 {
         self.opens.fetch_add(1, Ordering::SeqCst);
         if self.refuse.lock().unwrap().contains(&token) {
             return -1;
@@ -402,7 +402,7 @@ async fn seed(h: &Harness) -> String {
 }
 
 fn request(ids: &[&str]) -> DownloadRequest {
-    DownloadRequest { items: ids.iter().map(|i| DownloadItem { id: i.to_string(), version_id: None }).collect(), label: None }
+    DownloadRequest { items: ids.iter().map(|i| DownloadItem { id: i.to_string(), version_id: None }).collect(), label: None, transfer_id: None }
 }
 
 #[tokio::test]
@@ -700,4 +700,56 @@ async fn streaming_to_the_end_of_a_file_only_looks_a_few_chunks_ahead() {
 
     let fetched = h.drive.lock().unwrap().gets.len();
     assert!(fetched <= super::download::STREAM_WINDOW_FOR_TESTS + 1, "{fetched} of {chunks} chunks were fetched after the reader left");
+}
+
+#[tokio::test]
+async fn pieces_are_read_into_memory_without_being_a_transfer() {
+    let h = Harness::new().await;
+    let data = bytes(9, 9 * 1024 * 1024 + 17); // three chunks
+    let batch = h.batch();
+    h.add(&batch, "clip.mp4", &data);
+    let id = h.upload(&batch).await.outcomes[0].file_id.clone().unwrap();
+    let events = collect_events(&h.api);
+    let session = h.api.create_download_session(id, None).await.unwrap();
+
+    let across = 4 * 1024 * 1024 - 5;
+    assert_eq!(session.read_range(across, across + 9).await.unwrap(), data[across as usize..across as usize + 10]);
+    let last = data.len() as u64 - 3;
+    assert_eq!(session.read_range(last, u64::MAX).await.unwrap(), data[last as usize..]);
+    assert!(matches!(session.read_range(data.len() as u64, u64::MAX).await, Err(PlatriumError::BadRequest(_))));
+    assert!(events.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn the_caller_can_name_a_transfer_and_stop_listening() {
+    struct Ids(Arc<Mutex<Vec<String>>>);
+    impl super::TransferEventListener for Ids {
+        fn on_event(&self, event: NetTransferEvent) {
+            self.0.lock().unwrap().push(event.transfer_id);
+        }
+    }
+    let h = Harness::new().await;
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let subscription = h.api.on_transfer_event(Box::new(Ids(seen.clone())));
+    let upload = |name: &'static str| {
+        let batch = h.batch();
+        h.add(&batch, name, b"hello");
+        let api = h.api.clone();
+        async move {
+            let options = UploadOptions { transfer_id: Some(name.into()), ..Default::default() };
+            api.upload_batch("ROOT".into(), &batch, options).await.unwrap()
+        }
+    };
+    upload("one").await;
+    // The listener runs on its own thread.
+    for _ in 0..200 {
+        if !seen.lock().unwrap().is_empty() { break; }
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
+    subscription.cancel();
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    upload("two").await;
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    let seen = seen.lock().unwrap();
+    assert!(!seen.is_empty() && seen.iter().all(|id| id == "one"), "{seen:?}");
 }

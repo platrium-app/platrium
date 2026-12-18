@@ -23,10 +23,20 @@ final class AccountStore {
 
     var isShowingAccountSwitcher = false
 
+    let transfers = TransferStore()
+    let localFiles = LocalFiles()
+
+    /// What an upload or download needs to run for the active account.
+    var transferContext: TransferContext? {
+        guard let activeAccount, let sdk else { return nil }
+        return TransferContext(accountId: activeAccount.id, client: sdk)
+    }
+
     private let repository: AccountRepository
     private let vault: any TokenVault
     private let signInService: SignInService
     private var clientsKey: String?
+    private var changeChecks: Task<Void, Never>?
     private let logger = Logger(subsystem: "org.platrium.Platrium", category: "AccountStore")
 
     init() {
@@ -43,6 +53,7 @@ final class AccountStore {
         self.vault = vault
         self.repository = repository
         self.signInService = SignInService(repository: repository, vault: vault)
+        transfers.onUpload = { [weak self] in self?.filesChanged(accountId: $0) }
         reload()
     }
 
@@ -50,7 +61,27 @@ final class AccountStore {
 
     /// Called once at launch.
     func start() async {
+        Task.detached { PreviewCache().prune(olderThan: 7 * 24 * 60 * 60) }
         await FileProviderDomainManager.reconcile(accounts: accounts, servers: servers)
+        // Every window calls this; one loop is enough.
+        guard changeChecks == nil else { return }
+        changeChecks = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let accounts = self?.accounts else { return }
+                await FileProviderDomainManager.signalChanges(for: accounts)
+                try? await Task.sleep(for: .seconds(60))
+            }
+        }
+    }
+
+    /// Call after changing files, so Finder and Files show it right away.
+    func filesChanged() {
+        if let activeAccount { filesChanged(accountId: activeAccount.id) }
+    }
+
+    private func filesChanged(accountId: String) {
+        let changed = accounts.filter { $0.id == accountId }
+        Task { await FileProviderDomainManager.signalChanges(for: changed) }
     }
 
     /// Re-reads the shared store. Also called when the app returns to the
@@ -67,6 +98,7 @@ final class AccountStore {
             logger.error("Could not read accounts: \(error.localizedDescription, privacy: .public)")
         }
         rebuildClients()
+        localFiles.follow(accountId: activeAccount?.id)
     }
 
     func accounts(for server: Server) -> [Account] {
@@ -102,6 +134,28 @@ final class AccountStore {
         await FileProviderDomainManager.ensureDomain(for: result.account, server: server, multipleServers: servers.count > 1)
         if !result.isNewAccount {
             await FileProviderDomainManager.signalSignedBackIn(result.account)
+        }
+    }
+
+    /// Signs an account out and forgets it on this device. Being offline doesn't
+    /// stop that: ending the credential on the server is best effort.
+    func removeAccount(_ account: Account) async throws {
+        let server = servers.first { $0.id == account.serverId }
+        let token = try? vault.token(for: account.id)
+
+        try repository.removeAccount(id: account.id)
+        try? vault.deleteToken(for: account.id)
+        reload()
+        // It doesn't say whose files it holds, and it is only a cache.
+        Task.detached { PreviewCache().prune(olderThan: 0) }
+
+        await FileProviderDomainManager.removeDomain(for: account)
+        if let server, let token {
+            do {
+                try await ClientFactory.revoke(token: token, on: server)
+            } catch {
+                logger.error("Could not end the session on the server: \(error.localizedDescription, privacy: .public)")
+            }
         }
     }
 

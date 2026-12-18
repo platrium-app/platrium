@@ -16,6 +16,7 @@ struct HomeView: View {
         .navigationTitle("Home")
         #if os(iOS)
         .toolbar {
+            TransfersToolbarItem()
             ToolbarItem(placement: .primaryAction) {
                 Button {
                     store.isShowingAccountSwitcher = true

@@ -8,5 +8,7 @@ enum SidebarSelection: Hashable {
     case sharedWithMe
     case trash
     case settings
+    case devices
+    case appTokens
     case folder(id: String)
 }

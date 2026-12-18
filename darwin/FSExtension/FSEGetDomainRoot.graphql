@@ -1,9 +1,0 @@
-query FSEGetDomainRoot {
-  driveNodes: drives {
-    id
-    name
-    driveMetadata {
-      driveType
-    }
-  }
-}

@@ -3,8 +3,7 @@ import SwiftUI
 
 struct AppTabBar: View {
     @Environment(AccountStore.self) private var store
-    @Binding var selection: SidebarSelection?
-    @State private var drivesViewModel = DrivesViewModel()
+    @Environment(DrivesViewModel.self) private var drivesViewModel
 
     var body: some View {
         TabView {
@@ -12,30 +11,22 @@ struct AppTabBar: View {
                 HomeView()
             }
             .tabItem {
-                Label("Home", systemImage: "house")
+                Place.home.label
             }
             
             NavigationStack {
                 List {
                     Section("Drives") {
-                        DrivesMenuListView(
-                            viewModel: drivesViewModel,
-                            selection: $selection
-                        )
+                        DrivesMenuListView(viewModel: drivesViewModel)
                     }
 
                     Section("Locations") {
-                        NavigationLink(value: SidebarSelection.sharedWithMe) {
-                            Label("Shared with me", systemImage: "person.2")
-                        }
-
-                        NavigationLink(value: SidebarSelection.trash) {
-                            Label("Trash", systemImage: "trash")
-                        }
+                        ForEach(Place.locations) { $0.link }
                     }
                 }
                 .navigationTitle("Browse")
                 .toolbar {
+                    TransfersToolbarItem()
                     ToolbarItem(placement: .primaryAction) {
                         Button {
                             store.isShowingAccountSwitcher = true
@@ -54,19 +45,17 @@ struct AppTabBar: View {
 
             NavigationStack {
                 SettingsView()
+                    .navigationDestination(for: SidebarSelection.self) { DetailView(selection: $0) }
             }
             .tabItem {
-                Label("Settings", systemImage: "gear")
+                Place.settings.label
             }
-        }
-        .task(id: store.activeAccount?.id) {
-            guard let apollo = store.apollo else { return }
-            await drivesViewModel.load(apollo: apollo)
         }
     }
 }
 
 #Preview {
-    AppTabBar(selection: .constant(.home))
+    AppTabBar()
         .environment(AccountStore())
+        .environment(DrivesViewModel())
 }

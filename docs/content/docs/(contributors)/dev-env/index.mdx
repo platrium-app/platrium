@@ -23,3 +23,27 @@ export PLATRIUM_SECRET_KEY="$(openssl rand -base64 32)"
 :::warning
 There is deliberately **no default** for `PLATRIUM_SECRET_KEY`: a built-in key would make everything sealed under it effectively plaintext. Change it later and anything already sealed (provider client secrets) can no longer be read, so keep it somewhere safe.
 :::
+
+## Testing From Another Device
+
+A phone can't reach your `localhost`, so give the engine a public address with a tunnel. We recommend [Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/do-more-with-tunnels/trycloudflare/), which needs no account for this, but any tunnel works:
+
+```bash
+cloudflared tunnel --url http://localhost:3000
+```
+
+Then restart the engine with `APP_URL` set to the address the tunnel printed, without a trailing slash:
+
+```bash
+export APP_URL=https://your-tunnel.trycloudflare.com
+```
+
+Without this, browsing works but uploads and downloads fail, because the engine hands out file addresses that start with `APP_URL`. Add that same address as the server in the app.
+
+The tunnel's `https` address is also the one to use in the Mac app if Firefox is your default browser: it refuses to sign in to apps over plain `http`, `localhost` included.
+
+Point the tunnel at the engine (port 3000), not at Vite. The engine passes web pages on to Vite by itself. Quick tunnels get a new address every time they start, so update `APP_URL` when that happens.
+
+:::warning
+Anyone with the address can reach your engine while the tunnel is up. Change the default admin password first, and stop the tunnel when you're done.
+:::

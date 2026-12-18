@@ -59,7 +59,7 @@ fn sha(data: &[u8]) -> String {
 
 struct Opener(Arc<Mutex<BTreeMap<String, PathBuf>>>);
 impl FileOpener for Opener {
-    fn open(&self, token: String) -> i32 {
+    fn open_file(&self, token: String) -> i32 {
         let p = self.0.lock().unwrap().get(&token).cloned();
         p.and_then(|p| std::fs::File::open(p).ok()).map(|f| f.into_raw_fd()).unwrap_or(-1)
     }
@@ -138,7 +138,7 @@ fn unique(prefix: &str) -> String {
 }
 
 fn request(ids: &[&str]) -> DownloadRequest {
-    DownloadRequest { items: ids.iter().map(|i| DownloadItem { id: i.to_string(), version_id: None }).collect(), label: None }
+    DownloadRequest { items: ids.iter().map(|i| DownloadItem { id: i.to_string(), version_id: None }).collect(), label: None, transfer_id: None }
 }
 
 #[tokio::test]

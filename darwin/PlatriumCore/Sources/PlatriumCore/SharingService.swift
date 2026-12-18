@@ -29,7 +29,7 @@ public struct SharingService: Sendable {
         let a = data.itemAccess
         return ItemAccess(
             itemId: a.itemId,
-            owner: DirectoryPerson(type: a.owner.type, id: a.owner.id, name: a.owner.name, email: a.owner.email, isYou: a.owner.isYou),
+            owner: a.owner.map { DirectoryPerson(type: $0.type, id: $0.id, name: $0.name, email: $0.email, isYou: $0.isYou) },
             inheritsPermissions: a.inheritsPermissions,
             general: GeneralAccess(
                 level: a.generalAccess.level, role: a.generalAccess.role,
@@ -118,7 +118,7 @@ public struct SharingService: Sendable {
 
     /// GraphQL reports failures in the response body with HTTP 200, so a missing
     /// `data` means the first error says what happened.
-    private static func data<Operation: GraphQLOperation>(from response: GraphQLResponse<Operation>) throws -> Operation.Data {
+    static func data<Operation: GraphQLOperation>(from response: GraphQLResponse<Operation>) throws -> Operation.Data {
         if let error = response.errors?.first {
             throw SharingError(code: error.extensions?["code"] as? String, serverMessage: error.message)
         }

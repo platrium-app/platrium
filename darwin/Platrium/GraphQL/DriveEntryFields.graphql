@@ -1,18 +1,14 @@
-fragment FseDriveItemFields on DriveItem {
+fragment DriveEntryFields on DriveItem {
   id
   parentId
   name
   type
   createdAt
   updatedAt
+  myCapabilities
   ... on File {
     size
     mimeType
     versionId
-  }
-  ... on Folder {
-    driveMetadata {
-      driveType
-    }
   }
 }

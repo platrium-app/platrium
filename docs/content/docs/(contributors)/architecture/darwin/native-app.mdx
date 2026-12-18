@@ -4,6 +4,7 @@ description: The host application that bridges the macOS system, our GraphQL API
 ---
 
 import { Accordion, Accordions } from 'fumadocs-ui/components/accordion';
+import { Callout } from 'fumadocs-ui/components/callout';
 
 The Platrium App for macOS and iOS is a thin, native Swift shell. Rather than building a massive monolithic application, the native app acts primarily as a **Host Environment** that binds together several high-performance libraries and registers the system extensions (like the File Provider) with the Apple operating system.
 
@@ -62,13 +63,82 @@ sequenceDiagram
 ```
 
 - The browser session is **ephemeral**, so it never reuses Safari's cookies. That is what lets a second user sign in on the same server instead of silently re-approving the first.
-- The request carries `platform` (`IOS` or `MACOS`), so the server registers this installation as a **device**. It then shows up under *Devices & Apps* on the web, where a user can revoke it.
+- The request carries `platform` (`IOS` or `MACOS`), so the server registers this installation as a **device**. It then shows up under *Devices & Apps* on the web and in the app's settings, where a user can revoke it.
 - The two server calls go through the Rust SDK (`client.auth()`), whose types are generated from the engine's OpenAPI. If the API changes, the SDK stops building and the Swift code stops compiling, instead of failing at runtime.
 - If the server later rejects the token (a revoked device, say), the account flips to `needsReauth`. The app shows a **Signed Out** screen with a Sign In button, and the extension reports `notAuthenticated` to the system. Signing in again replaces the token and the extension picks it up on its next request, since it reads the Keychain on every call.
 
 ## Shared Code
 
 The app target and the File Provider extension share no source files, so everything they both need lives in the local Swift package `PlatriumCore`: the models, the store, the Keychain vault, PKCE, the sign-in service, and the authenticated client factory. Its tests run on the Mac with `swift test`. With `PLATRIUM_TEST_SERVER`, `PLATRIUM_TEST_EMAIL` and `PLATRIUM_TEST_PASSWORD` set, they also run the whole sign-in flow, revocation included, against a live engine.
+
+## Browsing Files
+
+The Mac and iPhone apps are one SwiftUI target. Screens, sheets, view models and services are shared, and `#if os` is kept for the few places where the platforms differ: a folder is a sortable table on the Mac and a list on iOS, and navigation is a sidebar on the Mac and iPad and a tab bar on iPhone.
+
+- **One screen for every list of items.** `FolderDetailView` shows whatever its `DriveEntrySource` names: a folder (*My Drive*, a shared drive, any subfolder) or *Shared with me*. Both get the same rows, context menu and paging, so an action added once works everywhere.
+- **Services hold the API calls.** `DriveService` in `PlatriumCore` lists items, creates folders and shared drives, renames, and fetches details. It maps the generated GraphQL types into plain values and turns GraphQL errors into typed ones, so its tests run against a live engine without any UI.
+- **One list of places.** `Place` describes everything the user can go to: Home, the drives, *Shared with me*, Trash and Settings. The sidebar, the iPhone Browse tab and the Mac's *Go* menu all read it, with the drives coming from `DrivesViewModel`, so a new drive appears in each of them by itself. `Navigator` holds where a window is; the menus act on the one in front.
+- **The "+" follows the page.** `AddToolbarItem` sits at the top right. It takes a list of actions: one is a plain button, several are a menu. On *Shared Drives* it opens the New Shared Drive sheet; inside a folder it offers *New Folder*, *Upload Files*, *Upload Folder* and, on iPhone and iPad, *Upload Photos*. It is hidden when the user isn't allowed to add anything.
+- **Get Info** shows an item's kind, MIME type, size, location, dates and number of saved versions, and the storage used on a drive.
+
+- **Move** and **Make a Copy** share `FolderPickerSheet`, which starts at the folder on screen. Moving can't leave the drive, so its picker doesn't go above the drive's root. The server can't copy folders, so copying is only offered for files. A copy gets a new name ("Report copy.pdf") only when the destination already has one with that name.
+
+To add an item action, put the call in `DriveService`, the state in `FolderViewModel`, and the button in the shared item menu. Actions for several items at once go in `fileActions(for:)`.
+
+### Devices and App Tokens
+
+*Settings → Devices and Apps* has a page for signed-in devices and one for app tokens. Both are `SignedInClientsView`, which lists and revokes them through the SDK (`auth().listClients()` and `revokeClient(id:)`). The server only creates app tokens for browser sessions, so the app links to the web page for that.
+
+### Switching Accounts
+
+On the Mac, accounts are switched from the *Accounts* menu in the menu bar. On iPhone, a button on *Home* and *Browse* opens the Accounts sheet. Both can also open that sheet from Settings.
+
+### Removing an Account
+
+Removing an account in the Accounts sheet ends its token on the server and deletes its Keychain item, its File Provider domain and its row in the store. Removing the last account of a server removes the server too. On macOS the system keeps files that were never uploaded.
+
+## Uploads and Transfers
+
+`TransferStore` holds every upload and download the app started. The Transfers button in the toolbar shows them, as a popover on the Mac and a sheet on iPhone.
+
+1. The user picks files, a folder or photos, or drops files on the list (Mac). `ScopedFiles` keeps the app's access to them for as long as it exists.
+2. `LocalTree` walks the folders and turns them into relative paths and sizes.
+3. `FileTransfers.upload` gives the tree to the SDK's `uploadBatch`. The SDK asks for each file only when its turn comes, so a large folder doesn't open every file at once.
+4. The store passes its own `transferId`, and progress arrives through `onTransferEvent` under that ID. The same ID cancels the transfer.
+5. When it ends, the open folder reads its list again and the File Provider domain is told to look for changes.
+
+Files that fail don't stop the others. *Try Again* uploads only those, into the folders the first attempt created.
+
+Each transfer keeps the client of the account it began with, so switching accounts doesn't interrupt it.
+
+<Callout type="warn">
+**iOS stops transfers soon after the app leaves the screen.** The app asks for the short extra time iOS allows. Whatever doesn't finish is shown as failed and can be tried again.
+</Callout>
+
+What Finder or Files transfers by itself runs in the extension, a separate process whose SDK events never reach the app. The Transfers screen shows it as one row, from the system's `globalProgress`.
+
+## Downloads
+
+The app has no download folder. A downloaded file is the system's own copy, the same one Finder and Files show, so it is stored once however it was downloaded.
+
+| Action | What happens |
+|---|---|
+| **Download** | `LocalFiles` asks for the file's path (`getUserVisibleURL`) and does a coordinated read. That makes the system ask our extension for the contents, as opening it in Finder does. |
+| **Remove Download** | `evictItem`. The file stays on the server. The system refuses while the file is open or has changes that aren't uploaded. |
+| **Downloaded badge** | From `enumeratorForMaterializedItems`, the system's list of what is on disk. |
+| **Save a Copy…** | Writes a separate copy into a folder the user picks, straight from the SDK. Works for folders and several items, and never replaces existing files. |
+
+Download and Remove Download only appear for files in the user's drives, because the domain doesn't include what others shared. The system may also remove downloads by itself when storage is low.
+
+## Previews
+
+Opening a file (a tap on iOS, a double click or Space on the Mac) goes through `FilePreviewer`, which picks the first that fits:
+
+1. **Already on this device:** QuickLook shows the system's copy.
+2. **Video or sound the system can play:** `MediaStream` plays it from the server. `AVPlayer` asks for byte ranges, and a resource loader answers them with the SDK's `DownloadSession.readRange`. Playback starts without waiting for the whole file, seeking works, and nothing is saved.
+3. **Anything else:** the file is downloaded as above, then shown in QuickLook.
+
+`PreviewCache` covers files the system has no place for (shared with me) and the case where Platrium is turned off in Finder or Files. It is in the Caches folder, keyed by version, and files not opened for a week are deleted. Removing an account empties it.
 
 ## Sharing
 
@@ -85,3 +155,33 @@ The most critical job of the native app is to host and register the **FileProvid
 Because Apple enforces strict security sandboxes, a File Provider Extension cannot run independently: it *must* be bundled inside a host `.app`.
 
 The host app registers **one domain per account** with `NSFileProviderManager` (essentially a virtual hard drive for that user on that server). The domain identifier is the account id, which is how the extension finds out whose files it is serving. Once registered, the system takes over, launching the `FSExtension` process in the background and asking it to populate the files.
+
+## Future Work
+
+None of this is built yet.
+
+### Transfers That Continue in the Background
+
+iOS only keeps transfers going for a suspended app if they belong to a background `URLSession`, which runs outside the app. The SDK does its own networking inside the app, so its transfers stop. What makes moving to `URLSession` hard:
+
+- **Background uploads are sent from files.** Each 4 MB chunk would have to be a file of its own on disk while it waits.
+- **Many small requests suit it badly.** The system decides when queued requests run, and starts new ones slowly while the app is suspended. One file is hundreds of them.
+- **The steps between requests need the app.** Chunk addresses expire, and a file only exists once the app commits it, so the app has to be woken to continue.
+
+Options, from least to most work:
+
+1. `BGContinuedProcessingTask` (iOS 26 and later) keeps the app running for a transfer the user started, and the SDK stays as it is.
+2. Let the File Provider extension do uploads started in the app, since the system already runs it in the background.
+3. A background `URLSession` with the SDK planning and committing, and the system moving the bytes. It likely needs larger units than one chunk, so the server would change too.
+
+### Large Files Saved Through Files
+
+*Save to Files* already works: the system hands the extension a finished file, and the SDK uploads it in chunks. Very large files are untested. To measure: memory (extensions get much less than apps), how long the system lets an upload run, and what happens when it is interrupted. The SDK asks the server which chunks it already has, so a second attempt should only send the rest.
+
+### Turning Platrium On in Files
+
+The user has to turn Platrium on in the Files app before *Download* works there. Apps can read this setting (`NSFileProviderDomain.userEnabled`) but not change it. The app could check it after sign-in and when *Download* is used, and show the steps. Today it only shows an error.
+
+### Sharing to Platrium
+
+A share extension would let people send something to Platrium from any app and pick the folder. *Save to Files* covers this already, but not everyone knows about it.

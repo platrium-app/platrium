@@ -1,5 +1,0 @@
-query FSEGetItemInfo($id: ID!) {
-  item(id: $id) {
-    ...FseDriveItemFields
-  }
-}

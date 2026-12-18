@@ -119,6 +119,26 @@ final class AccountRepositoryTests: XCTestCase {
         XCTAssertEqual(ids(try repo.selection()), [one.id, bob.id], "first account of the stored server")
     }
 
+    func testRemovingAnAccountFallsBackAndDropsAnEmptyServer() throws {
+        let one = try repo.addServer(url: "https://one.example.com")
+        let two = try repo.addServer(url: "https://two.example.com")
+        let alice = try save(one, user: "alice")
+        let bob = try save(one, user: "bob")
+        let carol = try save(two, user: "carol")
+        try repo.setActive(accountId: alice.id)
+
+        try repo.removeAccount(id: alice.id)
+        XCTAssertEqual(ids(try repo.selection()), [one.id, bob.id], "another account on the same server")
+
+        try repo.removeAccount(id: bob.id)
+        XCTAssertEqual(try repo.servers().map(\.id), [two.id], "nobody is signed in on it any more")
+        XCTAssertEqual(ids(try repo.selection()), [two.id, carol.id])
+
+        try repo.removeAccount(id: "nope")
+        try repo.removeAccount(id: carol.id)
+        XCTAssertEqual(ids(try repo.selection()), [nil, nil])
+    }
+
     func testSetActiveIgnoresUnknownIds() throws {
         try repo.setActive(accountId: "nope")
         try repo.setActive(serverId: "nope")

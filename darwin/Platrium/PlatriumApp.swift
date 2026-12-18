@@ -14,9 +14,13 @@ struct PlatriumApp: App {
         }
         // The File Provider extension may have marked an account as signed out meanwhile.
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { store.reload() }
+            if phase == .active {
+                store.reload()
+                store.filesChanged()
+            }
         }
         .commands {
+            NavigationCommands()
             CommandMenu("Accounts") {
                 ForEach(store.servers) { server in
                     let accounts = store.accounts(for: server)

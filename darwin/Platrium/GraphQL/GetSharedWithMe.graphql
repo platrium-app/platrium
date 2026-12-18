@@ -1,0 +1,16 @@
+query GetSharedWithMe($first: Int, $after: String) {
+  sharedWithMe(first: $first, after: $after) {
+    pageInfo {
+      hasNextPage
+      endCursor
+    }
+    edges {
+      node {
+        role
+        item {
+          ...DriveEntryFields
+        }
+      }
+    }
+  }
+}

@@ -25,17 +25,27 @@ public final class AppDatabase: Sendable {
     /// Opens (creating if needed) the database in the app group container. Both
     /// processes use WAL, so one can read while the other writes.
     public static func openShared(appGroup: String = defaultAppGroup) throws -> AppDatabase {
-        guard let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroup) else {
-            throw AppDatabaseError.noAppGroupContainer(appGroup)
-        }
-        let directory = container.appending(path: "Library/Application Support/Platrium", directoryHint: .isDirectory)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let directory = try sharedDirectory(appGroup: appGroup)
 
         var config = Configuration()
         // Two processes share the file; wait for the other's write instead of failing.
         config.busyMode = .timeout(5)
         let pool = try DatabasePool(path: directory.appending(path: "platrium.sqlite").path, configuration: config)
         return try AppDatabase(pool)
+    }
+
+    private static func sharedDirectory(appGroup: String) throws -> URL {
+        guard let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroup) else {
+            throw AppDatabaseError.noAppGroupContainer(appGroup)
+        }
+        let directory = container.appending(path: "Library/Application Support/Platrium", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        return directory
+    }
+
+    /// Where the extension's `ChangeTracker` keeps its state for an account.
+    public static func syncStateFile(forAccount id: String, appGroup: String = defaultAppGroup) throws -> URL {
+        try sharedDirectory(appGroup: appGroup).appending(path: "Sync/\(id).json")
     }
 
     /// A private in-memory database, for tests and previews.
