@@ -62,6 +62,10 @@ pub struct UploadOptions {
     pub version_name: Option<String>,
     /// What to call the transfer in progress events. Defaults to the folder's or file's name.
     pub label: Option<String>,
+    /// The ID progress events carry, to tell which upload they belong to and to cancel it.
+    /// Must be unique. Defaults to a random one.
+    #[uniffi(default = None)]
+    pub transfer_id: Option<String>,
 }
 
 /// What became of one file or folder of an upload.
@@ -414,7 +418,7 @@ impl ApiInner {
             },
             Target::Folder(_) => TransferMetadata::BatchUploadEvent { folder_id: folder_id.clone(), label },
         };
-        let transfer_id = uuid::Uuid::new_v4().to_string();
+        let transfer_id = options.transfer_id.clone().unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
         let cancel = self
             .transfer_manager
             .init_batch_transfer(&transfer_id, TransferDirection::Upload, total_bytes, files_total.max(1), metadata)
@@ -834,9 +838,22 @@ impl ApiInner {
                     item
                 })
                 .collect();
-            let resp = files_api::upload_session_commit(&self.api_config, models::FilesUploadSessionCommitRequest::new(files))
-                .await
-                .map_err(PlatriumError::from_api)?;
+            let resp = match files_api::upload_session_commit(&self.api_config, models::FilesUploadSessionCommitRequest::new(files)).await {
+                Ok(r) => r,
+                Err(e) => {
+                    // As in `process_group`: these files fail, and those already committed are still reported.
+                    let err = PlatriumError::from_api(e);
+                    if matches!(err, PlatriumError::Unauthorized(_)) {
+                        return Err(err);
+                    }
+                    for &j in &batch {
+                        let item_idx = jobs[j].item;
+                        outcomes[item_idx] = Some(UploadOutcome::failed(&items[item_idx].path, FailureKind::Network, err.to_string()));
+                        self.transfer_manager.file_finished(transfer_id).await;
+                    }
+                    continue;
+                }
+            };
             for (k, &j) in batch.iter().enumerate() {
                 let item_idx = jobs[j].item;
                 let path = &items[item_idx].path;
@@ -994,7 +1011,7 @@ impl Api {
         single(inner.run_upload(target, vec![entry_of(source)], &opts).await?)
     }
 
-    /// Cancels a running upload
+    /// Cancels a running transfer, upload or download, by the ID its events carry.
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = cancelUpload))]
     pub async fn cancel_upload(&self, client_file_id: String) {
         let inner = self.0.clone();

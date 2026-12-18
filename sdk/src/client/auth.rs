@@ -42,6 +42,22 @@ pub struct Identity {
     pub device_id: Option<String>,
 }
 
+/// A device or app signed in as the user.
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct SignedInClient {
+    pub id: String,
+    /// `Device` for a Platrium app on a phone or computer, `App` for a token used by a tool or script.
+    pub kind: AuthKind,
+    pub name: String,
+    pub platform: Option<String>,
+    pub app_version: Option<String>,
+    pub created_at: SystemTime,
+    pub last_used_at: SystemTime,
+    pub expires_at: Option<SystemTime>,
+    /// True for the token this client uses itself.
+    pub current: bool,
+}
+
 #[derive(uniffi::Object)]
 pub struct AuthApi {
     api_config: Arc<Configuration>,
@@ -91,6 +107,38 @@ impl AuthApi {
             },
             device_id: resp.device_id,
         })
+    }
+
+    /// The devices and apps signed in as this user.
+    pub async fn list_clients(&self) -> Result<Vec<SignedInClient>, PlatriumError> {
+        let resp = default_api::auth_list_clients(&self.api_config)
+            .await
+            .map_err(map_error)?;
+        Ok(resp
+            .clients
+            .into_iter()
+            .map(|c| SignedInClient {
+                id: c.id,
+                kind: match c.kind {
+                    models::auth_client::Kind::Device => AuthKind::Device,
+                    models::auth_client::Kind::App => AuthKind::App,
+                },
+                name: c.name,
+                platform: c.platform,
+                app_version: c.app_version,
+                created_at: c.created_at.into(),
+                last_used_at: c.last_used_at.into(),
+                expires_at: c.expires_at.map(SystemTime::from),
+                current: c.current,
+            })
+            .collect())
+    }
+
+    /// Signs a device or app out. Its token stops working immediately.
+    pub async fn revoke_client(&self, id: String) -> Result<(), PlatriumError> {
+        default_api::auth_delete_client(&self.api_config, &id)
+            .await
+            .map_err(map_error)
     }
 }
 
@@ -173,6 +221,24 @@ mod tests {
         assert_eq!((me.user_id.as_str(), me.tenant_id.as_str(), me.email.as_str()), ("u1", "t1", "a@b.c"));
         assert_eq!(me.kind, AuthKind::Device);
         assert_eq!(me.device_id.as_deref(), Some("d1"));
+    }
+
+    #[tokio::test]
+    async fn clients_are_listed_and_revoked() {
+        let (base, _) = serve_once(
+            "200 OK",
+            r#"{"clients":[
+                {"id":"1","kind":"DEVICE","name":"Phone","platform":"IOS","created_at":"2026-01-01T00:00:00Z","last_used_at":"2026-01-02T00:00:00Z","current":true},
+                {"id":"2","kind":"APP","name":"CI","created_at":"2026-01-01T00:00:00Z","last_used_at":"2026-01-02T00:00:00Z","expires_at":"2030-01-01T00:00:00Z","current":false}]}"#,
+        )
+        .await;
+        let clients = api(base).list_clients().await.unwrap();
+        assert_eq!((clients[0].kind, clients[0].current, clients[0].platform.as_deref()), (AuthKind::Device, true, Some("IOS")));
+        assert_eq!((clients[1].kind, clients[1].expires_at.is_some()), (AuthKind::App, true));
+
+        let (base, req) = serve_once("204 No Content", "").await;
+        api(base).revoke_client("2".into()).await.unwrap();
+        assert!(req.await.unwrap().starts_with("DELETE /auth/clients/2"));
     }
 
     #[tokio::test]
