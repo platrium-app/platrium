@@ -117,8 +117,6 @@ pub struct UploadOutcome {
     pub name: Option<String>,
     pub file_id: Option<String>,
     pub version_id: Option<String>,
-    /// The file's version number after the upload.
-    pub version: Option<u32>,
     pub failure: Option<FailureKind>,
     pub message: Option<String>,
 }
@@ -131,7 +129,6 @@ impl UploadOutcome {
             name: None,
             file_id: None,
             version_id: None,
-            version: None,
             failure: Some(kind),
             message: Some(message.into()),
         }
@@ -175,8 +172,6 @@ pub struct UploadResult {
     pub file_id: String,
     /// The version this upload created. Pass it as `base_version_id` to upload the next one.
     pub version_id: String,
-    /// That version's number, starting at 1.
-    pub version: u32,
 }
 
 macro_rules! into_js_value {
@@ -852,7 +847,6 @@ impl ApiInner {
                         name: Some(jobs[j].name.clone()),
                         file_id: r.file_id.clone().or_else(|| Some(jobs[j].file_id.clone())),
                         version_id: r.version_id.clone().or_else(|| Some(jobs[j].version_id.clone())),
-                        version: r.version.map(|v| v.max(0) as u32),
                         failure: None,
                         message: None,
                     },
@@ -903,7 +897,6 @@ fn single(result: BatchUploadResult) -> Result<UploadResult, PlatriumError> {
         UploadStatus::Uploaded => Ok(UploadResult {
             file_id: o.file_id.unwrap_or_default(),
             version_id: o.version_id.unwrap_or_default(),
-            version: o.version.unwrap_or(0),
         }),
         UploadStatus::Failed => {
             let msg = o.message.unwrap_or_default();

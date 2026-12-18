@@ -180,7 +180,7 @@ For the files that pass, the server then:
 3. inserts every new file and its first [version](../architecture/storage-engine/versions) in **two statements** in one transaction, and runs one compare-and-swap per file that is a new version of an existing one,
 4. publishes **one notification per folder**, not one per file.
 
-The reply holds one result per file, in order: `ok` with the `file_id`, `version_id` and `version`, or an `error_code` and message. A failure on one file (a name taken since planning, a file that changed since its base version) is reported on that file and leaves the rest alone.
+The reply holds one result per file, in order: `ok` with the `file_id` and `version_id`, or an `error_code` and message. A failure on one file (a file that changed since its base version) is reported on that file and leaves the rest alone.
 
 <Accordions>
   <Accordion title="What if the bulk insert hits a name taken in the meantime?">

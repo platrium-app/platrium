@@ -23,9 +23,6 @@ pub struct FilesUploadCommitResult {
     pub file_id: Option<String>,
     #[serde(rename = "version_id", skip_serializing_if = "Option::is_none")]
     pub version_id: Option<String>,
-    /// The file's version number after the commit, starting at 1.
-    #[serde(rename = "version", skip_serializing_if = "Option::is_none")]
-    pub version: Option<i32>,
     /// True if this ticket had already been committed: nothing was written, and the original result is returned.
     #[serde(rename = "replayed", skip_serializing_if = "Option::is_none")]
     pub replayed: Option<bool>,
@@ -42,7 +39,6 @@ impl FilesUploadCommitResult {
             ok,
             file_id: None,
             version_id: None,
-            version: None,
             replayed: None,
             error_code: None,
             error: None,

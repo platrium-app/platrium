@@ -155,8 +155,6 @@ type File struct {
 	Type     DriveItemType `json:"type"`
 	Size     int64         `json:"size"`
 	MimeType string        `json:"mimeType"`
-	// Number of the current version.
-	Version int `json:"version"`
 	// ID of the current version. Pass it as base_version_id when uploading a new version.
 	VersionID string `json:"versionId"`
 	// Every retained version, newest first.
@@ -200,8 +198,6 @@ func (this File) GetUpdatedAt() time.Time { return this.UpdatedAt }
 // One immutable upload of a file. Content never changes: uploading, restoring and copying all add versions.
 type FileVersion struct {
 	ID string `json:"id"`
-	// 1 for the first upload, then counting up. Never reused.
-	Version int `json:"version"`
 	// A label given to the version, such as "Sent to client". Null when it has none.
 	Name     *string `json:"name,omitempty"`
 	Size     int64   `json:"size"`

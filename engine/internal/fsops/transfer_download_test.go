@@ -168,11 +168,11 @@ func TestListingPinsAVersionAndKeepsNames(t *testing.T) {
 		t.Errorf("names: %v", got)
 	}
 	// Without a version, the current one; with one, exactly that.
-	if cur := entries[0].File; cur.Version != 2 || cur.Size != sizeFor(3) {
+	if cur := entries[0].File; cur.Size != sizeFor(3) {
 		t.Errorf("current version: %+v", cur)
 	}
 	old, _, _ := e.listAll(t, w.p, []fstransfer.DownloadSelection{{ID: one, VersionID: v1[0].ID}}, 0)
-	if len(old) != 1 || old[0].File.Version != 1 || old[0].File.Size != sizeFor(1) {
+	if len(old) != 1 || old[0].File.Size != sizeFor(1) {
 		t.Errorf("pinned version: %+v", old)
 	}
 	// A version of some other file is refused rather than served.

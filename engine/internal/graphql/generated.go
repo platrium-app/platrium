@@ -135,7 +135,6 @@ type ComplexityRoot struct {
 		Size           func(childComplexity int) int
 		Type           func(childComplexity int) int
 		UpdatedAt      func(childComplexity int) int
-		Version        func(childComplexity int) int
 		VersionID      func(childComplexity int) int
 		Versions       func(childComplexity int) int
 	}
@@ -148,7 +147,6 @@ type ComplexityRoot struct {
 		MimeType  func(childComplexity int) int
 		Name      func(childComplexity int) int
 		Size      func(childComplexity int) int
-		Version   func(childComplexity int) int
 	}
 
 	Folder struct {
@@ -789,12 +787,6 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.File.UpdatedAt(childComplexity), true
-	case "File.version":
-		if e.ComplexityRoot.File.Version == nil {
-			break
-		}
-
-		return e.ComplexityRoot.File.Version(childComplexity), true
 	case "File.versionId":
 		if e.ComplexityRoot.File.VersionID == nil {
 			break
@@ -850,12 +842,6 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.FileVersion.Size(childComplexity), true
-	case "FileVersion.version":
-		if e.ComplexityRoot.FileVersion.Version == nil {
-			break
-		}
-
-		return e.ComplexityRoot.FileVersion.Version(childComplexity), true
 
 	case "Folder.createdAt":
 		if e.ComplexityRoot.Folder.CreatedAt == nil {
@@ -2067,8 +2053,6 @@ interface DriveItem {
 "One immutable upload of a file. Content never changes: uploading, restoring and copying all add versions."
 type FileVersion {
   id: ID!
-  "1 for the first upload, then counting up. Never reused."
-  version: Int!
   "A label given to the version, such as \"Sent to client\". Null when it has none."
   name: String
   size: Int64!
@@ -2087,8 +2071,6 @@ type File implements DriveItem {
   type: DriveItemType!
   size: Int64!
   mimeType: String!
-  "Number of the current version."
-  version: Int!
   "ID of the current version. Pass it as base_version_id when uploading a new version."
   versionId: ID!
   "Every retained version, newest first."
@@ -2708,8 +2690,6 @@ func (ec *executionContext) childFields_File(ctx context.Context, field graphql.
 		return ec.fieldContext_File_size(ctx, field)
 	case "mimeType":
 		return ec.fieldContext_File_mimeType(ctx, field)
-	case "version":
-		return ec.fieldContext_File_version(ctx, field)
 	case "versionId":
 		return ec.fieldContext_File_versionId(ctx, field)
 	case "versions":
@@ -2730,8 +2710,6 @@ func (ec *executionContext) childFields_FileVersion(ctx context.Context, field g
 	switch field.Name {
 	case "id":
 		return ec.fieldContext_FileVersion_id(ctx, field)
-	case "version":
-		return ec.fieldContext_FileVersion_version(ctx, field)
 	case "name":
 		return ec.fieldContext_FileVersion_name(ctx, field)
 	case "size":
@@ -5267,29 +5245,6 @@ func (ec *executionContext) fieldContext_File_mimeType(_ context.Context, field 
 	return graphql.NewScalarFieldContext("File", field, false, false, errors.New("field of type String does not have child fields"))
 }
 
-func (ec *executionContext) _File_version(ctx context.Context, field graphql.CollectedField, obj *File) (ret graphql.Marshaler) {
-	return graphql.ResolveField(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_File_version(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			return obj.Version, nil
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
-			return ec.marshalNInt2int(ctx, selections, v)
-		},
-		true,
-		true,
-	)
-}
-func (ec *executionContext) fieldContext_File_version(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	return graphql.NewScalarFieldContext("File", field, false, false, errors.New("field of type Int does not have child fields"))
-}
-
 func (ec *executionContext) _File_versionId(ctx context.Context, field graphql.CollectedField, obj *File) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -5467,29 +5422,6 @@ func (ec *executionContext) _FileVersion_id(ctx context.Context, field graphql.C
 }
 func (ec *executionContext) fieldContext_FileVersion_id(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("FileVersion", field, false, false, errors.New("field of type ID does not have child fields"))
-}
-
-func (ec *executionContext) _FileVersion_version(ctx context.Context, field graphql.CollectedField, obj *FileVersion) (ret graphql.Marshaler) {
-	return graphql.ResolveField(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_FileVersion_version(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			return obj.Version, nil
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
-			return ec.marshalNInt2int(ctx, selections, v)
-		},
-		true,
-		true,
-	)
-}
-func (ec *executionContext) fieldContext_FileVersion_version(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	return graphql.NewScalarFieldContext("FileVersion", field, false, false, errors.New("field of type Int does not have child fields"))
 }
 
 func (ec *executionContext) _FileVersion_name(ctx context.Context, field graphql.CollectedField, obj *FileVersion) (ret graphql.Marshaler) {
@@ -12134,11 +12066,6 @@ func (ec *executionContext) _File(ctx context.Context, sel ast.SelectionSet, obj
 			if out.Values[i] == graphql.Null {
 				atomic.AddUint32(&out.Invalids, 1)
 			}
-		case "version":
-			out.Values[i] = ec._File_version(ctx, field, obj)
-			if out.Values[i] == graphql.Null {
-				atomic.AddUint32(&out.Invalids, 1)
-			}
 		case "versionId":
 			out.Values[i] = ec._File_versionId(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
@@ -12270,11 +12197,6 @@ func (ec *executionContext) _FileVersion(ctx context.Context, sel ast.SelectionS
 			out.Values[i] = graphql.MarshalString("FileVersion")
 		case "id":
 			out.Values[i] = ec._FileVersion_id(ctx, field, obj)
-			if out.Values[i] == graphql.Null {
-				out.Invalids++
-			}
-		case "version":
-			out.Values[i] = ec._FileVersion_version(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}

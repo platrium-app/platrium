@@ -8,7 +8,7 @@ fragment FseDriveItemFields on DriveItem {
   ... on File {
     size
     mimeType
-    version
+    versionId
   }
   ... on Folder {
     driveMetadata {

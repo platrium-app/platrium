@@ -189,9 +189,6 @@ model UploadCommitResult {
     file_id?: string;
     version_id?: string;
 
-    @doc("The file's version number after the commit, starting at 1.")
-    version?: int32;
-
     @doc("True if this ticket had already been committed: nothing was written, and the original result is returned.")
     replayed?: boolean;
 
@@ -291,9 +288,6 @@ model DownloadEntry {
 
     @doc("The version that will be downloaded.")
     version_id?: string;
-
-    @doc("Number of that version, starting at 1.")
-    version?: int32;
 
     @doc("Size of the file in bytes.")
     size?: int64;

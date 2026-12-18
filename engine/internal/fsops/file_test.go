@@ -19,7 +19,7 @@ func TestCreateAndGetFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Name != "a.txt" || got.Size != sizeFor(2) || got.MimeType != "text/plain" || got.Manifest.Chunks() != 2 || got.Version != 1 {
+	if got.Name != "a.txt" || got.Size != sizeFor(2) || got.MimeType != "text/plain" || got.Manifest.Chunks() != 2 {
 		t.Fatalf("unexpected file: %+v", got)
 	}
 
@@ -71,7 +71,7 @@ func TestCopyFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cp.ID == id || cp.Name != "a.txt" || cp.Size != sizeFor(1) || cp.Manifest.Chunks() != 1 || cp.Version != 1 {
+	if cp.ID == id || cp.Name != "a.txt" || cp.Size != sizeFor(1) || cp.Manifest.Chunks() != 1 {
 		t.Fatalf("unexpected copy: %+v", cp)
 	}
 	if item, _ := e.fs.GetItem(ctx, w.p, cp.ID); item == nil || item.ParentID == nil || *item.ParentID != dest.ID {

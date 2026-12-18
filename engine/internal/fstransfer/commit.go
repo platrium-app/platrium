@@ -25,8 +25,6 @@ type CommitResult struct {
 	Ref       string
 	FileID    string
 	VersionID string
-	// Version is the file's version number after the commit.
-	Version int
 	// ParentID is the folder whose listing changed.
 	ParentID string
 	// Replayed marks a commit that had already happened: the ticket's version
@@ -132,7 +130,7 @@ func (f *Transfers) CommitUploads(ctx context.Context, actor authz.Principal, co
 			if v.FileID != cl.FileID {
 				out[i].Err = fmt.Errorf("%w: this ticket's version belongs to another file", fsops.ErrConflict)
 			} else {
-				out[i].Version, out[i].Replayed = v.Number, true
+				out[i].Replayed = true
 			}
 			return true
 		})
@@ -199,7 +197,6 @@ func (f *Transfers) CommitUploads(ctx context.Context, actor authz.Principal, co
 // new versions one compare-and-swap each.
 func (f *Transfers) commitLive(ctx context.Context, tx *ent.Tx, actor authz.Principal, commits []UploadCommit, live []int, manifests map[int]fsops.Content, driveOf map[string]string, out []*CommitResult) error {
 	var creates []fsops.NewFile
-	var created []int
 	for _, i := range live {
 		cl := commits[i].Claims
 		if cl.Action == ActionCreate {
@@ -207,15 +204,11 @@ func (f *Transfers) commitLive(ctx context.Context, tx *ent.Tx, actor authz.Prin
 				FileID: cl.FileID, VersionID: cl.VersionID, DriveID: driveOf[cl.ParentID], ParentID: cl.ParentID,
 				Name: cl.Name, C: manifests[i],
 			})
-			created = append(created, i)
 		}
 	}
 	if len(creates) > 0 {
 		if err := fsops.CreateFilesTx(ctx, tx, actor.TenantID, actor.UserID, creates); err != nil {
 			return err
-		}
-		for _, i := range created {
-			out[i].Version = 1
 		}
 	}
 
@@ -228,7 +221,7 @@ func (f *Transfers) commitLive(ctx context.Context, tx *ent.Tx, actor authz.Prin
 		if cl.Force {
 			base = ""
 		}
-		v, parent, err := fsops.AppendVersionTx(ctx, tx, actor.TenantID, actor.UserID, cl.FileID, cl.VersionID, base, manifests[i])
+		_, parent, err := fsops.AppendVersionTx(ctx, tx, actor.TenantID, actor.UserID, cl.FileID, cl.VersionID, base, manifests[i])
 		if err != nil {
 			if ent.IsConstraintError(err) {
 				return err
@@ -237,7 +230,7 @@ func (f *Transfers) commitLive(ctx context.Context, tx *ent.Tx, actor authz.Prin
 			out[i].Err = err
 			continue
 		}
-		out[i].Version, out[i].ParentID = v.Number, parent
+		out[i].ParentID = parent
 	}
 	return nil
 }

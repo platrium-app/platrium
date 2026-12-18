@@ -29,10 +29,10 @@ func (e *env) commit(t *testing.T, w world, fileID, base, name string, seed, n i
 	return v
 }
 
-func versionNumbers(vs []*fsops.FileVersion) []int {
-	out := make([]int, len(vs))
+func versionIDs(vs []*fsops.FileVersion) []string {
+	out := make([]string, len(vs))
 	for i, v := range vs {
-		out[i] = v.Number
+		out[i] = v.ID
 	}
 	return out
 }
@@ -54,10 +54,10 @@ func TestFirstVersionIsCreatedWithTheFile(t *testing.T) {
 		t.Fatalf("versions: %v, %v", vs, err)
 	}
 	v := vs[0]
-	if v.Number != 1 || v.Name != "Initial draft" || !v.IsCurrent || v.CreatedBy != w.userID || v.Manifest.Chunks() != 1 {
+	if v.Name != "Initial draft" || !v.IsCurrent || v.CreatedBy != w.userID || v.Manifest.Chunks() != 1 {
 		t.Errorf("unexpected first version: %+v", v)
 	}
-	if f, _ := e.fs.GetFile(ctx, w.p, id); f.VersionID != v.ID || f.Version != 1 {
+	if f, _ := e.fs.GetFile(ctx, w.p, id); f.VersionID != v.ID {
 		t.Errorf("file does not point at its first version: %+v", f)
 	}
 }
@@ -70,7 +70,7 @@ func TestCommitVersionAddsToHistory(t *testing.T) {
 	v1, _ := e.fs.ListFileVersions(ctx, w.p, id)
 
 	v2 := e.commit(t, w, id, v1[0].ID, "Reviewed", 10, 3)
-	if v2.Number != 2 || v2.Name != "Reviewed" || !v2.IsCurrent {
+	if v2.Name != "Reviewed" || !v2.IsCurrent {
 		t.Fatalf("unexpected v2: %+v", v2)
 	}
 	v3 := e.commit(t, w, id, v2.ID, "", 20, 6) // 6 chunks: a paged manifest
@@ -79,7 +79,7 @@ func TestCommitVersionAddsToHistory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if f.Version != 3 || f.VersionID != v3.ID || f.Size != sizeFor(6) || f.Manifest.Chunks() != 6 {
+	if f.VersionID != v3.ID || f.Size != sizeFor(6) || f.Manifest.Chunks() != 6 {
 		t.Errorf("the file must show its newest version: %+v", f)
 	}
 	if item, _ := e.fs.GetItem(ctx, w.p, id); item.Size == nil || *item.Size != sizeFor(6) {
@@ -87,18 +87,18 @@ func TestCommitVersionAddsToHistory(t *testing.T) {
 	}
 
 	vs, _ := e.fs.ListFileVersions(ctx, w.p, id)
-	if !slices.Equal(versionNumbers(vs), []int{3, 2, 1}) {
-		t.Errorf("versions must list newest first: %v", versionNumbers(vs))
+	if !slices.Equal(versionIDs(vs), []string{v3.ID, v2.ID, v1[0].ID}) {
+		t.Errorf("versions must list newest first: %v", versionIDs(vs))
 	}
 	for _, v := range vs {
-		if v.IsCurrent != (v.Number == 3) {
-			t.Errorf("version %d current=%v", v.Number, v.IsCurrent)
+		if v.IsCurrent != (v.ID == v3.ID) {
+			t.Errorf("version %s current=%v", v.ID, v.IsCurrent)
 		}
 	}
 
 	// Older versions stay downloadable and keep their own content.
 	old, err := e.fs.GetFileForDownload(ctx, w.p, id, v1[0].ID)
-	if err != nil || old.Version != 1 || old.Size != sizeFor(1) || old.Manifest.Chunks() != 1 {
+	if err != nil || old.VersionID != v1[0].ID || old.Size != sizeFor(1) || old.Manifest.Chunks() != 1 {
 		t.Errorf("v1 download target: %+v, %v", old, err)
 	}
 	cs, err := e.fs.Chunks(ctx, f.Manifest, 0, 100)
@@ -125,7 +125,7 @@ func TestCommitVersionDetectsConflicts(t *testing.T) {
 		t.Fatalf("stale base: %v", err)
 	}
 	if vs, _ := e.fs.ListFileVersions(ctx, w.p, id); len(vs) != 2 {
-		t.Errorf("a conflicting commit must leave no version behind: %v", versionNumbers(vs))
+		t.Errorf("a conflicting commit must leave no version behind: %v", versionIDs(vs))
 	}
 
 	// Forcing replaces whatever is current.
@@ -133,7 +133,7 @@ func TestCommitVersionDetectsConflicts(t *testing.T) {
 		Actor: w.p, FileID: id, Size: sizeFor(1), MimeType: "text/plain",
 		HexHashes: []string{hashN(30)}, Force: true,
 	})
-	if err != nil || forced.Number != 3 || !forced.IsCurrent {
+	if err != nil || !forced.IsCurrent {
 		t.Errorf("forced commit: %+v, %v", forced, err)
 	}
 
@@ -147,7 +147,7 @@ func TestCommitVersionDetectsConflicts(t *testing.T) {
 }
 
 // Many writers racing from the same base: exactly one wins, the rest conflict,
-// and version numbers stay dense.
+// and only the winner adds to the history.
 func TestConcurrentCommitsHaveOneWinner(t *testing.T) {
 	ctx := context.Background()
 	e := newEnv(t)
@@ -182,8 +182,8 @@ func TestConcurrentCommitsHaveOneWinner(t *testing.T) {
 	if wins != 1 {
 		t.Errorf("%d writers won, want exactly 1", wins)
 	}
-	if vs, _ := e.fs.ListFileVersions(ctx, w.p, id); !slices.Equal(versionNumbers(vs), []int{2, 1}) {
-		t.Errorf("version numbers: %v", versionNumbers(vs))
+	if vs, _ := e.fs.ListFileVersions(ctx, w.p, id); len(vs) != 2 || vs[1].ID != v1[0].ID {
+		t.Errorf("version numbers: %v", versionIDs(vs))
 	}
 }
 
@@ -231,16 +231,16 @@ func TestRestoreVersionAddsANewVersionWithOldContent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if restored.Number != 3 || !restored.IsCurrent || restored.Name != "Back to the original" {
+	if !restored.IsCurrent || restored.Name != "Back to the original" {
 		t.Errorf("restore: %+v", restored)
 	}
 	f, _ := e.fs.GetFile(ctx, w.p, id)
 	cs, _ := e.fs.Chunks(ctx, f.Manifest, 0, 10)
-	if f.Version != 3 || f.Size != sizeFor(2) || !slices.Equal(cs, []string{hashA, hashB}) {
+	if f.VersionID != restored.ID || f.Size != sizeFor(2) || !slices.Equal(cs, []string{hashA, hashB}) {
 		t.Errorf("file did not take the old content back: %+v %v", f, cs)
 	}
 	if vs, _ := e.fs.ListFileVersions(ctx, w.p, id); len(vs) != 3 {
-		t.Errorf("history must be kept: %v", versionNumbers(vs))
+		t.Errorf("history must be kept: %v", versionIDs(vs))
 	}
 	if _, err := e.fs.RestoreFileVersion(ctx, w.p, id, "nope", ""); !errors.Is(err, fsops.ErrNotFound) {
 		t.Errorf("unknown version: %v", err)
@@ -261,7 +261,7 @@ func TestCopyFileFromAVersion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cur.Version != 1 || cur.Size != sizeFor(7) || cur.Manifest.Chunks() != 7 {
+	if cur.Size != sizeFor(7) || cur.Manifest.Chunks() != 7 {
 		t.Errorf("copy of current: %+v", cur)
 	}
 	if vs, _ := e.fs.ListFileVersions(ctx, w.p, cur.ID); len(vs) != 1 || vs[0].Name != "" {
@@ -310,11 +310,8 @@ func TestDeleteVersion(t *testing.T) {
 	if _, err := e.fs.GetFileForDownload(ctx, w.p, id, v1[0].ID); !errors.Is(err, fsops.ErrNotFound) {
 		t.Errorf("a deleted version cannot be downloaded: %v", err)
 	}
-	// Numbers are never reused.
-	v3 := e.commit(t, w, id, v2.ID, "", 20, 1)
-	if v3.Number != 3 {
-		t.Errorf("number reused: %d", v3.Number)
-	}
+	// The file carries on from its current version.
+	e.commit(t, w, id, v2.ID, "", 20, 1)
 }
 
 func TestVersionPermissions(t *testing.T) {

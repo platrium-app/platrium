@@ -292,7 +292,7 @@ func TestSingleFileRoundTrip(t *testing.T) {
 		t.Fatalf("plan: %+v", plan)
 	}
 	res := e.upload(t, []content{{plan: plan[0], hashes: hashes}})[0]
-	if !res.Ok || *res.Version != 1 || res.Replayed == nil || *res.Replayed || *res.FileId != *plan[0].Id {
+	if !res.Ok || res.Replayed == nil || *res.Replayed || *res.FileId != *plan[0].Id {
 		t.Fatalf("commit: %+v", res)
 	}
 
@@ -304,7 +304,7 @@ func TestSingleFileRoundTrip(t *testing.T) {
 		t.Fatalf("listing: %+v", list)
 	}
 	en := list.Entries[0]
-	if en.Path != "small.bin" || *en.Size != size(2) || *en.Version != 1 || en.Ticket == nil || *en.VersionId != *res.VersionId {
+	if en.Path != "small.bin" || *en.Size != size(2) || en.Ticket == nil || *en.VersionId != *res.VersionId {
 		t.Fatalf("entry: %+v", en)
 	}
 	chunks := e.presign(t, restapi.FilesDownloadChunksItem{Ticket: *en.Ticket, Indices: []int32{0, 1}})[0].Chunks
@@ -367,7 +367,7 @@ func TestBulkUploadOfManyFiles(t *testing.T) {
 	}
 	results := e.upload(t, files)
 	for i, r := range results {
-		if !r.Ok || r.Ref != fmt.Sprintf("f%d", i) || *r.Version != 1 {
+		if !r.Ok || r.Ref != fmt.Sprintf("f%d", i) {
 			t.Fatalf("result %d: %+v", i, r)
 		}
 	}
@@ -536,14 +536,14 @@ func TestUploadingANewVersionExplicitly(t *testing.T) {
 		return e.upload(t, []content{{plan: plan[0], hashes: chunkHashes(seed, chunks)}})[0]
 	}
 	v2 := version(*v1.VersionId, 100, 7, false)
-	if !v2.Ok || *v2.Version != 2 || *v2.VersionId == *v1.VersionId {
+	if !v2.Ok || *v2.VersionId == *v1.VersionId {
 		t.Fatalf("v2: %+v", v2)
 	}
 
 	// The current version is v2, and v1 stays reachable by ID.
 	cur := e.list(t, restapi.FilesDownloadSessionInitRequest{Items: []restapi.FilesDownloadSelection{{Id: *v1.FileId}}}).Entries[0]
 	old := e.list(t, restapi.FilesDownloadSessionInitRequest{Items: []restapi.FilesDownloadSelection{{Id: *v1.FileId, VersionId: v1.VersionId}}}).Entries[0]
-	if *cur.Version != 2 || *cur.Size != size(7) || *old.Version != 1 || *old.Size != size(6) {
+	if *cur.VersionId != *v2.VersionId || *cur.Size != size(7) || *old.VersionId != *v1.VersionId || *old.Size != size(6) {
 		t.Errorf("current %+v old %+v", cur, old)
 	}
 
@@ -552,7 +552,7 @@ func TestUploadingANewVersionExplicitly(t *testing.T) {
 	if stale.Ok || stale.ErrorCode == nil || *stale.ErrorCode != restapi.Conflict {
 		t.Fatalf("stale base: %+v", stale)
 	}
-	if forced := version(*v1.VersionId, 300, 7, true); !forced.Ok || *forced.Version != 3 {
+	if forced := version(*v1.VersionId, 300, 7, true); !forced.Ok {
 		t.Errorf("forced: %+v", forced)
 	}
 }

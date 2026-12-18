@@ -92,9 +92,6 @@ func (DriveItem) Fields() []ent.Field {
 		// key because the version points back at its file; the application
 		// sets both in one transaction.
 		field.String("current_version_id").MaxLen(idLen).SchemaType(idType).Optional().Nillable(),
-		// That version's number. The current version is always the newest, so
-		// this is also how many versions the file has ever had.
-		field.Int("version").Positive().Optional().Nillable(),
 	}
 }
 
@@ -127,7 +124,7 @@ func (DriveItem) Annotations() []schema.Annotation {
 			// Only a drive's root has no parent, and its ID is the drive's ID.
 			"drive_item_root": "parent_id IS NOT NULL OR id = drive_id",
 			// File metadata exists only on files.
-			"drive_item_file_columns": "kind = 'FILE' OR (size IS NULL AND mime_type IS NULL AND current_version_id IS NULL AND version IS NULL)",
+			"drive_item_file_columns": "kind = 'FILE' OR (size IS NULL AND mime_type IS NULL AND current_version_id IS NULL)",
 			"drive_item_size_nonneg":  "size IS NULL OR size >= 0",
 		}},
 	}

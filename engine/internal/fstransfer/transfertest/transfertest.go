@@ -56,7 +56,7 @@ func CommitVersion(ctx context.Context, f *fstransfer.Transfers, p VersionParams
 		return nil, err
 	}
 	return &fsops.FileVersion{
-		ID: res.VersionID, FileID: res.FileID, Number: res.Version, Name: p.VersionName,
+		ID: res.VersionID, FileID: res.FileID, Name: p.VersionName,
 		Size: p.Size, MimeType: p.MimeType, IsCurrent: true,
 	}, nil
 }

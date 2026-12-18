@@ -23,9 +23,6 @@ pub struct FilesDownloadEntry {
     /// The version that will be downloaded.
     #[serde(rename = "version_id", skip_serializing_if = "Option::is_none")]
     pub version_id: Option<String>,
-    /// Number of that version, starting at 1.
-    #[serde(rename = "version", skip_serializing_if = "Option::is_none")]
-    pub version: Option<i32>,
     /// Size of the file in bytes.
     #[serde(rename = "size", skip_serializing_if = "Option::is_none")]
     pub size: Option<i64>,
@@ -43,7 +40,6 @@ impl FilesDownloadEntry {
             path,
             file_id: None,
             version_id: None,
-            version: None,
             size: None,
             mime_type: None,
             ticket: None,

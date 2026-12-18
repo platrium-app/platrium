@@ -347,9 +347,6 @@ type FilesDownloadEntry struct {
 	// Ticket A signed ticket for reading this version of this file. Send it to the chunks endpoint. It grants read access until it expires.
 	Ticket *string `json:"ticket,omitempty"`
 
-	// Version Number of that version, starting at 1.
-	Version *int32 `json:"version,omitempty"`
-
 	// VersionId The version that will be downloaded.
 	VersionId *string `json:"version_id,omitempty"`
 }
@@ -489,10 +486,7 @@ type FilesUploadCommitResult struct {
 	Ref string `json:"ref"`
 
 	// Replayed True if this ticket had already been committed: nothing was written, and the original result is returned.
-	Replayed *bool `json:"replayed,omitempty"`
-
-	// Version The file's version number after the commit, starting at 1.
-	Version   *int32  `json:"version,omitempty"`
+	Replayed  *bool   `json:"replayed,omitempty"`
 	VersionId *string `json:"version_id,omitempty"`
 }
 

@@ -52,7 +52,7 @@ Files and folders share one table, `drive_items`, with a `kind` of `FOLDER` or `
 | `kind` | `FOLDER` or `FILE`. |
 | `name` | The name as shown, in Unicode NFC. Names are **not** unique within a folder: items are addressed by `id`. |
 | `size`, `mime_type` | File-only. The **current** version's size and type, kept here so listing a folder never touches versions. `NULL` for folders. |
-| `current_version_id`, `version` | File-only. Which version is current, and its number. `NULL` for folders (all file-only columns are enforced by a `CHECK`). |
+| `current_version_id` | File-only. Which version is current. `NULL` for folders (all file-only columns are enforced by a `CHECK`). |
 
 ```mermaid
 flowchart LR
@@ -120,7 +120,6 @@ Where possible, we rely on the database schema to enforce rules rather than read
 | **Native Tenant** | Unique Index | At most one **native** tenant can exist. The `native_slot` column is `1` for the native tenant and `NULL` otherwise. A unique index ignores `NULL`s on all supported databases. |
 | **User Identity** | Unique Index | Users are strictly unique across `(idp_id, external_id)`. |
 | **Drive Structure** | `CHECK` constraint | Only a drive's root folder has no parent (`parent_id IS NULL`), and folders cannot carry file-specific metadata (e.g., size, mime_type). |
-| **Version Numbers** | Unique Index | A file's versions are numbered once each: `UNIQUE (file_id, number)`. |
 | **No Orphans** | `RESTRICT` | Foreign keys use `RESTRICT`. Nothing is silently orphaned or nulled. |
 
 ### Names Are Labels

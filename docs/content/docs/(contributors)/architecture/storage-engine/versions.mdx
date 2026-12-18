@@ -18,12 +18,10 @@ erDiagram
         int64 size "of the current version"
         string mime_type "of the current version"
         string current_version_id "points at a version"
-        int version "the current version's number"
     }
     FILE_VERSIONS {
         string id
         string file_id
-        int number "1, 2, 3... never reused"
         string name "optional label"
         int64 size
         string mime_type
@@ -31,32 +29,33 @@ erDiagram
         bytes manifest "an opaque ManifestRef"
         string manifest_id "for paged manifests"
         string created_by
+        time created_at "orders the history"
     }
 ```
 
-- **`file_versions`** is one row per committed upload: its own size and type, and its [manifest](./manifests). `(file_id, number)` is unique.
-- **`drive_items`** keeps the file's name and place in the tree, plus `current_version_id` and `version`. It also keeps the current `size` and `mime_type` as **denormalized copies**, so listing a folder never has to touch versions.
+- **`file_versions`** is one row per committed upload: its own size and type, and its [manifest](./manifests). The history is ordered by `created_at`.
+- **`drive_items`** keeps the file's name and place in the tree, plus `current_version_id`. It also keeps the current `size` and `mime_type` as **denormalized copies**, so listing a folder never has to touch versions.
 
 There's no circular foreign key: `current_version_id` is a plain column, and the application sets it together with the version row in one transaction.
 
-## Numbering Without Math
+## Order Comes From Commit Time
 
-The first upload is version 1. After that the database does the counting. Making a new version current is a single `UPDATE` that bumps `version = version + 1`:
+Versions have no number. A version is identified by its ID, optionally labelled by its name, and ordered by `created_at`, newest first.
+
+Making a new version current is a single `UPDATE`:
 
 ```go
 tx.DriveItem.Update().
 	Where(driveitem.ID(fileID), driveitem.CurrentVersionID(base)). // the compare-and-swap
-	SetCurrentVersionID(newVersionID).
-	AddVersion(1)
+	SetCurrentVersionID(newVersionID)
 ```
 
-That statement does three jobs at once:
+That statement does two jobs:
 
-1. **Numbers the new version.** After it, the file's `version` *is* the new number. A version's number is never computed by finding the previous one.
-2. **Is the compare-and-swap.** It only matches if `base` is still current (see below).
-3. **Locks the row**, so concurrent commits number their versions one at a time.
+1. **Is the compare-and-swap.** It only matches if `base` is still current (see below).
+2. **Locks the row**, so concurrent commits to one file happen one at a time. The version row is written after the lock is taken, so creation times follow commit order.
 
-The current version is always the newest and can't be deleted, so it's always the highest number, and numbers are never reused, even after older versions are removed.
+This assumes server clocks are synchronized. With several replicas, a clock that is off could list two versions saved moments apart in the wrong order. The current version is unaffected, since the file points to it directly.
 
 ## Concurrent Edits Don't Overwrite Each Other
 
@@ -85,7 +84,7 @@ An upload to an existing file names it explicitly (`file_id` + `base_version_id`
 | **Download a version** | Pass `version_id` when opening a download | DOWNLOAD |
 | **Name it** | Set or clear a label like "Sent to client" (at upload time, or later) | EDIT |
 | **Restore** | Adds a *new* version that points at the old version's manifest. History is never rewritten, and no bytes move | EDIT |
-| **Copy a file** | Starts a new file at version 1 from the current version, or from a version you pick. It shares the manifest | DOWNLOAD on the source, CREATE on the destination |
+| **Copy a file** | Starts a new file, with one version, from the current version, or from a version you pick. It shares the manifest | DOWNLOAD on the source, CREATE on the destination |
 | **Delete a version** | Permanently removes one version from the history. The current version can't be deleted | DELETE |
 
 Anonymous visitors on a public link only ever see the current version.
@@ -98,13 +97,12 @@ Anonymous visitors on a public link only ever see the current version.
 
 ```graphql
 type File {
-  version: Int!          # the current version's number
   versionId: ID!         # pass as base_version_id when uploading a new version
   versions: [FileVersion!]!
   ...
 }
 
-type FileVersion { id: ID!  version: Int!  name: String  size: Int64!  isCurrent: Boolean!  ... }
+type FileVersion { id: ID!  name: String  size: Int64!  isCurrent: Boolean!  ... }
 
 extend type Mutation {
   renameFileVersion(fileId: ID!, versionId: ID!, name: String): FileVersion!
@@ -117,8 +115,8 @@ extend type Mutation {
 Uploading a new version isn't a GraphQL mutation: it's an [upload session](../../e2e-flows/upload-sessions) like any other upload.
 
 <Accordions>
-  <Accordion title="Why a counter and not a ULID or a timestamp?">
-    People think in "version 3", and the number has to survive deleting old versions. A timestamp can tie or skew across servers, and a ULID would still need a number next to it for the UI. The database increments it atomically as part of the compare-and-swap, so there's no "find the last one and add one" step. The version's *ID* stays a random nanoid like every other row, and `created_at` is there to sort by time.
+  <Accordion title="Why no version numbers or ULIDs?">
+    The ID identifies a version and `created_at` orders it, so a counter would only be a label, and the name covers that. A ULID would be minted when the upload is planned, not when it commits, so it could not order versions correctly.
   </Accordion>
   <Accordion title="What isn't built yet?">
     Retention (keep the last N versions or N days), pinning a version so retention skips it, quota accounting across versions, and the garbage collector that frees chunks and manifests nobody uses.

@@ -26,8 +26,6 @@ interface DriveItem {
 "One immutable upload of a file. Content never changes: uploading, restoring and copying all add versions."
 type FileVersion {
   id: ID!
-  "1 for the first upload, then counting up. Never reused."
-  version: Int!
   "A label given to the version, such as \"Sent to client\". Null when it has none."
   name: String
   size: Int64!
@@ -46,8 +44,6 @@ type File implements DriveItem {
   type: DriveItemType!
   size: Int64!
   mimeType: String!
-  "Number of the current version."
-  version: Int!
   "ID of the current version. Pass it as base_version_id when uploading a new version."
   versionId: ID!
   "Every retained version, newest first."

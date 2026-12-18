@@ -919,10 +919,6 @@ components:
         version_id:
           type: string
           description: The version that will be downloaded.
-        version:
-          type: integer
-          format: int32
-          description: Number of that version, starting at 1.
         size:
           type: integer
           format: int64
@@ -1142,10 +1138,6 @@ components:
           type: string
         version_id:
           type: string
-        version:
-          type: integer
-          format: int32
-          description: The file's version number after the commit, starting at 1.
         replayed:
           type: boolean
           description: 'True if this ticket had already been committed: nothing was written, and the original result is returned.'

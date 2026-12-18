@@ -135,7 +135,7 @@ async fn a_single_file_costs_one_call_per_stage() {
     let fd = std::fs::File::open(path).unwrap().into_raw_fd();
     let res = h.api.upload("ROOT".into(), &UploadSource::new("a.txt".into(), fd), Some("First".into())).await.unwrap();
 
-    assert_eq!((res.version, res.file_id.is_empty(), res.version_id.is_empty()), (1, false, false));
+    assert_eq!((res.file_id.is_empty(), res.version_id.is_empty()), (false, false));
     assert_eq!([h.calls(INIT), h.calls(CHUNKS), h.calls(COMMIT)], [1, 1, 1]);
     let d = h.drive.lock().unwrap();
     assert_eq!(d.paths(), ["a.txt"]);
@@ -309,7 +309,7 @@ async fn new_versions_name_the_file_and_surface_conflicts_as_typed_errors() {
         UploadSource::new("ignored.txt".into(), std::fs::File::open(p).unwrap().into_raw_fd())
     };
     let v2 = h.api.upload_version(file_id.clone(), version_id.clone(), &src(b"two"), Some("Second".into())).await.unwrap();
-    assert_eq!((v2.file_id.as_str(), v2.version), (file_id.as_str(), 2));
+    assert_eq!(v2.file_id.as_str(), file_id.as_str());
     {
         let d = h.drive.lock().unwrap();
         let sent = d.inits.last().unwrap()["entries"][0].clone();
@@ -573,7 +573,7 @@ async fn one_file_streams_by_range_and_reuses_what_it_was_given() {
     let id = up.outcomes[0].file_id.clone().unwrap();
 
     let session = h.api.create_download_session(id, None).await.unwrap();
-    assert_eq!((session.file_size(), session.version()), (data.len() as u64, 1));
+    assert_eq!(session.file_size(), data.len() as u64);
     assert_eq!(h.calls(D_CHUNKS), 0, "opening a file asks for no chunk URLs");
 
     let out = Scratch::new();

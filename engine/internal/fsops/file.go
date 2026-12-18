@@ -39,8 +39,7 @@ type File struct {
 	MimeType  string    `json:"mime_type"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
-	// Version is the number of the version described, and VersionID its ID.
-	Version   int    `json:"version"`
+	// VersionID is the version described.
 	VersionID string `json:"version_id"`
 	// Manifest lists the chunks of that version. Read it through ManifestStore.
 	Manifest ManifestRef `json:"-"`
@@ -52,8 +51,6 @@ type File struct {
 type FileVersion struct {
 	ID     string `json:"id"`
 	FileID string `json:"file_id"`
-	// Number counts up from 1 and is never reused.
-	Number int `json:"number"`
 	// Name is the label the user gave the version, empty when it has none.
 	Name      string      `json:"name,omitempty"`
 	Size      int64       `json:"size"`
@@ -103,12 +100,11 @@ type Content struct {
 }
 
 // versionCreate prepares the insert of a version row.
-func versionCreate(tx *ent.Tx, tenantID, fileID, versionID string, number int, c Content, createdBy string) *ent.FileVersionCreate {
+func versionCreate(tx *ent.Tx, tenantID, fileID, versionID string, c Content, createdBy string) *ent.FileVersionCreate {
 	create := tx.FileVersion.Create().
 		SetID(versionID).
 		SetTenantID(tenantID).
 		SetFileID(fileID).
-		SetNumber(number).
 		SetNillableName(c.Name).
 		SetSize(c.Size).
 		SetMimeType(c.MimeType).
@@ -124,8 +120,8 @@ func versionCreate(tx *ent.Tx, tenantID, fileID, versionID string, number int, c
 }
 
 // writeVersion inserts a version row for an existing file.
-func writeVersion(ctx context.Context, tx *ent.Tx, tenantID, fileID, versionID string, number int, c Content, createdBy string) (*ent.FileVersion, error) {
-	return versionCreate(tx, tenantID, fileID, versionID, number, c, createdBy).Save(ctx)
+func writeVersion(ctx context.Context, tx *ent.Tx, tenantID, fileID, versionID string, c Content, createdBy string) (*ent.FileVersion, error) {
+	return versionCreate(tx, tenantID, fileID, versionID, c, createdBy).Save(ctx)
 }
 
 // NewFile is one file to insert, with its first version.
@@ -149,9 +145,8 @@ func CreateFilesTx(ctx context.Context, tx *ent.Tx, tenantID, createdBy string, 
 			SetName(nf.Name).
 			SetSize(nf.C.Size).
 			SetMimeType(nf.C.MimeType).
-			SetCurrentVersionID(nf.VersionID).
-			SetVersion(1)
-		versions[i] = versionCreate(tx, tenantID, nf.FileID, nf.VersionID, 1, nf.C, createdBy)
+			SetCurrentVersionID(nf.VersionID)
+		versions[i] = versionCreate(tx, tenantID, nf.FileID, nf.VersionID, nf.C, createdBy)
 	}
 	if err := tx.DriveItem.CreateBulk(items...).Exec(ctx); err != nil {
 		return fmt.Errorf("failed to create files: %w", err)
@@ -182,13 +177,13 @@ func (f *FSOps) appendVersion(ctx context.Context, actor authz.Principal, fileID
 // ErrConflict unless base is still current.
 func AppendVersionTx(ctx context.Context, tx *ent.Tx, tenantID, userID, fileID, versionID, base string, c Content) (*ent.FileVersion, string, error) {
 	// The conditional update is the compare-and-swap. It also locks the file
-	// row, so concurrent commits number their versions one at a time.
+	// row, so concurrent commits to one file happen one at a time, and their
+	// versions' creation times follow commit order.
 	upd := tx.DriveItem.Update().
 		Where(driveitem.ID(fileID), driveitem.TenantID(tenantID), driveitem.KindEQ(driveitem.KindFILE)).
 		SetSize(c.Size).
 		SetMimeType(c.MimeType).
-		SetCurrentVersionID(versionID).
-		AddVersion(1)
+		SetCurrentVersionID(versionID)
 	if base != "" {
 		upd.Where(driveitem.CurrentVersionID(base))
 	}
@@ -209,16 +204,11 @@ func AppendVersionTx(ctx context.Context, tx *ent.Tx, tenantID, userID, fileID, 
 		return nil, "", fmt.Errorf("%w: the file changed since version %s", ErrConflict, base)
 	}
 
-	// The file row is locked now, so this is the number we just assigned.
 	item, err := tx.DriveItem.Get(ctx, fileID)
 	if err != nil {
 		return nil, "", err
 	}
-	number := 0
-	if item.Version != nil {
-		number = *item.Version
-	}
-	created, err := writeVersion(ctx, tx, tenantID, fileID, versionID, number, c, userID)
+	created, err := writeVersion(ctx, tx, tenantID, fileID, versionID, c, userID)
 	parent := ""
 	if item.ParentID != nil {
 		parent = *item.ParentID
@@ -229,7 +219,7 @@ func AppendVersionTx(ctx context.Context, tx *ent.Tx, tenantID, userID, fileID, 
 func FileFromEnt(i *ent.DriveItem, v *ent.FileVersion, caps authz.Capability) (*File, error) {
 	ref, err := ParseManifestRef(v.Manifest)
 	if err != nil {
-		return nil, fmt.Errorf("file %s version %d: %w", i.ID, v.Number, err)
+		return nil, fmt.Errorf("file %s version %s: %w", i.ID, v.ID, err)
 	}
 	parent := ""
 	if i.ParentID != nil {
@@ -245,7 +235,6 @@ func FileFromEnt(i *ent.DriveItem, v *ent.FileVersion, caps authz.Capability) (*
 		MimeType:  v.MimeType,
 		CreatedAt: i.CreatedAt,
 		UpdatedAt: i.UpdatedAt,
-		Version:   v.Number,
 		VersionID: v.ID,
 		Manifest:  ref,
 	}, nil
@@ -256,7 +245,6 @@ func versionFromEnt(v *ent.FileVersion, current bool) *FileVersion {
 	out := &FileVersion{
 		ID:        v.ID,
 		FileID:    v.FileID,
-		Number:    v.Number,
 		Size:      v.Size,
 		MimeType:  v.MimeType,
 		Manifest:  ref,
@@ -337,7 +325,7 @@ func (f *FSOps) ListFileVersions(ctx context.Context, p authz.Principal, fileID 
 	}
 	rows, err := f.db.FileVersion.Query().
 		Where(fileversion.FileID(fileID), fileversion.TenantID(p.TenantID)).
-		Order(fileversion.ByNumber(sql.OrderDesc())).
+		Order(fileversion.ByCreatedAt(sql.OrderDesc()), fileversion.ByID(sql.OrderDesc())).
 		All(ctx)
 	if err != nil {
 		return nil, err

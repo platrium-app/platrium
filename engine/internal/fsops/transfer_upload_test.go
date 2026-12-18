@@ -86,7 +86,7 @@ func TestPlanThenCommitFiles(t *testing.T) {
 
 	res := e.commitAll(t, w.p, plan, 0)
 	for i, r := range res {
-		if r.Err != nil || r.Version != 1 || r.Replayed || r.FileID != plan[i].ID || r.ParentID != w.drive.ID {
+		if r.Err != nil || r.Replayed || r.FileID != plan[i].ID || r.ParentID != w.drive.ID {
 			t.Fatalf("commit %s: %+v", r.Ref, r)
 		}
 	}
@@ -191,10 +191,10 @@ func TestExplicitNewVersionEntry(t *testing.T) {
 		t.Fatalf("%+v", pe)
 	}
 	res := e.commitAll(t, w.p, plan, 5)
-	if res[0].Err != nil || res[0].Version != 2 || res[0].ParentID != w.drive.ID {
+	if res[0].Err != nil || res[0].ParentID != w.drive.ID {
 		t.Fatalf("%+v", res[0])
 	}
-	if f, _ := e.fs.GetFile(ctx, w.p, id); f.Version != 2 || f.Size != sizeFor(2) {
+	if f, _ := e.fs.GetFile(ctx, w.p, id); f.VersionID != res[0].VersionID || f.Size != sizeFor(2) {
 		t.Errorf("%+v", f)
 	}
 	if vs, _ := e.fs.ListFileVersions(ctx, w.p, id); vs[0].Name != "Second" {
@@ -286,7 +286,7 @@ func TestCommitIsIdempotent(t *testing.T) {
 	plan := e.plan(t, w.p, file("a", w.drive.ID, "a.txt", 2))
 	first := e.commitAll(t, w.p, plan, 0)
 	again := e.commitAll(t, w.p, plan, 0)
-	if first[0].Err != nil || again[0].Err != nil || !again[0].Replayed || again[0].Version != 1 || again[0].FileID != first[0].FileID {
+	if first[0].Err != nil || again[0].Err != nil || !again[0].Replayed || again[0].FileID != first[0].FileID {
 		t.Fatalf("first %+v again %+v", first[0], again[0])
 	}
 	if got := e.children(t, w, w.drive.ID); len(got) != 1 {

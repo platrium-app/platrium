@@ -286,7 +286,6 @@ struct DownloadSessionInner {
     session_id: String,
     file_id: String,
     version_id: String,
-    version: u32,
     file_name: String,
     file_size: u64,
     mime_type: String,
@@ -527,12 +526,6 @@ impl DownloadSession {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen(getter, js_name = versionId))]
     pub fn version_id(&self) -> String {
         self.0.version_id.clone()
-    }
-
-    /// The number of the version being downloaded, starting at 1.
-    #[cfg_attr(target_arch = "wasm32", wasm_bindgen(getter))]
-    pub fn version(&self) -> u32 {
-        self.0.version
     }
 
     /// Streams the entire file to the destination.
@@ -1085,7 +1078,6 @@ impl Api {
             session_id: uuid::Uuid::new_v4().to_string(),
             file_id,
             version_id: entry.version_id.unwrap_or_default(),
-            version: entry.version.unwrap_or(0).max(0) as u32,
             file_name: entry.path,
             file_size: entry.size.unwrap_or(0).max(0) as u64,
             mime_type: entry.mime_type.unwrap_or_default(),

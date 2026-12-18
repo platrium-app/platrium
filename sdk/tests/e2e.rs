@@ -239,31 +239,30 @@ async fn versions_conflicts_and_old_versions_over_the_real_protocol() {
     };
 
     let v1 = e.api.upload(e.root.clone(), &src(b"first"), Some("Original".into())).await.unwrap();
-    assert_eq!(v1.version, 1);
     let v2 = e.api.upload_version(v1.file_id.clone(), v1.version_id.clone(), &src(b"second"), Some("Edited".into())).await.unwrap();
-    assert_eq!((v2.version, v2.file_id.as_str()), (2, v1.file_id.as_str()));
+    assert_eq!(v2.file_id, v1.file_id);
+    assert_ne!(v2.version_id, v1.version_id);
 
     // A writer still working from v1 loses, with a typed error.
     let err = e.api.upload_version(v1.file_id.clone(), v1.version_id.clone(), &src(b"stale"), None).await.unwrap_err();
     assert!(matches!(err, PlatriumError::Conflict(_)), "{err:?}");
     // ...and can choose to overwrite.
     let v3 = e.api.overwrite(v1.file_id.clone(), &src(b"third"), None).await.unwrap();
-    assert_eq!(v3.version, 3);
 
     let_storage_settle().await;
 
     // Every version is still there, by ID.
     for (v, want) in [(&v1, &b"first"[..]), (&v2, b"second"), (&v3, b"third")] {
         let session = e.api.create_download_session(v1.file_id.clone(), Some(v.version_id.clone())).await.unwrap();
-        assert_eq!(session.version(), v.version);
-        let p = e.scratch.join(format!("got{}", v.version));
+        assert_eq!(session.version_id(), v.version_id);
+        let p = e.scratch.join(format!("got{}", v.version_id));
         let fd = std::fs::File::create(&p).unwrap().into_raw_fd();
         session.stream_to(&DownloadDestination::new(fd)).await.unwrap();
         assert_eq!(std::fs::read(p).unwrap(), want);
     }
     // Without a version, the current one.
     let cur = e.api.create_download_session(v1.file_id.clone(), None).await.unwrap();
-    assert_eq!(cur.version(), 3);
+    assert_eq!(cur.version_id(), v3.version_id);
 }
 
 #[tokio::test]

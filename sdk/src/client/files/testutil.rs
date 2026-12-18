@@ -124,7 +124,6 @@ pub struct StoredFile {
     pub path: String,
     pub size: u64,
     pub version_id: String,
-    pub version: i32,
     pub chunks: Vec<String>,
     /// The type the client reported at commit.
     pub mime: String,
@@ -300,10 +299,9 @@ fn handle(state: &Shared, req: &Req) -> Resp {
                     results.push(serde_json::json!({"ref": r, "ok": false, "error_code": "invalid", "error": msg}));
                     continue;
                 }
-                let version = d.files.iter().filter(|f| f.id == fid).count() as i32 + 1;
                 let mime = field(&f, "mime_type").unwrap_or("").to_string();
-                d.files.push(StoredFile { id: fid.clone(), path, size, version_id: vid.clone(), version, chunks: hashes, mime });
-                results.push(serde_json::json!({"ref": r, "ok": true, "file_id": fid, "version_id": vid, "version": version, "replayed": false}));
+                d.files.push(StoredFile { id: fid.clone(), path, size, version_id: vid.clone(), chunks: hashes, mime });
+                results.push(serde_json::json!({"ref": r, "ok": true, "file_id": fid, "version_id": vid, "replayed": false}));
             }
             Resp::json(200, serde_json::json!({"results": results}).to_string())
         }
@@ -347,7 +345,7 @@ fn handle(state: &Shared, req: &Req) -> Resp {
                 match file {
                     None => entries.push(serde_json::json!({"kind": "folder", "path": path})),
                     Some(f) => entries.push(serde_json::json!({
-                        "kind": "file", "path": path, "file_id": f.id, "version_id": f.version_id, "version": f.version,
+                        "kind": "file", "path": path, "file_id": f.id, "version_id": f.version_id,
                         "size": f.size, "mime_type": f.mime, "ticket": format!("D|{}", f.id),
                     })),
                 }

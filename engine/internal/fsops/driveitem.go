@@ -31,8 +31,7 @@ type DriveItemRecord struct {
 	Kind     string  `json:"kind"` // KindFolder or KindFile
 	Size     *int64  `json:"size,omitempty"`
 	MimeType *string `json:"mime_type,omitempty"`
-	// Version and VersionID identify a file's current version. Nil for folders.
-	Version   *int      `json:"version,omitempty"`
+	// VersionID identifies a file's current version. Nil for folders.
 	VersionID *string   `json:"version_id,omitempty"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
@@ -54,7 +53,6 @@ func recordFromEnt(i *ent.DriveItem, caps authz.Capability) *DriveItemRecord {
 		Kind:      string(i.Kind),
 		Size:      i.Size,
 		MimeType:  i.MimeType,
-		Version:   i.Version,
 		VersionID: i.CurrentVersionID,
 		CreatedAt: i.CreatedAt,
 		UpdatedAt: i.UpdatedAt,

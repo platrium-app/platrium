@@ -23,8 +23,6 @@ func (FileVersion) Fields() []ent.Field {
 	return []ent.Field{
 		field.String("tenant_id").MaxLen(idLen).SchemaType(idType).Immutable(),
 		field.String("file_id").MaxLen(idLen).SchemaType(idType).Immutable(),
-		// 1 for the first upload, then counting up. Never reused.
-		field.Int("number").Positive().Immutable(),
 		// A label the user gives the version, such as "Sent to client".
 		field.String("name").MaxLen(nameLen).Optional().Nillable(),
 		field.Int64("size").NonNegative().Immutable(),
@@ -51,7 +49,8 @@ func (FileVersion) Edges() []ent.Edge {
 
 func (FileVersion) Indexes() []ent.Index {
 	return []ent.Index{
-		index.Fields("file_id", "number").Unique(),
+		// The history of a file, in the order its versions were committed.
+		index.Fields("file_id", "created_at"),
 		index.Fields("manifest_id"),
 	}
 }

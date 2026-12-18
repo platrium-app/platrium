@@ -183,7 +183,7 @@ func TestConstraints(t *testing.T) {
 	mustFail("negative file size", err)
 
 	file, err := d.DriveItem.Create().SetTenantID(f.tenant.ID).SetDriveID(f.drive.ID).SetParentID(f.root.ID).
-		SetKind("FILE").SetName("a.txt").SetSize(3).SetMimeType("text/plain").SetCurrentVersionID("v1").SetVersion(1).Save(ctx)
+		SetKind("FILE").SetName("a.txt").SetSize(3).SetMimeType("text/plain").SetCurrentVersionID("v1").Save(ctx)
 	if err != nil {
 		t.Fatalf("valid file: %v", err)
 	}
@@ -193,16 +193,14 @@ func TestConstraints(t *testing.T) {
 		SetKind("FOLDER").SetName("bad2").SetCurrentVersionID("v1").Save(ctx)
 	mustFail("folder with a current version", err)
 
-	// A file's versions are numbered once each.
-	mkVersion := func(id string, number int) error {
-		return d.FileVersion.Create().SetID(id).SetTenantID(f.tenant.ID).SetFileID(file.ID).SetNumber(number).
+	// A version belongs to a file.
+	mkVersion := func(id string) error {
+		return d.FileVersion.Create().SetID(id).SetTenantID(f.tenant.ID).SetFileID(file.ID).
 			SetSize(3).SetMimeType("text/plain").SetChunkCount(1).SetManifest([]byte{1}).Exec(ctx)
 	}
-	if err := mkVersion("v1", 1); err != nil {
+	if err := mkVersion("v1"); err != nil {
 		t.Fatalf("valid version: %v", err)
 	}
-	mustFail("duplicate version number", mkVersion("v1b", 1))
-	mustFail("version number zero", mkVersion("v0", 0))
 
 	// Foreign keys restrict, never silently orphan.
 	mustFail("delete file with versions", d.DriveItem.DeleteOneID(file.ID).Exec(ctx))

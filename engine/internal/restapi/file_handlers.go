@@ -43,7 +43,6 @@ type downloadClaims struct {
 	TenantID  string `json:"t"`
 	FileID    string `json:"f"`
 	VersionID string `json:"v"`
-	Version   int    `json:"n"`
 	Manifest  []byte `json:"m"`
 	Size      int64  `json:"s"`
 	MimeType  string `json:"y"`
@@ -51,7 +50,7 @@ type downloadClaims struct {
 
 func claimsFor(f *fsops.File) downloadClaims {
 	return downloadClaims{
-		TenantID: f.TenantID, FileID: f.ID, VersionID: f.VersionID, Version: f.Version,
+		TenantID: f.TenantID, FileID: f.ID, VersionID: f.VersionID, 
 		Manifest: f.Manifest.Bytes(), Size: f.Size, MimeType: f.MimeType,
 	}
 }
@@ -323,7 +322,7 @@ func (api *RestAPI) UploadSessionCommit(ctx context.Context, request UploadSessi
 			}
 			results[i] = FilesUploadCommitResult{
 				Ref: r.Ref, Ok: true, FileId: ptr(r.FileID), VersionId: ptr(r.VersionID),
-				Version: ptr(int32(r.Version)), Replayed: ptr(r.Replayed),
+				Replayed: ptr(r.Replayed),
 			}
 			if !r.Replayed && r.ParentID != "" {
 				changed[r.ParentID] = r.FileID
@@ -376,7 +375,7 @@ func (api *RestAPI) DownloadSessionInitialize(ctx context.Context, request Downl
 			if err != nil {
 				return nil, err
 			}
-			out.FileId, out.VersionId, out.Version = ptr(en.File.ID), ptr(en.File.VersionID), ptr(int32(en.File.Version))
+			out.FileId, out.VersionId = ptr(en.File.ID), ptr(en.File.VersionID)
 			out.Size, out.MimeType, out.Ticket = ptr(en.File.Size), ptr(en.File.MimeType), &tok
 		}
 		resp.Entries[i] = out

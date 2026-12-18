@@ -21,7 +21,7 @@ func TestFileVersionsThroughGraphQL(t *testing.T) {
 		t.Fatalf("listing: %+v, %v", items, err)
 	}
 	listed := items.Edges[0].Node.(*File)
-	if listed.Version != 1 || listed.VersionID == "" {
+	if listed.VersionID == "" {
 		t.Fatalf("listed file has no version: %+v", listed)
 	}
 
@@ -39,10 +39,10 @@ func TestFileVersionsThroughGraphQL(t *testing.T) {
 	if err != nil || len(versions) != 2 {
 		t.Fatalf("versions: %+v, %v", versions, err)
 	}
-	if got := versions[0]; got.ID != v2.ID || got.Version != 2 || got.Name == nil || *got.Name != "Draft 2" || !got.IsCurrent || got.CreatedBy == nil {
+	if got := versions[0]; got.ID != v2.ID || got.Name == nil || *got.Name != "Draft 2" || !got.IsCurrent || got.CreatedBy == nil {
 		t.Errorf("newest version: %+v", got)
 	}
-	if got := versions[1]; got.Version != 1 || got.Name != nil || got.IsCurrent {
+	if got := versions[1]; got.ID != listed.VersionID || got.Name != nil || got.IsCurrent {
 		t.Errorf("oldest version: %+v", got)
 	}
 
@@ -58,17 +58,17 @@ func TestFileVersionsThroughGraphQL(t *testing.T) {
 
 	// Copy from the old version, then from the default (current) one.
 	fromOld, err := h.m().CopyFile(ctx, h.file, h.drive, "old.txt", ptr(listed.VersionID))
-	if err != nil || fromOld.Version != 1 || fromOld.ParentID != h.drive {
+	if err != nil || fromOld.ParentID != h.drive {
 		t.Fatalf("copy of v1: %+v, %v", fromOld, err)
 	}
 	fromCurrent, err := h.m().CopyFile(ctx, h.file, h.drive, "new.txt", nil)
-	if err != nil || fromCurrent.Version != 1 {
+	if err != nil {
 		t.Fatalf("copy of current: %+v, %v", fromCurrent, err)
 	}
 
 	// Restore makes a third version; deleting is refused for the current one.
 	restored, err := h.m().RestoreFileVersion(ctx, h.file, listed.VersionID, ptr("Back"))
-	if err != nil || restored.Version != 3 || !restored.IsCurrent {
+	if err != nil || !restored.IsCurrent {
 		t.Fatalf("restore: %+v, %v", restored, err)
 	}
 	if _, err := h.m().DeleteFileVersion(ctx, h.file, restored.ID); code(err) == "" {
