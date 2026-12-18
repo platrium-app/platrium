@@ -25,6 +25,8 @@ public struct SDKAuthBackend: AuthBackend {
 public enum SignInError: LocalizedError {
     /// The user closed the browser sheet.
     case cancelled
+    /// The browser gave up before showing the page. Firefox does this for servers without https.
+    case refusedByBrowser
     /// The callback did not carry the `state` we sent, so it is not ours.
     case stateMismatch
     /// The server (or the user) refused the request.
@@ -37,6 +39,8 @@ public enum SignInError: LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .cancelled: "Sign-in was cancelled."
+        case .refusedByBrowser:
+            "Your browser closed the sign-in page. Some browsers, like Firefox, only allow signing in to servers that use https."
         case .stateMismatch: "The sign-in response didn't match the request. Please try again."
         case .denied(let reason): "Sign-in was refused: \(reason)."
         case .missingCode: "The server didn't return a sign-in code."
