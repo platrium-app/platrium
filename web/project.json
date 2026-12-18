@@ -28,6 +28,7 @@
             }
         },
         "serve": {
+            "continuous": true,
             "executor": "nx:run-commands",
             "dependsOn": [
                 "sdk:build:wasm",
@@ -69,6 +70,7 @@
             }
         },
         "preview": {
+            "continuous": true,
             "executor": "nx:run-commands",
             "options": {
                 "command": "vite preview",

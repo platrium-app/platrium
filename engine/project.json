@@ -111,6 +111,7 @@
       ]
     },
     "serve": {
+      "continuous": true,
       "executor": "nx:run-commands",
       "dependsOn": [
         "_generate_ent",
