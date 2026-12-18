@@ -10,7 +10,7 @@ final class SharingLiveTests: XCTestCase {
     private func newFolder(in session: LiveSession) async throws -> (rootId: String, folderId: String) {
         let drives = try await session.apollo.fetch(query: GetDrivesListQuery(), cachePolicy: .networkOnly)
         let root = try XCTUnwrap(drives.data?.driveNodes.first { $0.driveMetadata?.driveType.value == .private })
-        let created = try await session.apollo.perform(mutation: FSECreateFolderMutation(parentId: root.id, name: "Shared \(UUID().uuidString.prefix(6))"))
+        let created = try await session.apollo.perform(mutation: CreateFolderMutation(parentId: root.id, name: "Shared \(UUID().uuidString.prefix(6))"))
         XCTAssertNil(created.errors)
         return (root.id, try XCTUnwrap(created.data?.createFolder.id))
     }

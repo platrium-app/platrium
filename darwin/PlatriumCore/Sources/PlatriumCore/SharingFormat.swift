@@ -6,6 +6,8 @@ public enum Capability {
     public static let download = "DOWNLOAD"
     public static let edit = "EDIT"
     public static let create = "CREATE"
+    public static let move = "MOVE"
+    public static let delete = "DELETE"
 }
 
 public extension Collection where Element == String {

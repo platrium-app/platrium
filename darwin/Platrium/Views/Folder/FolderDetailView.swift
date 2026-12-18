@@ -91,7 +91,9 @@ struct FolderDetailView: View {
         if let service { await viewModel.load(source, using: service) }
     }
 
+    /// After a change made here.
     private func refresh() async {
+        store.filesChanged()
         if let service { await viewModel.refresh(source, using: service) }
     }
 

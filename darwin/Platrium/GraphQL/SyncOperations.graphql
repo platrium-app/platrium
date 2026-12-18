@@ -1,0 +1,23 @@
+# What the File Provider extension needs on top of the app's own operations.
+
+query GetDriveEntry($id: ID!) {
+  item(id: $id) {
+    ...DriveEntryFields
+  }
+}
+
+query GetDriveRoots {
+  drives {
+    ...DriveEntryFields
+  }
+}
+
+mutation MoveItem($id: ID!, $newParentId: ID!) {
+  moveItem(id: $id, newParentId: $newParentId) {
+    id
+  }
+}
+
+mutation DeleteItem($id: ID!) {
+  deleteItem(id: $id)
+}

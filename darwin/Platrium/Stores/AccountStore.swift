@@ -27,6 +27,7 @@ final class AccountStore {
     private let vault: any TokenVault
     private let signInService: SignInService
     private var clientsKey: String?
+    private var changeChecks: Task<Void, Never>?
     private let logger = Logger(subsystem: "org.platrium.Platrium", category: "AccountStore")
 
     init() {
@@ -51,6 +52,21 @@ final class AccountStore {
     /// Called once at launch.
     func start() async {
         await FileProviderDomainManager.reconcile(accounts: accounts, servers: servers)
+        // Every window calls this; one loop is enough.
+        guard changeChecks == nil else { return }
+        changeChecks = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let accounts = self?.accounts else { return }
+                await FileProviderDomainManager.signalChanges(for: accounts)
+                try? await Task.sleep(for: .seconds(60))
+            }
+        }
+    }
+
+    /// Call after changing files, so Finder and Files show it right away.
+    func filesChanged() {
+        guard let activeAccount else { return }
+        Task { await FileProviderDomainManager.signalChanges(for: [activeAccount]) }
     }
 
     /// Re-reads the shared store. Also called when the app returns to the

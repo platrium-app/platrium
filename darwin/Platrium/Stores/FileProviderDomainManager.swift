@@ -61,8 +61,21 @@ enum FileProviderDomainManager {
             #else
             try await NSFileProviderManager.remove(domain)
             #endif
+            try? FileManager.default.removeItem(at: AppDatabase.syncStateFile(forAccount: account.id))
         } catch {
             logger.error("Could not remove File Provider domain: \(error.localizedDescription, privacy: .public)")
+        }
+    }
+
+    /// Asks the system to look for changes: the app just made one, or somebody else may have.
+    /// The server can't wake the extension, so nothing is noticed without this.
+    static func signalChanges(for accounts: [Account]) async {
+        let ids = Set(accounts.filter { $0.status == .active }.map(\.id))
+        for domain in (try? await NSFileProviderManager.domains()) ?? [] where ids.contains(domain.identifier.rawValue) {
+            guard let manager = NSFileProviderManager(for: domain) else { continue }
+            // Downloads that failed while offline wait for this.
+            try? await manager.signalErrorResolved(NSFileProviderError(.serverUnreachable))
+            try? await manager.signalEnumerator(for: .workingSet)
         }
     }
 

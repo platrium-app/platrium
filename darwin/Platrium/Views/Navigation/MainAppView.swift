@@ -61,6 +61,7 @@ struct MainAppView: View {
                 guard let apollo = store.apollo else { return }
                 let id = try await DriveService(apollo: apollo).createSharedDrive(name: name)
                 await drives.refresh(apollo: apollo)
+                store.filesChanged()
                 selection = .sharedDrive(id: id)
             }
         }

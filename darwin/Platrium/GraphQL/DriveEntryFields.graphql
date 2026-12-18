@@ -9,5 +9,6 @@ fragment DriveEntryFields on DriveItem {
   ... on File {
     size
     mimeType
+    versionId
   }
 }

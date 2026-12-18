@@ -32,26 +32,71 @@ Here is how we translate cloud files into virtual files:
 - **On-Demand Downloading:** The file is marked as "dataless". It appears to have a normal icon and size, but a small cloud icon next to it indicates it isn't local.
 - **The Rust SDK Bridge:** If the user double-clicks the file, macOS intercepts the open request and calls `fetchContents(for: itemIdentifier)`. Our extension passes the `itemIdentifier` down to the **Platrium SDK (Rust)**, which streams the raw CAS chunks from the backend directly onto the physical Mac hard drive at lightning speed!
 
+## Where the Code Lives
+
+The extension itself is thin: it receives the system's calls and answers them. Everything that can go wrong is in the `PlatriumCore` package, under `FileProvider/`, where `swift test` covers it, partly against a live engine.
+
+| Type | Job |
+|---|---|
+| `FileProviderItem` | Turns a `DriveEntry` into what the system shows: type, size, capabilities and version. |
+| `FileTransfers` | Downloads a version (or part of one), uploads new files and new contents through the SDK. |
+| `ChangeTracker` | Works out what changed on the server since the system last asked. |
+| `FileProviderErrors` | Maps failures to the codes the system understands. |
+
+Listing, renaming, moving and creating folders use the same `DriveService` as the app.
+
 ## Capabilities
 
-Each `NSFileProviderItem` has `capabilities`, which tell Finder and Files which actions to offer:
+Each `NSFileProviderItem` has `capabilities`, which tell Finder and Files which actions to offer. They come from the item's `myCapabilities`, so they match what the server would allow:
 
-| Item | What the system allows |
+| Platrium capability | What the system offers |
 |---|---|
-| Domain root | Reading only. It exists to hold the drives. |
-| A drive | Opening it and adding items. A drive can't be renamed, moved or deleted here. |
-| Files and folders inside a drive | Everything, whatever the user's role is. |
+| `DOWNLOAD` | Opening a file |
+| `EDIT` | Saving changes to a file, renaming |
+| `CREATE` | Adding items to a folder |
+| `MOVE` | Moving to another folder |
+| `DELETE` | Deleting |
 
-The server still checks every request, so a viewer can't change anything. They only find out when the action fails, instead of seeing it disabled.
+Two places have fixed rules. The domain root is read-only, because drives are created in the app. A drive can be opened and added to, but not renamed, moved or deleted here.
+
+Capabilities only control what the interface offers. Something like Terminal can still try a change, and the server has the final say.
+
+## Versions
+
+The system compares an item's version with the one it has. It has two parts:
+
+- **Content version:** the server's `versionId`. When it changes, the copy on disk is outdated.
+- **Metadata version:** a hash of the name, the folder, the modification date and the capabilities. A rename or a new role changes it without causing another download.
+
+A download always asks for the exact version its item describes. If somebody saves in between, the system never gets new contents labelled as old ones.
+
+## Saving Changes
+
+When a file is edited in Finder or Files, `modifyItem` uploads the new contents as the file's **newest version**, using the SDK's `overwrite`. Nothing checks whether somebody else saved first: the last save is the current version and the earlier one stays in the file's history.
+
+A rename, a move and new contents can arrive in one call. Contents go last, because the system repeats the whole call after a failure and repeating an upload would add another version.
+
+If the server refuses a change, the system keeps the user's copy and stops retrying until the item changes again. If the server can't be reached, it retries by itself.
+
+## Noticing Changes Made Elsewhere
+
+The system learns about changes through the **working set**, a list of everything it keeps on disk. `ChangeTracker` produces it:
+
+1. The extension asks the system which folders are on disk.
+2. It lists those folders, and the drives, from the server.
+3. It compares the result with the previous listing. New and changed items are reported as updates.
+4. Items that disappeared are looked up one by one. Found means moved, not found means deleted or no longer shared.
+
+Each listing is saved as a numbered snapshot, and the number is the **sync anchor** the system hands back next time. The last two are kept, because the system may repeat a question whose answer it lost. If a request fails, nothing is reported, so being offline never looks like everything was deleted.
+
+The extension can't start this itself. The app signals it once a minute while it runs, when it comes to the foreground, and after every change made in the app.
 
 ## Known Limitations
 
 <Callout type="warn">
-**Edits to existing files are not uploaded.** `modifyItem` handles renames and moves but ignores changed contents, and reports success to the system. New files are uploaded normally.
+**Changes made elsewhere only arrive while the app is running.** The server has no way to wake the extension, and no feed of changes for an account, so every check lists all folders on disk again.
 </Callout>
 
-- **Stale downloads.** An item's version comes from its modification date, not the server's `versionId`, so the system can miss that its copy is outdated.
-- **Changes made elsewhere** are not pushed to the system through the working set.
-- **Roles** are not mapped to capabilities, as described above.
-- **Deleting** fails, because the server doesn't implement it yet.
+- **Deleting** is refused, because the server doesn't implement it yet. The item reappears.
 - **Shared with me** is not shown. The domain only lists drives.
+- **Tags** and similar Finder details stay on the device.

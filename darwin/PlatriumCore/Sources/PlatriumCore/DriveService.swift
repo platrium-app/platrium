@@ -7,7 +7,7 @@ import PlatriumGraphQL
 /// which carry a message a person can act on.
 public struct DriveService: Sendable {
     private let apollo: ApolloClient
-    private static let pageSize: Int32 = 50
+    public static let pageSize: Int32 = 50
 
     public init(apollo: ApolloClient) {
         self.apollo = apollo
@@ -15,24 +15,51 @@ public struct DriveService: Sendable {
 
     // MARK: Reading
 
-    public func entries(in source: DriveEntrySource, after cursor: String? = nil) async throws -> DriveEntryPage {
+    public func entries(
+        in source: DriveEntrySource, after cursor: String? = nil, pageSize: Int32 = Self.pageSize
+    ) async throws -> DriveEntryPage {
         let after: GraphQLNullable<String> = cursor.map { .some($0) } ?? .none
         switch source {
         case .folder(let id):
-            let query = GetFolderContentsQuery(folderId: id, first: .some(Self.pageSize), after: after)
+            let query = GetFolderContentsQuery(folderId: id, first: .some(pageSize), after: after)
             let page = try SharingService.data(from: try await apollo.fetch(query: query, cachePolicy: .networkOnly)).folderContents
             return DriveEntryPage(
                 entries: page.edges.map { Self.entry($0.node.fragments.driveEntryFields) },
                 nextCursor: page.pageInfo.hasNextPage ? page.pageInfo.endCursor : nil
             )
         case .sharedWithMe:
-            let query = GetSharedWithMeQuery(first: .some(Self.pageSize), after: after)
+            let query = GetSharedWithMeQuery(first: .some(pageSize), after: after)
             let page = try SharingService.data(from: try await apollo.fetch(query: query, cachePolicy: .networkOnly)).sharedWithMe
             return DriveEntryPage(
                 entries: page.edges.map { Self.entry($0.node.item.fragments.driveEntryFields, role: $0.node.role) },
                 nextCursor: page.pageInfo.hasNextPage ? page.pageInfo.endCursor : nil
             )
         }
+    }
+
+    /// Everything in a folder, however many pages that takes.
+    public func allEntries(inFolder id: String) async throws -> [DriveEntry] {
+        var page = try await entries(in: .folder(id: id), pageSize: 200)
+        var all = page.entries
+        while let cursor = page.nextCursor {
+            page = try await entries(in: .folder(id: id), after: cursor, pageSize: 200)
+            all += page.entries
+        }
+        return all
+    }
+
+    /// The roots of the drives the user can open.
+    public func driveRoots() async throws -> [DriveEntry] {
+        try SharingService.data(from: try await apollo.fetch(query: GetDriveRootsQuery(), cachePolicy: .networkOnly))
+            .drives.map { Self.entry($0.fragments.driveEntryFields) }
+    }
+
+    public func entry(id: String) async throws -> DriveEntry {
+        let response = try await apollo.fetch(query: GetDriveEntryQuery(id: id), cachePolicy: .networkOnly)
+        guard let item = try SharingService.data(from: response).item else {
+            throw SharingError(code: "NOT_FOUND", serverMessage: nil)
+        }
+        return Self.entry(item.fragments.driveEntryFields)
     }
 
     public func details(id: String) async throws -> DriveEntryDetails {
@@ -76,6 +103,14 @@ public struct DriveService: Sendable {
         _ = try SharingService.data(from: try await apollo.perform(mutation: RenameItemMutation(id: id, newName: name)))
     }
 
+    public func move(id: String, to parentId: String) async throws {
+        _ = try SharingService.data(from: try await apollo.perform(mutation: MoveItemMutation(id: id, newParentId: parentId)))
+    }
+
+    public func delete(id: String) async throws {
+        _ = try SharingService.data(from: try await apollo.perform(mutation: DeleteItemMutation(id: id)))
+    }
+
     /// Creates a shared drive, with the signed-in user as its Drive Admin, and returns its id.
     @discardableResult
     public func createSharedDrive(name: String) async throws -> String {
@@ -91,6 +126,7 @@ public struct DriveService: Sendable {
             id: f.id, parentId: f.parentId, name: f.name, isFolder: f.type == .folder,
             mimeType: f.asFile?.mimeType, size: f.asFile.flatMap { Swift.Int64($0.size) },
             createdAt: SharingFormat.parseDate(f.createdAt), updatedAt: SharingFormat.parseDate(f.updatedAt),
+            versionId: f.asFile?.versionId,
             capabilities: f.myCapabilities, sharedRole: role
         )
     }

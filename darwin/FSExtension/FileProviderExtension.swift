@@ -1,304 +1,256 @@
-//
-//  FileProviderExtension.swift
-//  FSExtension
-//
-//  Created by Atheesh Thirumalairajan on 9/26/26.
-//
-
 import FileProvider
-import Apollo
-import PlatriumCore
-import PlatriumGraphQL
-import PlatriumSDK
 import os
+import PlatriumCore
 import UniformTypeIdentifiers
 
 private let logger = Logger(subsystem: "org.platrium.FSExtension", category: "Extension")
 
-extension ApolloClient {
-    func performAsync<Mutation: GraphQLMutation>(mutation: Mutation) async throws -> Mutation.Data {
-        return try await withCheckedThrowingContinuation { continuation in
-            self.perform(mutation: mutation) { result in
-                switch result {
-                case .success(let gqlResult):
-                    if let errors = gqlResult.errors, !errors.isEmpty {
-                        continuation.resume(throwing: NSError(domain: "FSErrorDomain", code: 1, userInfo: [NSLocalizedDescriptionKey: errors.map { $0.localizedDescription }.joined(separator: ", ")]))
-                    } else if let data = gqlResult.data {
-                        continuation.resume(returning: data)
-                    } else {
-                        continuation.resume(throwing: NSError(domain: "FSErrorDomain", code: 1, userInfo: [NSLocalizedDescriptionKey: "No data returned"]))
-                    }
-                case .failure(let error):
-                    continuation.resume(throwing: error)
-                }
-            }
-        }
-    }
-}
-
-class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension {
-    
-    let domainId: String
+/// Serves one account's drives to Finder and Files. The rules for items, versions,
+/// errors and change tracking live in `PlatriumCore`, where they can be tested.
+final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension {
+    private let manager: NSFileProviderManager?
     /// The account behind this domain, or why there isn't one. A domain without
     /// a usable account answers every request with `notAuthenticated`.
     private let sessionResult: Result<DomainSession, Error>
 
     required init(domain: NSFileProviderDomain) {
-        self.domainId = domain.identifier.rawValue
-        self.sessionResult = Result { try DomainSession.open(domainIdentifier: domain.identifier.rawValue) }
-        logger.info("FileProviderExtension initialized for Domain ID: \(self.domainId, privacy: .public)")
-
+        manager = NSFileProviderManager(for: domain)
+        sessionResult = Result { try DomainSession.open(domainIdentifier: domain.identifier.rawValue) }
         super.init()
+        logger.info("Started for domain \(domain.identifier.rawValue, privacy: .public)")
     }
 
-    private func session() throws -> DomainSession {
-        try sessionResult.get()
+    func invalidate() {}
+
+    private func session() throws -> DomainSession { try sessionResult.get() }
+
+    /// Contents must be handed over in a file on the same volume as the domain.
+    private func temporaryDirectory() -> URL {
+        (try? manager?.temporaryDirectoryURL()) ?? FileManager.default.temporaryDirectory
     }
 
-    /// What to hand back to the system for a failure on this domain.
-    private func fileProviderError(_ error: Error) -> Error {
-        (try? session())?.fileProviderError(error) ?? NSFileProviderError(.notAuthenticated)
+    private func log(_ error: Error, _ what: String, _ id: NSFileProviderItemIdentifier) {
+        logger.error("\(what, privacy: .public) \(id.rawValue, privacy: .public) failed: \(String(describing: error), privacy: .public)")
     }
-    
-    func invalidate() {
-        // TODO: cleanup any resources
-    }
-    
-    func item(for identifier: NSFileProviderItemIdentifier, request: NSFileProviderRequest, completionHandler: @escaping (NSFileProviderItem?, Error?) -> Void) -> Progress {
-        logger.info("item(for:) called for identifier: \(identifier.rawValue, privacy: .public)")
+
+    // MARK: Reading
+
+    func item(
+        for identifier: NSFileProviderItemIdentifier, request: NSFileProviderRequest,
+        completionHandler: @escaping (NSFileProviderItem?, Error?) -> Void
+    ) -> Progress {
         let progress = Progress(totalUnitCount: 1)
-        
         if identifier == .rootContainer {
-            completionHandler(FileProviderItem(identifier: identifier), nil)
+            completionHandler(FileProviderItem.root, nil)
             return progress
         }
-        
+        if identifier == .trashContainer {
+            completionHandler(nil, NSError.fileProviderErrorForNonExistentItem(withIdentifier: identifier))
+            return progress
+        }
         Task {
             do {
-                let info = try await self.fetchItemInfo(id: identifier.rawValue)
-                let item = FileProviderItem(fragment: info.fragments.fseDriveItemFields)
-                completionHandler(item, nil)
+                completionHandler(FileProviderItem(try await session().drives.entry(id: identifier.rawValue)), nil)
             } catch {
-                logger.error("item(for:) failed for \(identifier.rawValue, privacy: .public): \(error.localizedDescription, privacy: .public)")
-                completionHandler(nil, (try? self.session())?.mapAuthentication(error) ?? NSFileProviderError(.notAuthenticated))
+                log(error, "Looking up", identifier)
+                completionHandler(nil, FileProviderErrors.reading(error, id: identifier))
             }
         }
-        
-        return progress
-    }
-    
-    /// Fetches a single item's metadata (including parentId) from GraphQL
-    private func fetchItemInfo(id: String) async throws -> FSEGetItemInfoQuery.Data.Item {
-        let apollo = try session().apollo
-        return try await withCheckedThrowingContinuation { continuation in
-            apollo.fetch(query: FSEGetItemInfoQuery(id: id), cachePolicy: .fetchIgnoringCacheData) { result in
-                switch result {
-                case .success(let gqlResult):
-                    if let item = gqlResult.data?.item {
-                        continuation.resume(returning: item)
-                    } else {
-                        continuation.resume(throwing: NSError(domain: NSCocoaErrorDomain, code: NSFileNoSuchFileError))
-                    }
-                case .failure(let error):
-                    continuation.resume(throwing: error)
-                }
-            }
-        }
-    }
-    
-    func fetchContents(for itemIdentifier: NSFileProviderItemIdentifier, version requestedVersion: NSFileProviderItemVersion?, request: NSFileProviderRequest, completionHandler: @escaping (URL?, NSFileProviderItem?, Error?) -> Void) -> Progress {
-        logger.info("fetchContents (full) called for: \(itemIdentifier.rawValue, privacy: .public)")
-        let progress = Progress(totalUnitCount: -1) // -1 signifies indeterminate progress initially
-        Task {
-            do {
-                let utility = try self.session().contentTransfer()
-                // Run download and metadata fetch concurrently
-                async let downloadResult = utility.download(
-                    fileId: itemIdentifier.rawValue,
-                    rangeStart: 0,
-                    rangeEnd: UInt64.max,
-                    progress: progress
-                )
-
-                async let info = self.fetchItemInfo(id: itemIdentifier.rawValue)
-                let ((url, _), itemInfo) = try await (downloadResult, info)
-                let item = FileProviderItem(fragment: itemInfo.fragments.fseDriveItemFields)
-                logger.info("fetchContents (full) succeeded for: \(itemInfo.fragments.fseDriveItemFields.name, privacy: .public) size=\(itemInfo.fragments.fseDriveItemFields.asFile?.size ?? "folder", privacy: .public)")
-                completionHandler(url, item, nil)
-            } catch {
-                logger.error("fetchContents (full) failed for: \(itemIdentifier.rawValue, privacy: .public) error: \(error.localizedDescription, privacy: .public)")
-                let nsError = self.fileProviderError(error)
-                completionHandler(nil, nil, nsError)
-            }
-        }
-        
         return progress
     }
 
-    func createItem(basedOn itemTemplate: NSFileProviderItem, fields: NSFileProviderItemFields, contents url: URL?, options: NSFileProviderCreateItemOptions = [], request: NSFileProviderRequest, completionHandler: @escaping (NSFileProviderItem?, NSFileProviderItemFields, Bool, Error?) -> Void) -> Progress {
+    func fetchContents(
+        for itemIdentifier: NSFileProviderItemIdentifier, version requestedVersion: NSFileProviderItemVersion?,
+        request: NSFileProviderRequest, completionHandler: @escaping (URL?, NSFileProviderItem?, Error?) -> Void
+    ) -> Progress {
         let progress = Progress(totalUnitCount: -1)
-        
         Task {
             do {
-                if itemTemplate.contentType == .folder {
-                    logger.info("createItem called for folder: \\(itemTemplate.filename, privacy: .public) in parent: \\(itemTemplate.parentItemIdentifier.rawValue, privacy: .public)")
-                    
-                    let mutation = FSECreateFolderMutation(
-                        parentId: itemTemplate.parentItemIdentifier.rawValue,
-                        name: itemTemplate.filename
-                    )
-
-                    let result = try await self.session().apollo.performAsync(mutation: mutation)
-                    guard let newFolderId = result.createFolder.id as String? else {
-                        throw NSError(domain: "FSErrorDomain", code: 1, userInfo: [NSLocalizedDescriptionKey: "Failed to parse createFolder response"])
-                    }
-                    
-                    let info = try await self.fetchItemInfo(id: newFolderId)
-                    let item = FileProviderItem(fragment: info.fragments.fseDriveItemFields)
-                    
-                    logger.info("createItem succeeded for folder: \\(info.fragments.fseDriveItemFields.name, privacy: .public) with new ID: \\(newFolderId, privacy: .public)")
-                    completionHandler(item, [], false, nil)
-                    return
-                }
-                
-                guard let fileUrl = url else {
-                    let nsError = NSError(domain: NSCocoaErrorDomain, code: NSFileProviderError.serverUnreachable.rawValue, userInfo: [:])
-                    completionHandler(nil, [], false, nsError)
-                    return
-                }
-                
-                logger.info("createItem called for file: \(itemTemplate.filename, privacy: .public) in parent: \(itemTemplate.parentItemIdentifier.rawValue, privacy: .public)")
-                
-                let utility = try self.session().contentTransfer()
-                let newFileId = try await utility.upload(
-                    parentId: itemTemplate.parentItemIdentifier.rawValue,
-                    fileName: itemTemplate.filename,
-                    url: fileUrl,
-                    progress: progress
+                let session = try session()
+                // Download exactly the version the returned item describes, even if a newer one appears meanwhile.
+                let entry = try await session.drives.entry(id: itemIdentifier.rawValue)
+                let (url, _) = try await session.transfers().download(
+                    fileId: entry.id, versionId: entry.versionId, into: temporaryDirectory(), progress: progress
                 )
-                
-                let info = try await self.fetchItemInfo(id: newFileId)
-                let item = FileProviderItem(fragment: info.fragments.fseDriveItemFields)
-                
-                logger.info("createItem succeeded for file: \(info.fragments.fseDriveItemFields.name, privacy: .public) with new ID: \(newFileId, privacy: .public)")
-                completionHandler(item, [], false, nil)
+                completionHandler(url, FileProviderItem(entry), nil)
             } catch {
-                logger.error("createItem failed for file: \(itemTemplate.filename, privacy: .public) error: \(error.localizedDescription, privacy: .public)")
-                let nsError = self.fileProviderError(error)
-                completionHandler(nil, [], false, nsError)
+                log(error, "Downloading", itemIdentifier)
+                completionHandler(nil, nil, FileProviderErrors.reading(error, id: itemIdentifier))
             }
         }
-        
         return progress
     }
-    
-    func modifyItem(_ item: NSFileProviderItem, baseVersion version: NSFileProviderItemVersion, changedFields: NSFileProviderItemFields, contents newContents: URL?, options: NSFileProviderModifyItemOptions = [], request: NSFileProviderRequest, completionHandler: @escaping (NSFileProviderItem?, NSFileProviderItemFields, Bool, Error?) -> Void) -> Progress {
-        let progress = Progress(totalUnitCount: 1)
-        
+
+    func enumerator(
+        for containerItemIdentifier: NSFileProviderItemIdentifier, request: NSFileProviderRequest
+    ) throws -> NSFileProviderEnumerator {
+        switch containerItemIdentifier {
+        case .trashContainer:
+            throw CocoaError(.featureUnsupported)
+        case .workingSet:
+            return WorkingSetEnumerator(session: try session(), manager: manager)
+        default:
+            return FolderEnumerator(folder: containerItemIdentifier, session: try session())
+        }
+    }
+
+    // MARK: Changing
+
+    func createItem(
+        basedOn template: NSFileProviderItem, fields: NSFileProviderItemFields, contents url: URL?,
+        options: NSFileProviderCreateItemOptions = [], request: NSFileProviderRequest,
+        completionHandler: @escaping (NSFileProviderItem?, NSFileProviderItemFields, Bool, Error?) -> Void
+    ) -> Progress {
+        let progress = Progress(totalUnitCount: -1)
+        let parent = template.parentItemIdentifier
+        let isFolder = template.contentType?.conforms(to: .directory) == true
         Task {
             do {
-                var updatedInfo: FileProviderItem? = nil
-                
-                if changedFields.contains(.filename) {
-                    logger.info("Renaming item: \\(item.itemIdentifier.rawValue) to \\(item.filename)")
-                    let mutation = FSERenameItemMutation(id: item.itemIdentifier.rawValue, newName: item.filename)
-                    let result = try await self.session().apollo.performAsync(mutation: mutation)
-                    
-                    if let _ = result.renameItem.id as String? {
-                        let info = try await self.fetchItemInfo(id: item.itemIdentifier.rawValue)
-                        updatedInfo = FileProviderItem(fragment: info.fragments.fseDriveItemFields)
-                    } else {
-                        throw NSError(domain: "FSErrorDomain", code: 1, userInfo: [NSLocalizedDescriptionKey: "Failed to parse renameItem response"])
-                    }
+                // Drives are created in the app. Aliases have no contents to upload.
+                guard parent != .rootContainer, isFolder || template.contentType?.conforms(to: .symbolicLink) != true else {
+                    throw NSFileProviderError(.excludedFromSync)
                 }
-                
-                if changedFields.contains(.parentItemIdentifier) {
-                    logger.info("Moving item: \\(item.itemIdentifier.rawValue) to \\(item.parentItemIdentifier.rawValue)")
-                    let mutation = FSEMoveItemMutation(id: item.itemIdentifier.rawValue, newParentId: item.parentItemIdentifier.rawValue)
-                    let result = try await self.session().apollo.performAsync(mutation: mutation)
-                    
-                    if let _ = result.moveItem.id as String? {
-                        let info = try await self.fetchItemInfo(id: item.itemIdentifier.rawValue)
-                        updatedInfo = FileProviderItem(fragment: info.fragments.fseDriveItemFields)
+                let session = try session()
+                // The system is rebuilding its copy and can't tell whether this was uploaded before.
+                let existing: DriveEntry? = options.contains(.mayAlreadyExist)
+                    ? try await session.drives.allEntries(inFolder: parent.rawValue)
+                        .first { $0.name == template.filename && $0.isFolder == isFolder }
+                    : nil
+
+                let id: String
+                if isFolder {
+                    if let existing {
+                        id = existing.id
                     } else {
-                        throw NSError(domain: "FSErrorDomain", code: 1, userInfo: [NSLocalizedDescriptionKey: "Failed to parse moveItem response"])
+                        id = try await session.drives.createFolder(parentId: parent.rawValue, name: template.filename)
                     }
-                }
-                
-                if let finalItem = updatedInfo {
-                    completionHandler(finalItem, [], false, nil)
+                } else if let url {
+                    if let existing {
+                        _ = try await session.transfers().replaceContents(
+                            of: existing.id, with: url, named: existing.name, progress: progress
+                        )
+                        id = existing.id
+                    } else {
+                        id = try await session.transfers().upload(
+                            url, named: template.filename, to: parent.rawValue, progress: progress
+                        )
+                    }
+                } else if let existing {
+                    id = existing.id
                 } else {
-                    completionHandler(item, [], false, nil)
+                    // A placeholder for a file that is no longer on the server: let the system drop it.
+                    completionHandler(nil, [], false, nil)
+                    return
                 }
+
+                let entry = try await session.drives.entry(id: id)
+                try? await session.tracker.note([entry])
+                completionHandler(FileProviderItem(entry), [], false, nil)
             } catch {
-                logger.error("modifyItem failed: \\(error.localizedDescription)")
-                completionHandler(nil, [], false, (try? self.session())?.mapAuthentication(error) ?? NSFileProviderError(.notAuthenticated))
+                log(error, "Creating an item in", parent)
+                completionHandler(nil, [], false, FileProviderErrors.writing(error, id: parent))
             }
         }
-        
         return progress
     }
-    
-    func deleteItem(identifier: NSFileProviderItemIdentifier, baseVersion version: NSFileProviderItemVersion, options: NSFileProviderDeleteItemOptions = [], request: NSFileProviderRequest, completionHandler: @escaping (Error?) -> Void) -> Progress {
-        let progress = Progress(totalUnitCount: 1)
-        
+
+    func modifyItem(
+        _ item: NSFileProviderItem, baseVersion version: NSFileProviderItemVersion, changedFields: NSFileProviderItemFields,
+        contents newContents: URL?, options: NSFileProviderModifyItemOptions = [], request: NSFileProviderRequest,
+        completionHandler: @escaping (NSFileProviderItem?, NSFileProviderItemFields, Bool, Error?) -> Void
+    ) -> Progress {
+        let progress = Progress(totalUnitCount: -1)
+        let id = item.itemIdentifier
         Task {
             do {
-                logger.info("Deleting item: \\(identifier.rawValue)")
-                let mutation = FSEDeleteItemMutation(id: identifier.rawValue)
-                let _ = try await self.session().apollo.performAsync(mutation: mutation)
-                
+                let session = try session()
+                if changedFields.contains(.filename) {
+                    try await session.drives.rename(id: id.rawValue, to: item.filename)
+                }
+                if changedFields.contains(.parentItemIdentifier) {
+                    try await session.drives.move(id: id.rawValue, to: item.parentItemIdentifier.rawValue)
+                }
+                // Last, because a failure makes the system repeat the whole change, and
+                // repeating this step would add another version.
+                var uploaded: String?
+                if changedFields.contains(.contents), let newContents {
+                    uploaded = try await session.transfers().replaceContents(
+                        of: id.rawValue, with: newContents, named: item.filename, progress: progress
+                    )
+                }
+                // Other fields (tags, last opened) have no place on the server and stay on this device.
+
+                let entry = try await session.drives.entry(id: id.rawValue)
+                try? await session.tracker.note([entry])
+                // Somebody saved again right after this upload: what is on disk is already old.
+                let isOutdated = uploaded != nil && entry.versionId != uploaded
+                completionHandler(FileProviderItem(entry), [], isOutdated, nil)
+            } catch {
+                log(error, "Changing", id)
+                completionHandler(nil, [], false, FileProviderErrors.writing(error, id: id))
+            }
+        }
+        return progress
+    }
+
+    func deleteItem(
+        identifier: NSFileProviderItemIdentifier, baseVersion version: NSFileProviderItemVersion,
+        options: NSFileProviderDeleteItemOptions = [], request: NSFileProviderRequest,
+        completionHandler: @escaping (Error?) -> Void
+    ) -> Progress {
+        let progress = Progress(totalUnitCount: 1)
+        Task {
+            do {
+                try await session().drives.delete(id: identifier.rawValue)
+                completionHandler(nil)
+            } catch where FileProviderErrors.isMissing(error) {
                 completionHandler(nil)
             } catch {
-                logger.error("deleteItem failed: \\(error.localizedDescription)")
-                completionHandler((try? self.session())?.mapAuthentication(error) ?? NSFileProviderError(.notAuthenticated))
+                log(error, "Deleting", identifier)
+                // The server said no (today it always does, deleting isn't built yet). Put the item back.
+                if FileProviderErrors.isServerAnswer(error), let entry = try? await session().drives.entry(id: identifier.rawValue) {
+                    completionHandler(NSError.fileProviderErrorForRejectedDeletion(of: FileProviderItem(entry)))
+                } else {
+                    completionHandler(FileProviderErrors.writing(error, id: identifier))
+                }
             }
         }
-        
         return progress
-    }
-    
-    func enumerator(for containerItemIdentifier: NSFileProviderItemIdentifier, request: NSFileProviderRequest) throws -> NSFileProviderEnumerator {
-        return FileProviderEnumerator(enumeratedItemIdentifier: containerItemIdentifier, session: try session())
     }
 }
 
 #if os(macOS)
 extension FileProviderExtension: NSFileProviderPartialContentFetching {
-    func fetchPartialContents(for itemIdentifier: NSFileProviderItemIdentifier, version requestedVersion: NSFileProviderItemVersion, request: NSFileProviderRequest, minimalRange requestedRange: NSRange, aligningTo alignment: Int, options: NSFileProviderFetchContentsOptions = [], completionHandler: @escaping (URL?, NSFileProviderItem?, NSRange, NSFileProviderMaterializationFlags, (any Error)?) -> Void) -> Progress {
-        let progress = Progress(totalUnitCount: Swift.Int64(requestedRange.length))
-        
-        let startByte = requestedRange.location - (requestedRange.location % alignment)
-        let endByte = (requestedRange.location + requestedRange.length + alignment - 1)
-        let alignedEndByte = endByte - (endByte % alignment) - 1 // Inclusive end
-        
-        logger.info("fetchPartialContents called for: \(itemIdentifier.rawValue, privacy: .public) minimalRange=\(requestedRange.location)-\(requestedRange.location + requestedRange.length) alignedRange=\(startByte)-\(alignedEndByte) alignment=\(alignment)")
-        
+    func fetchPartialContents(
+        for itemIdentifier: NSFileProviderItemIdentifier, version requestedVersion: NSFileProviderItemVersion,
+        request: NSFileProviderRequest, minimalRange requestedRange: NSRange, aligningTo alignment: Int,
+        options: NSFileProviderFetchContentsOptions = [],
+        completionHandler: @escaping (URL?, NSFileProviderItem?, NSRange, NSFileProviderMaterializationFlags, (any Error)?) -> Void
+    ) -> Progress {
+        let progress = Progress(totalUnitCount: Int64(requestedRange.length))
+        let start = requestedRange.location - requestedRange.location % alignment
+        let end = (requestedRange.upperBound + alignment - 1) / alignment * alignment
+
         Task {
             do {
-                let utility = try self.session().contentTransfer()
-                // Run download and metadata fetch concurrently
-                async let downloadResult = utility.download(
-                    fileId: itemIdentifier.rawValue,
-                    rangeStart: UInt64(startByte),
-                    rangeEnd: UInt64(alignedEndByte),
-                    progress: progress
+                let session = try session()
+                let entry = try await session.drives.entry(id: itemIdentifier.rawValue)
+                let item = FileProviderItem(entry)
+                // Parts of two versions must never end up in one file.
+                if options.contains(.strictVersioning), item.itemVersion.contentVersion != requestedVersion.contentVersion {
+                    throw NSFileProviderError(.versionNoLongerAvailable)
+                }
+                let (url, lastByte) = try await session.transfers().download(
+                    fileId: entry.id, versionId: entry.versionId, range: UInt64(start)...UInt64(max(start, end - 1)),
+                    into: temporaryDirectory(), progress: progress
                 )
-                
-                async let info = self.fetchItemInfo(id: itemIdentifier.rawValue)
-                let ((url, actualRangeEnd), itemInfo) = try await (downloadResult, info)
-                let item = FileProviderItem(fragment: itemInfo.fragments.fseDriveItemFields)
-                // Use actualRangeEnd (clamped to fileSize-1) so we don't report more bytes than we wrote
-                let fetchedRange = NSRange(location: startByte, length: Int(actualRangeEnd) - startByte + 1)
-                logger.info("fetchPartialContents succeeded for: \(itemInfo.fragments.fseDriveItemFields.name, privacy: .public) fetchedRange=\(startByte)-\(actualRangeEnd)")
-                completionHandler(url, item, fetchedRange, [], nil)
+                let length = entry.size == 0 ? 0 : Int(lastByte) - start + 1
+                completionHandler(url, item, NSRange(location: start, length: length), [], nil)
             } catch {
-                logger.error("fetchPartialContents failed for: \(itemIdentifier.rawValue, privacy: .public) error: \(error.localizedDescription, privacy: .public)")
-                let nsError = self.fileProviderError(error)
-                completionHandler(nil, nil, requestedRange, [], nsError)
+                log(error, "Downloading part of", itemIdentifier)
+                completionHandler(nil, nil, requestedRange, [], FileProviderErrors.reading(error, id: itemIdentifier))
             }
         }
-        
         return progress
     }
 }

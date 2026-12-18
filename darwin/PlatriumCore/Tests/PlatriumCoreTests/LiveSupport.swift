@@ -1,4 +1,5 @@
 import Apollo
+import PlatriumSDK
 import XCTest
 @testable import PlatriumCore
 
@@ -84,6 +85,7 @@ struct LiveSession {
     let server: Server
     let account: Account
     let apollo: ApolloClient
+    let sdk: PlatriumClient
     let browser: FakeBrowser
 
     static func signIn(_ cfg: LiveConfig, email: String? = nil, password: String? = nil) async throws -> LiveSession {
@@ -99,6 +101,7 @@ struct LiveSession {
         try await browser.logIn(email: email ?? cfg.email, password: password ?? cfg.password)
         let result = try await service.signIn(to: server) { url, _ in try await browser.approve(authorizeURL: url) }
         let apollo = try ClientFactory.makeApollo(server: server, account: result.account, vault: vault) { _ in }
-        return LiveSession(server: server, account: result.account, apollo: apollo, browser: browser)
+        let sdk = try ClientFactory.makeSDK(server: server, account: result.account, vault: vault)
+        return LiveSession(server: server, account: result.account, apollo: apollo, sdk: sdk, browser: browser)
     }
 }

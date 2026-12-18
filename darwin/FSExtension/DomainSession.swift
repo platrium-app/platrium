@@ -1,24 +1,25 @@
 import Apollo
 import FileProvider
 import PlatriumCore
-import PlatriumSDK
 
 /// Everything one File Provider domain needs to talk to its server: which
 /// account it belongs to (the domain identifier is the account id), a GraphQL
-/// client, and a way to build transfer clients. The token is read from the
+/// client, the change tracker, and a way to build transfer clients. The token is read from the
 /// shared Keychain on use, so signing in again in the app takes effect without
 /// restarting the extension.
 final class DomainSession: @unchecked Sendable {
     let account: Account
     let server: Server
-    let apollo: ApolloClient
+    let drives: DriveService
+    let tracker: ChangeTracker
 
     private let vault: any TokenVault
 
-    private init(account: Account, server: Server, apollo: ApolloClient, vault: any TokenVault) {
+    private init(account: Account, server: Server, drives: DriveService, tracker: ChangeTracker, vault: any TokenVault) {
         self.account = account
         self.server = server
-        self.apollo = apollo
+        self.drives = drives
+        self.tracker = tracker
         self.vault = vault
     }
 
@@ -36,34 +37,13 @@ final class DomainSession: @unchecked Sendable {
             // The app picks this up when it returns to the foreground.
             try? repository.setStatus(.needsReauth, forAccount: accountId)
         }
-        return DomainSession(account: account, server: server, apollo: apollo, vault: vault)
+        let drives = DriveService(apollo: apollo)
+        let tracker = ChangeTracker(file: try AppDatabase.syncStateFile(forAccount: account.id), source: .init(drives))
+        return DomainSession(account: account, server: server, drives: drives, tracker: tracker, vault: vault)
     }
 
-    /// A transfer helper carrying the account's current token.
-    func contentTransfer() throws -> ContentTransferUtility {
-        ContentTransferUtility(client: try ClientFactory.makeSDK(server: server, account: account, vault: vault))
-    }
-
-    /// Maps a failure to what the system should show: "signed out" when the
-    /// token is missing or rejected, "server unreachable" otherwise.
-    func fileProviderError(_ error: Error) -> Error {
-        if isAuthenticationFailure(error) { return NSFileProviderError(.notAuthenticated) }
-        return NSError(
-            domain: NSCocoaErrorDomain,
-            code: NSFileProviderError.serverUnreachable.rawValue,
-            userInfo: [NSUnderlyingErrorKey: error]
-        )
-    }
-
-    /// Like `fileProviderError`, but leaves other errors untouched.
-    func mapAuthentication(_ error: Error) -> Error {
-        isAuthenticationFailure(error) ? NSFileProviderError(.notAuthenticated) : error
-    }
-
-    private func isAuthenticationFailure(_ error: Error) -> Bool {
-        if case ClientError.noToken = error { return true }
-        if let http = error as? ResponseCodeInterceptor.ResponseCodeError { return http.response.statusCode == 401 }
-        if let sdk = error as? PlatriumError, case .Unauthorized = sdk { return true }
-        return false
+    /// Moves file contents with the account's current token.
+    func transfers() throws -> FileTransfers {
+        FileTransfers(client: try ClientFactory.makeSDK(server: server, account: account, vault: vault))
     }
 }

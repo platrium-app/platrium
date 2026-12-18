@@ -12,6 +12,8 @@ public struct DriveEntry: Identifiable, Hashable, Sendable {
     public var size: Int64?
     public var createdAt: Date?
     public var updatedAt: Date?
+    /// The file's current version. Nil for folders.
+    public var versionId: String?
     /// What the signed-in user may do with it (see `Capability`).
     public var capabilities: [String]
     /// The role it was shared with, in "Shared with me".
@@ -19,7 +21,7 @@ public struct DriveEntry: Identifiable, Hashable, Sendable {
 
     public init(
         id: String, parentId: String?, name: String, isFolder: Bool, mimeType: String? = nil, size: Int64? = nil,
-        createdAt: Date? = nil, updatedAt: Date? = nil, capabilities: [String] = [], sharedRole: String? = nil
+        createdAt: Date? = nil, updatedAt: Date? = nil, versionId: String? = nil, capabilities: [String] = [], sharedRole: String? = nil
     ) {
         self.id = id
         self.parentId = parentId
@@ -29,6 +31,7 @@ public struct DriveEntry: Identifiable, Hashable, Sendable {
         self.size = size
         self.createdAt = createdAt
         self.updatedAt = updatedAt
+        self.versionId = versionId
         self.capabilities = capabilities
         self.sharedRole = sharedRole
     }
