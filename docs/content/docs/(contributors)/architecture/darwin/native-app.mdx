@@ -77,6 +77,7 @@ The Mac and iPhone apps are one SwiftUI target. Screens, sheets, view models and
 
 - **One screen for every list of items.** `FolderDetailView` shows whatever its `DriveEntrySource` names: a folder (*My Drive*, a shared drive, any subfolder) or *Shared with me*. Both get the same rows, context menu and paging, so an action added once works everywhere.
 - **Services hold the API calls.** `DriveService` in `PlatriumCore` lists items, creates folders and shared drives, renames, and fetches details. It maps the generated GraphQL types into plain values and turns GraphQL errors into typed ones, so its tests run against a live engine without any UI.
+- **One list of places.** `Place` describes everything the user can go to: Home, the drives, *Shared with me*, Trash and Settings. The sidebar, the iPhone Browse tab and the Mac's *Go* menu all read it, with the drives coming from `DrivesViewModel`, so a new drive appears in each of them by itself. `Navigator` holds where a window is; the menus act on the one in front.
 - **The "+" follows the page.** `AddToolbarItem` sits at the top right. It takes a list of actions: one is a plain button, several are a menu. On *Shared Drives* it opens the New Shared Drive sheet; inside a folder it offers *New Folder*, *Upload Files*, *Upload Folder* and, on iPhone and iPad, *Upload Photos*. It is hidden when the user isn't allowed to add anything.
 - **Get Info** shows an item's kind, MIME type, size, location, dates and number of saved versions, and the storage used on a drive.
 

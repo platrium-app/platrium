@@ -25,11 +25,7 @@ struct SharedDrivesView: View {
                     }
                 }
             } else {
-                List(drives.sharedDrives, id: \.id) { drive in
-                    NavigationLink(value: SidebarSelection.sharedDrive(id: drive.id)) {
-                        Label(drive.name, systemImage: "externaldrive")
-                    }
-                }
+                List(drives.sharedPlaces) { $0.link }
             }
         }
         .navigationTitle("Shared Drives")

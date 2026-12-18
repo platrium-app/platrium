@@ -129,7 +129,7 @@ private struct TransferRow: View {
                     Button("Try Again", systemImage: "arrow.clockwise.circle.fill") { store.transfers.retry(transfer.id) }
                 }
             }
-            if case .partlyFailed(let failures) = transfer.state {
+            if case .partlyFailed(let failures) = transfer.state, !isSingleFile {
                 DisclosureGroup("Details", isExpanded: $isShowingFailures) {
                     ForEach(failures.prefix(50), id: \.self) { failure in
                         VStack(alignment: .leading) {
@@ -146,6 +146,8 @@ private struct TransferRow: View {
         .buttonStyle(.borderless)
         .padding(.vertical, 4)
     }
+
+    private var isSingleFile: Bool { transfer.filesTotal <= 1 }
 
     private var icon: String {
         switch transfer.state {
@@ -183,7 +185,10 @@ private struct TransferRow: View {
             case .save: return "Saved"
             case .download: return "On this device"
             }
-        case .partlyFailed(let failures): return "\(failures.count) of \(max(transfer.filesTotal, failures.count)) didn't finish"
+        case .partlyFailed(let failures):
+            // With one file there is nothing to list, so say why right here.
+            if isSingleFile, let failure = failures.first { return failure.message }
+            return "\(failures.count) of \(max(transfer.filesTotal, failures.count)) didn't finish"
         case .failed(let message): return message
         case .cancelled: return "Cancelled"
         }

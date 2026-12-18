@@ -20,6 +20,7 @@ struct PlatriumApp: App {
             }
         }
         .commands {
+            NavigationCommands()
             CommandMenu("Accounts") {
                 ForEach(store.servers) { server in
                     let accounts = store.accounts(for: server)

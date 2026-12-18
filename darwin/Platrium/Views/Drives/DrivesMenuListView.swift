@@ -62,7 +62,6 @@ final class DrivesViewModel {
 
 struct DrivesMenuListView: View {
     let viewModel: DrivesViewModel
-    @Binding var selection: SidebarSelection?
 
     @State private var isSharedDrivesExpanded: Bool = true
 
@@ -87,16 +86,12 @@ struct DrivesMenuListView: View {
                 }
             } else {
                 // Private Drives (shown directly in the list)
-                ForEach(viewModel.privateDrives, id: \.id) { drive in
-                    NavigationLink(value: SidebarSelection.myDrive(id: drive.id)) {
-                        Label(drive.name, systemImage: "externaldrive")
-                    }
-                }
+                ForEach(viewModel.privatePlaces) { $0.link }
 
                 // Shared Drives (collapsible, always shown)
                 #if os(macOS)
                 HStack {
-                    Label("Shared Drives", systemImage: "externaldrive.badge.person.crop")
+                    Place.sharedDrives.label
                     Spacer()
                     Button {
                         withAnimation {
@@ -112,27 +107,16 @@ struct DrivesMenuListView: View {
                 }
                 // The row itself is the selection: a link nested in a row with
                 // other views is highlighted when clicked but selects nothing.
-                .tag(SidebarSelection.sharedDrivesOverview)
+                .tag(Place.sharedDrives.selection)
 
                 if isSharedDrivesExpanded {
-                    ForEach(viewModel.sharedDrives, id: \.id) { drive in
-                        NavigationLink(value: SidebarSelection.sharedDrive(id: drive.id)) {
-                            Label(drive.name, systemImage: "externaldrive")
-                        }
-                        .padding(.leading, 8)
-                    }
+                    ForEach(viewModel.sharedPlaces) { $0.link.padding(.leading, 8) }
                 }
                 #else
                 DisclosureGroup(isExpanded: $isSharedDrivesExpanded) {
-                    ForEach(viewModel.sharedDrives, id: \.id) { drive in
-                        NavigationLink(value: SidebarSelection.sharedDrive(id: drive.id)) {
-                            Label(drive.name, systemImage: "externaldrive")
-                        }
-                    }
+                    ForEach(viewModel.sharedPlaces) { $0.link }
                 } label: {
-                    NavigationLink(value: SidebarSelection.sharedDrivesOverview) {
-                        Label("Shared Drives", systemImage: "externaldrive.badge.person.crop")
-                    }
+                    Place.sharedDrives.link
                 }
                 #endif
             }
@@ -144,9 +128,6 @@ struct DrivesMenuListView: View {
 
 #Preview {
     List {
-        DrivesMenuListView(
-            viewModel: DrivesViewModel(),
-            selection: .constant(.home)
-        )
+        DrivesMenuListView(viewModel: DrivesViewModel())
     }
 }

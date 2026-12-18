@@ -8,32 +8,19 @@ struct AppSidebar: View {
     var body: some View {
         List(selection: $selection) {
             Section {
-                NavigationLink(value: SidebarSelection.home) {
-                    Label("Home", systemImage: "house")
-                }
+                Place.home.link
             }
 
             Section("Drives") {
-                DrivesMenuListView(
-                    viewModel: drivesViewModel,
-                    selection: $selection
-                )
+                DrivesMenuListView(viewModel: drivesViewModel)
             }
 
             Section("Locations") {
-                NavigationLink(value: SidebarSelection.sharedWithMe) {
-                    Label("Shared with me", systemImage: "person.2")
-                }
-
-                NavigationLink(value: SidebarSelection.trash) {
-                    Label("Trash", systemImage: "trash")
-                }
+                ForEach(Place.locations) { $0.link }
             }
 
             Section {
-                NavigationLink(value: SidebarSelection.settings) {
-                    Label("Settings", systemImage: "gear")
-                }
+                Place.settings.link
             }
         }
         .listStyle(.sidebar)

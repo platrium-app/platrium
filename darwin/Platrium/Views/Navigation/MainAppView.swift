@@ -3,8 +3,7 @@ import SwiftUI
 
 struct MainAppView: View {
     @Environment(AccountStore.self) private var store
-    @State private var selection: SidebarSelection? = .home
-    @State private var path = NavigationPath()
+    @State private var navigator = Navigator()
     @State private var drives = DrivesViewModel()
 
     var body: some View {
@@ -31,8 +30,7 @@ struct MainAppView: View {
         }
         // Another account's drive and folder ids mean nothing here.
         .onChange(of: store.activeAccount?.id) { _, _ in
-            selection = .home
-            path.removeLast(path.count)
+            navigator.go(to: .home)
         }
     }
 
@@ -41,7 +39,7 @@ struct MainAppView: View {
         Group {
             #if os(iOS)
             if UIDevice.current.userInterfaceIdiom == .phone {
-                AppTabBar(selection: $selection)
+                AppTabBar()
             } else {
                 macOSOrPadSplitView
             }
@@ -62,18 +60,18 @@ struct MainAppView: View {
                 let id = try await DriveService(apollo: apollo).createSharedDrive(name: name)
                 await drives.refresh(apollo: apollo)
                 store.filesChanged()
-                selection = .sharedDrive(id: id)
+                navigator.go(to: .sharedDrive(id: id))
             }
         }
     }
 
     private var macOSOrPadSplitView: some View {
         NavigationSplitView {
-            AppSidebar(selection: $selection)
+            AppSidebar(selection: $navigator.selection)
                 .navigationSplitViewColumnWidth(min: 180, ideal: 200, max: 280)
         } detail: {
-            NavigationStack(path: $path) {
-                if let selection {
+            NavigationStack(path: $navigator.path) {
+                if let selection = navigator.selection {
                     DetailView(selection: selection)
                         .navigationDestination(for: SidebarSelection.self) { sel in
                             DetailView(selection: sel)
@@ -91,9 +89,9 @@ struct MainAppView: View {
         // Accounts are switched from the menu bar.
         .toolbar { TransfersToolbarItem() }
         #endif
-        .onChange(of: selection) { _, _ in
-            path.removeLast(path.count)
-        }
+        // For the menu bar.
+        .focusedSceneValue(navigator)
+        .focusedSceneValue(drives)
     }
 }
 
