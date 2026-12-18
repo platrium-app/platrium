@@ -71,7 +71,7 @@ public struct DriveService: Sendable {
         let versions = item.asFile?.versions
         return DriveEntryDetails(
             entry: Self.entry(item.fragments.driveEntryFields),
-            path: item.path.filter { $0.id != item.id }.map(\.name),
+            path: item.path.filter { $0.id != item.id }.map { .init(id: $0.id, name: $0.name) },
             versionCount: versions?.count,
             versionName: versions?.first(where: \.isCurrent)?.name,
             drive: data.drives.first { $0.id == item.id }?.driveMetadata.map {
@@ -105,6 +105,12 @@ public struct DriveService: Sendable {
 
     public func move(id: String, to parentId: String) async throws {
         _ = try SharingService.data(from: try await apollo.perform(mutation: MoveItemMutation(id: id, newParentId: parentId)))
+    }
+
+    /// Copies a file. Folders can't be copied.
+    public func copyFile(id: String, to parentId: String, name: String) async throws {
+        let mutation = CopyFileMutation(fileId: id, newParentId: parentId, newName: name)
+        _ = try SharingService.data(from: try await apollo.perform(mutation: mutation))
     }
 
     public func delete(id: String) async throws {

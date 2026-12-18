@@ -89,6 +89,7 @@ struct MainAppView: View {
         }
         #if os(macOS)
         .toolbar {
+            TransfersToolbarItem()
             ToolbarItem(placement: .primaryAction) { AccountMenu() }
         }
         #endif

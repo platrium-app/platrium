@@ -1,5 +1,6 @@
 import PlatriumCore
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// A list of files and folders with everything that can be done to them. Shows
 /// a folder or drive, and "Shared with me".
@@ -9,6 +10,8 @@ struct FolderDetailView: View {
         case rename(DriveEntry)
         case info(DriveEntry)
         case share(ShareTarget)
+        case move([DriveEntry])
+        case copy([DriveEntry])
 
         var id: String {
             switch self {
@@ -16,6 +19,8 @@ struct FolderDetailView: View {
             case .rename(let entry): "rename-\(entry.id)"
             case .info(let entry): "info-\(entry.id)"
             case .share(let target): "share-\(target.id)"
+            case .move: "move"
+            case .copy: "copy"
             }
         }
     }
@@ -36,6 +41,7 @@ struct FolderDetailView: View {
     }
 
     @Environment(AccountStore.self) private var store
+    @Environment(DrivesViewModel.self) private var drives
     #if os(iOS)
     @State private var editMode: EditMode = .inactive
     #endif
@@ -45,9 +51,35 @@ struct FolderDetailView: View {
     @State private var selection = Set<String>()
     @State private var sortOrder = [SortChoice.name.comparator]
     @State private var sheet: Sheet?
+    @State private var uploadPicker: UploadPicker?
+    @State private var previewer = FilePreviewer()
+    /// What to save once the user picked where.
+    @State private var saving: [DriveEntry] = []
+    @State private var isPickingSaveFolder = false
+    @State private var actionError: String?
 
     private var service: DriveService? { store.apollo.map { DriveService(apollo: $0) } }
     private var canCreate: Bool { viewModel.folder?.capabilities.can(Capability.create) == true }
+
+    private var folderId: String? { viewModel.folder?.id }
+
+    /// Whether Finder and Files show this place. They show the user's drives, not what others shared.
+    private var isInFinder: Bool {
+        viewModel.path.first.map { drives.contains(driveId: $0.id) } ?? false
+    }
+
+    private var addActions: [AddAction] {
+        guard canCreate else { return [] }
+        var actions = [
+            AddAction(title: "New Folder", systemImage: "folder.badge.plus", shortcut: AddToolbarItem.newShortcut) { sheet = .newFolder },
+            AddAction(title: "Upload Files", systemImage: "doc.badge.plus") { uploadPicker = .files },
+            AddAction(title: "Upload Folder", systemImage: "square.and.arrow.up.on.square") { uploadPicker = .folder },
+        ]
+        #if os(iOS)
+        actions.append(AddAction(title: "Upload Photos", systemImage: "photo.badge.plus") { uploadPicker = .photos })
+        #endif
+        return actions
+    }
 
     private var sortedItems: [DriveEntry] {
         // Folders always come first.
@@ -78,6 +110,28 @@ struct FolderDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         #endif
         .toolbar { toolbarContent }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .uploads(into: canCreate ? folderId : nil, picker: $uploadPicker)
+        .onChange(of: folderId.flatMap { store.transfers.uploadsFinished[$0] }) { old, new in
+            // Opening another folder changes this too.
+            if let new, new > old ?? 0 { Task { await reread() } }
+        }
+        .background {
+            // One view can only have one file importer.
+            Color.clear.fileImporter(isPresented: $isPickingSaveFolder, allowedContentTypes: [.folder]) { result in
+                guard let context = store.transferContext else { return }
+                switch result {
+                case .success(let url): store.transfers.save(saving, into: ScopedFiles([url]), in: context)
+                case .failure(let error): actionError = error.localizedDescription
+                }
+            }
+            .fileDialogConfirmationLabel("Save Here")
+        }
+        .filePreviews(previewer)
+        .alert("Something Went Wrong", isPresented: Binding(get: { actionError != nil }, set: { if !$0 { actionError = nil } })) {
+        } message: {
+            Text(actionError ?? "")
+        }
         .task(id: [String(describing: source), store.activeAccount?.id ?? ""]) {
             selection = []
             await load()
@@ -94,6 +148,10 @@ struct FolderDetailView: View {
     /// After a change made here.
     private func refresh() async {
         store.filesChanged()
+        await reread()
+    }
+
+    private func reread() async {
         if let service { await viewModel.refresh(source, using: service) }
     }
 
@@ -119,6 +177,11 @@ struct FolderDetailView: View {
                     // Sharing can change what this user sees (giving up their own access, say).
                     .onDisappear { Task { await refresh() } }
             }
+        case .move(let items):
+            FolderPickerSheet(purpose: .move, items: items, startingAt: viewModel.path, service: service, onDone: refresh)
+        case .copy(let items):
+            // Someone else's folder has no drive to start from.
+            FolderPickerSheet(purpose: .copy, items: items, startingAt: isInFinder ? viewModel.path : [], service: service, onDone: refresh)
         }
     }
 
@@ -134,9 +197,7 @@ struct FolderDetailView: View {
             ContentUnavailableView {
                 Label("This Folder Is Empty", systemImage: "folder")
             } actions: {
-                if canCreate {
-                    Button("New Folder") { sheet = .newFolder }
-                }
+                ForEach(addActions) { $0.button }
             }
         }
     }
@@ -145,8 +206,12 @@ struct FolderDetailView: View {
 
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
+        #if os(iOS)
+        // The Mac has it in the window's toolbar, on every page.
+        TransfersToolbarItem(hidesWhenEmpty: true)
+        #endif
         if canCreate {
-            AddToolbarItem(title: "New Folder") { sheet = .newFolder }
+            AddToolbarItem(actions: addActions)
         }
         if let folder = viewModel.folder, folder.capabilities.can(Capability.share) {
             ToolbarItem(placement: .primaryAction) {
@@ -169,6 +234,9 @@ struct FolderDetailView: View {
                     if !editMode.isEditing { selection = [] }
                 } label: {
                     Label(editMode.isEditing ? "Done" : "Select", systemImage: "checkmark.circle")
+                }
+                if editMode.isEditing, !selection.isEmpty {
+                    Section("\(selection.count) Selected") { contextMenuOptions(for: selection) }
                 }
                 #endif
                 Menu {
@@ -209,7 +277,10 @@ struct FolderDetailView: View {
                     }
                     .buttonStyle(.plain)
                 } else {
-                    nameView(for: item)
+                    HStack {
+                        nameView(for: item)
+                        downloadedBadge(for: item)
+                    }
                 }
             }
 
@@ -230,6 +301,14 @@ struct FolderDetailView: View {
         .alternatingRowBackgrounds(.enabled)
         .contextMenu(forSelectionType: String.self) { ids in
             contextMenuOptions(for: ids)
+        } primaryAction: { ids in
+            // Double click. Folders open with a click already.
+            if ids.count == 1, let item = ids.first.flatMap(viewModel.item(id:)), !item.isFolder { open(item) }
+        }
+        .onKeyPress(.space) {
+            guard selection.count == 1, let item = selection.first.flatMap(viewModel.item(id:)), !item.isFolder else { return .ignored }
+            open(item)
+            return .handled
         }
         .overlay(alignment: .bottom) { loadMoreView }
         #else
@@ -241,9 +320,8 @@ struct FolderDetailView: View {
                             iosRowView(for: item)
                         }
                     } else {
-                        // Files can't be opened in the app yet, so a tap shows what they are.
                         Button {
-                            sheet = .info(item)
+                            open(item)
                         } label: {
                             iosRowView(for: item)
                                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -323,9 +401,12 @@ struct FolderDetailView: View {
                 Text(item.name)
                     .font(.body)
                     .lineLimit(1)
-                Text(subtitle(for: item))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                HStack(spacing: 4) {
+                    downloadedBadge(for: item)
+                    Text(subtitle(for: item))
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
             }
         }
     }
@@ -336,11 +417,83 @@ struct FolderDetailView: View {
     }
     #endif
 
+    @ViewBuilder
+    private func downloadedBadge(for item: DriveEntry) -> some View {
+        if isOnThisDevice(item) {
+            Image(systemName: "arrow.down.circle.fill")
+                .imageScale(.small)
+                .foregroundStyle(.secondary)
+                .accessibilityLabel("Downloaded")
+                .help("On this device")
+        }
+    }
+
+    // MARK: - Actions
+
+    private func isOnThisDevice(_ item: DriveEntry) -> Bool {
+        !item.isFolder && isInFinder && store.localFiles.downloaded.contains(item.id)
+    }
+
+    private func open(_ item: DriveEntry) {
+        guard let context = store.transferContext, item.capabilities.can(Capability.download) else {
+            sheet = .info(item)
+            return
+        }
+        previewer.open(item, isInFinder: isInFinder, localFiles: store.localFiles, context: context)
+    }
+
+    private func removeDownloads(_ items: [DriveEntry]) {
+        Task {
+            for item in items {
+                do {
+                    try await store.localFiles.removeDownload(id: item.id)
+                } catch {
+                    actionError = "“\(item.name)” couldn't be removed from this device. It may be open, or have changes that aren't uploaded yet."
+                }
+            }
+        }
+    }
+
     // MARK: - Context menu
+
+    /// What can be done with any number of items.
+    @ViewBuilder
+    private func fileActions(for items: [DriveEntry]) -> some View {
+        let files = items.filter { !$0.isFolder }
+        if items.allSatisfy({ $0.capabilities.can(Capability.download) }) {
+            // Finder and Files download a folder's files as they are opened, so only files can be downloaded here.
+            if isInFinder, files.count == items.count, let context = store.transferContext {
+                let here = files.filter(isOnThisDevice)
+                if here.count < files.count {
+                    Button("Download", systemImage: "arrow.down.circle") {
+                        store.transfers.download(files.filter { !isOnThisDevice($0) }, with: store.localFiles, in: context)
+                    }
+                }
+                if !here.isEmpty {
+                    Button("Remove Download", systemImage: "xmark.circle") { removeDownloads(here) }
+                }
+            }
+            Button("Save a Copy…", systemImage: "square.and.arrow.down") {
+                saving = items
+                isPickingSaveFolder = true
+            }
+            Divider()
+        }
+        if source != .sharedWithMe, !viewModel.path.isEmpty, items.allSatisfy({ $0.capabilities.can(Capability.move) }) {
+            Button("Move…", systemImage: "folder") { sheet = .move(items) }
+        }
+        // The server can only copy files.
+        if files.count == items.count, items.allSatisfy({ $0.capabilities.can(Capability.download) }) {
+            Button("Make a Copy…", systemImage: "doc.on.doc") { sheet = .copy(items) }
+        }
+    }
 
     @ViewBuilder
     private func contextMenuOptions(for ids: Set<String>) -> some View {
         if ids.count == 1, let id = ids.first, let item = viewModel.item(id: id) {
+            if !item.isFolder, item.capabilities.can(Capability.download) {
+                Button("Open", systemImage: "eye") { open(item) }
+            }
             if item.capabilities.can(Capability.share) {
                 Button {
                     sheet = .share(item.shareTarget)
@@ -360,12 +513,12 @@ struct FolderDetailView: View {
                     Label("Rename…", systemImage: "pencil")
                 }
             }
-        } else if ids.isEmpty, canCreate {
-            Button {
-                sheet = .newFolder
-            } label: {
-                Label("New Folder", systemImage: "folder.badge.plus")
-            }
+            Divider()
+            fileActions(for: [item])
+        } else if ids.isEmpty {
+            ForEach(addActions) { $0.button }
+        } else {
+            fileActions(for: ids.compactMap(viewModel.item(id:)))
         }
     }
 }

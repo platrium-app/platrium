@@ -1,4 +1,5 @@
 import PlatriumCore
+import PlatriumSDK
 import SwiftUI
 
 struct DetailView: View {
@@ -24,6 +25,10 @@ struct DetailView: View {
                 )
             case .settings:
                 SettingsView()
+            case .devices:
+                SignedInClientsView(kind: .device)
+            case .appTokens:
+                SignedInClientsView(kind: .app)
             case .folder(let id):
                 FolderDetailView(source: .folder(id: id))
             }

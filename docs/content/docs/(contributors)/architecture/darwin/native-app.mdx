@@ -4,6 +4,7 @@ description: The host application that bridges the macOS system, our GraphQL API
 ---
 
 import { Accordion, Accordions } from 'fumadocs-ui/components/accordion';
+import { Callout } from 'fumadocs-ui/components/callout';
 
 The Platrium App for macOS and iOS is a thin, native Swift shell. Rather than building a massive monolithic application, the native app acts primarily as a **Host Environment** that binds together several high-performance libraries and registers the system extensions (like the File Provider) with the Apple operating system.
 
@@ -62,7 +63,7 @@ sequenceDiagram
 ```
 
 - The browser session is **ephemeral**, so it never reuses Safari's cookies. That is what lets a second user sign in on the same server instead of silently re-approving the first.
-- The request carries `platform` (`IOS` or `MACOS`), so the server registers this installation as a **device**. It then shows up under *Devices & Apps* on the web, where a user can revoke it.
+- The request carries `platform` (`IOS` or `MACOS`), so the server registers this installation as a **device**. It then shows up under *Devices & Apps* on the web and in the app's settings, where a user can revoke it.
 - The two server calls go through the Rust SDK (`client.auth()`), whose types are generated from the engine's OpenAPI. If the API changes, the SDK stops building and the Swift code stops compiling, instead of failing at runtime.
 - If the server later rejects the token (a revoked device, say), the account flips to `needsReauth`. The app shows a **Signed Out** screen with a Sign In button, and the extension reports `notAuthenticated` to the system. Signing in again replaces the token and the extension picks it up on its next request, since it reads the Keychain on every call.
 
@@ -76,14 +77,63 @@ The Mac and iPhone apps are one SwiftUI target. Screens, sheets, view models and
 
 - **One screen for every list of items.** `FolderDetailView` shows whatever its `DriveEntrySource` names: a folder (*My Drive*, a shared drive, any subfolder) or *Shared with me*. Both get the same rows, context menu and paging, so an action added once works everywhere.
 - **Services hold the API calls.** `DriveService` in `PlatriumCore` lists items, creates folders and shared drives, renames, and fetches details. It maps the generated GraphQL types into plain values and turns GraphQL errors into typed ones, so its tests run against a live engine without any UI.
-- **The "+" follows the page.** `AddToolbarItem` sits at the top right next to the account menu. On *Shared Drives* it opens the New Shared Drive sheet; inside a folder it creates a folder. It is hidden when the user isn't allowed to add anything.
+- **The "+" follows the page.** `AddToolbarItem` sits at the top right next to the account menu. It takes a list of actions: one is a plain button, several are a menu. On *Shared Drives* it opens the New Shared Drive sheet; inside a folder it offers *New Folder*, *Upload Files*, *Upload Folder* and, on iPhone and iPad, *Upload Photos*. It is hidden when the user isn't allowed to add anything.
 - **Get Info** shows an item's kind, MIME type, size, location, dates and number of saved versions, and the storage used on a drive.
 
-To add an item action, put the call in `DriveService`, the state in `FolderViewModel`, and the button in the shared item menu.
+- **Move** and **Make a Copy** share `FolderPickerSheet`, which starts at the folder on screen. Moving can't leave the drive, so its picker doesn't go above the drive's root. The server can't copy folders, so copying is only offered for files. A copy gets a new name ("Report copy.pdf") only when the destination already has one with that name.
+
+To add an item action, put the call in `DriveService`, the state in `FolderViewModel`, and the button in the shared item menu. Actions for several items at once go in `fileActions(for:)`.
+
+### Devices and App Tokens
+
+*Settings → Devices and Apps* has a page for signed-in devices and one for app tokens. Both are `SignedInClientsView`, which lists and revokes them through the SDK (`auth().listClients()` and `revokeClient(id:)`). The server only creates app tokens for browser sessions, so the app links to the web page for that.
 
 ### Removing an Account
 
 Removing an account in the Accounts sheet ends its token on the server and deletes its Keychain item, its File Provider domain and its row in the store. Removing the last account of a server removes the server too. On macOS the system keeps files that were never uploaded.
+
+## Uploads and Transfers
+
+`TransferStore` holds every upload and download the app started. The Transfers button in the toolbar shows them, as a popover on the Mac and a sheet on iPhone.
+
+1. The user picks files, a folder or photos, or drops files on the list (Mac). `ScopedFiles` keeps the app's access to them for as long as it exists.
+2. `LocalTree` walks the folders and turns them into relative paths and sizes.
+3. `FileTransfers.upload` gives the tree to the SDK's `uploadBatch`. The SDK asks for each file only when its turn comes, so a large folder doesn't open every file at once.
+4. The store passes its own `transferId`, and progress arrives through `onTransferEvent` under that ID. The same ID cancels the transfer.
+5. When it ends, the open folder reads its list again and the File Provider domain is told to look for changes.
+
+Files that fail don't stop the others. *Try Again* uploads only those, into the folders the first attempt created.
+
+Each transfer keeps the client of the account it began with, so switching accounts doesn't interrupt it.
+
+<Callout type="warn">
+**iOS stops transfers soon after the app leaves the screen.** The app asks for the short extra time iOS allows. Whatever doesn't finish is shown as failed and can be tried again.
+</Callout>
+
+What Finder or Files transfers by itself runs in the extension, a separate process whose SDK events never reach the app. The Transfers screen shows it as one row, from the system's `globalProgress`.
+
+## Downloads
+
+The app has no download folder. A downloaded file is the system's own copy, the same one Finder and Files show, so it is stored once however it was downloaded.
+
+| Action | What happens |
+|---|---|
+| **Download** | `LocalFiles` asks for the file's path (`getUserVisibleURL`) and does a coordinated read. That makes the system ask our extension for the contents, as opening it in Finder does. |
+| **Remove Download** | `evictItem`. The file stays on the server. The system refuses while the file is open or has changes that aren't uploaded. |
+| **Downloaded badge** | From `enumeratorForMaterializedItems`, the system's list of what is on disk. |
+| **Save a Copy…** | Writes a separate copy into a folder the user picks, straight from the SDK. Works for folders and several items, and never replaces existing files. |
+
+Download and Remove Download only appear for files in the user's drives, because the domain doesn't include what others shared. The system may also remove downloads by itself when storage is low.
+
+## Previews
+
+Opening a file (a tap on iOS, a double click or Space on the Mac) goes through `FilePreviewer`, which picks the first that fits:
+
+1. **Already on this device:** QuickLook shows the system's copy.
+2. **Video or sound the system can play:** `MediaStream` plays it from the server. `AVPlayer` asks for byte ranges, and a resource loader answers them with the SDK's `DownloadSession.readRange`. Playback starts without waiting for the whole file, seeking works, and nothing is saved.
+3. **Anything else:** the file is downloaded as above, then shown in QuickLook.
+
+`PreviewCache` covers files the system has no place for (shared with me) and the case where Platrium is turned off in Finder or Files. It is in the Caches folder, keyed by version, and files not opened for a week are deleted. Removing an account empties it.
 
 ## Sharing
 

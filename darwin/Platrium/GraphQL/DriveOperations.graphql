@@ -14,6 +14,12 @@ mutation CreateFolder($parentId: ID!, $name: String!) {
   }
 }
 
+mutation CopyFile($fileId: ID!, $newParentId: ID!, $newName: String!) {
+  copyFile(fileId: $fileId, newParentId: $newParentId, newName: $newName) {
+    id
+  }
+}
+
 mutation RenameItem($id: ID!, $newName: String!) {
   renameItem(id: $id, newName: $newName) {
     id

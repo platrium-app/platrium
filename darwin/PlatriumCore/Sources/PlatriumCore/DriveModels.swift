@@ -61,9 +61,19 @@ public struct DriveEntryDetails: Sendable {
         public var storageQuota: Int64?
     }
 
+    public struct Folder: Hashable, Sendable {
+        public var id: String
+        public var name: String
+
+        public init(id: String, name: String) {
+            self.id = id
+            self.name = name
+        }
+    }
+
     public var entry: DriveEntry
     /// The folders above the item, outermost first, as the server lets the user see them.
-    public var path: [String]
+    public var path: [Folder]
     /// Nil for folders.
     public var versionCount: Int?
     /// The label of the current version, if it has one.
@@ -77,5 +87,30 @@ public enum DriveName {
     public static func normalized(_ input: String, replacing current: String = "") -> String? {
         let name = input.trimmingCharacters(in: .whitespacesAndNewlines)
         return name.isEmpty || name == current ? nil : name
+    }
+
+    /// "Report copy.pdf", then "Report copy 2.pdf": a name nothing in `taken` has.
+    public static func copy(of name: String, avoiding taken: Set<String>) -> String {
+        unused(name, taken: taken, first: " copy") { " copy \($0)" }
+    }
+
+    /// The name itself if it is free, then "Report 2.pdf".
+    public static func unique(_ name: String, avoiding taken: Set<String>) -> String {
+        taken.contains(name) ? unused(name, taken: taken, first: " 2") { " \($0 + 1)" } : name
+    }
+
+    private static func unused(_ name: String, taken: Set<String>, first: String, next: (Int) -> String) -> String {
+        let ext = (name as NSString).pathExtension
+        // ".gitignore" has no extension, and "v1.2 notes" isn't one.
+        let hasExtension = !ext.isEmpty && !ext.contains(" ") && name.count > ext.count + 1
+        let base = hasExtension ? (name as NSString).deletingPathExtension : name
+        func build(_ suffix: String) -> String { base + suffix + (hasExtension ? "." + ext : "") }
+        var candidate = build(first)
+        var n = 2
+        while taken.contains(candidate) {
+            candidate = build(next(n))
+            n += 1
+        }
+        return candidate
     }
 }

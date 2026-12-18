@@ -17,6 +17,13 @@ struct SettingsView: View {
                 }
             }
 
+            if store.sdk != nil {
+                Section("Devices and Apps") {
+                    NavigationLink(value: SidebarSelection.devices) { Label("Devices", systemImage: "laptopcomputer.and.iphone") }
+                    NavigationLink(value: SidebarSelection.appTokens) { Label("App Tokens", systemImage: "key") }
+                }
+            }
+
             Section("This Device") {
                 LabeledContent("Name", value: DeviceDescriptor.current.name)
                 LabeledContent("Version", value: DeviceDescriptor.current.appVersion)

@@ -35,7 +35,11 @@ struct SharedDrivesView: View {
         .navigationTitle("Shared Drives")
         .toolbar {
             if drives.canCreateSharedDrive {
-                AddToolbarItem(title: "New Shared Drive") { drives.isCreatingSharedDrive = true }
+                AddToolbarItem(actions: [
+                    AddAction(title: "New Shared Drive", systemImage: "externaldrive.badge.plus", shortcut: AddToolbarItem.newShortcut) {
+                        drives.isCreatingSharedDrive = true
+                    },
+                ])
             }
         }
     }

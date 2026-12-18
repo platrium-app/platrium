@@ -12,9 +12,7 @@ extension DriveEntry {
     /// "PDF document", as the system names the type.
     var kindText: String {
         if isFolder { return SharingFormat.isDriveRoot(parentId: parentId) ? "Drive" : "Folder" }
-        let byMime = mimeType.flatMap { UTType(mimeType: $0) }
-        let type = byMime == nil || byMime == .data ? UTType(filenameExtension: (name as NSString).pathExtension) : byMime
-        return type?.localizedDescription ?? "File"
+        return contentType?.localizedDescription ?? "File"
     }
 
     var shareTarget: ShareTarget {

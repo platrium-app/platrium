@@ -39,7 +39,7 @@ final class DriveLiveTests: XCTestCase {
         XCTAssertNil(page.nextCursor)
 
         let folder = try await drives.details(id: folderId)
-        XCTAssertEqual(folder.path, [driveName])
+        XCTAssertEqual(folder.path.map(\.name), [driveName])
         XCTAssertTrue(folder.entry.isFolder)
         XCTAssertNotNil(folder.entry.createdAt)
 

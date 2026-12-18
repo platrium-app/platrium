@@ -25,7 +25,7 @@ struct ItemInfoSheet: View {
                     row("Kind", current.kindText)
                     if let mimeType = current.mimeType { row("MIME Type", mimeType) }
                     if let size = current.size { row("Size", Self.sizeText(size)) }
-                    if let path = details?.path, !path.isEmpty { row("Where", path.joined(separator: " › ")) }
+                    if let path = details?.path, !path.isEmpty { row("Where", path.map(\.name).joined(separator: " › ")) }
                     if let role = entry.sharedRole { row("Shared as", SharingFormat.humanizeRole(role)) }
                 }
 

@@ -23,6 +23,15 @@ final class AccountStore {
 
     var isShowingAccountSwitcher = false
 
+    let transfers = TransferStore()
+    let localFiles = LocalFiles()
+
+    /// What an upload or download needs to run for the active account.
+    var transferContext: TransferContext? {
+        guard let activeAccount, let sdk else { return nil }
+        return TransferContext(accountId: activeAccount.id, client: sdk)
+    }
+
     private let repository: AccountRepository
     private let vault: any TokenVault
     private let signInService: SignInService
@@ -44,6 +53,7 @@ final class AccountStore {
         self.vault = vault
         self.repository = repository
         self.signInService = SignInService(repository: repository, vault: vault)
+        transfers.onUpload = { [weak self] in self?.filesChanged(accountId: $0) }
         reload()
     }
 
@@ -51,6 +61,7 @@ final class AccountStore {
 
     /// Called once at launch.
     func start() async {
+        Task.detached { PreviewCache().prune(olderThan: 7 * 24 * 60 * 60) }
         await FileProviderDomainManager.reconcile(accounts: accounts, servers: servers)
         // Every window calls this; one loop is enough.
         guard changeChecks == nil else { return }
@@ -65,8 +76,12 @@ final class AccountStore {
 
     /// Call after changing files, so Finder and Files show it right away.
     func filesChanged() {
-        guard let activeAccount else { return }
-        Task { await FileProviderDomainManager.signalChanges(for: [activeAccount]) }
+        if let activeAccount { filesChanged(accountId: activeAccount.id) }
+    }
+
+    private func filesChanged(accountId: String) {
+        let changed = accounts.filter { $0.id == accountId }
+        Task { await FileProviderDomainManager.signalChanges(for: changed) }
     }
 
     /// Re-reads the shared store. Also called when the app returns to the
@@ -83,6 +98,7 @@ final class AccountStore {
             logger.error("Could not read accounts: \(error.localizedDescription, privacy: .public)")
         }
         rebuildClients()
+        localFiles.follow(accountId: activeAccount?.id)
     }
 
     func accounts(for server: Server) -> [Account] {
@@ -130,6 +146,8 @@ final class AccountStore {
         try repository.removeAccount(id: account.id)
         try? vault.deleteToken(for: account.id)
         reload()
+        // It doesn't say whose files it holds, and it is only a cache.
+        Task.detached { PreviewCache().prune(olderThan: 0) }
 
         await FileProviderDomainManager.removeDomain(for: account)
         if let server, let token {

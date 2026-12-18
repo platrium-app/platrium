@@ -34,7 +34,7 @@ public final class FileProviderItem: NSObject, NSFileProviderItem, @unchecked Se
         itemIdentifier = NSFileProviderItemIdentifier(entry.id)
         parentItemIdentifier = entry.parentId.map { NSFileProviderItemIdentifier($0) } ?? .rootContainer
         filename = entry.name
-        contentType = Self.contentType(of: entry)
+        contentType = entry.contentType ?? .data
         // The system does not show a file that has no size, so never leave it out.
         documentSize = entry.isFolder ? nil : NSNumber(value: entry.size ?? 0)
         creationDate = entry.createdAt
@@ -44,12 +44,6 @@ public final class FileProviderItem: NSObject, NSFileProviderItem, @unchecked Se
             contentVersion: Data((entry.versionId ?? "folder").utf8),
             metadataVersion: entry.metadataVersion
         )
-    }
-
-    private static func contentType(of entry: DriveEntry) -> UTType {
-        if entry.isFolder { return .folder }
-        if let mime = entry.mimeType, let type = UTType(mimeType: mime) { return type }
-        return UTType(filenameExtension: (entry.name as NSString).pathExtension) ?? .data
     }
 
 }

@@ -11,6 +11,8 @@ final class FolderViewModel {
     private(set) var nextCursor: String?
     /// The folder being shown. Nil in "Shared with me", or until it has loaded.
     private(set) var folder: DriveEntry?
+    /// The folders from the drive down to this one, as far up as the user can see.
+    private(set) var path: [DriveEntryDetails.Folder] = []
 
     private var isLoadingMore = false
     /// Bumped by every load, so an answer that arrives late can't replace a newer one.
@@ -25,6 +27,7 @@ final class FolderViewModel {
         items = []
         nextCursor = nil
         folder = nil
+        path = []
         errorMessage = nil
         isLoading = true
         await fetch(source, using: service, atLeast: 0)
@@ -51,7 +54,8 @@ final class FolderViewModel {
             guard mine == generation else { return }
             items = Self.unique(loaded)
             nextCursor = page.nextCursor
-            self.folder = folder
+            self.folder = folder?.entry
+            path = folder.map { $0.path + [.init(id: $0.entry.id, name: $0.entry.name)] } ?? []
             errorMessage = nil
         } catch {
             guard mine == generation, !Self.isCancellation(error) else { return }
@@ -77,9 +81,9 @@ final class FolderViewModel {
     }
 
     /// The contents are still worth showing when the folder's own details fail to load.
-    private static func folder(of source: DriveEntrySource, using service: DriveService) async -> DriveEntry? {
+    private static func folder(of source: DriveEntrySource, using service: DriveService) async -> DriveEntryDetails? {
         guard case .folder(let id) = source else { return nil }
-        return try? await service.details(id: id).entry
+        return try? await service.details(id: id)
     }
 
     private static func isCancellation(_ error: Error) -> Bool {

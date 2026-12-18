@@ -67,6 +67,14 @@ enum FileProviderDomainManager {
         }
     }
 
+    /// Nil when the account has no domain, or the user turned it off.
+    static func manager(forAccount accountId: String) async -> NSFileProviderManager? {
+        let id = NSFileProviderDomainIdentifier(rawValue: accountId)
+        guard let domain = try? await NSFileProviderManager.domains().first(where: { $0.identifier == id }),
+              domain.userEnabled else { return nil }
+        return NSFileProviderManager(for: domain)
+    }
+
     /// Asks the system to look for changes: the app just made one, or somebody else may have.
     /// The server can't wake the extension, so nothing is noticed without this.
     static func signalChanges(for accounts: [Account]) async {

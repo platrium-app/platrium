@@ -18,6 +18,10 @@ final class DrivesViewModel {
     /// Shows the "New Shared Drive" sheet, which several places can ask for.
     var isCreatingSharedDrive = false
 
+    func contains(driveId: String) -> Bool {
+        (privateDrives + sharedDrives).contains { $0.id == driveId }
+    }
+
     /// Bumped by every load, so another account's late answer is dropped.
     private var generation = 0
 

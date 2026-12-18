@@ -34,12 +34,12 @@ Here is how we translate cloud files into virtual files:
 
 ## Where the Code Lives
 
-The extension itself is thin: it receives the system's calls and answers them. Everything that can go wrong is in the `PlatriumCore` package, under `FileProvider/`, where `swift test` covers it, partly against a live engine.
+The extension itself is thin: it receives the system's calls and answers them. Everything that can go wrong is in the `PlatriumCore` package, under `FileProvider/` and `Transfers/`, where `swift test` covers it, partly against a live engine.
 
 | Type | Job |
 |---|---|
 | `FileProviderItem` | Turns a `DriveEntry` into what the system shows: type, size, capabilities and version. |
-| `FileTransfers` | Downloads a version (or part of one), uploads new files and new contents through the SDK. |
+| `FileTransfers` | Downloads a version (or part of one), uploads new files and new contents through the SDK. The app uses it too. |
 | `ChangeTracker` | Works out what changed on the server since the system last asked. |
 | `FileProviderErrors` | Maps failures to the codes the system understands. |
 

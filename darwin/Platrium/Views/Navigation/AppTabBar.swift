@@ -36,6 +36,7 @@ struct AppTabBar: View {
                 }
                 .navigationTitle("Browse")
                 .toolbar {
+                    TransfersToolbarItem()
                     ToolbarItem(placement: .primaryAction) {
                         Button {
                             store.isShowingAccountSwitcher = true
@@ -54,6 +55,7 @@ struct AppTabBar: View {
 
             NavigationStack {
                 SettingsView()
+                    .navigationDestination(for: SidebarSelection.self) { DetailView(selection: $0) }
             }
             .tabItem {
                 Label("Settings", systemImage: "gear")
