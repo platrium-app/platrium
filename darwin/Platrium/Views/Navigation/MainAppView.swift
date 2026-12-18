@@ -88,10 +88,8 @@ struct MainAppView: View {
             }
         }
         #if os(macOS)
-        .toolbar {
-            TransfersToolbarItem()
-            ToolbarItem(placement: .primaryAction) { AccountMenu() }
-        }
+        // Accounts are switched from the menu bar.
+        .toolbar { TransfersToolbarItem() }
         #endif
         .onChange(of: selection) { _, _ in
             path.removeLast(path.count)
