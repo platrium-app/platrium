@@ -22,7 +22,14 @@ func Handler() http.Handler {
 	if err != nil {
 		log.Fatalf("failed to parse DEV_UI_PROXY URL: %v", err)
 	}
-	
+
 	log.Println("UI: Running in DEV mode, proxying to", viteURL)
-	return httputil.NewSingleHostReverseProxy(viteURL)
+	return &httputil.ReverseProxy{
+		Rewrite: func(r *httputil.ProxyRequest) {
+			// SetURL also sends Vite its own host name. Vite refuses names it doesn't
+			// know, which would block reaching the engine through a tunnel.
+			r.SetURL(viteURL)
+			r.SetXForwarded()
+		},
+	}
 }
