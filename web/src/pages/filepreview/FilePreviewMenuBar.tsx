@@ -8,10 +8,12 @@ import {
     MenubarShortcut,
     MenubarTrigger,
 } from "@/components/ui/menubar";
-import { Download, Info, X, ScanBarcode, QrCode } from "lucide-react";
+import { Download, Info, X, ScanBarcode, QrCode, Share2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { triggerFileDownload } from "@/lib/utils";
 import { getFileIcon } from "@/lib/fileIcons";
+import { hasCapability } from "@/lib/capabilities";
+import { ShareItemModal } from "@/components/modals/ShareItemModal";
 import type { FilePreviewInfo, PluginMenuItem, PreviewFeatures } from "./PluginDefinition";
 
 import { useFilePreviewMenuContext, useRegisterMenu } from "./FilePreviewMenuContext";
@@ -36,6 +38,9 @@ export const FilePreviewMenuBar: React.FC<FilePreviewMenuBarProps> = ({
     onClose,
 }) => {
     const menuContext = useFilePreviewMenuContext();
+    const [shareOpen, setShareOpen] = React.useState(false);
+    // Only offered when the server says this user may share the file; it would refuse otherwise.
+    const canShare = !!info && hasCapability(info.capabilities, "SHARE");
 
     // Core default items registered into Context using the unified registration hook
     useRegisterMenu("File", [
@@ -47,6 +52,16 @@ export const FilePreviewMenuBar: React.FC<FilePreviewMenuBarProps> = ({
             isDefault: true,
             onClick: (f) => f && triggerFileDownload(f.fileId, f.fileName),
         },
+        ...(canShare
+            ? [{
+                id: "share",
+                label: "Share",
+                category: "File",
+                icon: Share2,
+                isDefault: true,
+                onClick: () => setShareOpen(true),
+            }]
+            : []),
         {
             id: "file-info",
             label: "File Info",
@@ -162,6 +177,14 @@ export const FilePreviewMenuBar: React.FC<FilePreviewMenuBarProps> = ({
                     </div>
                 )}
             </div>
+
+            {info && (
+                <ShareItemModal
+                    isOpen={shareOpen}
+                    onClose={() => setShareOpen(false)}
+                    item={{ id: info.fileId, name: info.fileName, type: "FILE", parentId: info.parentId }}
+                />
+            )}
 
             {/* Right side controls: Modal Close button only */}
             {isModal && onClose && (

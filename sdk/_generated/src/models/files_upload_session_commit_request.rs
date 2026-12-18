@@ -13,15 +13,15 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Default, Debug, PartialEq, Serialize, Deserialize)]
 pub struct FilesUploadSessionCommitRequest {
-    /// Strictly ordered list of chunks forming the master file manifest sequence. Max items support a 2TiB file.
-    #[serde(rename = "chunks")]
-    pub chunks: Vec<models::FilesUploadSessionCommitChunk>,
+    /// The files to commit. They need not be the whole plan: commit as files finish.
+    #[serde(rename = "files")]
+    pub files: Vec<models::FilesUploadCommitItem>,
 }
 
 impl FilesUploadSessionCommitRequest {
-    pub fn new(chunks: Vec<models::FilesUploadSessionCommitChunk>) -> FilesUploadSessionCommitRequest {
+    pub fn new(files: Vec<models::FilesUploadCommitItem>) -> FilesUploadSessionCommitRequest {
         FilesUploadSessionCommitRequest {
-            chunks,
+            files,
         }
     }
 }

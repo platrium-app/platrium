@@ -13,15 +13,15 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Default, Debug, PartialEq, Serialize, Deserialize)]
 pub struct FilesDownloadSessionChunksResponse {
-    /// A key-value map mapping each requested index (as string) to its presigned chunk download details.
-    #[serde(rename = "chunks")]
-    pub chunks: std::collections::HashMap<String, models::FilesDownloadSessionPresignedChunk>,
+    /// One result per request item, in order.
+    #[serde(rename = "items")]
+    pub items: Vec<models::FilesDownloadChunksItemResult>,
 }
 
 impl FilesDownloadSessionChunksResponse {
-    pub fn new(chunks: std::collections::HashMap<String, models::FilesDownloadSessionPresignedChunk>) -> FilesDownloadSessionChunksResponse {
+    pub fn new(items: Vec<models::FilesDownloadChunksItemResult>) -> FilesDownloadSessionChunksResponse {
         FilesDownloadSessionChunksResponse {
-            chunks,
+            items,
         }
     }
 }

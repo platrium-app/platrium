@@ -53,19 +53,22 @@ type ServerInterface interface {
 	// Exchange Code for Token
 	// (POST /auth/token)
 	AuthToken(w http.ResponseWriter, r *http.Request)
-	// Presign a batch of chunks for download
+	// Presign chunks for download
 	// (POST /files/downloadsession/chunks)
-	DownloadSessionChunks(w http.ResponseWriter, r *http.Request, params DownloadSessionChunksParams)
-	// Initialize a new download session
+	DownloadSessionChunks(w http.ResponseWriter, r *http.Request)
+	// List a download and get tickets
 	// (POST /files/downloadsession/init)
 	DownloadSessionInitialize(w http.ResponseWriter, r *http.Request)
-	// Presign a batch of chunks for upload
+	// Renew download tickets
+	// (POST /files/downloadsession/refresh)
+	DownloadSessionRefresh(w http.ResponseWriter, r *http.Request)
+	// Presign chunks of one or many files
 	// (POST /files/uploadsession/chunks)
-	UploadSessionChunks(w http.ResponseWriter, r *http.Request, params UploadSessionChunksParams)
-	// Commit an upload session and finalize the file
+	UploadSessionChunks(w http.ResponseWriter, r *http.Request)
+	// Commit uploaded files
 	// (POST /files/uploadsession/commit)
-	UploadSessionCommit(w http.ResponseWriter, r *http.Request, params UploadSessionCommitParams)
-	// Initialize a new upload session
+	UploadSessionCommit(w http.ResponseWriter, r *http.Request)
+	// Plan an upload of files and folders
 	// (POST /files/uploadsession/init)
 	UploadSessionInitialize(w http.ResponseWriter, r *http.Request)
 }
@@ -146,31 +149,37 @@ func (_ Unimplemented) AuthToken(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// Presign a batch of chunks for download
+// Presign chunks for download
 // (POST /files/downloadsession/chunks)
-func (_ Unimplemented) DownloadSessionChunks(w http.ResponseWriter, r *http.Request, params DownloadSessionChunksParams) {
+func (_ Unimplemented) DownloadSessionChunks(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// Initialize a new download session
+// List a download and get tickets
 // (POST /files/downloadsession/init)
 func (_ Unimplemented) DownloadSessionInitialize(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// Presign a batch of chunks for upload
+// Renew download tickets
+// (POST /files/downloadsession/refresh)
+func (_ Unimplemented) DownloadSessionRefresh(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Presign chunks of one or many files
 // (POST /files/uploadsession/chunks)
-func (_ Unimplemented) UploadSessionChunks(w http.ResponseWriter, r *http.Request, params UploadSessionChunksParams) {
+func (_ Unimplemented) UploadSessionChunks(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// Commit an upload session and finalize the file
+// Commit uploaded files
 // (POST /files/uploadsession/commit)
-func (_ Unimplemented) UploadSessionCommit(w http.ResponseWriter, r *http.Request, params UploadSessionCommitParams) {
+func (_ Unimplemented) UploadSessionCommit(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// Initialize a new upload session
+// Plan an upload of files and folders
 // (POST /files/uploadsession/init)
 func (_ Unimplemented) UploadSessionInitialize(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
@@ -400,39 +409,8 @@ func (siw *ServerInterfaceWrapper) AuthToken(w http.ResponseWriter, r *http.Requ
 // DownloadSessionChunks operation middleware
 func (siw *ServerInterfaceWrapper) DownloadSessionChunks(w http.ResponseWriter, r *http.Request) {
 
-	var err error
-	_ = err
-
-	// Parameter object where we will unmarshal all parameters from the context
-	var params DownloadSessionChunksParams
-
-	headers := r.Header
-
-	// ------------- Required header parameter "x-platrium-downloadsession" -------------
-	if valueList, found := headers[http.CanonicalHeaderKey("x-platrium-downloadsession")]; found {
-		var XPlatriumDownloadsession string
-		n := len(valueList)
-		if n != 1 {
-			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "x-platrium-downloadsession", Count: n})
-			return
-		}
-
-		err = runtime.BindStyledParameterWithOptions("simple", "x-platrium-downloadsession", valueList[0], &XPlatriumDownloadsession, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
-		if err != nil {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "x-platrium-downloadsession", Err: err})
-			return
-		}
-
-		params.XPlatriumDownloadsession = XPlatriumDownloadsession
-
-	} else {
-		err := fmt.Errorf("Header parameter x-platrium-downloadsession is required, but not found")
-		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "x-platrium-downloadsession", Err: err})
-		return
-	}
-
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.DownloadSessionChunks(w, r, params)
+		siw.Handler.DownloadSessionChunks(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -456,42 +434,25 @@ func (siw *ServerInterfaceWrapper) DownloadSessionInitialize(w http.ResponseWrit
 	handler.ServeHTTP(w, r)
 }
 
+// DownloadSessionRefresh operation middleware
+func (siw *ServerInterfaceWrapper) DownloadSessionRefresh(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DownloadSessionRefresh(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // UploadSessionChunks operation middleware
 func (siw *ServerInterfaceWrapper) UploadSessionChunks(w http.ResponseWriter, r *http.Request) {
 
-	var err error
-	_ = err
-
-	// Parameter object where we will unmarshal all parameters from the context
-	var params UploadSessionChunksParams
-
-	headers := r.Header
-
-	// ------------- Required header parameter "x-platrium-uploadsession" -------------
-	if valueList, found := headers[http.CanonicalHeaderKey("x-platrium-uploadsession")]; found {
-		var XPlatriumUploadsession string
-		n := len(valueList)
-		if n != 1 {
-			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "x-platrium-uploadsession", Count: n})
-			return
-		}
-
-		err = runtime.BindStyledParameterWithOptions("simple", "x-platrium-uploadsession", valueList[0], &XPlatriumUploadsession, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
-		if err != nil {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "x-platrium-uploadsession", Err: err})
-			return
-		}
-
-		params.XPlatriumUploadsession = XPlatriumUploadsession
-
-	} else {
-		err := fmt.Errorf("Header parameter x-platrium-uploadsession is required, but not found")
-		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "x-platrium-uploadsession", Err: err})
-		return
-	}
-
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.UploadSessionChunks(w, r, params)
+		siw.Handler.UploadSessionChunks(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -504,39 +465,8 @@ func (siw *ServerInterfaceWrapper) UploadSessionChunks(w http.ResponseWriter, r 
 // UploadSessionCommit operation middleware
 func (siw *ServerInterfaceWrapper) UploadSessionCommit(w http.ResponseWriter, r *http.Request) {
 
-	var err error
-	_ = err
-
-	// Parameter object where we will unmarshal all parameters from the context
-	var params UploadSessionCommitParams
-
-	headers := r.Header
-
-	// ------------- Required header parameter "x-platrium-uploadsession" -------------
-	if valueList, found := headers[http.CanonicalHeaderKey("x-platrium-uploadsession")]; found {
-		var XPlatriumUploadsession string
-		n := len(valueList)
-		if n != 1 {
-			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "x-platrium-uploadsession", Count: n})
-			return
-		}
-
-		err = runtime.BindStyledParameterWithOptions("simple", "x-platrium-uploadsession", valueList[0], &XPlatriumUploadsession, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
-		if err != nil {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "x-platrium-uploadsession", Err: err})
-			return
-		}
-
-		params.XPlatriumUploadsession = XPlatriumUploadsession
-
-	} else {
-		err := fmt.Errorf("Header parameter x-platrium-uploadsession is required, but not found")
-		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "x-platrium-uploadsession", Err: err})
-		return
-	}
-
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.UploadSessionCommit(w, r, params)
+		siw.Handler.UploadSessionCommit(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -714,6 +644,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/files/downloadsession/init", wrapper.DownloadSessionInitialize)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/files/downloadsession/refresh", wrapper.DownloadSessionRefresh)
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/files/uploadsession/chunks", wrapper.UploadSessionChunks)
@@ -1385,8 +1318,7 @@ func (response AuthToken500JSONResponse) VisitAuthTokenResponse(w http.ResponseW
 }
 
 type DownloadSessionChunksRequestObject struct {
-	Params DownloadSessionChunksParams
-	Body   *DownloadSessionChunksJSONRequestBody
+	Body *DownloadSessionChunksJSONRequestBody
 }
 
 type DownloadSessionChunksResponseObject interface {
@@ -1403,6 +1335,20 @@ func (response DownloadSessionChunks200JSONResponse) VisitDownloadSessionChunksR
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DownloadSessionChunks400JSONResponse ErrorsBadRequest
+
+func (response DownloadSessionChunks400JSONResponse) VisitDownloadSessionChunksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -1457,6 +1403,20 @@ func (response DownloadSessionInitialize200JSONResponse) VisitDownloadSessionIni
 	return err
 }
 
+type DownloadSessionInitialize400JSONResponse ErrorsBadRequest
+
+func (response DownloadSessionInitialize400JSONResponse) VisitDownloadSessionInitializeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type DownloadSessionInitialize404JSONResponse ErrorsNotFound
 
 func (response DownloadSessionInitialize404JSONResponse) VisitDownloadSessionInitializeResponse(w http.ResponseWriter) error {
@@ -1485,9 +1445,72 @@ func (response DownloadSessionInitialize500JSONResponse) VisitDownloadSessionIni
 	return err
 }
 
+type DownloadSessionRefreshRequestObject struct {
+	Body *DownloadSessionRefreshJSONRequestBody
+}
+
+type DownloadSessionRefreshResponseObject interface {
+	VisitDownloadSessionRefreshResponse(w http.ResponseWriter) error
+}
+
+type DownloadSessionRefresh200JSONResponse FilesDownloadSessionRefreshResponse
+
+func (response DownloadSessionRefresh200JSONResponse) VisitDownloadSessionRefreshResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DownloadSessionRefresh400JSONResponse ErrorsBadRequest
+
+func (response DownloadSessionRefresh400JSONResponse) VisitDownloadSessionRefreshResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DownloadSessionRefresh401JSONResponse ErrorsUnauthorized
+
+func (response DownloadSessionRefresh401JSONResponse) VisitDownloadSessionRefreshResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DownloadSessionRefresh500JSONResponse ErrorsEngineInternal
+
+func (response DownloadSessionRefresh500JSONResponse) VisitDownloadSessionRefreshResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type UploadSessionChunksRequestObject struct {
-	Params UploadSessionChunksParams
-	Body   *UploadSessionChunksJSONRequestBody
+	Body *UploadSessionChunksJSONRequestBody
 }
 
 type UploadSessionChunksResponseObject interface {
@@ -1508,6 +1531,34 @@ func (response UploadSessionChunks200JSONResponse) VisitUploadSessionChunksRespo
 	return err
 }
 
+type UploadSessionChunks400JSONResponse ErrorsBadRequest
+
+func (response UploadSessionChunks400JSONResponse) VisitUploadSessionChunksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UploadSessionChunks401JSONResponse ErrorsUnauthorized
+
+func (response UploadSessionChunks401JSONResponse) VisitUploadSessionChunksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type UploadSessionChunks500JSONResponse ErrorsEngineInternal
 
 func (response UploadSessionChunks500JSONResponse) VisitUploadSessionChunksResponse(w http.ResponseWriter) error {
@@ -1523,8 +1574,7 @@ func (response UploadSessionChunks500JSONResponse) VisitUploadSessionChunksRespo
 }
 
 type UploadSessionCommitRequestObject struct {
-	Params UploadSessionCommitParams
-	Body   *UploadSessionCommitJSONRequestBody
+	Body *UploadSessionCommitJSONRequestBody
 }
 
 type UploadSessionCommitResponseObject interface {
@@ -1541,6 +1591,34 @@ func (response UploadSessionCommit200JSONResponse) VisitUploadSessionCommitRespo
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UploadSessionCommit400JSONResponse ErrorsBadRequest
+
+func (response UploadSessionCommit400JSONResponse) VisitUploadSessionCommitResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UploadSessionCommit401JSONResponse ErrorsUnauthorized
+
+func (response UploadSessionCommit401JSONResponse) VisitUploadSessionCommitResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -1567,16 +1645,44 @@ type UploadSessionInitializeResponseObject interface {
 	VisitUploadSessionInitializeResponse(w http.ResponseWriter) error
 }
 
-type UploadSessionInitialize201JSONResponse FilesUploadSessionInitResponse
+type UploadSessionInitialize200JSONResponse FilesUploadSessionInitResponse
 
-func (response UploadSessionInitialize201JSONResponse) VisitUploadSessionInitializeResponse(w http.ResponseWriter) error {
+func (response UploadSessionInitialize200JSONResponse) VisitUploadSessionInitializeResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response); err != nil {
 		return err
 	}
 	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(201)
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UploadSessionInitialize400JSONResponse ErrorsBadRequest
+
+func (response UploadSessionInitialize400JSONResponse) VisitUploadSessionInitializeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UploadSessionInitialize401JSONResponse ErrorsUnauthorized
+
+func (response UploadSessionInitialize401JSONResponse) VisitUploadSessionInitializeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -1633,19 +1739,22 @@ type StrictServerInterface interface {
 	// Exchange Code for Token
 	// (POST /auth/token)
 	AuthToken(ctx context.Context, request AuthTokenRequestObject) (AuthTokenResponseObject, error)
-	// Presign a batch of chunks for download
+	// Presign chunks for download
 	// (POST /files/downloadsession/chunks)
 	DownloadSessionChunks(ctx context.Context, request DownloadSessionChunksRequestObject) (DownloadSessionChunksResponseObject, error)
-	// Initialize a new download session
+	// List a download and get tickets
 	// (POST /files/downloadsession/init)
 	DownloadSessionInitialize(ctx context.Context, request DownloadSessionInitializeRequestObject) (DownloadSessionInitializeResponseObject, error)
-	// Presign a batch of chunks for upload
+	// Renew download tickets
+	// (POST /files/downloadsession/refresh)
+	DownloadSessionRefresh(ctx context.Context, request DownloadSessionRefreshRequestObject) (DownloadSessionRefreshResponseObject, error)
+	// Presign chunks of one or many files
 	// (POST /files/uploadsession/chunks)
 	UploadSessionChunks(ctx context.Context, request UploadSessionChunksRequestObject) (UploadSessionChunksResponseObject, error)
-	// Commit an upload session and finalize the file
+	// Commit uploaded files
 	// (POST /files/uploadsession/commit)
 	UploadSessionCommit(ctx context.Context, request UploadSessionCommitRequestObject) (UploadSessionCommitResponseObject, error)
-	// Initialize a new upload session
+	// Plan an upload of files and folders
 	// (POST /files/uploadsession/init)
 	UploadSessionInitialize(ctx context.Context, request UploadSessionInitializeRequestObject) (UploadSessionInitializeResponseObject, error)
 }
@@ -2014,10 +2123,8 @@ func (sh *strictHandler) AuthToken(w http.ResponseWriter, r *http.Request) {
 }
 
 // DownloadSessionChunks operation middleware
-func (sh *strictHandler) DownloadSessionChunks(w http.ResponseWriter, r *http.Request, params DownloadSessionChunksParams) {
+func (sh *strictHandler) DownloadSessionChunks(w http.ResponseWriter, r *http.Request) {
 	var request DownloadSessionChunksRequestObject
-
-	request.Params = params
 
 	var body DownloadSessionChunksJSONRequestBody
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
@@ -2077,11 +2184,40 @@ func (sh *strictHandler) DownloadSessionInitialize(w http.ResponseWriter, r *htt
 	}
 }
 
-// UploadSessionChunks operation middleware
-func (sh *strictHandler) UploadSessionChunks(w http.ResponseWriter, r *http.Request, params UploadSessionChunksParams) {
-	var request UploadSessionChunksRequestObject
+// DownloadSessionRefresh operation middleware
+func (sh *strictHandler) DownloadSessionRefresh(w http.ResponseWriter, r *http.Request) {
+	var request DownloadSessionRefreshRequestObject
 
-	request.Params = params
+	var body DownloadSessionRefreshJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.DownloadSessionRefresh(ctx, request.(DownloadSessionRefreshRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DownloadSessionRefresh")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DownloadSessionRefreshResponseObject); ok {
+		if err := validResponse.VisitDownloadSessionRefreshResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UploadSessionChunks operation middleware
+func (sh *strictHandler) UploadSessionChunks(w http.ResponseWriter, r *http.Request) {
+	var request UploadSessionChunksRequestObject
 
 	var body UploadSessionChunksJSONRequestBody
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
@@ -2111,10 +2247,8 @@ func (sh *strictHandler) UploadSessionChunks(w http.ResponseWriter, r *http.Requ
 }
 
 // UploadSessionCommit operation middleware
-func (sh *strictHandler) UploadSessionCommit(w http.ResponseWriter, r *http.Request, params UploadSessionCommitParams) {
+func (sh *strictHandler) UploadSessionCommit(w http.ResponseWriter, r *http.Request) {
 	var request UploadSessionCommitRequestObject
-
-	request.Params = params
 
 	var body UploadSessionCommitJSONRequestBody
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {

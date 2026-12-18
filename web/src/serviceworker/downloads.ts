@@ -2,10 +2,18 @@
 
 import { PlatriumClient, DownloadDestination } from 'platrium-sdk';
 import { createLogger } from '../lib/logging';
+import { startDownloadTrace } from './perf';
 
 const logger = createLogger("Platrium SW");
 
 declare const self: ServiceWorkerGlobalScope;
+
+/**
+ * Types a browser runs as part of the page that shows them. This worker serves
+ * files from the app's own origin, so one of these shown inline would run with
+ * the app's privileges. They are only ever sent as downloads.
+ */
+const ACTIVE_CONTENT = /^(text\/html|application\/xhtml\+xml|image\/svg\+xml|text\/xml|application\/xml|(text|application)\/(x-)?javascript)\s*(;|$)/i;
 
 export function buildDownloadHeaders(
     session: { fileName: string; mimeType: string; fileSize: bigint },
@@ -14,6 +22,8 @@ export function buildDownloadHeaders(
     const headers = new Headers();
     headers.set('Server', 'platrium-serviceworker');
     headers.set('Content-Type', session.mimeType);
+    // The type is a claim by whoever uploaded the file: believe it, but never let the browser guess otherwise.
+    headers.set('X-Content-Type-Options', 'nosniff');
     headers.set('Accept-Ranges', 'bytes');
     headers.set('Content-Length', session.fileSize.toString());
 
@@ -23,7 +33,7 @@ export function buildDownloadHeaders(
     // RFC 5987 standard for UTF-8 filenames in HTTP headers
     const encodedFileName = encodeURIComponent(session.fileName);
 
-    if (isForceDownload) {
+    if (isForceDownload || ACTIVE_CONTENT.test(session.mimeType)) {
         headers.set('Content-Disposition', `attachment; filename="${safeFileName}"; filename*=UTF-8''${encodedFileName}`);
     } else {
         headers.set('Content-Disposition', `inline; filename="${safeFileName}"; filename*=UTF-8''${encodedFileName}`);
@@ -93,11 +103,13 @@ export async function handleDownloadRequest(event: FetchEvent, fileId: string, u
     const request = event.request;
     const method = request.method.toUpperCase();
     logger.info(`Intercepted ${method} download request for fileId: ${fileId}`);
+    const trace = startDownloadTrace(request, fileId);
     try {
         const client = getClient();
 
         logger.debug(`Requesting download session...`);
-        const session = await client.files().createDownloadSession(fileId);
+        const session = await trace.time('create-session', () =>
+            client.files().createDownloadSession(fileId));
 
         logger.info(`Download session created successfully:`, {
             fileName: session.fileName,
@@ -111,6 +123,7 @@ export async function handleDownloadRequest(event: FetchEvent, fileId: string, u
         // Handle HTTP HEAD request: Return headers & metadata with empty body
         if (method === 'HEAD') {
             logger.info(`Responding to HEAD request with metadata headers`);
+            trace.responded(200, { head: true });
             return new Response(null, {
                 status: 200,
                 headers,
@@ -125,7 +138,7 @@ export async function handleDownloadRequest(event: FetchEvent, fileId: string, u
 
         // Setup TransformStream using Web Streams API
         logger.debug(`Creating TransformStream...`);
-        const { readable, writable } = new TransformStream();
+        const { readable, writable } = trace.stream();
         const destination = new DownloadDestination(writable);
         logger.debug(`Destination created successfully.`);
 
@@ -141,17 +154,6 @@ export async function handleDownloadRequest(event: FetchEvent, fileId: string, u
                     end = fileSize - 1n;
                 }
 
-                if (start > end || start >= fileSize) {
-                    logger.warn(`Range Not Satisfiable: bytes ${start}-${end}/${fileSize}`);
-                    return new Response(null, {
-                        status: 416, // Range Not Satisfiable
-                        headers: {
-                            'Server': 'platrium-serviceworker',
-                            'Content-Range': `bytes */${fileSize}`
-                        }
-                    });
-                }
-
                 const contentLength = end - start + 1n;
                 headers.set('Content-Length', contentLength.toString());
                 headers.set('Content-Range', `bytes ${start}-${end}/${fileSize}`);
@@ -161,16 +163,19 @@ export async function handleDownloadRequest(event: FetchEvent, fileId: string, u
                 const downloadPromise = session.streamRangeTo(destination, start, end)
                     .then(() => {
                         logger.info(`SDK streamRangeTo finished successfully. Closing writable stream.`);
+                        trace.sdkSettled('ok');
                         writable.close();
                     })
                     .catch((err) => {
                         logger.error("SDK streamRangeTo failed:", err);
+                        trace.sdkSettled('error', err);
                         writable.abort(err).catch(e => logger.error(e));
                     });
 
                 event.waitUntil(downloadPromise);
 
                 logger.debug(`Returning 206 Partial Content Response`);
+                trace.responded(206, { start: start.toString(), end: end.toString() });
                 return new Response(readable, {
                     status: 206, // Partial Content
                     headers
@@ -186,16 +191,19 @@ export async function handleDownloadRequest(event: FetchEvent, fileId: string, u
         const downloadPromise = session.streamTo(destination)
             .then(() => {
                 logger.info(`SDK streamTo finished successfully. Closing writable stream.`);
+                trace.sdkSettled('ok');
                 writable.close();
             })
             .catch((err) => {
                 logger.error("SDK streamTo failed:", err);
+                trace.sdkSettled('error', err);
                 writable.abort(err).catch(e => logger.error(e));
             });
 
         event.waitUntil(downloadPromise);
 
         logger.debug(`Returning 200 OK Response`);
+        trace.responded(200);
         return new Response(readable, {
             status: 200,
             headers
@@ -203,6 +211,43 @@ export async function handleDownloadRequest(event: FetchEvent, fileId: string, u
 
     } catch (err) {
         logger.error("Fatal Error handling download request:", err);
+        return createErrorResponse(err);
+    }
+}
+
+/** Streams a zip of the files and folders named by `ids` (comma separated), folders included whole. */
+export async function handleArchiveRequest(event: FetchEvent, url: URL): Promise<Response> {
+    const ids = (url.searchParams.get('ids') ?? '').split(',').filter((id) => /^[a-zA-Z0-9_-]+$/.test(id));
+    if (ids.length === 0) {
+        return new Response('Nothing to download', { status: 400, headers: { 'Server': 'platrium-serviceworker' } });
+    }
+    const name = (url.searchParams.get('name') || 'Download.zip').replace(/[\u0000-\u001f\u007f"/\\]/g, '_');
+    logger.info(`Archive download of ${ids.length} item(s)`);
+    try {
+        const client = getClient();
+        const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
+        const destination = DownloadDestination.zip(writable);
+        const work = client.files()
+            .downloadBatch({ items: ids.map((id) => ({ id })), label: name }, destination)
+            .then((result) => {
+                logger.info(`Archive finished: ${result.filesDownloaded} files, ${result.filesFailed} failed`);
+                return writable.close();
+            })
+            .catch((err) => {
+                logger.error('Archive download failed:', err);
+                return writable.abort(err).catch((e) => logger.error(e));
+            });
+        event.waitUntil(work);
+
+        const headers = new Headers({
+            'Server': 'platrium-serviceworker',
+            'Content-Type': 'application/zip',
+            'X-Content-Type-Options': 'nosniff',
+            'Content-Disposition': `attachment; filename="${name.replace(/[^\x20-\x7E]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(name)}`,
+        });
+        return new Response(readable, { status: 200, headers });
+    } catch (err) {
+        logger.error('Fatal error handling archive request:', err);
         return createErrorResponse(err);
     }
 }

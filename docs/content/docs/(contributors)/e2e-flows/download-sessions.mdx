@@ -1,113 +1,136 @@
 ---
 title: End-to-End Download Sessions
-description: The highly efficient, zero-lookup protocol powering Platrium's downloads.
+description: How a download is one authorization, a ticket per file, and as few trips to the server as possible.
 ---
 
-Downloading a file efficiently at scale is just as complex as uploading. You need to stream massive files, support pausing/resuming, and securely route requests to potentially different storage backends—all without crushing the primary database.
+import { Accordion, Accordions } from 'fumadocs-ui/components/accordion';
 
-To achieve this, Platrium uses a **Download Session Flow** powered by intelligent JWT passports and a highly optimized index-to-hash mapping engine.
+Downloading well means streaming huge files, resuming, reading a few kilobytes from the middle of a PDF, and fetching a whole folder, all without the server checking permissions for every byte. Platrium does it with a **download session**: the server authorizes once and hands out signed **tickets**, and after that it only has to check signatures.
 
-This document breaks down exactly how the Go Backend processes a download session from start to finish.
+Like uploads, the protocol is batch-native. One file is a selection of one.
+
+:::info
+The old protocol minted a session for every read, so a PDF viewer asking for a 64 KB range paid for a permission check and a database read each time. Now a client authorizes once and reuses what it is given.
+:::
 
 ## The Protocol Flow
 
-:::warning
-Authentication Middleware and Authorization Flows are not implemented at the time of writing this document. This section assumes the user is authenticated and authorized to download the file.
-:::
-
 ```mermaid
 sequenceDiagram
-    autonumber
     participant C as Rust SDK Client
     participant A as Go Backend
-    participant DB as KV DB Chunk Store
-    participant S3 as Object Storage / AttachedFS
+    participant DB as SQL + KV
+    participant S as Object Storage / AttachedFS
 
-    note over C, A: Stage 1: Initialize Session
-    C->>A: POST /api/files/downloadsession/init (FileId)
-    A->>A: Fetch file row & inline_chunks from the database
-    A-->>C: 200 OK (Returns JWT Passport with File Geometry)
-    
-    note over C, S3: Stage 2: Batch Presigning (up to 512 chunks)
-    C->>A: POST /api/files/downloadsession/chunks (JWT + Indices [0, 1])
-    note over A: Decode JWT, extract Hashes for requested indices
-    A->>DB: Query StorageManager for Unique Hashes
-    DB-->>A: Backend Locations (e.g., AttachedFS, S3)
-    A->>S3: GenerateChunkDownloadURLs(Hashes)
-    S3-->>A: map[Hash]PresignedURL
-    note over A: Map URLs back to original requested Indices
-    A-->>C: 200 OK (map[Index]PresignedURL)
+    note over C, A: Stage 1: List and authorize (once per page)
+    C->>A: POST /files/downloadsession/init (files and folders, optional presign)
+    A->>DB: Check access once for the page, expand folders
+    A-->>C: Entries: a path and a signed ticket per file (+ first chunk URLs)
 
-    note over C, S3: Stage 3: Streaming Download
-    opt For each presigned URL
-        C->>S3: GET /<url> (Raw Bytes)
-        S3-->>C: 200 OK
-    end
+    note over C, A: Stage 2: Presign (many files per request)
+    C->>A: POST /chunks (tickets + indices, up to 512 in all)
+    note over A: Verify tickets in memory, read the manifest, sign URLs
+    A-->>C: A URL and an expiry for every chunk
+
+    note over C, S: Stage 3: Stream
+    C->>S: GET <url> Range: bytes=a-b
+    S-->>C: 206 Partial Content
+
+    note over C, A: Stage 4: Renew (long downloads)
+    C->>A: POST /refresh (tickets about to lapse)
+    A-->>C: Fresh tickets, after re-checking access
 ```
 
-## Stage 1: The JWT Passport
+## Stage 1: List and Authorize
 
-When a client wants to download a file, they hit `POST /api/files/downloadsession/init` with the `file_id`. 
-
-To initiate the download, the backend loads the file's row from the database (`drive_items`). Because 99% of normal user files are under 16MB (4 chunks), Platrium natively stores the file's geometry (the array of chunk hashes) directly on the row, in the `inline_chunks` column, exposed as an `InlineChunks` array.
-
-Instead of keeping this connection open or forcing the client to query the database for every chunk, the backend mints a **Download Session Passport**—a cryptographically signed JSON Web Token (JWT) containing the `InlineChunks` array:
-
-```go
-type DownloadSessionPassportClaims struct {
-	FileID       string   `json:"file_id"`
-	Version      string   `json:"version"`
-	InlineChunks []string `json:"inline_chunks"`
-	jwt.RegisteredClaims
-}
-```
-
-The client receives this JWT and uses it for the rest of the download lifecycle. 
-
-:::info
-**Files > 16MB (Manifest Repo)**
-If a file is larger than 4 chunks, `inline_chunks` is left `NULL` in the database, and the JWT will simply be minted with a `null` value for `inline_chunks`. In Stage 2, the backend will dynamically fallback to reading the structural geometry from the high-performance `ManifestRepo` instead!
-:::
-
-## Stage 2: Batch Presigning & Index Mapping
-
-The client needs to download chunks sequentially to reconstruct the file. It sends a batch of requested indices (e.g., `{"indices": [0, 1, 2]}`) along with the JWT passport to `POST /api/files/downloadsession/chunks`.
-
-### 1. Zero-Database Resolution
-The backend verifies the JWT and decodes the payload. It extracts the client's requested indices and maps them directly to the `InlineChunks` array embedded in the token. 
-*Example: Index `0` -> `hashA`, Index `1` -> `hashB`.*
-
-Because the data is securely sealed in the JWT, **the backend never queries the database for chunk geometry!**
-
-### 2. Algorithmic Deduplication
-Files are often heavily deduplicated. It's very possible that index `0` and index `50` in the same file are the exact same chunk hash. 
-
-Before asking the storage backend for URLs, the handler extracts only the *unique* hashes from the requested indices. This incredibly lean $O(N)$ loop guarantees that the backend won't perform redundant database queries or generate duplicate URLs for identical chunks in the same batch.
-
-### 3. StorageManager Routing
-The deduplicated `[]string` of unique hashes is passed to the `StorageManager`. 
-The manager performs a multi-get query on the BadgerDB KV Store to fetch the `ChunkMetadata` for each hash. This metadata tells the manager *which* specific storage backend (e.g., `s3`, `attachedfs`) is actually holding the bytes.
-
-The manager routes the hashes to the correct backend driver, which natively generates highly-scalable, stateless Presigned URLs for direct download.
-
-### 4. Index-to-URL Response
-The `StorageManager` returns a map of `hash -> URL`. The handler iterates through the original list of requested indices one last time, looking up the URL for the corresponding hash, and builds the final JSON response:
+`POST /files/downloadsession/init` takes a **selection**: files and folders, optionally pinning an older version of a file.
 
 ```json
 {
-  "chunks": {
-    "0": {
-      "download_url": "http://localhost:3000/api/attachedfs/download/hashA?expires=..."
-    },
-    "1": {
-      "download_url": "http://localhost:3000/api/attachedfs/download/hashB?expires=..."
-    }
-  }
+  "items": [ { "id": "<folder>" }, { "id": "<file>", "version_id": "<v2>" } ],
+  "limit": 500
 }
 ```
 
-## Stage 3: Streaming Download
+The server expands folders and answers with a page of **entries**. Every file has its path (relative to the selection, like `Photos/Trip/beach.jpg`), size, type, the version it pins, and a ticket. Every folder is listed too, so empty ones can be recreated.
 
-Armed with the direct presigned URLs, the client initiates concurrent `GET` requests to stream the raw bytes from the Object Storage or Attached File System. 
+- **Authorization is per page, not per file.** One `CapsMany` covers a whole page of children. Files you can see but not download are counted in `skipped`. Items you can't see aren't mentioned.
+- **It's stateless.** A long listing comes back a page at a time, and `next_cursor` is the traversal stack itself, so no session is kept and every page re-checks access. If access is removed between pages, the next page reflects it.
+- **It's consistent.** Each ticket pins a version, so a file uploaded over mid-download doesn't change what you get.
+- **Names are reported as they are.** They are not unique, so two entries can share a path. The downloader writing the files out gives the later ones `name (1).ext`, because an archive or folder holds one file per path.
+- **Public links.** A visitor with no session may list exactly one file shared with them. Folders and older versions need a sign-in.
 
-Because the backend provided the URLs mapped directly to the indices, the SDK can stitch the incoming byte streams together into a perfect replica of the original file, all without the central Platrium engine touching a single byte of file data!
+### The Ticket
+
+A download ticket says "this tenant may read this version of this file, whose chunks are listed by this manifest":
+
+```go
+type downloadClaims struct {
+	TenantID  string
+	FileID    string
+	VersionID string
+	Version   int
+	Manifest  []byte // opaque: see Manifests
+	Size      int64
+	MimeType  string
+}
+```
+
+It's the same signed-token format as upload tickets, under its own key. The ticket carries the file's [manifest reference](../architecture/storage-engine/manifests), so reading chunk geometry never needs a database lookup: for a small file the hashes are right inside the ticket.
+
+## Stage 2: Presign
+
+`POST /files/downloadsession/chunks` takes tickets and chunk indices, **many files per request**, up to 512 indices in all:
+
+```json
+{ "items": [ { "ticket": "<file A>", "indices": [0, 1, 2] }, { "ticket": "<file B>", "indices": [0] } ] }
+```
+
+It needs no session: the tickets are the grant. For each file the server reads the needed manifest pages (usually one or two), looks up which storage backend holds each distinct chunk, and signs URLs. Indices past the end of the file are simply left out.
+
+Each URL comes with `expires_at`. **Until then it can be reused for any number of ranges of that chunk**, which is what makes reading small pieces of a big file cheap:
+
+```json
+{ "items": [ { "chunks": { "0": { "download_url": "https://…", "expires_at": 1791740974 } } } ] }
+```
+
+:::warning
+**A chunk with no URL isn't an error right away.** Chunks only become readable once storage confirms them, a moment after the upload (see [Upload Sessions](./upload-sessions)). The SDK asks again for a few seconds, and fails loudly if the chunk never shows up, rather than writing a file with a hole in it.
+:::
+
+## Stage 3: Stream
+
+The client `GET`s each URL straight from storage with a `Range` header. Chunks are fixed at 4 MiB, so a byte offset in the file turns into a chunk index and an offset inside the chunk by arithmetic:
+
+```
+chunk = offset / 4 MiB          local_offset = offset % 4 MiB
+```
+
+That's why a seek into a 50 GB video costs one tiny manifest read, one URL and one ranged GET. Storage that honors `Range` (S3, the attached filesystem) sends only those bytes.
+
+## Stage 4: Renew
+
+Tickets are short-lived (30 minutes). That's deliberate: a ticket is the access itself, so a short life means removing someone's access takes effect quickly. A download that outlasts its tickets calls `POST /files/downloadsession/refresh` before they lapse (the SDK does it when 5 minutes are left). Refresh re-checks access from scratch for everything it renews, and returns fresh tickets, or an error for a file that's gone.
+
+<Accordions>
+  <Accordion title="Why not just keep tickets for 24 hours?">
+    Because tickets are stateless, the server can't revoke one. The only revocation is expiry. Thirty minutes bounds how long someone keeps reading after losing access, and refresh makes the short life invisible to a long download. The presigned chunk URLs live 15 minutes, for the same reason.
+  </Accordion>
+  <Accordion title="Why can a ticket be refreshed after it expired?">
+    Refresh only uses the old ticket to learn *what* to renew. Whether the caller may still read it is decided fresh, so an old signature never grants anything by itself. Refresh accepts tickets up to a day old.
+  </Accordion>
+</Accordions>
+
+## Downloading a Folder
+
+The SDK walks the listing page by page and writes the result either as a **tree** (the platform creates folders and files) or as a **zip** (a browser stream). See [Bulk Transfers](../sdk-internals/net/bulk-transfers).
+
+## Limits
+
+| What | Limit |
+|---|---|
+| Items in a selection | 1000 |
+| Entries in a page | 1000 (500 by default) |
+| Indices in one presign | 512 |
+| Download ticket lifetime | 30 minutes |
+| Chunk URL lifetime | 15 minutes (attached filesystem) |

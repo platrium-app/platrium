@@ -13,15 +13,15 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Default, Debug, PartialEq, Serialize, Deserialize)]
 pub struct FilesUploadSessionCommitResponse {
-    /// The created FileNode ID
-    #[serde(rename = "file_id")]
-    pub file_id: String,
+    /// One result per file, in request order. A failure is reported on its file and leaves the rest alone.
+    #[serde(rename = "results")]
+    pub results: Vec<models::FilesUploadCommitResult>,
 }
 
 impl FilesUploadSessionCommitResponse {
-    pub fn new(file_id: String) -> FilesUploadSessionCommitResponse {
+    pub fn new(results: Vec<models::FilesUploadCommitResult>) -> FilesUploadSessionCommitResponse {
         FilesUploadSessionCommitResponse {
-            file_id,
+            results,
         }
     }
 }

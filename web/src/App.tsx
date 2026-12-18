@@ -83,6 +83,7 @@ export function App() {
                         path="/rawcontent/*"
                         element={<DownloadFallbackView />}
                       />
+                      <Route path="/rawarchive" element={<DownloadFallbackView />} />
                       <Route
                         path="*"
                         element={

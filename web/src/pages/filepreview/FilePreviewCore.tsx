@@ -10,8 +10,20 @@ import { CloudAlertIcon } from "lucide-react";
 import { constructRawContentUrl, parseFilenameFromContentDisposition } from "@/lib/utils";
 
 import { useServiceWorkerReady } from "@/hooks/useServiceWorkerReady";
+import { useQuery } from "@apollo/client/react";
+import { graphql } from "@/graphql";
 
 import { FilePreviewMenuProvider } from "./FilePreviewMenuContext";
+
+const PREVIEW_ITEM = graphql(`
+  query PreviewItem($id: ID!) {
+    item(id: $id) {
+      id
+      parentId
+      myCapabilities
+    }
+  }
+`);
 
 interface FilePreviewCoreProps {
     fileId: string;
@@ -27,6 +39,9 @@ interface FileMetadata {
 
 const FilePreviewInner: React.FC<FilePreviewCoreProps> = ({ fileId, isModal, onClose }) => {
     const { isControlling } = useServiceWorkerReady(true);
+    // What the user may do with the file (for Share). A visitor without a session gets
+    // nothing here, and then the actions that need access simply do not appear.
+    const { data: itemData } = useQuery(PREVIEW_ITEM, { variables: { id: fileId }, errorPolicy: "ignore" });
     const [metadata, setMetadata] = useState<FileMetadata | null>(null);
     const [error, setError] = useState<Error | null>(null);
     const [features, setFeatures] = useState<PreviewFeatures>({});
@@ -85,6 +100,8 @@ const FilePreviewInner: React.FC<FilePreviewCoreProps> = ({ fileId, isModal, onC
         fileName: metadata.name,
         mimeType: metadata.mimeType,
         sizeBytes: metadata.sizeBytes,
+        capabilities: itemData?.item?.myCapabilities,
+        parentId: itemData?.item?.parentId,
     } : null;
 
     const PluginComponent = pluginDefinition?.component;

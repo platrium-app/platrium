@@ -23,10 +23,18 @@ interface DriveItem {
   updatedAt: DateTime!
 }
 
+"One immutable upload of a file. Content never changes: uploading, restoring and copying all add versions."
 type FileVersion {
-  version: Int!
+  id: ID!
+  "A label given to the version, such as \"Sent to client\". Null when it has none."
+  name: String
   size: Int64!
+  mimeType: String!
+  "The ID of the user who uploaded it, if they still exist."
+  createdBy: ID
   createdAt: DateTime!
+  "True for the version the file shows today."
+  isCurrent: Boolean!
 }
 
 type File implements DriveItem {
@@ -36,8 +44,10 @@ type File implements DriveItem {
   type: DriveItemType!
   size: Int64!
   mimeType: String!
-  version: Int!
-  versions: [FileVersion!]
+  "ID of the current version. Pass it as base_version_id when uploading a new version."
+  versionId: ID!
+  "Every retained version, newest first."
+  versions: [FileVersion!]!
   path: [Folder!]!
   myCapabilities: [String!]!
   createdAt: DateTime!
@@ -88,7 +98,14 @@ type Mutation {
   createFolder(parentId: ID!, name: String!): Folder!
   renameItem(id: ID!, newName: String!): DriveItem!
   moveItem(id: ID!, newParentId: ID!): DriveItem!
-  copyFile(fileId: ID!, newParentId: ID!, newName: String!): File!
+  "Copy a file as a new file. Starts from versionId, or the current version when omitted."
+  copyFile(fileId: ID!, newParentId: ID!, newName: String!, versionId: ID): File!
+  "Set or clear (blank name) the label of a version."
+  renameFileVersion(fileId: ID!, versionId: ID!, name: String): FileVersion!
+  "Make an old version's content current again by adding a new version that shares it."
+  restoreFileVersion(fileId: ID!, versionId: ID!, name: String): FileVersion!
+  "Permanently delete a version. The current version cannot be deleted."
+  deleteFileVersion(fileId: ID!, versionId: ID!): Boolean!
   deleteItem(id: ID!): Boolean!
 }
 

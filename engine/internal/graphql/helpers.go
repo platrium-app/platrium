@@ -2,8 +2,12 @@ package graphql
 
 import (
 	"context"
+	"time"
+
+	"platrium/internal/authz"
 	"platrium/internal/fsops"
 	"platrium/internal/identity"
+	"platrium/internal/notifications/events"
 )
 
 // TODO: Too many helpers, organize this!
@@ -75,6 +79,10 @@ func mapDriveItemRecord(item *fsops.DriveItemRecord) DriveItem {
 		if item.ParentID != nil {
 			pid = *item.ParentID
 		}
+		var versionID string
+		if item.VersionID != nil {
+			versionID = *item.VersionID
+		}
 		return &File{
 			ID:        item.ID,
 			ParentID:  pid,
@@ -82,6 +90,7 @@ func mapDriveItemRecord(item *fsops.DriveItemRecord) DriveItem {
 			Type:      DriveItemTypeFile,
 			Size:      size,
 			MimeType:  mime,
+			VersionID: versionID,
 			CreatedAt: item.CreatedAt,
 			UpdatedAt: item.UpdatedAt,
 
@@ -96,10 +105,12 @@ func mapFileRecord(file *fsops.File) *File {
 	}
 	return &File{
 		ID:        file.ID,
+		ParentID:  file.ParentID,
 		Name:      file.Name,
 		Type:      DriveItemTypeFile,
 		Size:      file.Size,
 		MimeType:  file.MimeType,
+		VersionID: file.VersionID,
 		CreatedAt: file.CreatedAt,
 		UpdatedAt: file.UpdatedAt,
 
@@ -152,4 +163,36 @@ func mapDrive(d *fsops.Drive) *Folder {
 		CreatedAt:      d.CreatedAt,
 		UpdatedAt:      d.CreatedAt,
 	}
+}
+
+func mapFileVersion(v *fsops.FileVersion) *FileVersion {
+	out := &FileVersion{
+		ID:        v.ID,
+		Size:      v.Size,
+		MimeType:  v.MimeType,
+		CreatedAt: v.CreatedAt,
+		IsCurrent: v.IsCurrent,
+	}
+	if v.Name != "" {
+		out.Name = &v.Name
+	}
+	if v.CreatedBy != "" {
+		out.CreatedBy = &v.CreatedBy
+	}
+	return out
+}
+
+// publishFileUpdated tells the caller's clients that a file changed, so they
+// refresh it. It is best effort: the change has already been made.
+func (r *Resolver) publishFileUpdated(ctx context.Context, p authz.Principal, fileID string) {
+	item, err := r.FSOps.GetItem(ctx, p, fileID)
+	if err != nil {
+		return
+	}
+	r.Broker.Publish(ctx, []string{p.UserID}, events.DriveEvent{
+		EventType: events.EventUpdated,
+		ItemID:    fileID,
+		ParentID:  item.ParentID,
+		Timestamp: time.Now(),
+	})
 }

@@ -1,3 +1,9 @@
 {
-    "title": "Network Operations"
+    "title": "Network Operations",
+    "pages": [
+        "net-transfer-manager",
+        "processing-uploads",
+        "processing-downloads",
+        "bulk-transfers"
+    ]
 }

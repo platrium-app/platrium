@@ -13,19 +13,23 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Default, Debug, PartialEq, Serialize, Deserialize)]
 pub struct FilesDownloadSessionInitRequest {
-    /// ID of the file to download
-    #[serde(rename = "file_id")]
-    pub file_id: String,
-    /// Optional file version to target. If not provided, the latest version is used.
-    #[serde(rename = "version", skip_serializing_if = "Option::is_none")]
-    pub version: Option<String>,
+    /// Files and folders to download. Folders are expanded, a page at a time.
+    #[serde(rename = "items")]
+    pub items: Vec<models::FilesDownloadSelection>,
+    /// Continues a previous listing: the next_cursor of the last response.
+    #[serde(rename = "cursor", skip_serializing_if = "Option::is_none")]
+    pub cursor: Option<String>,
+    /// Most entries in one page. Defaults to 500.
+    #[serde(rename = "limit", skip_serializing_if = "Option::is_none")]
+    pub limit: Option<i32>,
 }
 
 impl FilesDownloadSessionInitRequest {
-    pub fn new(file_id: String) -> FilesDownloadSessionInitRequest {
+    pub fn new(items: Vec<models::FilesDownloadSelection>) -> FilesDownloadSessionInitRequest {
         FilesDownloadSessionInitRequest {
-            file_id,
-            version: None,
+            items,
+            cursor: None,
+            limit: None,
         }
     }
 }

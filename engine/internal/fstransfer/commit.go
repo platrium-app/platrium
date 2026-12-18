@@ -1,0 +1,236 @@
+package fstransfer
+
+import (
+	"context"
+	"fmt"
+	"slices"
+
+	"platrium/internal/authz"
+	"platrium/internal/fsops"
+	"platrium/internal/infra/db/ent"
+	"platrium/internal/infra/db/ent/driveitem"
+	"platrium/internal/infra/db/ent/fileversion"
+)
+
+// UploadCommit is one planned file whose bytes are up.
+type UploadCommit struct {
+	// Claims come from a ticket the caller has already verified.
+	Claims UploadClaims
+	// HexHashes are the file's chunks in order, each already checked against its receipt.
+	HexHashes []string
+}
+
+// CommitResult is what committing one file did.
+type CommitResult struct {
+	Ref       string
+	FileID    string
+	VersionID string
+	// ParentID is the folder whose listing changed.
+	ParentID string
+	// Replayed marks a commit that had already happened: the ticket's version
+	// existed, so nothing was written and the original result is returned.
+	Replayed bool
+	// Err is set when this file could not be committed. The others are unaffected.
+	Err error
+}
+
+// CommitUploads makes planned files real. The actor is the user the tickets
+// were issued to, resolved afresh, so access removed since planning is honored.
+//
+// Whatever the number of files, authorization is one pass over the distinct
+// folders and files involved, and new files are inserted in two statements. A
+// file whose ticket was already committed returns its original result, so a
+// commit whose reply was lost can be sent again.
+//
+// The call fails as a whole only for a malformed request. A failure that is one
+// file's own (a file changed since its base version) is reported on that file.
+func (f *Transfers) CommitUploads(ctx context.Context, actor authz.Principal, commits []UploadCommit) ([]*CommitResult, error) {
+	if err := fsops.RequireActor(actor); err != nil {
+		return nil, err
+	}
+	if n := len(commits); n == 0 || n > MaxCommitEntries {
+		return nil, fmt.Errorf("%w: a commit takes 1 to %d files, got %d", fsops.ErrInvalid, MaxCommitEntries, n)
+	}
+
+	out := make([]*CommitResult, len(commits))
+	seen := map[string]bool{}
+	var live []int // indices still being committed
+	for i, c := range commits {
+		cl := c.Claims
+		out[i] = &CommitResult{Ref: cl.Ref, FileID: cl.FileID, VersionID: cl.VersionID, ParentID: cl.ParentID}
+		switch {
+		case cl.TenantID != actor.TenantID || cl.UserID != actor.UserID:
+			out[i].Err = fmt.Errorf("%w: this ticket was issued to someone else", fsops.ErrForbidden)
+		case cl.Action != ActionCreate && cl.Action != ActionNewVersion:
+			out[i].Err = fmt.Errorf("%w: unknown action %q", fsops.ErrInvalid, cl.Action)
+		case seen[cl.VersionID]:
+			out[i].Err = fmt.Errorf("%w: the same ticket was sent twice in one commit", fsops.ErrInvalid)
+		default:
+			seen[cl.VersionID] = true
+			if err := fsops.CheckGeometry(cl.Size, len(c.HexHashes)); err != nil {
+				out[i].Err = err
+				continue
+			}
+			live = append(live, i)
+		}
+	}
+
+	// One authorization pass: CREATE on each folder that gets a file, EDIT on
+	// each file that gets a version.
+	var ids []string
+	for _, i := range live {
+		cl := commits[i].Claims
+		if cl.Action == ActionCreate {
+			ids = append(ids, cl.ParentID)
+		} else {
+			ids = append(ids, cl.FileID)
+		}
+	}
+	caps := map[string]authz.Capability{}
+	if len(ids) > 0 {
+		var err error
+		if caps, err = f.authz.CapsMany(ctx, actor, ids); err != nil {
+			return nil, err
+		}
+	}
+	live = slices.DeleteFunc(live, func(i int) bool {
+		cl := commits[i].Claims
+		var err error
+		if cl.Action == ActionCreate {
+			err = fsops.DenyUnless(caps[cl.ParentID], authz.CapCreate, "destination folder")
+		} else {
+			err = fsops.DenyUnless(caps[cl.FileID], authz.CapEdit, "file")
+		}
+		out[i].Err = err
+		return err != nil
+	})
+
+	// A ticket whose version already exists was committed before.
+	if len(live) > 0 {
+		vids := make([]string, len(live))
+		for k, i := range live {
+			vids[k] = commits[i].Claims.VersionID
+		}
+		existing, err := f.db.FileVersion.Query().
+			Where(fileversion.IDIn(vids...), fileversion.TenantID(actor.TenantID)).
+			All(ctx)
+		if err != nil {
+			return nil, err
+		}
+		byID := make(map[string]*ent.FileVersion, len(existing))
+		for _, v := range existing {
+			byID[v.ID] = v
+		}
+		live = slices.DeleteFunc(live, func(i int) bool {
+			cl := commits[i].Claims
+			v := byID[cl.VersionID]
+			if v == nil {
+				return false
+			}
+			if v.FileID != cl.FileID {
+				out[i].Err = fmt.Errorf("%w: this ticket's version belongs to another file", fsops.ErrConflict)
+			} else {
+				out[i].Replayed = true
+			}
+			return true
+		})
+	}
+
+	// The folders new files go into, and their drives.
+	driveOf := map[string]string{}
+	var parents []string
+	for _, i := range live {
+		if cl := commits[i].Claims; cl.Action == ActionCreate {
+			parents = append(parents, cl.ParentID)
+		}
+	}
+	if len(parents) > 0 {
+		rows, err := f.db.DriveItem.Query().
+			Where(driveitem.IDIn(slices.Compact(slices.Sorted(slices.Values(parents)))...), driveitem.TenantID(actor.TenantID), driveitem.KindEQ(driveitem.KindFOLDER)).
+			Select(driveitem.FieldID, driveitem.FieldDriveID).
+			All(ctx)
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range rows {
+			driveOf[r.ID] = r.DriveID
+		}
+	}
+	live = slices.DeleteFunc(live, func(i int) bool {
+		cl := commits[i].Claims
+		if cl.Action == ActionCreate && driveOf[cl.ParentID] == "" {
+			out[i].Err = fmt.Errorf("%w: destination folder not found", fsops.ErrNotFound)
+			return true
+		}
+		return false
+	})
+
+	// Manifests are written before any row refers to them. Pages are
+	// content-addressed, so a manifest left by a commit that then fails is
+	// harmless and never deleted here: another file may share it.
+	manifests := make(map[int]fsops.Content, len(live))
+	live = slices.DeleteFunc(live, func(i int) bool {
+		c := commits[i]
+		name, err := fsops.CleanVersionName(c.Claims.VersionName)
+		if err == nil {
+			var ref fsops.ManifestRef
+			if ref, err = f.manifests.Put(ctx, c.HexHashes); err == nil {
+				manifests[i] = fsops.Content{Size: c.Claims.Size, MimeType: c.Claims.MimeType, Ref: ref, Name: name}
+			}
+		}
+		out[i].Err = err
+		return err != nil
+	})
+	if len(live) == 0 {
+		return out, nil
+	}
+
+	if err := f.db.WithTx(ctx, func(tx *ent.Tx) error {
+		return f.commitLive(ctx, tx, actor, commits, live, manifests, driveOf, out)
+	}); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// commitLive writes the given commits inside tx: new files in one bulk insert,
+// new versions one compare-and-swap each.
+func (f *Transfers) commitLive(ctx context.Context, tx *ent.Tx, actor authz.Principal, commits []UploadCommit, live []int, manifests map[int]fsops.Content, driveOf map[string]string, out []*CommitResult) error {
+	var creates []fsops.NewFile
+	for _, i := range live {
+		cl := commits[i].Claims
+		if cl.Action == ActionCreate {
+			creates = append(creates, fsops.NewFile{
+				FileID: cl.FileID, VersionID: cl.VersionID, DriveID: driveOf[cl.ParentID], ParentID: cl.ParentID,
+				Name: cl.Name, C: manifests[i],
+			})
+		}
+	}
+	if len(creates) > 0 {
+		if err := fsops.CreateFilesTx(ctx, tx, actor.TenantID, actor.UserID, creates); err != nil {
+			return err
+		}
+	}
+
+	for _, i := range live {
+		cl := commits[i].Claims
+		if cl.Action != ActionNewVersion {
+			continue
+		}
+		base := cl.BaseVersionID
+		if cl.Force {
+			base = ""
+		}
+		_, parent, err := fsops.AppendVersionTx(ctx, tx, actor.TenantID, actor.UserID, cl.FileID, cl.VersionID, base, manifests[i])
+		if err != nil {
+			if ent.IsConstraintError(err) {
+				return err
+			}
+			// A conflict or a vanished file is this file's own outcome, not the batch's.
+			out[i].Err = err
+			continue
+		}
+		out[i].ParentID = parent
+	}
+	return nil
+}

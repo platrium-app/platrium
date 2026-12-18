@@ -1,3 +1,73 @@
 ---
 title: Supported Backends
+description: Where chunk bytes live, how presigned URLs work, and what a new backend has to do.
 ---
+
+import { Accordion, Accordions } from 'fumadocs-ui/components/accordion';
+
+Platrium separates **where bytes live** from **what they mean**. Chunks go to a *storage backend*, and the engine routes to one through the `StorageManager`. Two different kinds of store do two different jobs:
+
+| Store | Holds | Examples |
+|---|---|---|
+| **Storage backend** | Chunk bytes | AttachedFS (a mounted disk), S3-compatible object storage |
+| **Key-value store** | [Manifests](./manifests), [chunk metadata](./chunks), small control records | Badger (embedded), TiKV, DynamoDB |
+
+This page is about the first one. The key-value store is covered by what [manifests ask of it](./manifests#what-it-asks-of-the-kv-store).
+
+## The Backend Contract
+
+A backend does three things, and none of them move bytes through the engine:
+
+```go
+type Backend interface {
+	// Where a client can PUT each missing chunk.
+	GenerateChunkUploadURLs(ctx, chunks map[string]ChunkUploadInfo) (map[string]string, error)
+
+	// Where a client can GET each chunk, and until when.
+	GenerateChunkDownloadURLs(ctx, hashes []string) (map[string]DownloadURL, error)
+
+	// Report every chunk that really arrived, so it can be marked VALIDATED.
+	SubscribeUploadEvents(ctx, ch chan<- fsops.ValidatedChunk)
+}
+
+type DownloadURL struct {
+	URL       string
+	ExpiresAt time.Time // the client may reuse the URL until then
+}
+```
+
+The engine hands clients **presigned URLs** and then stays out of the way: the bytes go straight between the client and storage.
+
+### Why Download URLs Carry an Expiry
+
+A client reading a PDF may ask for hundreds of small ranges of one chunk. If every read needed a fresh URL, the server would be in the hot path again. With `ExpiresAt`, the client keeps the URL and reuses it until it's nearly out of time. The AttachedFS backend uses 15 minutes.
+
+### Validation Comes From Storage
+
+The upload path never trusts the client about whether a chunk arrived. `SubscribeUploadEvents` is how the backend tells the engine, from its own side: S3 event notifications, or for the attached filesystem the write handler itself once it has verified the bytes. The engine batches those events and marks the chunks `VALIDATED`. Until then, a chunk isn't offered for download and isn't offered as a dedupe hit. See [Chunks](./chunks).
+
+## AttachedFS
+
+AttachedFS stores chunks as files on a disk or mount the engine can reach. It is the default and the simplest to run.
+
+- **Layout.** Chunks are sharded by hash prefix: `chunk/ab/cd/ef/<hash>`. Three levels of sharding keep any one directory small.
+- **URLs.** Presigned with an HMAC over the backend, hash and expiry, served by the engine itself at `/api/attachedfs/<backend>/<hash>?expires=…&sig=…`. Verifying one is a hash comparison, so reads need no session.
+- **Range requests.** Downloads are served with Go's `http.ServeContent` over a seekable file, so any byte range is honored natively: a 64 KiB read of a chunk reads 64 KiB from disk. (`attachedfs_test.go` checks closed, open-ended and suffix ranges, clamping, and 416 past the end.)
+- **Speed.** Measured on a laptop, a whole 4 MiB chunk is served in about 1 ms and a 64 KiB range in about 0.1 ms. If a download feels slow, the cause is almost certainly not here.
+
+:::note
+Writes are streamed to disk with a signed write URL and the bytes are verified against their hash as they arrive, so a corrupt upload can't become a `VALIDATED` chunk.
+:::
+
+## S3-Compatible Storage
+
+S3 support is planned and not implemented yet. It will use native presigned `PUT` and `GET` URLs, which is where `ExpiresAt` comes from, and S3 event notifications for validation. S3 honors `Range` on its own, so it needs nothing special for partial reads.
+
+## Adding a Backend
+
+1. Implement `Backend` and a `BackendFactory` that parses the backend's own config.
+2. Register the type with `StorageManager.RegisterBackendType` and start an instance with `StartBackend`.
+3. Make sure arrival events reach `SubscribeUploadEvents` (that's the part that's easy to forget, and without it nothing ever becomes downloadable).
+4. Make sure `Range` requests work on the URLs you hand out.
+
+The manager picks a backend for new chunks, and for reads it follows the `StorageBackend` recorded in each chunk's metadata, so a deployment can hold chunks in several places at once.

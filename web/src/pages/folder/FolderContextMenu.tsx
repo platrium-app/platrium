@@ -20,7 +20,7 @@ export interface FolderContextMenuProps {
 }
 
 export function FolderContextMenu({ children, folderId, canCreate = true, onOperation }: FolderContextMenuProps) {
-    const { triggerUpload } = useUpload()
+    const { triggerUpload, triggerFolderUpload } = useUpload()
 
     if (!canCreate) {
         return <div className="flex min-h-full w-full flex-1 flex-col">{children}</div>
@@ -50,7 +50,7 @@ export function FolderContextMenu({ children, folderId, canCreate = true, onOper
                         <FileUp className="mr-2 h-4 w-4" />
                         <span>Upload File</span>
                     </ContextMenuItem>
-                    <ContextMenuItem className="cursor-pointer">
+                    <ContextMenuItem className="cursor-pointer" onClick={() => triggerFolderUpload(folderId)}>
                         <FolderUp className="mr-2 h-4 w-4" />
                         <span>Upload Folder</span>
                     </ContextMenuItem>

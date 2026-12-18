@@ -30,27 +30,27 @@ func (f *FSOps) Require(ctx context.Context, p authz.Principal, itemID string, n
 
 // requireCaps is Require that also returns the capabilities the actor holds.
 func (f *FSOps) requireCaps(ctx context.Context, p authz.Principal, itemID string, need authz.Capability) (authz.Capability, error) {
-	if err := requireActor(p); err != nil {
+	if err := RequireActor(p); err != nil {
 		return 0, err
 	}
 	caps, err := f.authz.Caps(ctx, p, itemID)
 	if err != nil {
 		return 0, err
 	}
-	return caps, denyUnless(caps, need, "item")
+	return caps, DenyUnless(caps, need, "item")
 }
 
-// requireActor rejects callers without an identity. Anonymous access (public
+// RequireActor rejects callers without an identity. Anonymous access (public
 // links) goes through its own path, not these methods.
-func requireActor(p authz.Principal) error {
+func RequireActor(p authz.Principal) error {
 	if p.IsAnonymous() || p.TenantID == "" {
 		return fmt.Errorf("%w: sign in required", ErrForbidden)
 	}
 	return nil
 }
 
-// denyUnless turns a capability set into the right error for what was asked.
-func denyUnless(caps, need authz.Capability, what string) error {
+// DenyUnless turns a capability set into the right error for what was asked.
+func DenyUnless(caps, need authz.Capability, what string) error {
 	if caps == 0 {
 		return fmt.Errorf("%w: %s not found or access denied", ErrNotFound, what)
 	}
@@ -78,7 +78,7 @@ func (f *FSOps) readAccess(ctx context.Context, p authz.Principal, itemID string
 		}
 		tenantID = row.TenantID
 	} else {
-		if err := requireActor(p); err != nil {
+		if err := RequireActor(p); err != nil {
 			return "", 0, err
 		}
 		tenantID = p.TenantID
@@ -88,5 +88,5 @@ func (f *FSOps) readAccess(ctx context.Context, p authz.Principal, itemID string
 	if err != nil {
 		return "", 0, err
 	}
-	return tenantID, caps, denyUnless(caps, need, "item")
+	return tenantID, caps, DenyUnless(caps, need, "item")
 }

@@ -13,15 +13,15 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Default, Debug, PartialEq, Serialize, Deserialize)]
 pub struct FilesDownloadSessionChunksRequest {
-    /// Batch of chunk indices to request presigned download URLs for. Capped at 512 items.
-    #[serde(rename = "indices")]
-    pub indices: Vec<i32>,
+    /// Chunks of one or many files.
+    #[serde(rename = "items")]
+    pub items: Vec<models::FilesDownloadChunksItem>,
 }
 
 impl FilesDownloadSessionChunksRequest {
-    pub fn new(indices: Vec<i32>) -> FilesDownloadSessionChunksRequest {
+    pub fn new(items: Vec<models::FilesDownloadChunksItem>) -> FilesDownloadSessionChunksRequest {
         FilesDownloadSessionChunksRequest {
-            indices,
+            items,
         }
     }
 }

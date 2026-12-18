@@ -13,27 +13,27 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Default, Debug, PartialEq, Serialize, Deserialize)]
 pub struct FilesDownloadSessionInitResponse {
-    /// Cryptographically sealed JWT token acting as the download passport
-    #[serde(rename = "session_id")]
-    pub session_id: String,
-    /// Name of the file
-    #[serde(rename = "file_name")]
-    pub file_name: String,
-    /// Total size of the file in bytes
-    #[serde(rename = "file_size")]
-    pub file_size: i64,
-    /// MIME Content-Type of the file
-    #[serde(rename = "mime_type")]
-    pub mime_type: String,
+    /// This page of the listing: every file with a ticket, and every folder so empty ones can be recreated.
+    #[serde(rename = "entries")]
+    pub entries: Vec<models::FilesDownloadEntry>,
+    /// Pass as cursor to get the next page. Absent when the listing is complete.
+    #[serde(rename = "next_cursor", skip_serializing_if = "Option::is_none")]
+    pub next_cursor: Option<String>,
+    /// How many items were left out because you can see them but may not download them.
+    #[serde(rename = "skipped")]
+    pub skipped: i32,
+    /// Unix time in seconds after which the tickets stop working. Refresh them before then to keep going.
+    #[serde(rename = "tickets_expire_at")]
+    pub tickets_expire_at: i64,
 }
 
 impl FilesDownloadSessionInitResponse {
-    pub fn new(session_id: String, file_name: String, file_size: i64, mime_type: String) -> FilesDownloadSessionInitResponse {
+    pub fn new(entries: Vec<models::FilesDownloadEntry>, skipped: i32, tickets_expire_at: i64) -> FilesDownloadSessionInitResponse {
         FilesDownloadSessionInitResponse {
-            session_id,
-            file_name,
-            file_size,
-            mime_type,
+            entries,
+            next_cursor: None,
+            skipped,
+            tickets_expire_at,
         }
     }
 }

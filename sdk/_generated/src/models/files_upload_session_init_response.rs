@@ -13,15 +13,15 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Default, Debug, PartialEq, Serialize, Deserialize)]
 pub struct FilesUploadSessionInitResponse {
-    /// Cryptographically sealed JWT token acting as the session_id passport
-    #[serde(rename = "session_id")]
-    pub session_id: String,
+    /// One plan per requested entry, in request order.
+    #[serde(rename = "entries")]
+    pub entries: Vec<models::FilesUploadEntryPlan>,
 }
 
 impl FilesUploadSessionInitResponse {
-    pub fn new(session_id: String) -> FilesUploadSessionInitResponse {
+    pub fn new(entries: Vec<models::FilesUploadEntryPlan>) -> FilesUploadSessionInitResponse {
         FilesUploadSessionInitResponse {
-            session_id,
+            entries,
         }
     }
 }

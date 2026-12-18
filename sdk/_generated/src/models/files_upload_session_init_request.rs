@@ -13,27 +13,15 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Default, Debug, PartialEq, Serialize, Deserialize)]
 pub struct FilesUploadSessionInitRequest {
-    /// ID of the parent folder or drive
-    #[serde(rename = "parent_id")]
-    pub parent_id: String,
-    /// Name of the file
-    #[serde(rename = "file_name")]
-    pub file_name: String,
-    /// Size of the file in bytes. Max size 2TiB.
-    #[serde(rename = "file_size")]
-    pub file_size: i64,
-    /// MIME Content-Type of the file (e.g. application/pdf, image/png)
-    #[serde(rename = "mime_type")]
-    pub mime_type: String,
+    /// The files and folders to plan. A folder must come before anything that names it as parent_ref.
+    #[serde(rename = "entries")]
+    pub entries: Vec<models::FilesUploadEntry>,
 }
 
 impl FilesUploadSessionInitRequest {
-    pub fn new(parent_id: String, file_name: String, file_size: i64, mime_type: String) -> FilesUploadSessionInitRequest {
+    pub fn new(entries: Vec<models::FilesUploadEntry>) -> FilesUploadSessionInitRequest {
         FilesUploadSessionInitRequest {
-            parent_id,
-            file_name,
-            file_size,
-            mime_type,
+            entries,
         }
     }
 }

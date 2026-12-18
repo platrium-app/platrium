@@ -19,6 +19,7 @@ use super::{Error, configuration, ContentType};
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum DownloadSessionChunksError {
+    Status400(models::ErrorsBadRequest),
     Status401(models::ErrorsUnauthorized),
     Status500(models::ErrorsEngineInternal),
     UnknownValue(serde_json::Value),
@@ -28,7 +29,18 @@ pub enum DownloadSessionChunksError {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum DownloadSessionInitializeError {
+    Status400(models::ErrorsBadRequest),
     Status404(models::ErrorsNotFound),
+    Status500(models::ErrorsEngineInternal),
+    UnknownValue(serde_json::Value),
+}
+
+/// struct for typed errors of method [`download_session_refresh`]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum DownloadSessionRefreshError {
+    Status400(models::ErrorsBadRequest),
+    Status401(models::ErrorsUnauthorized),
     Status500(models::ErrorsEngineInternal),
     UnknownValue(serde_json::Value),
 }
@@ -37,6 +49,8 @@ pub enum DownloadSessionInitializeError {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum UploadSessionChunksError {
+    Status400(models::ErrorsBadRequest),
+    Status401(models::ErrorsUnauthorized),
     Status500(models::ErrorsEngineInternal),
     UnknownValue(serde_json::Value),
 }
@@ -45,6 +59,8 @@ pub enum UploadSessionChunksError {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum UploadSessionCommitError {
+    Status400(models::ErrorsBadRequest),
+    Status401(models::ErrorsUnauthorized),
     Status500(models::ErrorsEngineInternal),
     UnknownValue(serde_json::Value),
 }
@@ -53,15 +69,16 @@ pub enum UploadSessionCommitError {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum UploadSessionInitializeError {
+    Status400(models::ErrorsBadRequest),
+    Status401(models::ErrorsUnauthorized),
     Status500(models::ErrorsEngineInternal),
     UnknownValue(serde_json::Value),
 }
 
 
-/// Generates time-bound client-direct download URLs for specific file chunk indices using a download session token.
-pub async fn download_session_chunks(configuration: &configuration::Configuration, x_platrium_downloadsession: &str, files_download_session_chunks_request: models::FilesDownloadSessionChunksRequest) -> Result<models::FilesDownloadSessionChunksResponse, Error<DownloadSessionChunksError>> {
+/// Generates time-bound client-direct download URLs for chunk indices of one or many files, using their tickets. Needs no session: the tickets are the grant.
+pub async fn download_session_chunks(configuration: &configuration::Configuration, files_download_session_chunks_request: models::FilesDownloadSessionChunksRequest) -> Result<models::FilesDownloadSessionChunksResponse, Error<DownloadSessionChunksError>> {
     // add a prefix to parameters to efficiently prevent name collisions
-    let p_header_x_platrium_downloadsession = x_platrium_downloadsession;
     let p_body_files_download_session_chunks_request = files_download_session_chunks_request;
 
     let uri_str = format!("{}/files/downloadsession/chunks", configuration.base_path);
@@ -70,7 +87,6 @@ pub async fn download_session_chunks(configuration: &configuration::Configuratio
     if let Some(ref user_agent) = configuration.user_agent {
         req_builder = req_builder.header(reqwest::header::USER_AGENT, user_agent.clone());
     }
-    req_builder = req_builder.header("x-platrium-downloadsession", p_header_x_platrium_downloadsession.to_string());
     req_builder = req_builder.json(&p_body_files_download_session_chunks_request);
 
     let req = req_builder.build()?;
@@ -98,7 +114,7 @@ pub async fn download_session_chunks(configuration: &configuration::Configuratio
     }
 }
 
-/// Initialize a file download session. Verifies file ACLs and returns a sealed download session token and metadata.
+/// Lists the files and folders a download covers, a page at a time, with a signed ticket per file. Checks access once per page. A single file is a selection of one.
 pub async fn download_session_initialize(configuration: &configuration::Configuration, files_download_session_init_request: models::FilesDownloadSessionInitRequest) -> Result<models::FilesDownloadSessionInitResponse, Error<DownloadSessionInitializeError>> {
     // add a prefix to parameters to efficiently prevent name collisions
     let p_body_files_download_session_init_request = files_download_session_init_request;
@@ -136,10 +152,47 @@ pub async fn download_session_initialize(configuration: &configuration::Configur
     }
 }
 
-/// Batch request presigned URLs and cryptographic authorization receipts for chunk uploading.
-pub async fn upload_session_chunks(configuration: &configuration::Configuration, x_platrium_uploadsession: &str, files_upload_session_chunks_request: models::FilesUploadSessionChunksRequest) -> Result<models::FilesUploadSessionChunksResponse, Error<UploadSessionChunksError>> {
+/// Re-checks access and returns fresh tickets for ones about to expire (or that expired recently). This is how a long download keeps going: tickets are short-lived so that removing someone's access takes effect quickly.
+pub async fn download_session_refresh(configuration: &configuration::Configuration, files_download_refresh_request: models::FilesDownloadRefreshRequest) -> Result<models::FilesDownloadSessionRefreshResponse, Error<DownloadSessionRefreshError>> {
     // add a prefix to parameters to efficiently prevent name collisions
-    let p_header_x_platrium_uploadsession = x_platrium_uploadsession;
+    let p_body_files_download_refresh_request = files_download_refresh_request;
+
+    let uri_str = format!("{}/files/downloadsession/refresh", configuration.base_path);
+    let mut req_builder = configuration.client.request(reqwest::Method::POST, &uri_str);
+
+    if let Some(ref user_agent) = configuration.user_agent {
+        req_builder = req_builder.header(reqwest::header::USER_AGENT, user_agent.clone());
+    }
+    req_builder = req_builder.json(&p_body_files_download_refresh_request);
+
+    let req = req_builder.build()?;
+    let resp = configuration.client.execute(req).await?;
+
+    let status = resp.status();
+    let content_type = resp
+        .headers()
+        .get("content-type")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("application/octet-stream");
+    let content_type = super::ContentType::from(content_type);
+
+    if !status.is_client_error() && !status.is_server_error() {
+        let content = resp.text().await?;
+        match content_type {
+            ContentType::Json => serde_json::from_str(&content).map_err(Error::from),
+            ContentType::Text => return Err(Error::from(serde_json::Error::custom("Received `text/plain` content type response that cannot be converted to `models::FilesDownloadSessionRefreshResponse`"))),
+            ContentType::Unsupported(unknown_type) => return Err(Error::from(serde_json::Error::custom(format!("Received `{unknown_type}` content type response that cannot be converted to `models::FilesDownloadSessionRefreshResponse`")))),
+        }
+    } else {
+        let content = resp.text().await?;
+        let entity: Option<DownloadSessionRefreshError> = serde_json::from_str(&content).ok();
+        Err(Error::ResponseError(ResponseContent { status, content, entity }))
+    }
+}
+
+/// Batch request presigned URLs and cryptographic authorization receipts for chunks of any of the planned files.
+pub async fn upload_session_chunks(configuration: &configuration::Configuration, files_upload_session_chunks_request: models::FilesUploadSessionChunksRequest) -> Result<models::FilesUploadSessionChunksResponse, Error<UploadSessionChunksError>> {
+    // add a prefix to parameters to efficiently prevent name collisions
     let p_body_files_upload_session_chunks_request = files_upload_session_chunks_request;
 
     let uri_str = format!("{}/files/uploadsession/chunks", configuration.base_path);
@@ -148,7 +201,6 @@ pub async fn upload_session_chunks(configuration: &configuration::Configuration,
     if let Some(ref user_agent) = configuration.user_agent {
         req_builder = req_builder.header(reqwest::header::USER_AGENT, user_agent.clone());
     }
-    req_builder = req_builder.header("x-platrium-uploadsession", p_header_x_platrium_uploadsession.to_string());
     req_builder = req_builder.json(&p_body_files_upload_session_chunks_request);
 
     let req = req_builder.build()?;
@@ -176,10 +228,9 @@ pub async fn upload_session_chunks(configuration: &configuration::Configuration,
     }
 }
 
-/// Commit an upload session and finalize the file layout using the provided cryptographic receipts.
-pub async fn upload_session_commit(configuration: &configuration::Configuration, x_platrium_uploadsession: &str, files_upload_session_commit_request: models::FilesUploadSessionCommitRequest) -> Result<models::FilesUploadSessionCommitResponse, Error<UploadSessionCommitError>> {
+/// Commits files whose chunks are uploaded, using the tickets and receipts. New files and versions appear only now. The reply has one result per file.
+pub async fn upload_session_commit(configuration: &configuration::Configuration, files_upload_session_commit_request: models::FilesUploadSessionCommitRequest) -> Result<models::FilesUploadSessionCommitResponse, Error<UploadSessionCommitError>> {
     // add a prefix to parameters to efficiently prevent name collisions
-    let p_header_x_platrium_uploadsession = x_platrium_uploadsession;
     let p_body_files_upload_session_commit_request = files_upload_session_commit_request;
 
     let uri_str = format!("{}/files/uploadsession/commit", configuration.base_path);
@@ -188,7 +239,6 @@ pub async fn upload_session_commit(configuration: &configuration::Configuration,
     if let Some(ref user_agent) = configuration.user_agent {
         req_builder = req_builder.header(reqwest::header::USER_AGENT, user_agent.clone());
     }
-    req_builder = req_builder.header("x-platrium-uploadsession", p_header_x_platrium_uploadsession.to_string());
     req_builder = req_builder.json(&p_body_files_upload_session_commit_request);
 
     let req = req_builder.build()?;
@@ -216,7 +266,7 @@ pub async fn upload_session_commit(configuration: &configuration::Configuration,
     }
 }
 
-/// Initialize a file upload session. Verifies destination folder ACLs and returns a sealed passport token.
+/// Plans a batch of files and folders in one request: checks access once for the whole batch, creates the folders and returns a signed ticket per file. A single file is a batch of one.
 pub async fn upload_session_initialize(configuration: &configuration::Configuration, files_upload_session_init_request: models::FilesUploadSessionInitRequest) -> Result<models::FilesUploadSessionInitResponse, Error<UploadSessionInitializeError>> {
     // add a prefix to parameters to efficiently prevent name collisions
     let p_body_files_upload_session_init_request = files_upload_session_init_request;

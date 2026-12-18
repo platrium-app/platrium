@@ -1,0 +1,124 @@
+---
+title: File Versions
+description: Files never change. Every upload adds a version, and "current" is just a pointer.
+---
+
+import { Accordion, Accordions } from 'fumadocs-ui/components/accordion';
+
+A file's content is **immutable**. Uploading new content doesn't edit anything: it adds a **version** and moves the file's "current" pointer to it. Old versions stay put until someone deletes them.
+
+## The Data Model
+
+```mermaid
+erDiagram
+    DRIVE_ITEMS ||--o{ FILE_VERSIONS : has
+    DRIVE_ITEMS {
+        string id
+        string name
+        int64 size "of the current version"
+        string mime_type "of the current version"
+        string current_version_id "points at a version"
+    }
+    FILE_VERSIONS {
+        string id
+        string file_id
+        string name "optional label"
+        int64 size
+        string mime_type
+        int chunk_count
+        bytes manifest "an opaque ManifestRef"
+        string manifest_id "for paged manifests"
+        string created_by
+        time created_at "orders the history"
+    }
+```
+
+- **`file_versions`** is one row per committed upload: its own size and type, and its [manifest](./manifests). The history is ordered by `created_at`.
+- **`drive_items`** keeps the file's name and place in the tree, plus `current_version_id`. It also keeps the current `size` and `mime_type` as **denormalized copies**, so listing a folder never has to touch versions.
+
+There's no circular foreign key: `current_version_id` is a plain column, and the application sets it together with the version row in one transaction.
+
+## Order Comes From Commit Time
+
+Versions have no number. A version is identified by its ID, optionally labelled by its name, and ordered by `created_at`, newest first.
+
+Making a new version current is a single `UPDATE`:
+
+```go
+tx.DriveItem.Update().
+	Where(driveitem.ID(fileID), driveitem.CurrentVersionID(base)). // the compare-and-swap
+	SetCurrentVersionID(newVersionID)
+```
+
+That statement does two jobs:
+
+1. **Is the compare-and-swap.** It only matches if `base` is still current (see below).
+2. **Locks the row**, so concurrent commits to one file happen one at a time. The version row is written after the lock is taken, so creation times follow commit order.
+
+This assumes server clocks are synchronized. With several replicas, a clock that is off could list two versions saved moments apart in the wrong order. The current version is unaffected, since the file points to it directly.
+
+## Concurrent Edits Don't Overwrite Each Other
+
+An upload of a new version says which version it was **based on** (`base_version_id`). The commit succeeds only if that is *still* the current one:
+
+```mermaid
+sequenceDiagram
+    participant A as Alice (based on v1)
+    participant B as Bob (based on v1)
+    participant S as Server
+    A->>S: commit new version, base = v1
+    S-->>A: ok, now v2
+    B->>S: commit new version, base = v1
+    S-->>B: conflict: the file changed since v1
+```
+
+No lock is held during the long upload, and nobody silently loses their work. A conflict comes back **on that file only**, never as a failed request, and the SDK surfaces it as a typed `Conflict` error. The loser can then **overwrite** (`force`: replace whatever is current, as a new version, so the other's version stays in the history) or save their copy under another name.
+
+An upload to an existing file names it explicitly (`file_id` + `base_version_id`). It is never matched by name, because [names aren't unique](../../e2e-flows/upload-sessions#how-names-work).
+
+## What You Can Do With Versions
+
+| Action | What it does | Needs |
+|---|---|---|
+| **List** | Newest first, each marked `isCurrent` | VIEW |
+| **Download a version** | Pass `version_id` when opening a download | DOWNLOAD |
+| **Name it** | Set or clear a label like "Sent to client" (at upload time, or later) | EDIT |
+| **Restore** | Adds a *new* version that points at the old version's manifest. History is never rewritten, and no bytes move | EDIT |
+| **Copy a file** | Starts a new file, with one version, from the current version, or from a version you pick. It shares the manifest | DOWNLOAD on the source, CREATE on the destination |
+| **Delete a version** | Permanently removes one version from the history. The current version can't be deleted | DELETE |
+
+Anonymous visitors on a public link only ever see the current version.
+
+:::warning
+**Deleting a version removes its row, not its data.** Chunks and manifests are shared with other versions and files, so freeing them needs the garbage collector, which isn't built yet. See [Chunks](./chunks) and [Manifests](./manifests).
+:::
+
+## GraphQL Surface
+
+```graphql
+type File {
+  versionId: ID!         # pass as base_version_id when uploading a new version
+  versions: [FileVersion!]!
+  ...
+}
+
+type FileVersion { id: ID!  name: String  size: Int64!  isCurrent: Boolean!  ... }
+
+extend type Mutation {
+  renameFileVersion(fileId: ID!, versionId: ID!, name: String): FileVersion!
+  restoreFileVersion(fileId: ID!, versionId: ID!, name: String): FileVersion!
+  deleteFileVersion(fileId: ID!, versionId: ID!): Boolean!
+  copyFile(fileId: ID!, newParentId: ID!, newName: String!, versionId: ID): File!
+}
+```
+
+Uploading a new version isn't a GraphQL mutation: it's an [upload session](../../e2e-flows/upload-sessions) like any other upload.
+
+<Accordions>
+  <Accordion title="Why no version numbers or ULIDs?">
+    The ID identifies a version and `created_at` orders it, so a counter would only be a label, and the name covers that. A ULID would be minted when the upload is planned, not when it commits, so it could not order versions correctly.
+  </Accordion>
+  <Accordion title="What isn't built yet?">
+    Retention (keep the last N versions or N days), pinning a version so retention skips it, quota accounting across versions, and the garbage collector that frees chunks and manifests nobody uses.
+  </Accordion>
+</Accordions>

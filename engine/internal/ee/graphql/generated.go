@@ -136,14 +136,18 @@ type ComplexityRoot struct {
 		Size           func(childComplexity int) int
 		Type           func(childComplexity int) int
 		UpdatedAt      func(childComplexity int) int
-		Version        func(childComplexity int) int
+		VersionID      func(childComplexity int) int
 		Versions       func(childComplexity int) int
 	}
 
 	FileVersion struct {
 		CreatedAt func(childComplexity int) int
+		CreatedBy func(childComplexity int) int
+		ID        func(childComplexity int) int
+		IsCurrent func(childComplexity int) int
+		MimeType  func(childComplexity int) int
+		Name      func(childComplexity int) int
 		Size      func(childComplexity int) int
-		Version   func(childComplexity int) int
 	}
 
 	Folder struct {
@@ -216,16 +220,19 @@ type ComplexityRoot struct {
 	}
 
 	Mutation struct {
-		CopyFile                   func(childComplexity int, fileID string, newParentID string, newName string) int
+		CopyFile                   func(childComplexity int, fileID string, newParentID string, newName string, versionID *string) int
 		CreateFolder               func(childComplexity int, parentID string, name string) int
 		CreateIdentityProvider     func(childComplexity int, input graphql1.CreateIdentityProviderInput) int
 		CreateLocalUser            func(childComplexity int, input graphql1.CreateLocalUserInput) int
 		CreateSharedDrive          func(childComplexity int, name string) int
+		DeleteFileVersion          func(childComplexity int, fileID string, versionID string) int
 		DeleteIdentityProvider     func(childComplexity int, id string) int
 		DeleteItem                 func(childComplexity int, id string) int
 		MoveItem                   func(childComplexity int, id string, newParentID string) int
+		RenameFileVersion          func(childComplexity int, fileID string, versionID string, name *string) int
 		RenameItem                 func(childComplexity int, id string, newName string) int
 		ResetLocalUserPassword     func(childComplexity int, id string, password string) int
+		RestoreFileVersion         func(childComplexity int, fileID string, versionID string, name *string) int
 		RevokeAccess               func(childComplexity int, grantID string) int
 		SetGeneralAccess           func(childComplexity int, input graphql1.GeneralAccessInput) int
 		SetIdentityProviderEnabled func(childComplexity int, id string, enabled bool) int
@@ -337,6 +344,7 @@ type ComplexityRoot struct {
 // region    ************************** generated!.gotpl **************************
 
 type FileResolver interface {
+	Versions(ctx context.Context, obj *graphql1.File) ([]*graphql1.FileVersion, error)
 	Path(ctx context.Context, obj *graphql1.File) ([]*graphql1.Folder, error)
 }
 type FolderResolver interface {
@@ -346,7 +354,10 @@ type MutationResolver interface {
 	CreateFolder(ctx context.Context, parentID string, name string) (*graphql1.Folder, error)
 	RenameItem(ctx context.Context, id string, newName string) (graphql1.DriveItem, error)
 	MoveItem(ctx context.Context, id string, newParentID string) (graphql1.DriveItem, error)
-	CopyFile(ctx context.Context, fileID string, newParentID string, newName string) (*graphql1.File, error)
+	CopyFile(ctx context.Context, fileID string, newParentID string, newName string, versionID *string) (*graphql1.File, error)
+	RenameFileVersion(ctx context.Context, fileID string, versionID string, name *string) (*graphql1.FileVersion, error)
+	RestoreFileVersion(ctx context.Context, fileID string, versionID string, name *string) (*graphql1.FileVersion, error)
+	DeleteFileVersion(ctx context.Context, fileID string, versionID string) (bool, error)
 	DeleteItem(ctx context.Context, id string) (bool, error)
 	CreateLocalUser(ctx context.Context, input graphql1.CreateLocalUserInput) (*graphql1.AdminUser, error)
 	UpdateUser(ctx context.Context, id string, input graphql1.UpdateUserInput) (*graphql1.AdminUser, error)
@@ -779,12 +790,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.File.UpdatedAt(childComplexity), true
-	case "File.version":
-		if e.ComplexityRoot.File.Version == nil {
+	case "File.versionId":
+		if e.ComplexityRoot.File.VersionID == nil {
 			break
 		}
 
-		return e.ComplexityRoot.File.Version(childComplexity), true
+		return e.ComplexityRoot.File.VersionID(childComplexity), true
 	case "File.versions":
 		if e.ComplexityRoot.File.Versions == nil {
 			break
@@ -798,18 +809,42 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.FileVersion.CreatedAt(childComplexity), true
+	case "FileVersion.createdBy":
+		if e.ComplexityRoot.FileVersion.CreatedBy == nil {
+			break
+		}
+
+		return e.ComplexityRoot.FileVersion.CreatedBy(childComplexity), true
+	case "FileVersion.id":
+		if e.ComplexityRoot.FileVersion.ID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.FileVersion.ID(childComplexity), true
+	case "FileVersion.isCurrent":
+		if e.ComplexityRoot.FileVersion.IsCurrent == nil {
+			break
+		}
+
+		return e.ComplexityRoot.FileVersion.IsCurrent(childComplexity), true
+	case "FileVersion.mimeType":
+		if e.ComplexityRoot.FileVersion.MimeType == nil {
+			break
+		}
+
+		return e.ComplexityRoot.FileVersion.MimeType(childComplexity), true
+	case "FileVersion.name":
+		if e.ComplexityRoot.FileVersion.Name == nil {
+			break
+		}
+
+		return e.ComplexityRoot.FileVersion.Name(childComplexity), true
 	case "FileVersion.size":
 		if e.ComplexityRoot.FileVersion.Size == nil {
 			break
 		}
 
 		return e.ComplexityRoot.FileVersion.Size(childComplexity), true
-	case "FileVersion.version":
-		if e.ComplexityRoot.FileVersion.Version == nil {
-			break
-		}
-
-		return e.ComplexityRoot.FileVersion.Version(childComplexity), true
 
 	case "Folder.createdAt":
 		if e.ComplexityRoot.Folder.CreatedAt == nil {
@@ -1099,7 +1134,7 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 			return 0, false
 		}
 
-		return e.ComplexityRoot.Mutation.CopyFile(childComplexity, args["fileId"].(string), args["newParentId"].(string), args["newName"].(string)), true
+		return e.ComplexityRoot.Mutation.CopyFile(childComplexity, args["fileId"].(string), args["newParentId"].(string), args["newName"].(string), args["versionId"].(*string)), true
 	case "Mutation.createFolder":
 		if e.ComplexityRoot.Mutation.CreateFolder == nil {
 			break
@@ -1144,6 +1179,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.CreateSharedDrive(childComplexity, args["name"].(string)), true
+	case "Mutation.deleteFileVersion":
+		if e.ComplexityRoot.Mutation.DeleteFileVersion == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_deleteFileVersion_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.DeleteFileVersion(childComplexity, args["fileId"].(string), args["versionId"].(string)), true
 	case "Mutation.deleteIdentityProvider":
 		if e.ComplexityRoot.Mutation.DeleteIdentityProvider == nil {
 			break
@@ -1177,6 +1223,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.MoveItem(childComplexity, args["id"].(string), args["newParentId"].(string)), true
+	case "Mutation.renameFileVersion":
+		if e.ComplexityRoot.Mutation.RenameFileVersion == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_renameFileVersion_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.RenameFileVersion(childComplexity, args["fileId"].(string), args["versionId"].(string), args["name"].(*string)), true
 	case "Mutation.renameItem":
 		if e.ComplexityRoot.Mutation.RenameItem == nil {
 			break
@@ -1199,6 +1256,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.ResetLocalUserPassword(childComplexity, args["id"].(string), args["password"].(string)), true
+	case "Mutation.restoreFileVersion":
+		if e.ComplexityRoot.Mutation.RestoreFileVersion == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_restoreFileVersion_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.RestoreFileVersion(childComplexity, args["fileId"].(string), args["versionId"].(string), args["name"].(*string)), true
 	case "Mutation.revokeAccess":
 		if e.ComplexityRoot.Mutation.RevokeAccess == nil {
 			break
@@ -1996,10 +2064,18 @@ interface DriveItem {
   updatedAt: DateTime!
 }
 
+"One immutable upload of a file. Content never changes: uploading, restoring and copying all add versions."
 type FileVersion {
-  version: Int!
+  id: ID!
+  "A label given to the version, such as \"Sent to client\". Null when it has none."
+  name: String
   size: Int64!
+  mimeType: String!
+  "The ID of the user who uploaded it, if they still exist."
+  createdBy: ID
   createdAt: DateTime!
+  "True for the version the file shows today."
+  isCurrent: Boolean!
 }
 
 type File implements DriveItem {
@@ -2009,8 +2085,10 @@ type File implements DriveItem {
   type: DriveItemType!
   size: Int64!
   mimeType: String!
-  version: Int!
-  versions: [FileVersion!]
+  "ID of the current version. Pass it as base_version_id when uploading a new version."
+  versionId: ID!
+  "Every retained version, newest first."
+  versions: [FileVersion!]!
   path: [Folder!]!
   myCapabilities: [String!]!
   createdAt: DateTime!
@@ -2061,7 +2139,14 @@ type Mutation {
   createFolder(parentId: ID!, name: String!): Folder!
   renameItem(id: ID!, newName: String!): DriveItem!
   moveItem(id: ID!, newParentId: ID!): DriveItem!
-  copyFile(fileId: ID!, newParentId: ID!, newName: String!): File!
+  "Copy a file as a new file. Starts from versionId, or the current version when omitted."
+  copyFile(fileId: ID!, newParentId: ID!, newName: String!, versionId: ID): File!
+  "Set or clear (blank name) the label of a version."
+  renameFileVersion(fileId: ID!, versionId: ID!, name: String): FileVersion!
+  "Make an old version's content current again by adding a new version that shares it."
+  restoreFileVersion(fileId: ID!, versionId: ID!, name: String): FileVersion!
+  "Permanently delete a version. The current version cannot be deleted."
+  deleteFileVersion(fileId: ID!, versionId: ID!): Boolean!
   deleteItem(id: ID!): Boolean!
 }
 
@@ -2623,8 +2708,8 @@ func (ec *executionContext) childFields_File(ctx context.Context, field graphql.
 		return ec.fieldContext_File_size(ctx, field)
 	case "mimeType":
 		return ec.fieldContext_File_mimeType(ctx, field)
-	case "version":
-		return ec.fieldContext_File_version(ctx, field)
+	case "versionId":
+		return ec.fieldContext_File_versionId(ctx, field)
 	case "versions":
 		return ec.fieldContext_File_versions(ctx, field)
 	case "path":
@@ -2641,12 +2726,20 @@ func (ec *executionContext) childFields_File(ctx context.Context, field graphql.
 
 func (ec *executionContext) childFields_FileVersion(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 	switch field.Name {
-	case "version":
-		return ec.fieldContext_FileVersion_version(ctx, field)
+	case "id":
+		return ec.fieldContext_FileVersion_id(ctx, field)
+	case "name":
+		return ec.fieldContext_FileVersion_name(ctx, field)
 	case "size":
 		return ec.fieldContext_FileVersion_size(ctx, field)
+	case "mimeType":
+		return ec.fieldContext_FileVersion_mimeType(ctx, field)
+	case "createdBy":
+		return ec.fieldContext_FileVersion_createdBy(ctx, field)
 	case "createdAt":
 		return ec.fieldContext_FileVersion_createdAt(ctx, field)
+	case "isCurrent":
+		return ec.fieldContext_FileVersion_isCurrent(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type FileVersion", field.Name)
 }
@@ -3054,6 +3147,14 @@ func (ec *executionContext) field_Mutation_copyFile_args(ctx context.Context, ra
 		return nil, err
 	}
 	args["newName"] = arg2
+	arg3, err := graphql.ProcessArgField(ctx, rawArgs, "versionId",
+		func(ctx context.Context, v any) (*string, error) {
+			return ec.unmarshalOID2ᚖstring(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["versionId"] = arg3
 	return args, nil
 }
 
@@ -3121,6 +3222,28 @@ func (ec *executionContext) field_Mutation_createSharedDrive_args(ctx context.Co
 	return args, nil
 }
 
+func (ec *executionContext) field_Mutation_deleteFileVersion_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "fileId",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNID2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["fileId"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "versionId",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNID2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["versionId"] = arg1
+	return args, nil
+}
+
 func (ec *executionContext) field_Mutation_deleteIdentityProvider_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
@@ -3171,6 +3294,36 @@ func (ec *executionContext) field_Mutation_moveItem_args(ctx context.Context, ra
 	return args, nil
 }
 
+func (ec *executionContext) field_Mutation_renameFileVersion_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "fileId",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNID2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["fileId"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "versionId",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNID2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["versionId"] = arg1
+	arg2, err := graphql.ProcessArgField(ctx, rawArgs, "name",
+		func(ctx context.Context, v any) (*string, error) {
+			return ec.unmarshalOString2ᚖstring(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["name"] = arg2
+	return args, nil
+}
+
 func (ec *executionContext) field_Mutation_renameItem_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
@@ -3212,6 +3365,36 @@ func (ec *executionContext) field_Mutation_resetLocalUserPassword_args(ctx conte
 		return nil, err
 	}
 	args["password"] = arg1
+	return args, nil
+}
+
+func (ec *executionContext) field_Mutation_restoreFileVersion_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "fileId",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNID2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["fileId"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "versionId",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNID2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["versionId"] = arg1
+	arg2, err := graphql.ProcessArgField(ctx, rawArgs, "name",
+		func(ctx context.Context, v any) (*string, error) {
+			return ec.unmarshalOString2ᚖstring(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["name"] = arg2
 	return args, nil
 }
 
@@ -5094,27 +5277,27 @@ func (ec *executionContext) fieldContext_File_mimeType(_ context.Context, field 
 	return graphql.NewScalarFieldContext("File", field, false, false, errors.New("field of type String does not have child fields"))
 }
 
-func (ec *executionContext) _File_version(ctx context.Context, field graphql.CollectedField, obj *graphql1.File) (ret graphql.Marshaler) {
+func (ec *executionContext) _File_versionId(ctx context.Context, field graphql.CollectedField, obj *graphql1.File) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
 		ec.OperationContext,
 		field,
 		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_File_version(ctx, field)
+			return ec.fieldContext_File_versionId(ctx, field)
 		},
 		func(ctx context.Context) (any, error) {
-			return obj.Version, nil
+			return obj.VersionID, nil
 		},
 		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
-			return ec.marshalNInt2int(ctx, selections, v)
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNID2string(ctx, selections, v)
 		},
 		true,
 		true,
 	)
 }
-func (ec *executionContext) fieldContext_File_version(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	return graphql.NewScalarFieldContext("File", field, false, false, errors.New("field of type Int does not have child fields"))
+func (ec *executionContext) fieldContext_File_versionId(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("File", field, false, false, errors.New("field of type ID does not have child fields"))
 }
 
 func (ec *executionContext) _File_versions(ctx context.Context, field graphql.CollectedField, obj *graphql1.File) (ret graphql.Marshaler) {
@@ -5126,22 +5309,22 @@ func (ec *executionContext) _File_versions(ctx context.Context, field graphql.Co
 			return ec.fieldContext_File_versions(ctx, field)
 		},
 		func(ctx context.Context) (any, error) {
-			return obj.Versions, nil
+			return ec.Resolvers.File().Versions(ctx, obj)
 		},
 		nil,
 		func(ctx context.Context, selections ast.SelectionSet, v []*graphql1.FileVersion) graphql.Marshaler {
-			return ec.marshalOFileVersion2ᚕᚖplatriumᚋinternalᚋgraphqlᚐFileVersionᚄ(ctx, selections, v)
+			return ec.marshalNFileVersion2ᚕᚖplatriumᚋinternalᚋgraphqlᚐFileVersionᚄ(ctx, selections, v)
 		},
 		true,
-		false,
+		true,
 	)
 }
 func (ec *executionContext) fieldContext_File_versions(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	fc = &graphql.FieldContext{
 		Object:     "File",
 		Field:      field,
-		IsMethod:   false,
-		IsResolver: false,
+		IsMethod:   true,
+		IsResolver: true,
 		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 			return ec.childFields_FileVersion(ctx, field)
 		},
@@ -5250,27 +5433,50 @@ func (ec *executionContext) fieldContext_File_updatedAt(_ context.Context, field
 	return graphql.NewScalarFieldContext("File", field, false, false, errors.New("field of type DateTime does not have child fields"))
 }
 
-func (ec *executionContext) _FileVersion_version(ctx context.Context, field graphql.CollectedField, obj *graphql1.FileVersion) (ret graphql.Marshaler) {
+func (ec *executionContext) _FileVersion_id(ctx context.Context, field graphql.CollectedField, obj *graphql1.FileVersion) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
 		ec.OperationContext,
 		field,
 		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_FileVersion_version(ctx, field)
+			return ec.fieldContext_FileVersion_id(ctx, field)
 		},
 		func(ctx context.Context) (any, error) {
-			return obj.Version, nil
+			return obj.ID, nil
 		},
 		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
-			return ec.marshalNInt2int(ctx, selections, v)
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNID2string(ctx, selections, v)
 		},
 		true,
 		true,
 	)
 }
-func (ec *executionContext) fieldContext_FileVersion_version(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	return graphql.NewScalarFieldContext("FileVersion", field, false, false, errors.New("field of type Int does not have child fields"))
+func (ec *executionContext) fieldContext_FileVersion_id(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("FileVersion", field, false, false, errors.New("field of type ID does not have child fields"))
+}
+
+func (ec *executionContext) _FileVersion_name(ctx context.Context, field graphql.CollectedField, obj *graphql1.FileVersion) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_FileVersion_name(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Name, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOString2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_FileVersion_name(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("FileVersion", field, false, false, errors.New("field of type String does not have child fields"))
 }
 
 func (ec *executionContext) _FileVersion_size(ctx context.Context, field graphql.CollectedField, obj *graphql1.FileVersion) (ret graphql.Marshaler) {
@@ -5296,6 +5502,52 @@ func (ec *executionContext) fieldContext_FileVersion_size(_ context.Context, fie
 	return graphql.NewScalarFieldContext("FileVersion", field, false, false, errors.New("field of type Int64 does not have child fields"))
 }
 
+func (ec *executionContext) _FileVersion_mimeType(ctx context.Context, field graphql.CollectedField, obj *graphql1.FileVersion) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_FileVersion_mimeType(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.MimeType, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_FileVersion_mimeType(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("FileVersion", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _FileVersion_createdBy(ctx context.Context, field graphql.CollectedField, obj *graphql1.FileVersion) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_FileVersion_createdBy(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.CreatedBy, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOID2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_FileVersion_createdBy(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("FileVersion", field, false, false, errors.New("field of type ID does not have child fields"))
+}
+
 func (ec *executionContext) _FileVersion_createdAt(ctx context.Context, field graphql.CollectedField, obj *graphql1.FileVersion) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -5317,6 +5569,29 @@ func (ec *executionContext) _FileVersion_createdAt(ctx context.Context, field gr
 }
 func (ec *executionContext) fieldContext_FileVersion_createdAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("FileVersion", field, false, false, errors.New("field of type DateTime does not have child fields"))
+}
+
+func (ec *executionContext) _FileVersion_isCurrent(ctx context.Context, field graphql.CollectedField, obj *graphql1.FileVersion) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_FileVersion_isCurrent(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.IsCurrent, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_FileVersion_isCurrent(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("FileVersion", field, false, false, errors.New("field of type Boolean does not have child fields"))
 }
 
 func (ec *executionContext) _Folder_id(ctx context.Context, field graphql.CollectedField, obj *graphql1.Folder) (ret graphql.Marshaler) {
@@ -6550,7 +6825,7 @@ func (ec *executionContext) _Mutation_copyFile(ctx context.Context, field graphq
 		},
 		func(ctx context.Context) (any, error) {
 			fc := graphql.GetFieldContext(ctx)
-			return ec.Resolvers.Mutation().CopyFile(ctx, fc.Args["fileId"].(string), fc.Args["newParentId"].(string), fc.Args["newName"].(string))
+			return ec.Resolvers.Mutation().CopyFile(ctx, fc.Args["fileId"].(string), fc.Args["newParentId"].(string), fc.Args["newName"].(string), fc.Args["versionId"].(*string))
 		},
 		nil,
 		func(ctx context.Context, selections ast.SelectionSet, v *graphql1.File) graphql.Marshaler {
@@ -6578,6 +6853,138 @@ func (ec *executionContext) fieldContext_Mutation_copyFile(ctx context.Context, 
 	}()
 	ctx = graphql.WithFieldContext(ctx, fc)
 	if fc.Args, err = ec.field_Mutation_copyFile_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_renameFileVersion(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_renameFileVersion(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().RenameFileVersion(ctx, fc.Args["fileId"].(string), fc.Args["versionId"].(string), fc.Args["name"].(*string))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *graphql1.FileVersion) graphql.Marshaler {
+			return ec.marshalNFileVersion2ᚖplatriumᚋinternalᚋgraphqlᚐFileVersion(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_renameFileVersion(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_FileVersion(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_renameFileVersion_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_restoreFileVersion(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_restoreFileVersion(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().RestoreFileVersion(ctx, fc.Args["fileId"].(string), fc.Args["versionId"].(string), fc.Args["name"].(*string))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *graphql1.FileVersion) graphql.Marshaler {
+			return ec.marshalNFileVersion2ᚖplatriumᚋinternalᚋgraphqlᚐFileVersion(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_restoreFileVersion(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_FileVersion(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_restoreFileVersion_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_deleteFileVersion(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_deleteFileVersion(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().DeleteFileVersion(ctx, fc.Args["fileId"].(string), fc.Args["versionId"].(string))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_deleteFileVersion(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Boolean does not have child fields")
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_deleteFileVersion_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
 		ec.Error(ctx, err)
 		return fc, err
 	}
@@ -11735,16 +12142,49 @@ func (ec *executionContext) _File(ctx context.Context, sel ast.SelectionSet, obj
 			if out.Values[i] == graphql.Null {
 				atomic.AddUint32(&out.Invalids, 1)
 			}
-		case "version":
-			out.Values[i] = ec._File_version(ctx, field, obj)
+		case "versionId":
+			out.Values[i] = ec._File_versionId(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				atomic.AddUint32(&out.Invalids, 1)
 			}
 		case "versions":
-			out.Values[i] = ec._File_versions(ctx, field, obj)
-			if out.Values[i] == graphql.RequiredNull {
-				atomic.AddUint32(&out.Invalids, 1)
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._File_versions(ctx, field, obj)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
 			}
+
+			if field.IsDeferred() {
+				deferredFieldSet.AddField(field)
+				fieldIndex := len(deferredFieldSet.Values) - 1
+				deferredFieldSet.Concurrently(fieldIndex, func(ctx context.Context) graphql.Marshaler {
+					return innerFunc(ctx, deferredFieldSet)
+				})
+
+				for _, deferrable := range field.Deferrables {
+					view, ok := deferLabelToView[deferrable.Label]
+					if !ok {
+						view = deferredFieldSet.NewView()
+						deferLabelToView[deferrable.Label] = view
+					}
+					view.AddIndices(fieldIndex)
+				}
+
+				// don't run the out.Concurrently() call below
+				out.Values[i] = graphql.Null
+				continue
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
 		case "path":
 			field := field
 
@@ -11831,9 +12271,14 @@ func (ec *executionContext) _FileVersion(ctx context.Context, sel ast.SelectionS
 		switch field.Name {
 		case "__typename":
 			out.Values[i] = graphql.MarshalString("FileVersion")
-		case "version":
-			out.Values[i] = ec._FileVersion_version(ctx, field, obj)
+		case "id":
+			out.Values[i] = ec._FileVersion_id(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "name":
+			out.Values[i] = ec._FileVersion_name(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
 				out.Invalids++
 			}
 		case "size":
@@ -11841,8 +12286,23 @@ func (ec *executionContext) _FileVersion(ctx context.Context, sel ast.SelectionS
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
+		case "mimeType":
+			out.Values[i] = ec._FileVersion_mimeType(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "createdBy":
+			out.Values[i] = ec._FileVersion_createdBy(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
 		case "createdAt":
 			out.Values[i] = ec._FileVersion_createdAt(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "isCurrent":
+			out.Values[i] = ec._FileVersion_isCurrent(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
@@ -12433,6 +12893,27 @@ func (ec *executionContext) _Mutation(ctx context.Context, sel ast.SelectionSet)
 		case "copyFile":
 			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
 				return ec._Mutation_copyFile(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "renameFileVersion":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_renameFileVersion(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "restoreFileVersion":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_restoreFileVersion(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "deleteFileVersion":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_deleteFileVersion(ctx, field)
 			})
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
@@ -14263,6 +14744,22 @@ func (ec *executionContext) marshalNFile2ᚖplatriumᚋinternalᚋgraphqlᚐFile
 	return ec._File(ctx, sel, v)
 }
 
+func (ec *executionContext) marshalNFileVersion2ᚕᚖplatriumᚋinternalᚋgraphqlᚐFileVersionᚄ(ctx context.Context, sel ast.SelectionSet, v []*graphql1.FileVersion) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNFileVersion2ᚖplatriumᚋinternalᚋgraphqlᚐFileVersion(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
 func (ec *executionContext) marshalNFileVersion2ᚖplatriumᚋinternalᚋgraphqlᚐFileVersion(ctx context.Context, sel ast.SelectionSet, v *graphql1.FileVersion) graphql.Marshaler {
 	if v == nil {
 		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
@@ -15007,25 +15504,6 @@ func (ec *executionContext) marshalODriveMetadata2ᚖplatriumᚋinternalᚋgraph
 		return graphql.Null
 	}
 	return ec._DriveMetadata(ctx, sel, v)
-}
-
-func (ec *executionContext) marshalOFileVersion2ᚕᚖplatriumᚋinternalᚋgraphqlᚐFileVersionᚄ(ctx context.Context, sel ast.SelectionSet, v []*graphql1.FileVersion) graphql.Marshaler {
-	if v == nil {
-		return graphql.Null
-	}
-	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
-		fc := graphql.GetFieldContext(ctx)
-		fc.Result = &v[i]
-		return ec.marshalNFileVersion2ᚖplatriumᚋinternalᚋgraphqlᚐFileVersion(ctx, sel, v[i])
-	})
-
-	for _, e := range ret {
-		if e == graphql.Null {
-			return graphql.Null
-		}
-	}
-
-	return ret
 }
 
 func (ec *executionContext) unmarshalOID2ᚖstring(ctx context.Context, v any) (*string, error) {

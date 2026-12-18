@@ -14,6 +14,7 @@
             }
         },
         "serve": {
+            "continuous": true,
             "executor": "nx:run-commands",
             "options": {
                 "command": "npm install && npm run dev",

@@ -24,13 +24,15 @@ const (
 const listBatch = 100
 
 type DriveItemRecord struct {
-	ID        string    `json:"id"`
-	TenantID  string    `json:"tenant_id"`
-	ParentID  *string   `json:"parent_id,omitempty"`
-	Name      string    `json:"name"`
-	Kind      string    `json:"kind"` // KindFolder or KindFile
-	Size      *int64    `json:"size,omitempty"`
-	MimeType  *string   `json:"mime_type,omitempty"`
+	ID       string  `json:"id"`
+	TenantID string  `json:"tenant_id"`
+	ParentID *string `json:"parent_id,omitempty"`
+	Name     string  `json:"name"`
+	Kind     string  `json:"kind"` // KindFolder or KindFile
+	Size     *int64  `json:"size,omitempty"`
+	MimeType *string `json:"mime_type,omitempty"`
+	// VersionID identifies a file's current version. Nil for folders.
+	VersionID *string   `json:"version_id,omitempty"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
 	// Caps is what the calling principal may do with the item, so clients can
@@ -51,6 +53,7 @@ func recordFromEnt(i *ent.DriveItem, caps authz.Capability) *DriveItemRecord {
 		Kind:      string(i.Kind),
 		Size:      i.Size,
 		MimeType:  i.MimeType,
+		VersionID: i.CurrentVersionID,
 		CreatedAt: i.CreatedAt,
 		UpdatedAt: i.UpdatedAt,
 	}
@@ -78,7 +81,7 @@ func (f *FSOps) GetItem(ctx context.Context, p authz.Principal, itemId string) (
 // GetItems fetches several items in one round trip, skipping any the actor
 // cannot see (LIST). The result follows the order of ids. Signed-in callers only.
 func (f *FSOps) GetItems(ctx context.Context, p authz.Principal, ids []string) ([]*DriveItemRecord, error) {
-	if err := requireActor(p); err != nil {
+	if err := RequireActor(p); err != nil {
 		return nil, err
 	}
 	if len(ids) == 0 {
@@ -261,8 +264,9 @@ func (f *FSOps) GetFolderContentsTotalCount(ctx context.Context, p authz.Princip
 
 // RenameItem renames a file or folder. Requires EDIT.
 func (f *FSOps) RenameItem(ctx context.Context, p authz.Principal, itemID string, newName string) (*DriveItemRecord, error) {
-	if newName == "" {
-		return nil, fmt.Errorf("%w: new name cannot be empty", ErrInvalid)
+	newName, err := CleanName(newName)
+	if err != nil {
+		return nil, err
 	}
 	if err := f.Require(ctx, p, itemID, authz.CapEdit); err != nil {
 		return nil, err
@@ -294,17 +298,17 @@ func (f *FSOps) MoveItem(ctx context.Context, p authz.Principal, itemID string, 
 	if itemID == newParentID {
 		return nil, fmt.Errorf("%w: cannot move an item into itself", ErrInvalid)
 	}
-	if err := requireActor(p); err != nil {
+	if err := RequireActor(p); err != nil {
 		return nil, err
 	}
 	caps, err := f.authz.CapsMany(ctx, p, []string{itemID, newParentID})
 	if err != nil {
 		return nil, err
 	}
-	if err := denyUnless(caps[itemID], authz.CapMove, "item"); err != nil {
+	if err := DenyUnless(caps[itemID], authz.CapMove, "item"); err != nil {
 		return nil, err
 	}
-	if err := denyUnless(caps[newParentID], authz.CapCreate, "new parent"); err != nil {
+	if err := DenyUnless(caps[newParentID], authz.CapCreate, "new parent"); err != nil {
 		return nil, err
 	}
 	tenantID := p.TenantID

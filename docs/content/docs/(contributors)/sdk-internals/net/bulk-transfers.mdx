@@ -1,0 +1,106 @@
+---
+title: Bulk Transfers
+description: How the web, iOS and Android hand folders to the SDK and take folders back, without ever passing a descriptor for a directory.
+---
+
+import { Accordion, Accordions } from 'fumadocs-ui/components/accordion';
+
+Native code passes the SDK a **file descriptor** for a single file. A folder has no descriptor, and a descriptor per file doesn't work either: a folder can hold far more files than an operating system lets you keep open. So the bulk API splits the job in two, along the line each platform is good at.
+
+:::info
+**The platform enumerates, and the SDK opens files on demand.** The platform walks its own filesystem (it knows its own APIs, permissions and sandbox) and *describes* what it finds: a path, a size, a token. The SDK decides *when* it needs each file and asks the platform to open it, then closes it as soon as it's done.
+:::
+
+## Uploading a Folder
+
+```mermaid
+sequenceDiagram
+    participant P as Platform (Swift / Kotlin / JS)
+    participant S as SDK upload engine
+    participant A as Server
+
+    P->>S: UploadBatch(opener)
+    P->>S: addFile("Photos/a.jpg", size, token) ... addDirectory("Photos/Empty")
+    P->>S: uploadBatch(parentId, batch, options)
+    S->>A: Plan the whole tree
+    loop A few files at a time
+        S->>P: opener.open(token)
+        P-->>S: file descriptor
+        S->>A: presign, upload missing chunks
+        note over S: closes the descriptor when the file is done
+    end
+    S->>A: Commit
+    S-->>P: One outcome per file, plus the folders
+```
+
+| Platform | How it enumerates | How it opens a file |
+|---|---|---|
+| **Web** | JS walks the dropped items or the folder picker (a `FileList` carries each file's `webkitRelativePath`) and calls `addFile(path, file)` | The `File` itself: no descriptor is needed |
+| **Android** | Kotlin walks the Storage Access Framework `DocumentFile` tree | `openFileDescriptor` per file, from the `FileOpener` callback |
+| **iOS** | Swift walks the security-scoped folder URL | `open()` per file, from the `FileOpener` callback |
+| **Desktop / CLI** | Walk a path | Open directly |
+
+On native, `FileOpener` is a callback interface:
+
+```rust
+pub trait FileOpener: Send + Sync {
+    /// Opens the file registered under `token` and returns a descriptor the SDK now owns. -1 on failure.
+    fn open(&self, token: String) -> i32;
+}
+```
+
+The `token` is whatever the platform wants to get back: an absolute path, a content URI, a bookmark. The SDK treats it as opaque.
+
+:::note
+`UploadBatch` can be uploaded more than once: the engine works on a copy of its entries. That's what makes "retry the failed files" cheap.
+:::
+
+## Downloading a Folder
+
+The destination decides how bytes are laid out, and is chosen when you build it:
+
+| Constructor | Platform | What it does |
+|---|---|---|
+| `DownloadDestination(fd)` / `(stream)` | native / web | One file. Chunks land at their offset (native) or in order (web) |
+| `DownloadDestination.zip(fd)` / `.zip(stream)` | web, and native if you want a zip | Any number of files as one zip archive, written in order |
+| `DownloadDestination.tree(sink)` | native | A folder tree, created by the platform through a **sink** |
+
+On native, the tree is created through a callback interface, mirroring `FileOpener`:
+
+```rust
+pub trait DownloadSink: Send + Sync {
+    fn create_dir(&self, path: String) -> bool;                      // "Photos/Trip", parents included
+    fn open_for_write(&self, path: String, size: u64) -> i32;        // a descriptor the SDK owns, or -1
+    fn finished(&self, path: String, ok: bool);                      // written completely, or discard it
+}
+```
+
+Paths are relative to the root of the download, with `/` separators. Where they land is the platform's call: a directory the user picked, a document-provider URI on Android, a sandbox on iOS.
+
+## The Zip Writer
+
+A browser can't create a folder, so a folder download in the browser is one **zip stream**. The SDK has its own zip writer (`client/files/zip.rs`), written once so every platform shares it.
+
+- **Stored, not compressed.** Chunks are what travels; spending CPU to unpack a photo helps nobody.
+- **Streaming.** Each file is a local header, its bytes, then a **data descriptor** holding its CRC-32, so the archive is written strictly front to back and sizes and CRCs never need to be known in advance.
+- **zip64 when needed.** A file of 4 GiB or more gets a zip64 header, and the end records switch to zip64 above 65,535 entries.
+- **No I/O.** Every method that has bytes to write *returns* them, and the caller writes them in order. The same code feeds a `WritableStream` or a file descriptor, and tests read the output back with an independent zip implementation, including forced zip64 and 70,000-entry archives.
+- **Folders included**, so empty ones survive the trip.
+
+Because the archive is written in order, chunks are fetched in a window of 8 and **re-ordered** before they're written, including across the boundary from one small file to the next, so a folder of many small files isn't a series of stalls.
+
+<Accordions>
+  <Accordion title="Why not let the browser pick a folder to write into?">
+    The File System Access API can do it, but only in some browsers. A zip works everywhere a download works, so it's the common path. A browser that supports folder writes could get its own destination later without any change to the engine.
+  </Accordion>
+  <Accordion title="Why does a failure abort a zip but not a tree?">
+    In a tree, a failed file is just a missing file the platform is told to discard. In a zip, the file's header and part of its data are already in the stream by the time a chunk fails, and the archive can't take them back. Padding it out would produce a file that reads fine and is wrong. An error is the honest outcome.
+  </Accordion>
+</Accordions>
+
+## Testing It
+
+The engines are tested two ways:
+
+- **In-process.** A small fake of the whole protocol runs inside the test, so a test can assert both results *and call counts*. For example, that fifty files cost one plan, a few presigns and a few commits, and that a chunk shared by two files goes up once.
+- **Against the real server.** `sdk/e2e/run.sh` builds the engine, starts it on a throwaway database, signs in, and runs the SDK's end-to-end tests against it: a folder tree round-tripped as a tree and as a zip, duplicate names, version conflicts, thousands of files, and a large file read by range. It leaves nothing behind.

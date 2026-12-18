@@ -79,3 +79,13 @@ Instead of exposing the messy `broadcast` channels directly, we created a clean 
 - **WebAssembly:** We bypass UniFFI entirely and use `wasm-bindgen` to accept a standard JavaScript closure (`js_sys::Function`). The internal event loop simply calls the JS function whenever an event fires.
 
 This architecture completely shields the complex internal network state from the presentation layer, while keeping the API feeling completely native for the developers!
+
+## One Card per Batch
+
+A transfer isn't always a single file. A folder upload or a bulk download is **one transfer** that covers many files, and the manager tracks that:
+
+- `bytesTransferred` of `totalBytes` counts bytes across all of them,
+- `filesDone` of `filesTotal` counts finished files (a file that fails counts as finished, so the numbers always converge),
+- for a download whose size is only learned a page at a time, the totals **grow** as listing pages arrive.
+
+The event metadata says what kind of transfer it is (`FileUploadEvent`, `FileVersionUploadEvent`, `BatchUploadEvent`, `FileDownloadEvent`, `BatchDownloadEvent`), and a batch carries a label such as the folder's name. A UI can show one card for the whole folder.

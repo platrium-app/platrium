@@ -379,14 +379,9 @@ paths:
   /files/downloadsession/chunks:
     post:
       operationId: DownloadSession_chunks
-      summary: Presign a batch of chunks for download
-      description: Generates time-bound client-direct download URLs for specific file chunk indices using a download session token.
-      parameters:
-        - name: x-platrium-downloadsession
-          in: header
-          required: true
-          schema:
-            type: string
+      summary: Presign chunks for download
+      description: 'Generates time-bound client-direct download URLs for chunk indices of one or many files, using their tickets. Needs no session: the tickets are the grant.'
+      parameters: []
       responses:
         '200':
           description: The request has succeeded.
@@ -394,6 +389,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Files.DownloadSessionChunksResponse'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Errors.BadRequest'
         '401':
           description: Access is unauthorized.
           content:
@@ -417,8 +418,8 @@ paths:
   /files/downloadsession/init:
     post:
       operationId: DownloadSession_initialize
-      summary: Initialize a new download session
-      description: Initialize a file download session. Verifies file ACLs and returns a sealed download session token and metadata.
+      summary: List a download and get tickets
+      description: Lists the files and folders a download covers, a page at a time, with a signed ticket per file. Checks access once per page. A single file is a selection of one.
       parameters: []
       responses:
         '200':
@@ -427,6 +428,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Files.DownloadSessionInitResponse'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Errors.BadRequest'
         '404':
           description: The server cannot find the requested resource.
           content:
@@ -447,17 +454,51 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/Files.DownloadSessionInitRequest'
+  /files/downloadsession/refresh:
+    post:
+      operationId: DownloadSession_refresh
+      summary: Renew download tickets
+      description: "Re-checks access and returns fresh tickets for ones about to expire (or that expired recently). This is how a long download keeps going: tickets are short-lived so that removing someone's access takes effect quickly."
+      parameters: []
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Files.DownloadSessionRefreshResponse'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Errors.BadRequest'
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Errors.Unauthorized'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Errors.EngineInternal'
+      tags:
+        - Files
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Files.DownloadRefreshRequest'
   /files/uploadsession/chunks:
     post:
       operationId: UploadSession_chunks
-      summary: Presign a batch of chunks for upload
-      description: Batch request presigned URLs and cryptographic authorization receipts for chunk uploading.
-      parameters:
-        - name: x-platrium-uploadsession
-          in: header
-          required: true
-          schema:
-            type: string
+      summary: Presign chunks of one or many files
+      description: Batch request presigned URLs and cryptographic authorization receipts for chunks of any of the planned files.
+      parameters: []
       responses:
         '200':
           description: The request has succeeded.
@@ -465,6 +506,18 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Files.UploadSessionChunksResponse'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Errors.BadRequest'
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Errors.Unauthorized'
         '500':
           description: Server error
           content:
@@ -482,14 +535,9 @@ paths:
   /files/uploadsession/commit:
     post:
       operationId: UploadSession_commit
-      summary: Commit an upload session and finalize the file
-      description: Commit an upload session and finalize the file layout using the provided cryptographic receipts.
-      parameters:
-        - name: x-platrium-uploadsession
-          in: header
-          required: true
-          schema:
-            type: string
+      summary: Commit uploaded files
+      description: Commits files whose chunks are uploaded, using the tickets and receipts. New files and versions appear only now. The reply has one result per file.
+      parameters: []
       responses:
         '200':
           description: The request has succeeded.
@@ -497,6 +545,18 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Files.UploadSessionCommitResponse'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Errors.BadRequest'
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Errors.Unauthorized'
         '500':
           description: Server error
           content:
@@ -514,16 +574,28 @@ paths:
   /files/uploadsession/init:
     post:
       operationId: UploadSession_initialize
-      summary: Initialize a new upload session
-      description: Initialize a file upload session. Verifies destination folder ACLs and returns a sealed passport token.
+      summary: Plan an upload of files and folders
+      description: 'Plans a batch of files and folders in one request: checks access once for the whole batch, creates the folders and returns a signed ticket per file. A single file is a batch of one.'
       parameters: []
       responses:
-        '201':
-          description: The request has succeeded and a new resource has been created as a result.
+        '200':
+          description: The request has succeeded.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Files.UploadSessionInitResponse'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Errors.BadRequest'
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Errors.Unauthorized'
         '500':
           description: Server error
           content:
@@ -741,6 +813,11 @@ components:
       properties:
         message:
           type: string
+    Errors.Conflict:
+      type: object
+      properties:
+        message:
+          type: string
     Errors.EngineInternal:
       type: object
       required:
@@ -776,11 +853,15 @@ components:
       type: string
       pattern: ^[a-f0-9]{64}$
       description: Strict SHA-256 Hex Hash validation pattern (64 characters, lowercase hex)
-    Files.DownloadSessionChunksRequest:
+    Files.DownloadChunksItem:
       type: object
       required:
+        - ticket
         - indices
       properties:
+        ticket:
+          type: string
+          description: Ticket of the file to read from.
         indices:
           type: array
           items:
@@ -788,8 +869,8 @@ components:
             format: int32
           minItems: 1
           maxItems: 512
-          description: Batch of chunk indices to request presigned download URLs for. Capped at 512 items.
-    Files.DownloadSessionChunksResponse:
+          description: Chunk indices to presign. Capped at 512 across all items.
+    Files.DownloadChunksItemResult:
       type: object
       required:
         - chunks
@@ -798,72 +879,362 @@ components:
           type: object
           additionalProperties:
             $ref: '#/components/schemas/Files.DownloadSessionPresignedChunk'
-          description: A key-value map mapping each requested index (as string) to its presigned chunk download details.
+          description: Maps each requested index (as string) to its presigned chunk download details. Indices past the end of the file are left out.
+    Files.DownloadEntry:
+      type: object
+      required:
+        - kind
+        - path
+      properties:
+        kind:
+          $ref: '#/components/schemas/Files.DownloadEntryKind'
+        path:
+          type: string
+          description: Path relative to the selection, '/'-separated, such as 'Photos/Trip/beach.jpg'.
+        file_id:
+          type: string
+        version_id:
+          type: string
+          description: The version that will be downloaded.
+        size:
+          type: integer
+          format: int64
+          description: Size of the file in bytes.
+        mime_type:
+          type: string
+        ticket:
+          type: string
+          description: A signed ticket for reading this version of this file. Send it to the chunks endpoint. It grants read access until it expires.
+    Files.DownloadEntryKind:
+      type: string
+      enum:
+        - file
+        - folder
+      description: What an entry of a download is.
+    Files.DownloadRefreshRequest:
+      type: object
+      required:
+        - tickets
+      properties:
+        tickets:
+          type: array
+          items:
+            type: string
+          minItems: 1
+          maxItems: 1000
+          description: Tickets to renew, including ones that expired recently.
+    Files.DownloadRefreshedTicket:
+      type: object
+      properties:
+        ticket:
+          type: string
+          description: A fresh ticket, if access is still allowed.
+        error_code:
+          $ref: '#/components/schemas/Files.EntryErrorCode'
+        error:
+          type: string
+    Files.DownloadSelection:
+      type: object
+      required:
+        - id
+      properties:
+        id:
+          type: string
+          description: ID of a file or folder to download.
+        version_id:
+          type: string
+          description: ID of an older version of the file to download. If not provided, the current version. Ignored for a folder.
+    Files.DownloadSessionChunksRequest:
+      type: object
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Files.DownloadChunksItem'
+          minItems: 1
+          maxItems: 512
+          description: Chunks of one or many files.
+    Files.DownloadSessionChunksResponse:
+      type: object
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Files.DownloadChunksItemResult'
+          description: One result per request item, in order.
     Files.DownloadSessionInitRequest:
       type: object
       required:
-        - file_id
+        - items
       properties:
-        file_id:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Files.DownloadSelection'
+          minItems: 1
+          maxItems: 1000
+          description: Files and folders to download. Folders are expanded, a page at a time.
+        cursor:
           type: string
-          description: ID of the file to download
-        version:
-          type: string
-          description: Optional file version to target. If not provided, the latest version is used.
+          description: 'Continues a previous listing: the next_cursor of the last response.'
+        limit:
+          type: integer
+          format: int32
+          minimum: 1
+          maximum: 1000
+          description: Most entries in one page. Defaults to 500.
     Files.DownloadSessionInitResponse:
       type: object
       required:
-        - session_id
-        - file_name
-        - file_size
-        - mime_type
+        - entries
+        - skipped
+        - tickets_expire_at
       properties:
-        session_id:
+        entries:
+          type: array
+          items:
+            $ref: '#/components/schemas/Files.DownloadEntry'
+          description: 'This page of the listing: every file with a ticket, and every folder so empty ones can be recreated.'
+        next_cursor:
           type: string
-          description: Cryptographically sealed JWT token acting as the download passport
-        file_name:
-          type: string
-          description: Name of the file
-        file_size:
+          description: Pass as cursor to get the next page. Absent when the listing is complete.
+        skipped:
+          type: integer
+          format: int32
+          description: How many items were left out because you can see them but may not download them.
+        tickets_expire_at:
           type: integer
           format: int64
-          description: Total size of the file in bytes
-        mime_type:
-          type: string
-          description: MIME Content-Type of the file
+          description: Unix time in seconds after which the tickets stop working. Refresh them before then to keep going.
     Files.DownloadSessionPresignedChunk:
       type: object
       required:
         - download_url
+        - expires_at
       properties:
         download_url:
           type: string
           description: The client-direct Presigned download URL for the chunk.
-    Files.UploadSessionChunksRequest:
+        expires_at:
+          type: integer
+          format: int64
+          description: Unix time in seconds after which the URL stops working. Until then it can be reused for any number of ranges of the chunk.
+    Files.DownloadSessionRefreshResponse:
       type: object
       required:
+        - tickets
+        - tickets_expire_at
+      properties:
+        tickets:
+          type: array
+          items:
+            $ref: '#/components/schemas/Files.DownloadRefreshedTicket'
+          description: One result per ticket, in order.
+        tickets_expire_at:
+          type: integer
+          format: int64
+    Files.EntryErrorCode:
+      type: string
+      enum:
+        - not_found
+        - forbidden
+        - conflict
+        - invalid
+        - internal
+      description: Why one entry of a batch could not be processed. The rest of the batch is unaffected.
+    Files.UploadAction:
+      type: string
+      enum:
+        - create
+        - new_version
+      description: What committing a planned file will do.
+    Files.UploadChunksItem:
+      type: object
+      required:
+        - ticket
         - hashes
       properties:
+        ticket:
+          type: string
+          description: The ticket of the file these chunks belong to.
         hashes:
           type: array
           items:
             $ref: '#/components/schemas/Files.ChunkHash'
           minItems: 1
           maxItems: 512
-          description: Batch of SHA-256 chunk hashes to authorize. Capped at 512 items (2GiB window).
+          description: SHA-256 hashes of this file's chunks to authorize, in file order.
         contains_eof_chunk:
           type: boolean
-          description: Flag indicating if last element in hashes is the last (EOF) chunk in the file. Allows Chunk to be < 4MiB.
+          description: Set when the last hash is the final chunk of the file. That chunk may be smaller than 4MiB.
+    Files.UploadChunksItemResult:
+      type: object
+      required:
+        - receipts
+      properties:
+        receipts:
+          type: object
+          additionalProperties:
+            type: string
+          description: Maps each requested hash to its HMAC receipt, bound to this file's upload.
+    Files.UploadCommitItem:
+      type: object
+      required:
+        - ticket
+        - chunks
+      properties:
+        ticket:
+          type: string
+          description: The ticket of the file being committed.
+        chunks:
+          type: array
+          items:
+            $ref: '#/components/schemas/Files.UploadSessionCommitChunk'
+          maxItems: 524288
+          description: Strictly ordered chunks of the file. Empty for an empty file. Max items support a 2TiB file.
+        mime_type:
+          type: string
+          description: MIME type of the content, as the client determined it from the file's first bytes (such as application/pdf). Anything unrecognized or malformed is stored as application/octet-stream.
+    Files.UploadCommitResult:
+      type: object
+      required:
+        - ref
+        - ok
+      properties:
+        ref:
+          type: string
+          description: The ref of the entry, from its ticket.
+        ok:
+          type: boolean
+          description: ok if the file was committed, or had already been (replayed).
+        file_id:
+          type: string
+        version_id:
+          type: string
+        replayed:
+          type: boolean
+          description: 'True if this ticket had already been committed: nothing was written, and the original result is returned.'
+        error_code:
+          $ref: '#/components/schemas/Files.EntryErrorCode'
+        error:
+          type: string
+    Files.UploadEntry:
+      type: object
+      required:
+        - ref
+        - kind
+      properties:
+        ref:
+          type: string
+          description: Your name for this entry, unique within the request. Results carry it back.
+        kind:
+          $ref: '#/components/schemas/Files.UploadEntryKind'
+        parent_id:
+          type: string
+          description: An existing folder or drive to put the entry in. Exactly one of parent_id and parent_ref is required, except for an explicit new version (file_id).
+        parent_ref:
+          type: string
+          description: A folder entry earlier in this request to put this entry in.
+        name:
+          type: string
+          description: 'Name of the file or folder. Names need not be unique: items are addressed by ID. Ignored with file_id.'
+        file_size:
+          type: integer
+          format: int64
+          minimum: 0
+          maximum: 2199023255552
+          description: Size of the file in bytes. Zero is allowed. Max size 2TiB. Required for files.
+        file_id:
+          type: string
+          description: An existing file to add a new version to, whatever its name. Needs base_version_id or force.
+        base_version_id:
+          type: string
+          description: The version the new content was made from. The commit fails with a conflict if the file has moved on since.
+        force:
+          type: boolean
+          description: 'With file_id: replace whatever version is current, even if it is not base_version_id.'
+        version_name:
+          type: string
+          description: Optional label for the version this upload creates, such as 'Sent to client'. Up to 255 characters.
+      description: One file or folder to upload.
+    Files.UploadEntryKind:
+      type: string
+      enum:
+        - file
+        - folder
+      description: What an entry of an upload is.
+    Files.UploadEntryPlan:
+      type: object
+      required:
+        - ref
+        - kind
+        - status
+      properties:
+        ref:
+          type: string
+          description: The ref the entry was sent with.
+        kind:
+          $ref: '#/components/schemas/Files.UploadEntryKind'
+        status:
+          $ref: '#/components/schemas/Files.UploadEntryStatus'
+        id:
+          type: string
+          description: For a folder, the ID of the folder that was created. For a file, the file that will be created or versioned.
+        action:
+          allOf:
+            - $ref: '#/components/schemas/Files.UploadAction'
+          description: 'For a file: what committing it does.'
+        name:
+          type: string
+          description: The name the entry has.
+        version_id:
+          type: string
+          description: 'For a file: the version the upload creates. Chunk receipts are bound to it.'
+        ticket:
+          type: string
+          description: 'For a file: the signed ticket that authorizes uploading it. Send it with the chunks and the commit. It holds the plan, so nothing is remembered server-side.'
+        error_code:
+          $ref: '#/components/schemas/Files.EntryErrorCode'
+        error:
+          type: string
+    Files.UploadEntryStatus:
+      type: string
+      enum:
+        - ok
+        - error
+      description: The outcome for one entry of an upload plan.
+    Files.UploadSessionChunksRequest:
+      type: object
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Files.UploadChunksItem'
+          minItems: 1
+          maxItems: 512
+          description: Chunks of one or many files. At most 512 hashes in total across all items.
     Files.UploadSessionChunksResponse:
       type: object
       required:
-        - chunks
+        - upload_urls
+        - items
       properties:
-        chunks:
+        upload_urls:
           type: object
           additionalProperties:
-            $ref: '#/components/schemas/Files.UploadSessionPresignedChunk'
-          description: A key-value map mapping each authorized ChunkHash string directly to its metadata and receipts.
+            type: string
+          description: Where to PUT each chunk that still needs uploading, keyed by hash. A chunk that already exists has no entry, and a chunk that appears in several files has just one.
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Files.UploadChunksItemResult'
+          description: One result per request item, in order.
     Files.UploadSessionCommitChunk:
       type: object
       required:
@@ -880,67 +1251,47 @@ components:
     Files.UploadSessionCommitRequest:
       type: object
       required:
-        - chunks
+        - files
       properties:
-        chunks:
+        files:
           type: array
           items:
-            $ref: '#/components/schemas/Files.UploadSessionCommitChunk'
+            $ref: '#/components/schemas/Files.UploadCommitItem'
           minItems: 1
-          maxItems: 524288
-          description: Strictly ordered list of chunks forming the master file manifest sequence. Max items support a 2TiB file.
+          maxItems: 1000
+          description: 'The files to commit. They need not be the whole plan: commit as files finish.'
     Files.UploadSessionCommitResponse:
       type: object
       required:
-        - file_id
+        - results
       properties:
-        file_id:
-          type: string
-          description: The created FileNode ID
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/Files.UploadCommitResult'
+          description: One result per file, in request order. A failure is reported on its file and leaves the rest alone.
     Files.UploadSessionInitRequest:
       type: object
       required:
-        - parent_id
-        - file_name
-        - file_size
-        - mime_type
+        - entries
       properties:
-        parent_id:
-          type: string
-          description: ID of the parent folder or drive
-        file_name:
-          type: string
-          description: Name of the file
-        file_size:
-          type: integer
-          format: int64
-          minimum: 1
-          maximum: 2199023255552
-          description: Size of the file in bytes. Max size 2TiB.
-        mime_type:
-          type: string
-          description: MIME Content-Type of the file (e.g. application/pdf, image/png)
+        entries:
+          type: array
+          items:
+            $ref: '#/components/schemas/Files.UploadEntry'
+          minItems: 1
+          maxItems: 1000
+          description: The files and folders to plan. A folder must come before anything that names it as parent_ref.
     Files.UploadSessionInitResponse:
       type: object
       required:
-        - session_id
+        - entries
       properties:
-        session_id:
-          type: string
-          description: Cryptographically sealed JWT token acting as the session_id passport
-    Files.UploadSessionPresignedChunk:
-      type: object
-      required:
-        - upload_url
-        - receipt
-      properties:
-        upload_url:
-          type: string
-          nullable: true
-          description: The client-direct Presigned upload URL. Null if the chunk already exists.
-        receipt:
-          type: string
-          description: Symmetric HMAC authorization receipt bound to this specific session and chunk.
+        entries:
+          type: array
+          items:
+            $ref: '#/components/schemas/Files.UploadEntryPlan'
+          description: One plan per requested entry, in request order.
 servers:
   - url: http://localhost:3000/api
     description: Local development server

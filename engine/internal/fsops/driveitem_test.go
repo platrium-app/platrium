@@ -3,6 +3,7 @@ package fsops_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"testing"
 	"time"
@@ -82,7 +83,7 @@ func TestFolderContentsPagination(t *testing.T) {
 	e := newEnv(t)
 	w := e.newWorld(t, "acme")
 	for i := 0; i < 5; i++ {
-		e.folder(t, w, w.drive.ID, "f")
+		e.folder(t, w, w.drive.ID, fmt.Sprintf("f%d", i))
 	}
 
 	total, err := e.fs.GetFolderContentsTotalCount(ctx, w.p, w.drive.ID)
@@ -221,8 +222,8 @@ func TestMoveItemConcurrentCycles(t *testing.T) {
 	w := e.newWorld(t, "acme")
 
 	for round := 0; round < 15; round++ {
-		a := e.folder(t, w, w.drive.ID, "a")
-		b := e.folder(t, w, w.drive.ID, "b")
+		a := e.folder(t, w, w.drive.ID, fmt.Sprintf("a%d", round))
+		b := e.folder(t, w, w.drive.ID, fmt.Sprintf("b%d", round))
 
 		var wg sync.WaitGroup
 		errs := make([]error, 2)

@@ -17,6 +17,7 @@ import (
 	"platrium/internal/auth/token"
 	"platrium/internal/authz/sqlauthz"
 	"platrium/internal/fsops"
+	"platrium/internal/fstransfer"
 	"platrium/internal/graphql"
 	"platrium/internal/identity"
 	"platrium/internal/infra/db"
@@ -79,9 +80,9 @@ func main() {
 		Config: json.RawMessage(`{"mount_path":"./data"}`),
 	})
 
-	manifestRepo := fsops.NewManifestRepo(kvStore)
+	manifests := fsops.NewManifestStore(kvStore)
 	authorizer := sqlauthz.New(database)
-	fsOps := fsops.NewFSOps(database, manifestRepo, authorizer)
+	fsOps := fsops.NewFSOps(database, manifests, authorizer)
 
 	// Setup Identity Domain
 	tenantStore := identity.NewTenantStore(database)
@@ -121,6 +122,7 @@ func main() {
 
 	actors := actor.NewResolver(authorizer, userStore)
 	restAPI := restapi.NewRestAPI(fsOps, actors, chunkStore, storageManager, notifBroker, idpStore, userStore, localUserStore, sessionManager, tokenStore, codeStore, deviceStore)
+	restAPI.Transfers = fstransfer.New(database, manifests, authorizer, fsOps)
 
 	// OpenID Connect sign-in
 	oidcEndpoints, err := oidc.EndpointsFromEnv()
@@ -144,7 +146,7 @@ func main() {
 	router.Use(cors.Handler(cors.Options{
 		AllowedOrigins:   []string{"http://*:3000", "http://*:5173"},
 		AllowedMethods:   []string{"GET", "POST", "PUT", "DELETE", "OPTIONS"},
-		AllowedHeaders:   []string{"Accept", "Authorization", "Content-Type", "X-CSRF-Token", "User-Agent", "x-platrium-uploadsession", "x-platrium-downloadsession"},
+		AllowedHeaders:   []string{"Accept", "Authorization", "Content-Type", "X-CSRF-Token", "User-Agent"},
 		ExposedHeaders:   []string{"Link"},
 		AllowCredentials: true,
 	}))

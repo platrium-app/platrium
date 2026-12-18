@@ -45,10 +45,10 @@ export function FileTransferCard({
   item: NetTransferEvent
   onCancel: (transferId: string) => void
 }) {
-  const fileName =
-    item.metadata && "file_name" in item.metadata
-      ? (item.metadata as { file_name: string }).file_name
-      : "File"
+  // A single file names itself; a batch (a folder, or several files) carries a label.
+  const meta = item.metadata as { file_name?: string; label?: string } | undefined
+  const fileName = meta?.file_name ?? meta?.label ?? "File"
+  const isBatch = item.filesTotal > 1
   const statusType = item.status.type
   const errorMessage = item.status.type === "Error" ? item.status.message : ""
 
@@ -88,11 +88,17 @@ export function FileTransferCard({
 
           {statusType === "Transferring" && (
             <span className="truncate">
+              {isBatch && `${item.filesDone}/${item.filesTotal} files • `}
               {percent}% ({formatBytes(item.bytesTransferred)} / {formatBytes(item.totalBytes)})
             </span>
           )}
           {statusType === "Preparing" && <span className="truncate">Preparing transfer...</span>}
-          {statusType === "Completed" && <span className="truncate">{formatBytes(item.totalBytes)}</span>}
+          {statusType === "Completed" && (
+            <span className="truncate">
+              {isBatch && `${item.filesTotal} files • `}
+              {formatBytes(item.totalBytes)}
+            </span>
+          )}
           {statusType === "Cancelled" && <span className="truncate">Cancelled</span>}
           {statusType === "Error" && (
             <span className="text-destructive font-medium truncate" title={errorMessage}>

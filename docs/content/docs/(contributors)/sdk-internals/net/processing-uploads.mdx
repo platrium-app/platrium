@@ -1,73 +1,104 @@
 ---
 title: Processing Uploads
-description: How we upload massive files without breaking a sweat.
+description: How the SDK uploads one file or ten thousand without breaking a sweat (or the phone).
 ---
 
-Uploading a massive 50GB file on a mobile phone sounds like a recipe for a frozen UI and an out-of-memory crash. But with Platrium's SDK, it happens flawlessly in the background. 
+import { Accordion, Accordions } from 'fumadocs-ui/components/accordion';
 
-Instead of blindly streaming bytes to the server, our upload pipeline uses a highly optimized, two-pass, batched backpressure system. It deduplicates data on the fly, minimizes API calls, and integrates seamlessly with our `NetworkTransferManager` to mathematically cap memory usage.
-
-## The Upload Pipeline
-
-After establishing an Upload Session with the server, here is exactly how a batch of file chunks moves 
-from your local disk to the cloud:
+Uploading a 50 GB file on a phone, or a folder of 20,000 photos, sounds like a recipe for a frozen UI and an out-of-memory crash. The SDK's upload engine handles both with the same machinery: it plans everything up front, hashes in small windows, shares presign calls between files, uploads only what the server doesn't have, and commits in groups.
 
 :::note
-For a high-level overview of the upload session APIs and lifecycle, see [Upload Sessions](/e2e-flows/upload-sessions)
+For the protocol this engine speaks, see [Upload Sessions](/e2e-flows/upload-sessions). This page is about what the *client* does.
 :::
+
+## One Engine for Everything
+
+`upload()`, `uploadVersion()` and `overwrite()` (one file) and `uploadBatch()` (many files and folders) all run the same engine. A single file is a batch of one: the extra cost is nothing, and there's only one code path to get right.
 
 ```mermaid
 flowchart TD
     classDef api fill:#3b82f6,stroke:#1d4ed8,stroke-width:2px,color:#fff,rx:6px,ry:6px;
     classDef highlight fill:#10b981,stroke:#047857,stroke-width:2px,color:#fff,rx:6px,ry:6px;
 
-    Start((Start Batch))
-    
-    Start --> Scan[Hash upto 128 chunks]
-    Scan --> API[Fetch Presigned URLs]:::api
-    
-    API --> Split{Chunk exists on server?}
-    
-    Split -->|Yes| Skip[Skip Upload]
-    Split -->|No| Acquire[Acquire Global Semaphore]:::highlight
-    
-    Acquire --> Read[Re-read chunk bytes]
-    Read --> Upload[HTTP PUT Chunk]:::api
-    Upload --> Progress[Emit Progress]
-    
-    Skip --> LoopCheck[Chunks Left?]
-    Progress --> LoopCheck{More Batches?}
-    
-    LoopCheck -->|Yes| Start
-    LoopCheck -->|No| Commit[Commit Session API]:::api
-    Commit --> Done((Done))
+    Start((Entries)) --> Tree[Build the tree: implied folders, parents first]
+    Tree --> Plan[Plan pages of 1000 entries]:::api
+    Plan --> Group[Group files into a presign group]
+    Group --> Scan[Hash a window of each file]
+    Scan --> Presign[One presign call for the group]:::api
+    Presign --> Split{Chunk already stored?}
+    Split -->|Yes| Skip[Skip, count as progress]
+    Split -->|No| Put[Acquire a slot, HTTP PUT the chunk]:::highlight
+    Skip --> Done{Files finished?}
+    Put --> Done
+    Done -->|Waiting files| Commit[Commit the finished files]:::api
+    Done -->|More work| Group
+    Commit --> Group
+    Commit -->|Nothing left| End((Result per file))
 ```
 
-## The Two-Pass Batch System
+## Step 1: Plan the Whole Tree
 
-We process the file in batches of **128 chunks**. This batching is critical to avoid spamming the backend with thousands of individual API requests.
+A platform hands the SDK a flat list of paths. The SDK normalizes them (`/` or `\` separators, no `.` or `..`, nothing that escapes the upload), adds the folders that files imply, and orders everything so **a folder always comes before what's in it**.
 
-### Pass 1: Lightweight Hash Scanning
-For the current batch, we read one chunk from the disk at a time, compute its hash, and **immediately discard the bytes from memory!** 
+That list is sent to the server in pages of 1000. A folder planned in an earlier page is named by the ID the server returned, so a tree of any size works. Anything the server rejects, or any file under a folder that failed, is recorded against *that* entry and the rest carry on.
+
+## Step 2: Windows, Groups and One Presign
+
+For each file the engine hashes a **window of 128 chunks** (reading one chunk at a time, hashing, and dropping the bytes, so memory stays at a few chunks no matter the file size). But presigning per file would mean one API call per file, so windows are **grouped across files**:
+
+- a group holds at most **512 hashes** in all (the server's cap) and at most **32 files**,
+- one window from each file in the group is hashed,
+- **one** `chunks` call presigns the whole group.
+
+The first time a file is opened, the engine also looks at its first bytes (the `infer` crate's magic-number table) to find its content type, and reports that with the commit. The file's name is never consulted, so `x.mp4` that is not a video isn't called one; an unrecognized file is `application/octet-stream`.
+
+A big file simply takes part in several groups, one window each, keeping its place in line. Many small files share a group, so a hundred tiny files cost a handful of presign calls, not a hundred.
 
 :::info
-**Why discard the bytes?** 
-If we kept 128 chunks of 4MB in memory while waiting for the network API, we would instantly consume 2GB of RAM. By discarding the bytes after hashing, the hash scan phase never exceeds 4MB of memory!
+**Why at most 32 files per group?** Each file in the group is open while its chunks upload, and operating systems cap open descriptors (iOS's default is a few hundred). Files are opened *on demand* through the platform's `FileOpener` and closed as soon as they're done, so a 20,000-file folder holds about 33 descriptors at a time, never 20,000.
 :::
 
-### Requesting Presigned URLs
-We take all 500 hashes and send them to the `upload_session_chunks` API. The server checks its database. If a chunk hash already exists (maybe someone else uploaded it, or a previous upload was interrupted), the server will *not* return an upload URL for it.
+## Step 3: Upload Only What's Missing
 
-### Pass 2: On-Demand Targeted Uploads
-Now we look at the response from the server. If a chunk requires uploading, we execute our targeted upload phase:
+The server answers with a URL for each chunk it doesn't have, and a **receipt** for every chunk. The engine then:
 
-1. **Backpressure:** We `.await` a global transfer slot from the `NetworkTransferManager`. If the global limit of chunks is already uploading across the app, this task pauses perfectly, consuming zero memory.
-2. **Re-reading:** Once a slot opens, we seek back into the file and re-read ONLY that specific chunk's bytes! 
-3. **HTTP PUT:** We stream the bytes directly to the Object Storage (S3, Cloudflare R2, etc.) using `reqwest`. We wrap this in a `tokio::select!` block tied to our cancellation token.
-4. **Emitting Progress:** We tell the `NetworkTransferManager` how many bytes we just pushed, and it funnels that event back to the UI!
+- uploads each missing chunk **once**, even if several files in the group share it,
+- re-reads the chunk's bytes on demand (a second pass, so the first pass never has to hold them),
+- takes a slot from the global [transfer manager](./net-transfer-manager) before each `PUT`, which caps concurrent transfers across everything the app is doing,
+- counts deduplicated chunks as progress too, so a fully-deduplicated file still reaches 100%.
 
-By leveraging this two-pass system, if the server already has 499 of the 128 chunks, we completely skip reading 499 chunks back into RAM and skip 499 HTTP PUTs! 
+## Step 4: Commit in Groups
 
-## Committing the Session
+Finished files are committed together once **64 are waiting** (or 256 MiB of them, or the work runs out), so a big file isn't held up behind a long queue and a pile of tiny ones isn't committed one by one. A commit request is split if it would carry more than 1000 files or 100,000 chunk receipts.
 
-Once every batch is processed, we send a final `upload_session_commit` API request with the receipts from the Object Storage. The server finalizes the file, the `NetworkTransferManager` emits the `Completed` event to the UI, and the job is done!
+## Failures Belong to Files
+
+The engine never abandons a batch for one file's sake:
+
+| What went wrong | What happens |
+|---|---|
+| The platform can't open a file | That file fails with `io` |
+| A chunk's `PUT` fails | Every file in the group sharing that chunk fails with `network` |
+| The server refuses an entry (name, permission) | That entry fails with the server's reason |
+| A commit finds a conflict | That file fails with `conflict` |
+| The server says you're signed out | The whole batch stops with an error |
+
+The result has one **outcome per file** (`uploaded` or `failed` with a kind and message) plus the folders that were created, with their IDs.
+
+For a single file, a failed outcome becomes a typed error, so `uploadVersion` loses a race with a `Conflict` the caller can act on.
+
+## Progress
+
+A batch is **one transfer** with one transfer ID. Its events carry bytes (`bytesTransferred` of `totalBytes`) and files (`filesDone` of `filesTotal`), so a UI shows one card ("Uploading Photos, 41 of 120 files") instead of 120.
+
+## Memory, Concretely
+
+| What | Memory |
+|---|---|
+| Hashing | 5 chunks in flight at most, about 20 MiB |
+| Receipts waiting for a commit | about 130 bytes per chunk |
+| Tree and plan state | a few hundred bytes per entry |
+
+:::warning
+The receipts for a file are kept until it commits, so a single multi-hundred-GB file holds tens of MB of them. A 2 TiB file would need on the order of 100 MB, which is the practical ceiling for an upload from a browser tab, well under the 2 TiB the API allows.
+:::

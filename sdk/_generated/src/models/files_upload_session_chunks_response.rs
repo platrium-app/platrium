@@ -13,15 +13,19 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Default, Debug, PartialEq, Serialize, Deserialize)]
 pub struct FilesUploadSessionChunksResponse {
-    /// A key-value map mapping each authorized ChunkHash string directly to its metadata and receipts.
-    #[serde(rename = "chunks")]
-    pub chunks: std::collections::HashMap<String, models::FilesUploadSessionPresignedChunk>,
+    /// Where to PUT each chunk that still needs uploading, keyed by hash. A chunk that already exists has no entry, and a chunk that appears in several files has just one.
+    #[serde(rename = "upload_urls")]
+    pub upload_urls: std::collections::HashMap<String, String>,
+    /// One result per request item, in order.
+    #[serde(rename = "items")]
+    pub items: Vec<models::FilesUploadChunksItemResult>,
 }
 
 impl FilesUploadSessionChunksResponse {
-    pub fn new(chunks: std::collections::HashMap<String, models::FilesUploadSessionPresignedChunk>) -> FilesUploadSessionChunksResponse {
+    pub fn new(upload_urls: std::collections::HashMap<String, String>, items: Vec<models::FilesUploadChunksItemResult>) -> FilesUploadSessionChunksResponse {
         FilesUploadSessionChunksResponse {
-            chunks,
+            upload_urls,
+            items,
         }
     }
 }

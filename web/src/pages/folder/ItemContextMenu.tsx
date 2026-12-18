@@ -9,7 +9,7 @@ import {
 } from "@/components/ui/context-menu"
 import type { DriveItemNode, DriveOperation } from "./FolderViewTypes"
 import { allCan, isSharedDriveRoot } from "@/lib/capabilities"
-import { triggerFileDownload } from "@/lib/utils"
+import { canDownloadItems, downloadItems } from "@/lib/utils"
 
 export interface ItemContextMenuProps {
   children: React.ReactNode
@@ -24,6 +24,7 @@ export function ItemContextMenu({ children, item, selectedItems = [item], onOper
   const allFiles = selectedItems.every(i => i.type === "FILE")
   // What the server says this user may do. Hidden actions would be refused anyway.
   const canDownload = allCan(selectedItems, "DOWNLOAD")
+  const canDownloadAny = canDownloadItems(selectedItems)
   const canShare = !isMulti && allCan(selectedItems, "SHARE")
   const manageAccess = canShare && isSharedDriveRoot(selectedItems[0])
   const canRename = !isMulti && allCan(selectedItems, "EDIT")
@@ -34,8 +35,8 @@ export function ItemContextMenu({ children, item, selectedItems = [item], onOper
     <ContextMenu>
       <ContextMenuTrigger render={children as React.ReactElement} />
       <ContextMenuContent className="w-48">
-        {allFiles && canDownload && (
-          <ContextMenuItem onClick={() => selectedItems.forEach(i => triggerFileDownload(i.id, i.name))}>
+        {canDownloadAny && (
+          <ContextMenuItem onClick={() => downloadItems(selectedItems)}>
             <Download className="size-4 text-muted-foreground" />
             <span>Download</span>
           </ContextMenuItem>

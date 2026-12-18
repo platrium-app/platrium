@@ -2,14 +2,19 @@ package fsops_test
 
 import (
 	"context"
+	"fmt"
+	"strings"
 	"testing"
 
 	"platrium/internal/authz"
 	"platrium/internal/authz/sqlauthz"
 	"platrium/internal/fsops"
+	"platrium/internal/fstransfer"
+	"platrium/internal/fstransfer/transfertest"
 	"platrium/internal/infra/db"
 	"platrium/internal/infra/db/dbtest"
 	"platrium/internal/infra/db/ent"
+	"platrium/internal/infra/kvstore"
 )
 
 // world is a tenant with an owner, an IdP and one private drive.
@@ -25,13 +30,49 @@ type env struct {
 	db *db.DB
 	az *sqlauthz.Authorizer
 	fs *fsops.FSOps
+	tr *fstransfer.Transfers
 }
 
 func newEnv(t *testing.T) *env {
 	t.Helper()
-	d := dbtest.New(t)
+	return newEnvOn(t, dbtest.New(t))
+}
+
+// newCountingEnv is newEnv with a counter on every SQL statement.
+func newCountingEnv(t *testing.T) (*env, *dbtest.Counter) {
+	t.Helper()
+	d, c := dbtest.NewCounting(t)
+	return newEnvOn(t, d), c
+}
+
+func newEnvOn(t *testing.T, d *db.DB) *env {
+	t.Helper()
 	az := sqlauthz.New(d)
-	return &env{db: d, az: az, fs: fsops.NewFSOps(d, nil, az)}
+	kv, err := kvstore.NewInMemoryStore()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { kv.Close() })
+	ms := fsops.NewManifestStore(kv)
+	fs := fsops.NewFSOps(d, ms, az)
+	return &env{db: d, az: az, fs: fs, tr: fstransfer.New(d, ms, az, fs)}
+}
+
+// Valid chunk hashes for tests that do not care about their value.
+var (
+	hashA = strings.Repeat("aa", 32)
+	hashB = strings.Repeat("bb", 32)
+)
+
+// hashN returns a distinct valid chunk hash for each n.
+func hashN(n int) string { return fmt.Sprintf("%064x", n+1) }
+
+// sizeFor is the smallest file size that needs exactly n chunks.
+func sizeFor(n int) int64 {
+	if n == 0 {
+		return 0
+	}
+	return int64(n-1)*fsops.ChunkSize + 1
 }
 
 // newWorld seeds a tenant, a local IdP, a user and a private drive.
@@ -78,8 +119,8 @@ func (e *env) folder(t *testing.T, w world, parentID, name string) *fsops.Folder
 
 func (e *env) file(t *testing.T, w world, parentID, name string, hashes ...string) string {
 	t.Helper()
-	id, err := e.fs.CreateFile(context.Background(), fsops.CreateFileParams{
-		Actor: w.p, ParentID: parentID, Name: name, Size: 3, MimeType: "text/plain", HexHashes: hashes,
+	id, err := transfertest.CreateFile(context.Background(), e.tr, transfertest.FileParams{
+		Actor: w.p, ParentID: parentID, Name: name, Size: sizeFor(len(hashes)), MimeType: "text/plain", HexHashes: hashes,
 	})
 	if err != nil {
 		t.Fatalf("create file %q: %v", name, err)

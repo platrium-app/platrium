@@ -76,11 +76,7 @@ impl PlatriumClient {
         /* Initialize Cross Platform Logging */
         xplat::logging::init_xplat_logging();
 
-        #[cfg(not(target_arch = "wasm32"))]
-        let (api_config, transfer_manager) = xplat::runtime::get_runtime()
-            .block_on(async { initialize_client_core(base_url, bearer_token) })?;
-
-        #[cfg(target_arch = "wasm32")]
+        // Plain, synchronous setup: it needs no runtime, so a client can be made from async code too.
         let (api_config, transfer_manager) = initialize_client_core(base_url, bearer_token)?;
 
         Ok(Self(Arc::new(PlatriumClientInner {

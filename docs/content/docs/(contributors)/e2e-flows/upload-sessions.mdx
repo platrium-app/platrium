@@ -1,151 +1,206 @@
 ---
 title: End-to-End Upload Sessions
-description: The cryptographically secure, stateless protocol powering Platrium's uploads.
+description: How one request plans a hundred files, and why the server never has to remember any of it.
 ---
 
-Uploading a file isn't just about moving bytes; it's about security, state management, and deduplication. To achieve massive scale without burning database resources, Platrium uses a unique **Upload Session Flow** backed by JWTs and HMAC receipts.
+import { Accordion, Accordions } from 'fumadocs-ui/components/accordion';
 
-This document breaks down exactly how the Go Backend processes an upload session from start to finish.
+Uploading isn't just moving bytes. It's deciding where things go, what happens when a name is taken, skipping what the server already has, and proving at the end that nothing was cut short. Platrium does all of that with an **upload session**: a short, *stateless* protocol where the server signs its decisions into tickets and then forgets about you.
 
-## The Protocol Flow
-:::warning
-Authentication Middleware and Authorization Flows are not implemented at the time of writing
-this document. This section assumes that the user is authenticated and authorized to upload the file.
-
-:::
-```mermaid
-sequenceDiagram
-    autonumber
-    participant C as Rust SDK Client
-    participant A as Go Backend
-    participant DB as KV DB Chunk Store
-    participant S3 as Object Storage
-
-    note over C, A: Stage 1: Initialize Session
-    C->>A: POST /files/uploadsession (Filename, Size)
-    A-->>C: 201 Created (Returns JWT Passport)
-    
-    note over C, S3: Stage 2: Batch Presigning (up to 500 chunks)
-    C->>A: POST /chunks (JWT + Array of Hashes)
-    A->>DB: Check for Existing VALIDATED chunks
-    DB-->>A: Chunk States (Found / Missing)
-    
-    alt Chunk is already VALIDATED
-        A-->>C: UploadUrl: null, Receipt: HMAC
-    else Chunk is MISSING
-        A-->>C: UploadUrl: https://..., Receipt: HMAC
-    end
-
-    note over C, S3: Stage 3: Targeted Uploads
-    opt For each chunk with a valid UploadUrl
-        C->>S3: PUT /<url> (Raw Bytes)
-        S3-->>C: 200 OK
-    end
-
-    note over C, DB: Stage 4: Zero-Read Commit
-    C->>A: POST /commit (JWT + Ordered Hashes + Receipts)
-    note over A: Zero-Read In-Memory HMAC Validation
-    A->>DB: Save file row & chunk manifest
-    A-->>C: 200 OK (FileId)
-```
-
-## Stage 1: The JWT Passport
-
-When a client initiates an upload, they hit `POST /files/uploadsession`. But instead of creating a heavy, stateful database record for the "Pending Upload", the backend goes completely stateless!
-
-The backend generates an **Upload Session Passport**—a cryptographically signed JSON Web Token (JWT).
-
-```go
-type UploadSessionPassportClaims struct {
-	SessionID      string `json:"session_id"`
-	ParentFolderID string `json:"parent_folder_id"`
-	Filename       string `json:"filename"`
-	FileSize       int64  `json:"file_size"`
-	TenantID       string `json:"tenant_id"`
-	jwt.RegisteredClaims
-}
-```
-
-This token contains everything needed to complete the upload. The client must attach this JWT as the `SessionId` in all subsequent requests. By doing this, the backend doesn't need to hit the database to look up what file the client is uploading!
-
-## Stage 2: Validated Chunks & HMAC Receipts
-
-Next, the client sends a batch of up to 500 chunk hashes to `POST /files/uploadsession/chunks`.
-The backend reads the JWT provided via header `x-platrium-uploadsession`, then queries the `ChunkStore` for those hashes. 
-
-### Deduplication (The `VALIDATED` State)
-If the backend finds a chunk in the store and its state is `fsops.ChunkStateValidated`, it means we already have those exact bytes securely stored. The backend will return `UploadUrl: nil`, telling the client they can instantly skip the upload and save 4MB of bandwidth!
-
-### The Magic of HMAC Receipts
-Whether the chunk requires an upload or is deduplicated, the backend generates an **HMAC Receipt** for every single chunk:
-
-```go
-func (api *RestAPI) GenerateHMACReceipt(sessionID, hash string, isEOF bool) string {
-	h := hmac.New(sha256.New, []byte(api.HMACSecret))
-	payload := sessionID + ":" + hash
-	if isEOF {
-		payload += ":EOF_CHUNK"
-	}
-	h.Write([]byte(payload))
-	return hex.EncodeToString(h.Sum(nil))
-}
-```
-
-This receipt acts as cryptographic proof that the server explicitly authorized the client to include this specific `hash` in this specific `sessionID`. 
-
-### The `:EOF_CHUNK` Protection
-The backend appends an `:EOF_CHUNK` string to the HMAC payload if the client claims its the final chunk in the batch. This is a critical security measure to prevent malicious file truncation. 
-
-During Stage 4 (Zero-Read Commit), the backend iterates through the array of chunks the client wants to commit. It strictly assumes that *only* the absolute last element in that array is the EOF chunk (`isEOF := (i == lastIndex)`). If a malicious client tries to inject an EOF receipt in the middle of the array, or submits an array where the final chunk doesn't have the `:EOF_CHUNK` signature, the backend's recalculated HMAC will completely mismatch the client's receipt. The commit will be instantly rejected, mathematically guaranteeing that the file's structural geometry matches exactly what the server authorized!
-
-## Stage 3: Targeted Uploads & Verification Queue
-
-Once the client receives the presigned URLs, they perform direct `PUT` requests to the Object Storage (e.g., S3). 
-
-:::warning
-There is a fundamental trust issue here: **We don't actually know if the client successfully uploaded the bytes to Object Storage!** The client could maliciously skip the upload or fail due to a network drop, yet still try to commit the chunk.
-:::
-
-To solve this, our Storage Backends (defined in `core/internal/infra/storage/backend.go`) implement a verification queue system:
-
-```go
-// From Backend interface
-SubscribeUploadEvents(ctx context.Context, chunkValidationCh chan<- fsops.ValidatedChunk)
-```
-
-The `StorageManager` requires all backends to hook into their respective native event streams (e.g., S3 Event Notifications, or local inotify). When a chunk is genuinely written to disk, the backend funnels a `ValidatedChunk` event back into the application layer. This asynchronously marks the chunk as `VALIDATED` in the `ChunkStore`, guaranteeing data integrity completely independent of the client's claims.
-
-## Stage 4: Zero-Read Commit
-
-After the client has uploaded all missing chunks to Object Storage, they hit `POST /files/uploadsession/commit`, provide the JWT Passport in the `x-platrium-uploadsession` header and the ordered list of `(Hash, Receipt)` pairs.
+The same protocol uploads one file or ten thousand. A single file is just a batch of one.
 
 :::info
-**Zero-Read In-Memory Validation**
-Normally, committing an upload requires hitting the database to verify if the chunks actually belong to the user. Platrium's backend completely skips this database read!
+Before this was a protocol for one file at a time: fifty files meant fifty sessions, a hundred and fifty API calls and fifty database transactions. It is batch-native now, so fifty files cost **one plan, a few presigns and one commit**.
 :::
 
-Because the backend holds the `HMACSecret`, it simply iterates over the client's array and recalculates the expected HMAC receipt for each chunk in memory:
+## The Protocol Flow
 
-```go
-// From UploadSessionCommit handler
-for i, chunk := range chunks {
-    isEOF := (i == lastIndex)
-    expectedReceipt := api.GenerateHMACReceipt(claims.SessionID, chunk.Hash, isEOF)
+```mermaid
+sequenceDiagram
+    participant C as Rust SDK Client
+    participant A as Go Backend
+    participant DB as SQL + KV
+    participant S as Object Storage
 
-    if chunk.Receipt != expectedReceipt {
-        return UploadSessionCommit500JSONResponse{
-            Debuginfo: fmt.Sprintf("unauthorized or invalid HMAC receipt..."),
-        }, nil
-    }
-    hexHashes[i] = chunk.Hash
+    note over C, A: Stage 1: Plan (one request, any number of files)
+    C->>A: POST /files/uploadsession/init (entries: files and folders)
+    A->>DB: Check access once, settle names, create folders
+    A-->>C: One plan per entry: a signed ticket per file
+
+    note over C, S: Stage 2: Presign (many files per request)
+    C->>A: POST /chunks (tickets + hashes, up to 512 in all)
+    A->>DB: Which chunks are already stored?
+    A-->>C: Receipts for every chunk, upload URLs only for missing ones
+
+    note over C, S: Stage 3: Upload what's missing
+    opt For each chunk with a URL
+        C->>S: PUT /<url> (raw bytes)
+    end
+
+    note over C, A: Stage 4: Commit (as files finish)
+    C->>A: POST /commit (tickets + ordered hashes + receipts)
+    note over A: Verify every receipt in memory, no lookups
+    A->>DB: Insert all the files in one transaction
+    A-->>C: One result per file
+```
+
+## Stage 1: Plan
+
+The client sends a list of **entries**: files with a size and type, and folders. Each one names where it goes with either `parent_id` (an existing folder) or `parent_ref` (a folder earlier in the same request), so a whole tree can be described at once.
+
+```json
+{
+  "entries": [
+    { "ref": "d0", "kind": "folder", "parent_id": "<drive>", "name": "Photos" },
+    { "ref": "d1", "kind": "folder", "parent_ref": "d0", "name": "Trip" },
+    { "ref": "f0", "kind": "file", "parent_ref": "d1", "name": "beach.jpg",
+      "file_size": 5242880 }
+  ]
 }
 ```
 
-If every receipt matches perfectly, the backend has mathematically proven the structural geometry of the file. It knows with 100% certainty that it authorized this sequence of chunks. It immediately creates the file in the database (a `FILE` row under the parent folder), and the upload is fully completed!
+The server does the thinking, for the whole request at once:
+
+- **Access.** One authorization pass over the distinct folders involved, not one per file. Files inside a folder the plan creates are covered by the access that allowed creating it.
+- **Names.** Names are not unique: items are addressed by ID, as in Google Drive, so there is no conflict to settle (see [How Names Work](#how-names-work) below).
+- **Folders.** Folders are created right away, level by level, and a tree of any size can be planned in pages of 1000 entries.
+- **Tickets.** Every file gets a ticket.
+
+Whatever the number of files, planning takes a handful of SQL statements. There's a test that counts them and fails if that number grows with the file count.
+
+### The Ticket
+
+A ticket is a small signed token (`v1.<payload>.<mac>`) holding the server's plan for **one file**: who uploaded it, where it goes, its name and size, whether it creates a file or a new version, and two IDs the server allocated up front, `file_id` and `version_id`.
+
+```go
+type UploadClaims struct {
+	Ref       string       // your name for the entry
+	TenantID  string
+	UserID    string       // who it was issued to
+	Action    UploadAction // create | new_version
+	FileID    string       // allocated up front
+	VersionID string       // allocated up front, and what receipts bind to
+	ParentID  string       // where a created file goes
+	Name      string       // the name given
+	Size      int64
+	...
+}
+```
+
+The signature is an HMAC under a key derived for upload tickets alone, so a ticket can never be mistaken for a download ticket, and nothing about the plan is stored. The tickets *are* the session.
+
+<Accordions>
+  <Accordion title="Why pre-allocate the file and version IDs?">
+    It makes commits **idempotent**. The IDs are in the ticket, so if a commit succeeds but its reply is lost and the client sends it again, the server sees that the version already exists and returns the original result (`replayed: true`) instead of creating a second file. No server-side session record needed.
+  </Accordion>
+  <Accordion title="Why a custom token and not a JWT?">
+    The payload is ours, so we skip the algorithm negotiation JWTs carry. Each kind of token gets its own derived key, which makes cross-use impossible, and the tokens are noticeably smaller. That matters when a plan hands back a thousand of them.
+  </Accordion>
+</Accordions>
+
+### How Names Work
+
+A name is just a label. Two files, or two folders, can have the same name in one folder; every operation uses the ID. The server checks only that a name is valid (not empty, at most 255 characters, no `/`, `\` or control characters) and stores it in Unicode NFC, so a name typed on macOS (which decomposes accents) and the same name typed elsewhere are the same string.
+
+So uploading `report.pdf` twice makes two files, and uploading a folder that already exists makes a second folder. To add a **new version** of an existing file, say which file: an entry with `file_id` plus `base_version_id` (or `force`), whatever the file is called now.
+
+When files with the same name are written out together (a folder download), the downloader gives the later ones `name (1).ext`, `name (2).ext`, because a destination holds one thing per path. See [downloads](./download-sessions).
+
+### Content type
+
+The plan carries no content type. The client finds it in the file's first bytes and reports it with the commit; a name like `x.mp4` proves nothing. The server keeps what a client reports if it is a well-formed media type, and otherwise stores `application/octet-stream`. It never guesses from the file name. Serving is hardened separately: the service worker sends `X-Content-Type-Options: nosniff` and serves script-capable types (HTML, SVG, XML, JavaScript) only as downloads.
 
 :::note
-**What if a user successfully commits, but skipped the Object Storage upload?**
-Because the Zero-Read Commit doesn't actively verify if the bytes exist in Object Storage, a malicious user *could* successfully commit a file record without actually uploading the data. 
-
-However, this only corrupts *their* file! Because the missing chunks will never trigger a native `ValidatedChunk` event from the Storage Backend (as discussed in Stage 3), they will never be marked as `VALIDATED` in the ChunkStore. If a second user attempts to upload the exact same chunk, they will not be offered deduplication (`UploadUrl` will not be `nil`), and they will legitimately upload the missing bytes, healing the system.
+A failure on one entry never fails the request. The plan reports it on that entry (`status: "error"` with an `error_code` of `not_found`, `forbidden` or `invalid`) and the others carry on.
 :::
+
+## Stage 2: Presign
+
+The client hashes its files and sends chunk hashes to `POST /files/uploadsession/chunks`, **chunks of many files per request**, up to 512 hashes in total:
+
+```json
+{ "items": [
+  { "ticket": "<file A>", "hashes": ["…", "…"] },
+  { "ticket": "<file B>", "hashes": ["…"], "contains_eof_chunk": true }
+] }
+```
+
+The server looks up all the distinct hashes in the chunk store in one go, and answers with:
+
+- `upload_urls`: a presigned URL for every chunk that is **missing**, keyed by hash. A chunk that appears in several files gets one URL, so it's uploaded once. A chunk the store already holds (`VALIDATED`) has no URL at all, so the client skips it and saves the bandwidth.
+- `items[].receipts`: an HMAC **receipt** for every chunk, deduplicated or not, bound to that file's upload.
+
+### The Magic of HMAC Receipts
+
+A receipt is the server saying "I authorized this hash for this upload":
+
+```go
+// Receipt binds a chunk to ONE planned upload (its version ID).
+func (s *Signer) Receipt(bindID, hash string, eof bool) string {
+	payload := bindID + ":" + hash
+	if eof {
+		payload += ":EOF_CHUNK"
+	}
+	return hex.EncodeToString(s.mac("receipt", payload))
+}
+```
+
+Binding to the upload's version ID means a receipt for file A is worthless in file B, even when both are in the same batch and share the chunk.
+
+### The `:EOF_CHUNK` Stamp
+
+The client says which hash is the file's final chunk (`contains_eof_chunk`), and that receipt gets the `:EOF_CHUNK` flavor. At commit the server insists that the **last** chunk in the list has the EOF receipt and **no other** does. A list cut short by a crash or a bug fails verification instead of being saved as a complete file.
+
+The server also checks the *shape*: a file of `size` bytes must have exactly `ceil(size / 4 MiB)` chunks. The two checks overlap but catch different mistakes.
+
+## Stage 3: Targeted Uploads
+
+The client `PUT`s only the chunks that came with a URL, straight to object storage. Storage then reports each arrival (S3 event notifications; for the attached filesystem, the write handler itself, once it has checked the bytes against their hash), and the chunk store marks the chunk `VALIDATED`, independently of anything the client claims.
+
+:::warning
+**A chunk is readable a moment after its upload, not instantly.** Validation is asynchronous (the attached filesystem batches it every 250 ms). Committing is fine straight away, but a *download* started in that window can't get a URL for the chunk yet. The SDK handles this by asking again for a few seconds, and fails with a clear "not available" error if the chunk never appears.
+:::
+
+## Stage 4: Commit
+
+`POST /files/uploadsession/commit` takes **many files per request**, each as a ticket plus its ordered `(hash, receipt)` list. Files can be committed as they finish, so the first files of a big batch appear while the last are still uploading.
+
+```json
+{ "files": [ { "ticket": "<file A>", "chunks": [ { "hash": "…", "receipt": "…" } ] } ] }
+```
+
+:::info
+**Zero-Read Commit.** Receipts are recomputed in memory from the signing secret, so verifying a commit needs no database or storage read. The server never touches the bytes.
+:::
+
+For the files that pass, the server then:
+
+1. re-resolves the uploader from the ticket and checks their access **today** with one `CapsMany` over the distinct folders (a user disabled or demoted since planning can't finish the upload),
+2. writes each file's [manifest](../architecture/storage-engine/manifests) (small ones live inline in the row and need no KV write at all),
+3. inserts every new file and its first [version](../architecture/storage-engine/versions) in **two statements** in one transaction, and runs one compare-and-swap per file that is a new version of an existing one,
+4. publishes **one notification per folder**, not one per file.
+
+The reply holds one result per file, in order: `ok` with the `file_id` and `version_id`, or an `error_code` and message. A failure on one file (a file that changed since its base version) is reported on that file and leaves the rest alone.
+
+<Accordions>
+  <Accordion title="What if the bulk insert hits a name taken in the meantime?">
+    The insert fails as a whole, so the server falls back to committing each file in its own transaction. Only the one that clashed is reported as a conflict. The client can plan it again to get a fresh name.
+  </Accordion>
+  <Accordion title="What if a user commits without uploading the bytes?">
+    Because the commit is zero-read, they *could* commit a file whose chunks never arrived. It only corrupts **their** file: the missing chunks never become `VALIDATED`, so nobody is offered them as a dedupe hit, and the next person who really uploads the same chunk fills the gap.
+  </Accordion>
+</Accordions>
+
+## Uploading a Folder
+
+The SDK turns a tree of paths into entries (folders before the things inside them, implied folders added) and plans it in pages of 1000. Folders from earlier pages are named by the ID the server returned. Merging makes it safe to upload the same folder twice. See [Bulk Transfers](../sdk-internals/net/bulk-transfers) for how each platform hands files to the SDK.
+
+## Limits
+
+| What | Limit |
+|---|---|
+| Entries in one plan | 1000 (the SDK pages beyond that) |
+| Hashes in one presign | 512 |
+| Files in one commit | 1000 |
+| Chunks in one file | 524,288 (a 2 TiB file) |
+| Upload ticket lifetime | 24 hours (the commit re-checks access anyway) |

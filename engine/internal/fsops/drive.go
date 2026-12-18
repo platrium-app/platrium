@@ -171,7 +171,7 @@ func (f *FSOps) CreateDrive(ctx context.Context, params CreateDriveParams) (*Dri
 // Drives that are only shared inside someone's private drive appear through
 // shared-with-me, not here.
 func (f *FSOps) GetUserDrives(ctx context.Context, p authz.Principal) ([]*Drive, error) {
-	if err := requireActor(p); err != nil {
+	if err := RequireActor(p); err != nil {
 		return nil, err
 	}
 

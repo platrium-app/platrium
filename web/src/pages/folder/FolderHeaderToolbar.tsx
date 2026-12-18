@@ -28,7 +28,7 @@ import {
 import { useUpload } from "@/contexts/UploadContext"
 import type { SortField, SortDirection, ViewMode, DriveItemNode, DriveOperation } from "./FolderViewTypes"
 import { allCan, hasCapability, isSharedDriveRoot } from "@/lib/capabilities"
-import { cn, triggerFileDownload } from "@/lib/utils"
+import { cn, canDownloadItems, downloadItems } from "@/lib/utils"
 
 export interface FolderHeaderToolbarProps {
   selectedCount: number
@@ -64,7 +64,7 @@ export function FolderHeaderToolbar({
   currentFolder,
   ownerLabel = "Owner",
 }: FolderHeaderToolbarProps) {
-  const { triggerUpload } = useUpload()
+  const { triggerUpload, triggerFolderUpload } = useUpload()
 
   const sortOptions: { label: string; field: SortField }[] = [
     { label: "Name", field: "name" },
@@ -111,7 +111,7 @@ export function FolderHeaderToolbar({
                 <FileUp className="size-4 text-muted-foreground" />
                 <span>Upload File</span>
               </DropdownMenuItem>
-              <DropdownMenuItem>
+              <DropdownMenuItem onClick={() => folderId && triggerFolderUpload(folderId)}>
                 <FolderUp className="size-4 text-muted-foreground" />
                 <span>Upload Folder</span>
               </DropdownMenuItem>
@@ -158,15 +158,13 @@ export function FolderHeaderToolbar({
 
           {/* Action Buttons */}
           <div className="flex items-center gap-2 overflow-x-auto no-scrollbar [&_button]:shrink-0 mask-edges min-w-0">
-            {selectedCount > 0 && canDownload && selectedItems.every(i => i.type === "FILE") && (
+            {selectedCount > 0 && canDownloadItems(selectedItems) && (
               <Button
                 variant="ghost"
                 size="sm"
                 className="h-8 gap-1.5 px-1 text-xs font-medium"
                 title="Download"
-                onClick={() => {
-                  selectedItems.forEach(i => triggerFileDownload(i.id, i.name))
-                }}
+                onClick={() => downloadItems(selectedItems)}
               >
                 <Download className="size-3.5" />
                 <span className="hidden sm:inline">Download</span>

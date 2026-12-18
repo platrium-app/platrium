@@ -33,6 +33,9 @@ type AttachedFSConfig struct {
 
 const WriteCacheDir = "writecache"
 
+// downloadURLLifetime is how long a presigned read URL works.
+const downloadURLLifetime = 15 * time.Minute
+
 // AttachedFSBackend implements StorageBackend for any OS-attached file system.
 type AttachedFSBackend struct {
 	store        AttachedFSStore
@@ -99,17 +102,19 @@ func (l *AttachedFSBackend) GenerateChunkUploadURLs(ctx context.Context, chunks 
 }
 
 // GenerateChunkDownloadURLs implements stateless time-bound URL generation for chunk hashes.
-func (l *AttachedFSBackend) GenerateChunkDownloadURLs(ctx context.Context, chunkHashes []string) (map[string]string, error) {
-	urls := make(map[string]string)
+func (l *AttachedFSBackend) GenerateChunkDownloadURLs(ctx context.Context, chunkHashes []string) (map[string]DownloadURL, error) {
+	urls := make(map[string]DownloadURL, len(chunkHashes))
 
-	// Set expiration to 15 minutes from now
 	// TODO: Take an arg for expiry if default isn't the preferred one.
-	expires := time.Now().Add(15 * time.Minute).Unix()
-	expiresStr := strconv.FormatInt(expires, 10)
+	expiresAt := time.Now().Add(downloadURLLifetime)
+	expiresStr := strconv.FormatInt(expiresAt.Unix(), 10)
 
 	for _, hash := range chunkHashes {
 		sig := l.SignReadURL(hash, expiresStr)
-		urls[hash] = fmt.Sprintf("%s/api/attachedfs/%s/%s?expires=%s&sig=%s", l.apiBaseURL, l.backendId, hash, expiresStr, sig)
+		urls[hash] = DownloadURL{
+			URL:       fmt.Sprintf("%s/api/attachedfs/%s/%s?expires=%s&sig=%s", l.apiBaseURL, l.backendId, hash, expiresStr, sig),
+			ExpiresAt: time.Unix(expiresAt.Unix(), 0),
+		}
 	}
 	return urls, nil
 }

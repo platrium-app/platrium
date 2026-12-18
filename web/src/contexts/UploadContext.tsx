@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useEffect, useRef, useState } from "react"
-import { UploadSource } from "platrium-sdk"
+import { UploadBatch } from "platrium-sdk"
 import type { NetTransferEvent } from "platrium-sdk"
 import { usePlatriumSdk } from "./PlatriumSdkContext"
 import { FileTransferStack } from "@/components/custom/FileTransferStack"
@@ -7,6 +7,7 @@ import { FileTransferStack } from "@/components/custom/FileTransferStack"
 
 interface UploadContextType {
   triggerUpload: (folderId: string) => void
+  triggerFolderUpload: (folderId: string) => void
   cancelTransfer: (transferId: string) => Promise<void>
   clearCompleted: () => void
   transfers: NetTransferEvent[]
@@ -24,6 +25,7 @@ export function useUpload() {
 
 export function UploadProvider({ children }: { children: React.ReactNode }) {
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const folderInputRef = useRef<HTMLInputElement>(null)
   const targetFolderIdRef = useRef<string | null>(null)
   const client = usePlatriumSdk()
 
@@ -56,6 +58,11 @@ export function UploadProvider({ children }: { children: React.ReactNode }) {
     fileInputRef.current?.click()
   }
 
+  const triggerFolderUpload = (folderId: string) => {
+    targetFolderIdRef.current = folderId
+    folderInputRef.current?.click()
+  }
+
   const cancelTransfer = async (transferId: string) => {
     if (!client) return
     try {
@@ -73,37 +80,58 @@ export function UploadProvider({ children }: { children: React.ReactNode }) {
 
 
 
-  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0]
+  /**
+   * Uploads everything the picker returned as one batch: one plan, shared presign
+   * calls and a single transfer card, whether it is one file, several, or a folder
+   * (a folder pick gives each file its path, such as "Photos/Trip/a.jpg").
+   */
+  const handlePicked = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const input = e.target
+    const files = Array.from(input.files ?? [])
     const folderId = targetFolderIdRef.current
-
-    if (!file || !folderId) return
-
-    try {
-      const source = new UploadSource(file.name, file)
-      const filesApi = client.files()
-      await filesApi.upload(folderId, source)
-    } catch (err) {
-      console.error(`Failed to upload ${file.name}:`, err)
-    }
-
-    if (fileInputRef.current) {
-      fileInputRef.current.value = ""
-    }
     targetFolderIdRef.current = null
+
+    if (files.length > 0 && folderId && client) {
+      try {
+        const batch = new UploadBatch()
+        for (const file of files) {
+          batch.addFile(file.webkitRelativePath || file.name, file)
+        }
+        const result = await client.files().uploadBatch(folderId, batch, {})
+        for (const outcome of result.outcomes) {
+          if (outcome.status === "failed") {
+            console.error(`Failed to upload ${outcome.path}: ${outcome.message}`)
+          }
+        }
+      } catch (err) {
+        console.error("Upload failed:", err)
+      }
+    }
+
+    // Allow picking the same files again.
+    input.value = ""
   }
 
   return (
 
-    <UploadContext.Provider value={{ triggerUpload, cancelTransfer, clearCompleted, transfers }}>
+    <UploadContext.Provider value={{ triggerUpload, triggerFolderUpload, cancelTransfer, clearCompleted, transfers }}>
       {children}
 
-      {/* Hidden file input for native OS picker */}
+      {/* Hidden inputs for the native OS pickers: files, and a whole folder */}
       <input
         type="file"
+        multiple
         ref={fileInputRef}
-        onChange={handleFileChange}
+        onChange={handlePicked}
         style={{ display: "none" }}
+      />
+      <input
+        type="file"
+        multiple
+        ref={folderInputRef}
+        onChange={handlePicked}
+        style={{ display: "none" }}
+        {...({ webkitdirectory: "", directory: "" } as React.InputHTMLAttributes<HTMLInputElement>)}
       />
 
       {/* Floating Desktop Transfer Manager Stack */}

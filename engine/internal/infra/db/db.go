@@ -51,8 +51,25 @@ func NewFromEnv(ctx context.Context) (*DB, error) {
 	return Open(ctx, cfg)
 }
 
+// Option adjusts how Open builds the client.
+type Option func(*openOptions)
+
+type openOptions struct {
+	wrap func(dialect.Driver) dialect.Driver
+}
+
+// WithDriverWrapper wraps the ent driver, for instrumentation. Tests use it to
+// count statements.
+func WithDriverWrapper(wrap func(dialect.Driver) dialect.Driver) Option {
+	return func(o *openOptions) { o.wrap = wrap }
+}
+
 // Open connects, verifies connectivity and (optionally) migrates the schema.
-func Open(ctx context.Context, cfg Config) (*DB, error) {
+func Open(ctx context.Context, cfg Config, opts ...Option) (*DB, error) {
+	var o openOptions
+	for _, opt := range opts {
+		opt(&o)
+	}
 	driverName, dialectName, dsn, err := resolve(cfg)
 	if err != nil {
 		return nil, err
@@ -78,7 +95,11 @@ func Open(ctx context.Context, cfg Config) (*DB, error) {
 		return nil, fmt.Errorf("failed to connect to %s database: %w", cfg.Driver, err)
 	}
 
-	client := ent.NewClient(ent.Driver(entsql.OpenDB(dialectName, sqlDB)))
+	var drv dialect.Driver = entsql.OpenDB(dialectName, sqlDB)
+	if o.wrap != nil {
+		drv = o.wrap(drv)
+	}
+	client := ent.NewClient(ent.Driver(drv))
 	d := &DB{Client: client, sqlDB: sqlDB, dialect: dialectName}
 
 	if cfg.AutoMigrate {

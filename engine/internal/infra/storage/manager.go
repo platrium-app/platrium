@@ -90,9 +90,9 @@ func (m *Manager) GenerateChunkUploadURLs(ctx context.Context, chunkHashes []str
 
 // GenerateChunkDownloadURLs routes a set of requested chunk hashes to their respective backends
 // and returns presigned read targets, simultaneously updating their GC referenced timestamps.
-func (m *Manager) GenerateChunkDownloadURLs(ctx context.Context, chunkHashes []string) (map[string]string, error) {
+func (m *Manager) GenerateChunkDownloadURLs(ctx context.Context, chunkHashes []string) (map[string]DownloadURL, error) {
 	if len(chunkHashes) == 0 {
-		return make(map[string]string), nil
+		return make(map[string]DownloadURL), nil
 	}
 
 	// 1. Fetch metadata in a purely read-only optimized point lookup
@@ -110,7 +110,7 @@ func (m *Manager) GenerateChunkDownloadURLs(ctx context.Context, chunkHashes []s
 	}
 
 	// 3. Request presigned URLs from each specific backend
-	results := make(map[string]string, len(chunkHashes))
+	results := make(map[string]DownloadURL, len(chunkHashes))
 	for backendId, hashes := range backendGroups {
 		backend, ok := m.activeBackends.Load(backendId)
 		if !ok {

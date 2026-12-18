@@ -24,7 +24,7 @@ func TestAnonymousReadsPublicItems(t *testing.T) {
 	e := newEnv(t)
 	s := newScene(t, e)
 	deep := e.folder(t, s.w, s.sub, "deep").ID
-	leaf := e.file(t, s.w, deep, "leaf.txt", "aabb")
+	leaf := e.file(t, s.w, deep, "leaf.txt", hashA)
 	e.publish(t, s.w, s.docs, authz.RoleViewer, false)
 	anon := authz.Anonymous()
 
@@ -38,7 +38,7 @@ func TestAnonymousReadsPublicItems(t *testing.T) {
 	if n, err := e.fs.GetFolderContentsTotalCount(ctx, anon, s.docs); err != nil || n != 2 {
 		t.Fatalf("count: %d %v", n, err)
 	}
-	if f, err := e.fs.GetFileForDownload(ctx, anon, s.file); err != nil || len(f.InlineChunks) != 1 {
+	if f, err := e.fs.GetFileForDownload(ctx, anon, s.file, ""); err != nil || f.Manifest.Chunks() != 1 {
 		t.Fatalf("download: %+v %v", f, err)
 	}
 
@@ -69,7 +69,7 @@ func TestAnonymousViewOnlyLinkCannotDownload(t *testing.T) {
 	if _, err := e.fs.GetFile(ctx, authz.Anonymous(), s.file); err != nil {
 		t.Errorf("a view-only link can still show the file: %v", err)
 	}
-	if _, err := e.fs.GetFileForDownload(ctx, authz.Anonymous(), s.file); !isForbidden(err) {
+	if _, err := e.fs.GetFileForDownload(ctx, authz.Anonymous(), s.file, ""); !isForbidden(err) {
 		t.Errorf("download must be refused: %v", err)
 	}
 }
