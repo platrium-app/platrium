@@ -70,6 +70,21 @@ sequenceDiagram
 
 The app target and the File Provider extension share no source files, so everything they both need lives in the local Swift package `PlatriumCore`: the models, the store, the Keychain vault, PKCE, the sign-in service, and the authenticated client factory. Its tests run on the Mac with `swift test`. With `PLATRIUM_TEST_SERVER`, `PLATRIUM_TEST_EMAIL` and `PLATRIUM_TEST_PASSWORD` set, they also run the whole sign-in flow, revocation included, against a live engine.
 
+## Browsing Files
+
+The Mac and iPhone apps are one SwiftUI target. Screens, sheets, view models and services are shared, and `#if os` is kept for the few places where the platforms differ: a folder is a sortable table on the Mac and a list on iOS, and navigation is a sidebar on the Mac and iPad and a tab bar on iPhone.
+
+- **One screen for every list of items.** `FolderDetailView` shows whatever its `DriveEntrySource` names: a folder (*My Drive*, a shared drive, any subfolder) or *Shared with me*. Both get the same rows, context menu and paging, so an action added once works everywhere.
+- **Services hold the API calls.** `DriveService` in `PlatriumCore` lists items, creates folders and shared drives, renames, and fetches details. It maps the generated GraphQL types into plain values and turns GraphQL errors into typed ones, so its tests run against a live engine without any UI.
+- **The "+" follows the page.** `AddToolbarItem` sits at the top right next to the account menu. On *Shared Drives* it opens the New Shared Drive sheet; inside a folder it creates a folder. It is hidden when the user isn't allowed to add anything.
+- **Get Info** shows an item's kind, MIME type, size, location, dates and number of saved versions, and the storage used on a drive.
+
+To add an item action, put the call in `DriveService`, the state in `FolderViewModel`, and the button in the shared item menu.
+
+### Removing an Account
+
+Removing an account in the Accounts sheet ends its token on the server and deletes its Keychain item, its File Provider domain and its row in the store. Removing the last account of a server removes the server too. On macOS the system keeps files that were never uploaded.
+
 ## Sharing
 
 The share sheet is the web dialog's native twin and uses the same GraphQL API (`itemAccess`, `shareRoles`, `generalAccessOptions`, `searchDirectory`, `shareItem`, `revokeAccess`, `setGeneralAccess`, `setInheritance`). The server decides everything: which roles exist for an item, who may share, and what is valid. The app only asks and shows, so role names, descriptions and access levels come from the server and a new role needs no app update.
