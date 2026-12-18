@@ -199,7 +199,7 @@ into_js_value!(UploadResult, BatchUploadResult);
 pub trait FileOpener: Send + Sync {
     /// Opens the file registered under `token` for reading and returns its
     /// descriptor, which the SDK then owns and closes. Returns -1 if it cannot.
-    fn open(&self, token: String) -> i32;
+    fn open_file(&self, token: String) -> i32;
 }
 
 #[derive(Clone)]
@@ -216,7 +216,7 @@ impl FileSource {
         match self {
             #[cfg(not(target_arch = "wasm32"))]
             FileSource::Opener { opener, token } => {
-                let fd = opener.open(token.clone());
+                let fd = opener.open_file(token.clone());
                 if fd < 0 {
                     return Err("the platform could not open the file".to_string());
                 }

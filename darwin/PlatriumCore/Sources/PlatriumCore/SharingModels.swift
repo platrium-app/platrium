@@ -76,14 +76,15 @@ public struct GeneralAccess: Hashable, Sendable {
 
 public struct ItemAccess: Hashable, Sendable {
     public var itemId: String
-    public var owner: DirectoryPerson
+    /// Nil in a shared drive, which has no owner: access there is only the grants.
+    public var owner: DirectoryPerson?
     public var inheritsPermissions: Bool
     public var general: GeneralAccess
     public var grants: [AccessGrant]
     public var inherited: [AccessGrant]
 
     public init(
-        itemId: String, owner: DirectoryPerson, inheritsPermissions: Bool, general: GeneralAccess,
+        itemId: String, owner: DirectoryPerson?, inheritsPermissions: Bool, general: GeneralAccess,
         grants: [AccessGrant], inherited: [AccessGrant]
     ) {
         self.itemId = itemId

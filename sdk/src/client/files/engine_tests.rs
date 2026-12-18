@@ -63,7 +63,7 @@ struct Opener {
     refuse: Arc<Mutex<HashSet<String>>>,
 }
 impl FileOpener for Opener {
-    fn open(&self, token: String) -> i32 {
+    fn open_file(&self, token: String) -> i32 {
         self.opens.fetch_add(1, Ordering::SeqCst);
         if self.refuse.lock().unwrap().contains(&token) {
             return -1;

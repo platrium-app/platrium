@@ -140,11 +140,13 @@ public struct SignInService: Sendable {
             "The server didn't accept the sign-in. Please try again."
         case .BadRequest:
             "The sign-in expired or was already used. Please try again."
+        case .Forbidden:
+            "This account isn't allowed to sign in here. Please contact your administrator."
         case .ApiError(let message):
             message.contains("HTTP 5")
                 ? "The server ran into a problem while signing you in. Please try again, or contact your administrator."
                 : "Couldn't complete sign-in: \(message)"
-        case .InternalError(let message):
+        case .NotFound(let message), .Conflict(let message), .InternalError(let message):
             "Couldn't complete sign-in: \(message)"
         }
     }

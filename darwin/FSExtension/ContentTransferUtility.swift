@@ -18,6 +18,14 @@ class ContentTransferUtility {
         self.client = client
     }
     
+    /// The SDK closes the descriptor it is given and `FileHandle` closes its own,
+    /// so the SDK gets a duplicate.
+    private static func descriptorForSDK(_ handle: FileHandle) throws -> Int32 {
+        let fd = dup(handle.fileDescriptor)
+        guard fd >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EBADF) }
+        return fd
+    }
+
     func download(
         fileId: String,
         rangeStart: UInt64,
@@ -25,7 +33,7 @@ class ContentTransferUtility {
         progress: Progress
     ) async throws -> (url: URL, actualRangeEnd: UInt64) {
         let filesApi = client.files()
-        let session = try await filesApi.createDownloadSession(fileId: fileId)
+        let session = try await filesApi.createDownloadSession(fileId: fileId, versionId: nil)
         
         if progress.totalUnitCount <= 0 {
             progress.totalUnitCount = Int64(session.fileSize())
@@ -40,7 +48,7 @@ class ContentTransferUtility {
         FileManager.default.createFile(atPath: tempUrl.path, contents: nil, attributes: nil)
         
         let fileHandle = try FileHandle(forWritingTo: tempUrl)
-        let fd = fileHandle.fileDescriptor
+        let fd = try Self.descriptorForSDK(fileHandle)
         let destination = DownloadDestination(fd: fd)
         
         try await session.streamRangeTo(destination: destination, rangeStartByte: rangeStart, rangeEndByte: actualEnd)
@@ -58,7 +66,6 @@ class ContentTransferUtility {
         let filesApi = client.files()
         
         let fileHandle = try FileHandle(forReadingFrom: url)
-        let fd = fileHandle.fileDescriptor
         
         let fileSize = try FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int64 ?? 0
         if progress.totalUnitCount <= 0 {
@@ -68,11 +75,11 @@ class ContentTransferUtility {
         let listener = TransferProgressListener(progress: progress, targetFileName: fileName, targetFolderId: parentId)
         filesApi.onTransferEvent(listener: listener)
         
-        let source = UploadSource(fileName: fileName, fd: fd)
-        let newFileId = try await filesApi.upload(parentId: parentId, source: source)
+        let source = UploadSource(fileName: fileName, fd: try Self.descriptorForSDK(fileHandle))
+        let result = try await filesApi.upload(parentId: parentId, source: source, versionName: nil)
         
         try fileHandle.close()
-        return newFileId
+        return result.fileId
     }
 }
 
