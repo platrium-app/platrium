@@ -1,3 +1,4 @@
+import PlatriumCore
 import SwiftUI
 
 struct DetailView: View {
@@ -7,26 +8,24 @@ struct DetailView: View {
         VStack(spacing: 16) {
             switch selection {
             case .home:
-                Label("Home", systemImage: "house")
-                    .font(.title)
+                HomeView()
             case .myDrive(let id):
-                FolderDetailView(folderId: id)
+                FolderDetailView(source: .folder(id: id))
             case .sharedDrivesOverview:
-                Label("Shared Drives Overview", systemImage: "externaldrive.badge.person.crop")
-                    .font(.title)
+                SharedDrivesView()
             case .sharedDrive(let id):
-                FolderDetailView(folderId: id)
+                FolderDetailView(source: .folder(id: id))
             case .sharedWithMe:
-                Label("Shared with me", systemImage: "person.2")
-                    .font(.title)
+                FolderDetailView(source: .sharedWithMe)
             case .trash:
-                Label("Trash", systemImage: "trash")
-                    .font(.title)
+                ContentUnavailableView(
+                    "Trash Isn't Available Yet", systemImage: "trash",
+                    description: Text("Deleting files is not supported yet.")
+                )
             case .settings:
-                Label("Settings", systemImage: "gear")
-                    .font(.title)
+                SettingsView()
             case .folder(let id):
-                FolderDetailView(folderId: id)
+                FolderDetailView(source: .folder(id: id))
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -35,4 +34,6 @@ struct DetailView: View {
 
 #Preview {
     DetailView(selection: .home)
+        .environment(AccountStore())
+        .environment(DrivesViewModel())
 }

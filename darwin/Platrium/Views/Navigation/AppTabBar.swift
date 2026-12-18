@@ -4,7 +4,7 @@ import SwiftUI
 struct AppTabBar: View {
     @Environment(AccountStore.self) private var store
     @Binding var selection: SidebarSelection?
-    @State private var drivesViewModel = DrivesViewModel()
+    @Environment(DrivesViewModel.self) private var drivesViewModel
 
     var body: some View {
         TabView {
@@ -59,14 +59,11 @@ struct AppTabBar: View {
                 Label("Settings", systemImage: "gear")
             }
         }
-        .task(id: store.activeAccount?.id) {
-            guard let apollo = store.apollo else { return }
-            await drivesViewModel.load(apollo: apollo)
-        }
     }
 }
 
 #Preview {
     AppTabBar(selection: .constant(.home))
         .environment(AccountStore())
+        .environment(DrivesViewModel())
 }

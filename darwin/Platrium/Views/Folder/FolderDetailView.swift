@@ -1,436 +1,369 @@
 import PlatriumCore
-import PlatriumGraphQL
 import SwiftUI
-import Apollo
 
-extension PlatriumGraphQL.GetFolderContentsQuery.Data.FolderContents.Edge.Node: Identifiable {
-    var sortableSize: Swift.Int64 {
-        if let sizeStr = asFile?.size, let size = Swift.Int64(sizeStr) {
-            return size
-        }
-        return 0
-    }
-}
-
+/// A list of files and folders with everything that can be done to them. Shows
+/// a folder or drive, and "Shared with me".
 struct FolderDetailView: View {
+    private enum Sheet: Identifiable {
+        case newFolder
+        case rename(DriveEntry)
+        case info(DriveEntry)
+        case share(ShareTarget)
+
+        var id: String {
+            switch self {
+            case .newFolder: "new-folder"
+            case .rename(let entry): "rename-\(entry.id)"
+            case .info(let entry): "info-\(entry.id)"
+            case .share(let target): "share-\(target.id)"
+            }
+        }
+    }
+
+    private enum SortChoice: String, CaseIterable, Identifiable {
+        case name = "Name"
+        case modified = "Last Modified"
+        case size = "File Size"
+
+        var id: Self { self }
+        var comparator: KeyPathComparator<DriveEntry> {
+            switch self {
+            case .name: KeyPathComparator(\.name, comparator: .localizedStandard)
+            case .modified: KeyPathComparator(\.sortableDate, order: .reverse)
+            case .size: KeyPathComparator(\.sortableSize, order: .reverse)
+            }
+        }
+    }
+
     @Environment(AccountStore.self) private var store
     #if os(iOS)
-    @Environment(\.editMode) private var editMode
+    @State private var editMode: EditMode = .inactive
     #endif
-    let folderId: String
+    let source: DriveEntrySource
 
     @State private var viewModel = FolderViewModel()
     @State private var selection = Set<String>()
-    @State private var sortOrder = [KeyPathComparator(\FolderContentNode.name)]
-    @State private var shareTarget: ShareTarget?
-    
-    private var sortedItems: [FolderContentNode] {
-        viewModel.items.sorted { a, b in
-            // Always keep folders at the top
-            if a.type != b.type {
-                return a.type == .folder
-            }
-            
-            // Then apply selected sort order
-            for comparator in sortOrder {
-                let result = comparator.compare(a, b)
-                if result != .orderedSame {
-                    return result == .orderedAscending
-                }
-            }
-            return false
-        }
+    @State private var sortOrder = [SortChoice.name.comparator]
+    @State private var sheet: Sheet?
+
+    private var service: DriveService? { store.apollo.map { DriveService(apollo: $0) } }
+    private var canCreate: Bool { viewModel.folder?.capabilities.can(Capability.create) == true }
+
+    private var sortedItems: [DriveEntry] {
+        // Folders always come first.
+        let sorted = viewModel.items.sorted(using: sortOrder)
+        return sorted.filter(\.isFolder) + sorted.filter { !$0.isFolder }
     }
-    
+
     var body: some View {
         Group {
             if viewModel.isLoading {
-                ProgressView("Loading folder contents...")
-            } else if let error = viewModel.errorMessage {
-                VStack(spacing: 8) {
-                    Image(systemName: "exclamationmark.triangle")
-                        .font(.largeTitle)
-                        .foregroundStyle(.red)
-                    Text("Error loading contents")
-                        .font(.headline)
+                ProgressView("Loading…")
+            } else if let error = viewModel.errorMessage, viewModel.items.isEmpty {
+                ContentUnavailableView {
+                    Label("Couldn't Load Files", systemImage: "exclamationmark.triangle")
+                } description: {
                     Text(error)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                        .padding()
-                    Button("Retry") {
-                        Task {
-                            if let apollo = store.apollo { await viewModel.loadInitial(folderId: folderId, apollo: apollo) }
-                        }
-                    }
+                } actions: {
+                    Button("Try Again") { Task { await load() } }
                 }
             } else if viewModel.items.isEmpty {
-                VStack(spacing: 12) {
-                    Image(systemName: "folder")
-                        .font(.system(size: 48))
-                        .foregroundStyle(.secondary)
-                    Text("This folder is empty")
-                        .font(.title3)
-                        .fontWeight(.semibold)
-                    Text("Right-click to create a new folder or upload files.")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                }
+                emptyView
             } else {
                 contentView
             }
         }
-        .navigationTitle(viewModel.folderName ?? "")
+        .navigationTitle(source == .sharedWithMe ? "Shared with Me" : viewModel.folder?.name ?? "")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
-        .toolbar {
-            if viewModel.folderCapabilities.can(Capability.share) {
-                ToolbarItem(placement: .primaryAction) {
-                    Button {
-                        shareTarget = currentFolderTarget
-                    } label: {
-                        Label(
-                            SharingFormat.isDriveRoot(parentId: viewModel.folderParentId) ? "Manage Access" : "Share",
-                            systemImage: SharingFormat.isDriveRoot(parentId: viewModel.folderParentId) ? "person.2" : "person.badge.plus"
-                        )
-                    }
-                    .help(SharingFormat.isDriveRoot(parentId: viewModel.folderParentId) ? "Manage access to this drive" : "Share this folder")
-                }
-            }
-            ToolbarItem(placement: .primaryAction) {
-                Menu {
-                    #if os(iOS)
-                    Button {
-                        if editMode?.wrappedValue.isEditing == true {
-                            editMode?.wrappedValue = .inactive
-                        } else {
-                            editMode?.wrappedValue = .active
-                        }
-                    } label: {
-                        if editMode?.wrappedValue.isEditing == true {
-                            Label("Done", systemImage: "checkmark.circle.fill")
-                        } else {
-                            Label("Select", systemImage: "checkmark.circle")
-                        }
-                    }
-                    #endif
-                    
-                    if !selection.isEmpty {
-                        Button(role: .destructive) {
-                            print("Bulk delete: \(selection)")
-                        } label: {
-                            Label("Delete Selected (\(selection.count))", systemImage: "trash")
-                        }
-                    }
-                    
-                    Menu {
-                        Button {
-                            sortOrder = [KeyPathComparator(\FolderContentNode.name)]
-                        } label: {
-                            if sortOrder.first == KeyPathComparator(\FolderContentNode.name) {
-                                Label("Name", systemImage: "checkmark")
-                            } else {
-                                Text("Name")
-                            }
-                        }
-                        
-                        Button {
-                            sortOrder = [KeyPathComparator(\FolderContentNode.updatedAt, order: .reverse)]
-                        } label: {
-                            if sortOrder.first == KeyPathComparator(\FolderContentNode.updatedAt, order: .reverse) {
-                                Label("Last Modified", systemImage: "checkmark")
-                            } else {
-                                Text("Last Modified")
-                            }
-                        }
-                        
-                        Button {
-                            sortOrder = [KeyPathComparator(\FolderContentNode.sortableSize, order: .reverse)]
-                        } label: {
-                            if sortOrder.first == KeyPathComparator(\FolderContentNode.sortableSize, order: .reverse) {
-                                Label("File Size", systemImage: "checkmark")
-                            } else {
-                                Text("File Size")
-                            }
-                        }
-                    } label: {
-                        Label("Sort by", systemImage: "arrow.up.arrow.down")
-                    }
-                    
-                    Divider()
-                    
-                    Button(action: {
-                        print("Create new folder in \(folderId)")
-                    }) {
-                        Label("New Folder", systemImage: "folder.badge.plus")
-                    }
-                } label: {
-                    Image(systemName: "ellipsis")
-                }
-                .menuIndicator(.hidden)
-            }
+        .toolbar { toolbarContent }
+        .task(id: [String(describing: source), store.activeAccount?.id ?? ""]) {
+            selection = []
+            await load()
         }
-        .task(id: [folderId, store.activeAccount?.id ?? ""]) {
-            // Reload if folder changes
-            if let apollo = store.apollo { await viewModel.loadInitial(folderId: folderId, apollo: apollo) }
+        .sheet(item: $sheet) { sheet in
+            if let service { sheetContent(sheet, service: service) }
         }
-        // Sharing can change what this user sees (giving up their own access, say), so reload after.
-        .sheet(item: $shareTarget, onDismiss: {
-            Task { if let apollo = store.apollo { await viewModel.loadInitial(folderId: folderId, apollo: apollo) } }
-        }) { target in
+    }
+
+    private func load() async {
+        if let service { await viewModel.load(source, using: service) }
+    }
+
+    private func refresh() async {
+        if let service { await viewModel.refresh(source, using: service) }
+    }
+
+    @ViewBuilder
+    private func sheetContent(_ sheet: Sheet, service: DriveService) -> some View {
+        switch sheet {
+        case .newFolder:
+            NamePromptSheet(title: "New Folder", actionTitle: "Create") { name in
+                guard case .folder(let id) = source else { return }
+                try await service.createFolder(parentId: id, name: name)
+                await refresh()
+            }
+        case .rename(let entry):
+            NamePromptSheet(title: "Rename", actionTitle: "Rename", initialName: entry.name) { name in
+                try await service.rename(id: entry.id, to: name)
+                await refresh()
+            }
+        case .info(let entry):
+            ItemInfoSheet(entry: entry, service: service)
+        case .share(let target):
             if let apollo = store.apollo, let server = store.activeServer {
                 ShareItemSheet(target: target, service: SharingService(apollo: apollo), serverURL: server.url)
+                    // Sharing can change what this user sees (giving up their own access, say).
+                    .onDisappear { Task { await refresh() } }
             }
         }
     }
 
-    /// The folder being viewed, as something to share.
-    private var currentFolderTarget: ShareTarget {
-        ShareTarget(id: folderId, name: viewModel.folderName ?? "Folder", isFolder: true, parentId: viewModel.folderParentId)
+    @ViewBuilder
+    private var emptyView: some View {
+        if source == .sharedWithMe {
+            ContentUnavailableView(
+                "Nothing Shared with You Yet",
+                systemImage: "person.2",
+                description: Text("Files and folders other people share with you will appear here.")
+            )
+        } else {
+            ContentUnavailableView {
+                Label("This Folder Is Empty", systemImage: "folder")
+            } actions: {
+                if canCreate {
+                    Button("New Folder") { sheet = .newFolder }
+                }
+            }
+        }
     }
 
-    private func shareTarget(for item: FolderContentNode) -> ShareTarget {
-        ShareTarget(id: item.id, name: item.name, isFolder: item.type == .folder, parentId: item.parentId)
+    // MARK: - Toolbar
+
+    @ToolbarContentBuilder
+    private var toolbarContent: some ToolbarContent {
+        if canCreate {
+            AddToolbarItem(title: "New Folder") { sheet = .newFolder }
+        }
+        if let folder = viewModel.folder, folder.capabilities.can(Capability.share) {
+            ToolbarItem(placement: .primaryAction) {
+                Button {
+                    sheet = .share(folder.shareTarget)
+                } label: {
+                    Label(
+                        folder.shareTarget.sheetTitle,
+                        systemImage: folder.shareTarget.isDriveRoot ? "person.2" : "person.badge.plus"
+                    )
+                }
+                .help(folder.shareTarget.isDriveRoot ? "Manage access to this drive" : "Share this folder")
+            }
+        }
+        ToolbarItem(placement: .primaryAction) {
+            Menu {
+                #if os(iOS)
+                Button {
+                    withAnimation { editMode = editMode.isEditing ? .inactive : .active }
+                    if !editMode.isEditing { selection = [] }
+                } label: {
+                    Label(editMode.isEditing ? "Done" : "Select", systemImage: "checkmark.circle")
+                }
+                #endif
+                Menu {
+                    ForEach(SortChoice.allCases) { choice in
+                        Toggle(choice.rawValue, isOn: Binding(
+                            get: { sortOrder.first == choice.comparator },
+                            set: { _ in sortOrder = [choice.comparator] }
+                        ))
+                    }
+                } label: {
+                    Label("Sort by", systemImage: "arrow.up.arrow.down")
+                }
+                if let folder = viewModel.folder {
+                    Divider()
+                    Button {
+                        sheet = .info(folder)
+                    } label: {
+                        Label("Get Info", systemImage: "info.circle")
+                    }
+                }
+            } label: {
+                Label("More", systemImage: "ellipsis")
+            }
+            .menuIndicator(.hidden)
+        }
     }
-    
+
+    // MARK: - Content
+
     @ViewBuilder
     private var contentView: some View {
         #if os(macOS)
         Table(sortedItems, selection: $selection, sortOrder: $sortOrder) {
-            TableColumn("Name", value: \.name) { item in
-                Group {
-                    if item.type == .folder {
-                        NavigationLink(value: SidebarSelection.folder(id: item.id)) {
-                            nameView(for: item)
-                        }
-                        .buttonStyle(.plain)
-                    } else {
+            TableColumn("Name", value: \.name, comparator: .localizedStandard) { item in
+                if item.isFolder {
+                    NavigationLink(value: SidebarSelection.folder(id: item.id)) {
                         nameView(for: item)
                     }
-                }
-                .contextMenu {
-                    contextMenuOptions(for: [item.id])
+                    .buttonStyle(.plain)
+                } else {
+                    nameView(for: item)
                 }
             }
-            
-            TableColumn("Last Modified", value: \.updatedAt) { item in
-                Text(formatDate(item.updatedAt))
-                    .foregroundStyle(.secondary)
+
+            TableColumn("Last Modified", value: \.sortableDate) { item in
+                Text(item.modifiedText).foregroundStyle(.secondary)
             }
-            
+
             TableColumn("Size", value: \.sortableSize) { item in
-                Text(formatSize(for: item))
-                    .foregroundStyle(.secondary)
+                Text(item.sizeText).foregroundStyle(.secondary)
+            }
+
+            if source == .sharedWithMe {
+                TableColumn("Shared as") { item in
+                    Text(item.sharedRole.map(SharingFormat.humanizeRole) ?? "").foregroundStyle(.secondary)
+                }
             }
         }
         .alternatingRowBackgrounds(.enabled)
-        .contextMenu(forSelectionType: String.self) { selectedIds in
-            contextMenuOptions(for: selectedIds)
+        .contextMenu(forSelectionType: String.self) { ids in
+            contextMenuOptions(for: ids)
         }
-        .overlay(alignment: .bottom) {
-            if viewModel.hasNextPage {
-                ProgressView()
-                    .controlSize(.small)
-                    .padding()
-                    .onAppear {
-                        Task {
-                            if let apollo = store.apollo { await viewModel.loadMore(folderId: folderId, apollo: apollo) }
-                        }
-                    }
-            }
-        }
+        .overlay(alignment: .bottom) { loadMoreView }
         #else
         List(selection: $selection) {
             ForEach(sortedItems) { item in
-                if item.type == .folder {
-                    NavigationLink(value: SidebarSelection.folder(id: item.id)) {
-                        iosRowView(for: item)
-                    }
-                    .swipeActions(edge: .leading) {
-                        shareSwipeAction(for: item)
-                    }
-                    .swipeActions(edge: .trailing) {
-                        Button(role: .destructive) {
-                            print("Delete folder: \(item.id)")
-                        } label: {
-                            Label("Delete", systemImage: "trash")
+                Group {
+                    if item.isFolder {
+                        NavigationLink(value: SidebarSelection.folder(id: item.id)) {
+                            iosRowView(for: item)
                         }
-                    }
-                    .contextMenu {
-                        contextMenuOptions(for: [item.id])
-                    }
-                } else {
-                    Button {
-                        print("Opening file: \(item.name) (ID: \(item.id))")
-                    } label: {
-                        iosRowView(for: item)
-                    }
-                    .buttonStyle(.plain)
-                    .swipeActions(edge: .leading) {
-                        shareSwipeAction(for: item)
-                    }
-                    .swipeActions(edge: .trailing) {
-                        Button(role: .destructive) {
-                            print("Delete item: \(item.id)")
+                    } else {
+                        // Files can't be opened in the app yet, so a tap shows what they are.
+                        Button {
+                            sheet = .info(item)
                         } label: {
-                            Label("Delete", systemImage: "trash")
+                            iosRowView(for: item)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .contentShape(Rectangle())
                         }
-                    }
-                    .contextMenu {
-                        contextMenuOptions(for: [item.id])
+                        .buttonStyle(.plain)
                     }
                 }
-            }
-            
-            if viewModel.hasNextPage {
-                HStack {
-                    Spacer()
-                    ProgressView()
-                        .onAppear {
-                            Task {
-                                if let apollo = store.apollo { await viewModel.loadMore(folderId: folderId, apollo: apollo) }
-                            }
+                .swipeActions(edge: .leading) {
+                    if item.capabilities.can(Capability.share) {
+                        Button {
+                            sheet = .share(item.shareTarget)
+                        } label: {
+                            Label("Share", systemImage: "person.badge.plus")
                         }
-                    Spacer()
+                        .tint(.blue)
+                    }
                 }
+                .swipeActions(edge: .trailing) {
+                    if item.capabilities.can(Capability.edit) {
+                        Button {
+                            sheet = .rename(item)
+                        } label: {
+                            Label("Rename", systemImage: "pencil")
+                        }
+                        .tint(.orange)
+                    }
+                }
+                .contextMenu { contextMenuOptions(for: [item.id]) }
             }
+
+            loadMoreView.frame(maxWidth: .infinity)
         }
         .listStyle(.inset)
+        .environment(\.editMode, $editMode)
+        .refreshable { await refresh() }
         #endif
     }
-    
-    #if os(iOS)
-    @ViewBuilder
-    private func shareSwipeAction(for item: FolderContentNode) -> some View {
-        if item.myCapabilities.can(Capability.share) {
-            Button {
-                shareTarget = shareTarget(for: item)
-            } label: {
-                Label("Share", systemImage: "person.badge.plus")
-            }
-            .tint(.blue)
-        }
-    }
-    #endif
 
-    // MARK: - Row Views
-    
+    /// Reads the next page whenever there is one, until the whole list is here.
     @ViewBuilder
-    private func nameView(for item: FolderContentNode) -> some View {
-        HStack {
-            Image(systemName: fileIcon(for: item))
-                .foregroundStyle(fileColor(for: item))
-            Text(item.name)
-                .lineLimit(1)
+    private var loadMoreView: some View {
+        if let cursor = viewModel.nextCursor {
+            if let error = viewModel.errorMessage {
+                Button("Couldn't load more. Try again.") { Task { await refresh() } }
+                    .help(error)
+                    .padding()
+            } else {
+                ProgressView()
+                    .controlSize(.small)
+                    .padding()
+                    .task(id: cursor) {
+                        if let service { await viewModel.loadMore(source, using: service) }
+                    }
+            }
         }
     }
-    
-    @ViewBuilder
-    private func iosRowView(for item: FolderContentNode) -> some View {
+
+    // MARK: - Rows
+
+    private func nameView(for item: DriveEntry) -> some View {
+        HStack {
+            Image(systemName: item.systemImage).foregroundStyle(item.tint)
+            Text(item.name).lineLimit(1)
+        }
+    }
+
+    #if os(iOS)
+    private func iosRowView(for item: DriveEntry) -> some View {
         HStack(spacing: 12) {
-            Image(systemName: fileIcon(for: item))
+            Image(systemName: item.systemImage)
                 .font(.title2)
-                .foregroundStyle(fileColor(for: item))
+                .foregroundStyle(item.tint)
                 .frame(width: 30)
-            
+
             VStack(alignment: .leading, spacing: 4) {
                 Text(item.name)
                     .font(.body)
                     .lineLimit(1)
-                Text("\(formatDate(item.updatedAt)) • \(formatSize(for: item))")
+                Text(subtitle(for: item))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
         }
     }
-    
-    // MARK: - Context Menu
-    
-    @ViewBuilder
-    private func contextMenuOptions(for selectedIds: Set<String>) -> some View {
-        if selectedIds.count == 1, let id = selectedIds.first,
-           let item = viewModel.item(id: id), item.myCapabilities.can(Capability.share) {
-            Button {
-                shareTarget = shareTarget(for: item)
-            } label: {
-                Label("Share…", systemImage: "person.badge.plus")
-            }
-        }
 
-        if selectedIds.count == 1 {
+    private func subtitle(for item: DriveEntry) -> String {
+        [item.modifiedText, item.isFolder ? nil : item.sizeText, item.sharedRole.map(SharingFormat.humanizeRole)]
+            .compactMap { $0 }.joined(separator: " • ")
+    }
+    #endif
+
+    // MARK: - Context menu
+
+    @ViewBuilder
+    private func contextMenuOptions(for ids: Set<String>) -> some View {
+        if ids.count == 1, let id = ids.first, let item = viewModel.item(id: id) {
+            if item.capabilities.can(Capability.share) {
+                Button {
+                    sheet = .share(item.shareTarget)
+                } label: {
+                    Label("\(item.shareTarget.sheetTitle)…", systemImage: "person.badge.plus")
+                }
+            }
             Button {
-                // TODO: Show file information
+                sheet = .info(item)
             } label: {
                 Label("Get Info", systemImage: "info.circle")
             }
-            
+            if item.capabilities.can(Capability.edit) {
+                Button {
+                    sheet = .rename(item)
+                } label: {
+                    Label("Rename…", systemImage: "pencil")
+                }
+            }
+        } else if ids.isEmpty, canCreate {
             Button {
-                // TODO: Show rename alert
+                sheet = .newFolder
             } label: {
-                Label("Rename", systemImage: "pencil")
+                Label("New Folder", systemImage: "folder.badge.plus")
             }
         }
-        
-        Button(role: .destructive) {
-            // TODO: Execute bulk delete
-        } label: {
-            Label("Delete", systemImage: "trash")
-        }
-    }
-    
-    // MARK: - Formatters
-    
-    private static let isoFormatterWithFractionalSeconds: ISO8601DateFormatter = {
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return formatter
-    }()
-    
-    private static let isoFormatter: ISO8601DateFormatter = {
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime]
-        return formatter
-    }()
-
-    private static let displayFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.dateStyle = .medium
-        formatter.timeStyle = .none
-        return formatter
-    }()
-    
-    private func formatDate(_ dateString: String) -> String {
-        if let date = Self.isoFormatterWithFractionalSeconds.date(from: dateString) ?? 
-                      Self.isoFormatter.date(from: dateString) {
-            return Self.displayFormatter.string(from: date)
-        }
-        return dateString
-    }
-    
-    private func formatSize(for item: FolderContentNode) -> String {
-        if item.type == .folder {
-            return "--"
-        }
-        guard let file = item.asFile else { return "--" }
-        
-        let bytes = file.size
-        let formatter = ByteCountFormatter()
-        formatter.allowedUnits = [.useAll]
-        formatter.countStyle = .file
-        
-        // ByteCountFormatter takes Int64, GraphQL Int64 maps to String in swift (Apollo default unless configured)
-        if let bytesDouble = Double(bytes) {
-            return formatter.string(fromByteCount: Swift.Int64(bytesDouble))
-        }
-        return bytes
-    }
-    
-    private func fileIcon(for item: FolderContentNode) -> String {
-        item.type == .folder ? "folder.fill" : MimeTypeIcon.systemImageName(for: item.asFile?.mimeType)
-    }
-    
-    private func fileColor(for item: FolderContentNode) -> Color {
-        item.type == .folder ? .blue : MimeTypeIcon.color(for: item.asFile?.mimeType)
     }
 }

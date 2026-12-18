@@ -7,6 +7,8 @@ struct AccountSwitcherSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var setup: SetupRequest?
+    @State private var accountToRemove: Account?
+    @State private var errorMessage: String?
 
     /// What the "add" sheet should start with.
     private struct SetupRequest: Identifiable {
@@ -20,13 +22,27 @@ struct AccountSwitcherSheet: View {
                 ForEach(store.servers) { server in
                     Section {
                         ForEach(store.accounts(for: server)) { account in
-                            Button {
-                                store.selectAccount(account)
-                                dismiss()
-                            } label: {
-                                accountRow(account)
+                            HStack {
+                                Button {
+                                    store.selectAccount(account)
+                                    dismiss()
+                                } label: {
+                                    accountRow(account)
+                                }
+                                .buttonStyle(.plain)
+                                #if os(macOS)
+                                Button {
+                                    accountToRemove = account
+                                } label: {
+                                    Image(systemName: "trash")
+                                }
+                                .buttonStyle(.borderless)
+                                .help("Remove this account")
+                                .accessibilityLabel("Remove \(account.email)")
+                                #endif
                             }
-                            .buttonStyle(.plain)
+                            .swipeActions(edge: .trailing, allowsFullSwipe: false) { removeButton(account) }
+                            .contextMenu { removeButton(account) }
                         }
 
                         Button {
@@ -58,6 +74,20 @@ struct AccountSwitcherSheet: View {
                 }
             }
         }
+        .alert(
+            "Remove Account?", isPresented: Binding(get: { accountToRemove != nil }, set: { if !$0 { accountToRemove = nil } }),
+            presenting: accountToRemove
+        ) { account in
+            Button("Remove", role: .destructive) { remove(account) }
+            Button("Cancel", role: .cancel) {}
+        } message: { account in
+            Text("\(account.email) will be signed out on this device and its files will no longer appear in \(Self.filesApp). Nothing on the server is deleted.")
+        }
+        .alert("Couldn't Remove Account", isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) {
+            Button("OK") {}
+        } message: {
+            Text(errorMessage ?? "")
+        }
         .sheet(item: $setup) { request in
             ServerSetupView(server: request.server, isModal: true)
         }
@@ -66,6 +96,34 @@ struct AccountSwitcherSheet: View {
         #else
         .presentationDetents([.medium, .large])
         #endif
+    }
+
+    #if os(macOS)
+    private static let filesApp = "Finder"
+    #else
+    private static let filesApp = "the Files app"
+    #endif
+
+    /// Not a destructive role: that would take the row away before the user confirms.
+    private func removeButton(_ account: Account) -> some View {
+        Button {
+            accountToRemove = account
+        } label: {
+            Label("Remove", systemImage: "trash")
+        }
+        .tint(.red)
+    }
+
+    private func remove(_ account: Account) {
+        Task {
+            do {
+                try await store.removeAccount(account)
+                // The last one is gone: the setup screen is behind this sheet.
+                if store.accounts.isEmpty { dismiss() }
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+        }
     }
 
     private func accountRow(_ account: Account) -> some View {

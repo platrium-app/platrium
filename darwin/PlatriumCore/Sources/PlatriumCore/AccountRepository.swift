@@ -116,6 +116,18 @@ public struct AccountRepository: Sendable {
         }
     }
 
+    /// Forgets an account, and its server too when it was the last account there:
+    /// the app has no use for a server nobody is signed in to. Unknown ids are ignored.
+    public func removeAccount(id: String) throws {
+        try writer.write { db in
+            guard let account = try Account.fetchOne(db, key: id) else { return }
+            try account.delete(db)
+            if try Account.filter(Column("server_id") == account.serverId).fetchCount(db) == 0 {
+                _ = try Server.deleteOne(db, key: account.serverId)
+            }
+        }
+    }
+
     // MARK: Selection
 
     public func activeAccountId() throws -> String? { try setting(SettingKey.activeAccount) }

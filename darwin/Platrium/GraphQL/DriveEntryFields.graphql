@@ -1,0 +1,13 @@
+fragment DriveEntryFields on DriveItem {
+  id
+  parentId
+  name
+  type
+  createdAt
+  updatedAt
+  myCapabilities
+  ... on File {
+    size
+    mimeType
+  }
+}

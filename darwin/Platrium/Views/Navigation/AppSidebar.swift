@@ -2,9 +2,8 @@ import PlatriumCore
 import SwiftUI
 
 struct AppSidebar: View {
-    @Environment(AccountStore.self) private var store
     @Binding var selection: SidebarSelection?
-    @State private var drivesViewModel = DrivesViewModel()
+    @Environment(DrivesViewModel.self) private var drivesViewModel
 
     var body: some View {
         List(selection: $selection) {
@@ -39,10 +38,6 @@ struct AppSidebar: View {
         }
         .listStyle(.sidebar)
         .navigationTitle("Platrium")
-        .task(id: store.activeAccount?.id) {
-            guard let apollo = store.apollo else { return }
-            await drivesViewModel.load(apollo: apollo)
-        }
     }
 }
 
@@ -50,6 +45,7 @@ struct AppSidebar: View {
     NavigationSplitView {
         AppSidebar(selection: .constant(.home))
             .environment(AccountStore())
+        .environment(DrivesViewModel())
     } detail: {
         Text("Detail View")
     }

@@ -1,0 +1,78 @@
+import Foundation
+
+/// A file or folder as the lists show it, whichever query it came from.
+public struct DriveEntry: Identifiable, Hashable, Sendable {
+    public var id: String
+    /// Nil for a drive's root.
+    public var parentId: String?
+    public var name: String
+    public var isFolder: Bool
+    public var mimeType: String?
+    /// Nil for folders.
+    public var size: Int64?
+    public var createdAt: Date?
+    public var updatedAt: Date?
+    /// What the signed-in user may do with it (see `Capability`).
+    public var capabilities: [String]
+    /// The role it was shared with, in "Shared with me".
+    public var sharedRole: String?
+
+    public init(
+        id: String, parentId: String?, name: String, isFolder: Bool, mimeType: String? = nil, size: Int64? = nil,
+        createdAt: Date? = nil, updatedAt: Date? = nil, capabilities: [String] = [], sharedRole: String? = nil
+    ) {
+        self.id = id
+        self.parentId = parentId
+        self.name = name
+        self.isFolder = isFolder
+        self.mimeType = mimeType
+        self.size = size
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
+        self.capabilities = capabilities
+        self.sharedRole = sharedRole
+    }
+
+    // Tables sort by non-optional values.
+    public var sortableSize: Int64 { size ?? 0 }
+    public var sortableDate: Date { updatedAt ?? .distantPast }
+}
+
+public struct DriveEntryPage: Sendable {
+    public var entries: [DriveEntry]
+    /// Nil on the last page.
+    public var nextCursor: String?
+}
+
+/// Where a list of entries comes from.
+public enum DriveEntrySource: Hashable, Sendable {
+    case folder(id: String)
+    case sharedWithMe
+}
+
+/// Everything the info sheet shows about an item.
+public struct DriveEntryDetails: Sendable {
+    public struct Drive: Sendable {
+        public var isShared: Bool
+        public var storageUsed: Int64
+        public var storageQuota: Int64?
+    }
+
+    public var entry: DriveEntry
+    /// The folders above the item, outermost first, as the server lets the user see them.
+    public var path: [String]
+    /// Nil for folders.
+    public var versionCount: Int?
+    /// The label of the current version, if it has one.
+    public var versionName: String?
+    /// Set for a drive's root.
+    public var drive: Drive?
+}
+
+public enum DriveName {
+    /// The name to send, or nil when there is nothing to save.
+    public static func normalized(_ input: String, replacing current: String = "") -> String? {
+        let name = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        return name.isEmpty || name == current ? nil : name
+    }
+}

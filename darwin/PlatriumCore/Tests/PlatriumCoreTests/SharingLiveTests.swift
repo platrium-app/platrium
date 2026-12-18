@@ -21,8 +21,8 @@ final class SharingLiveTests: XCTestCase {
         let (rootId, folderId) = try await newFolder(in: session)
 
         let snapshot = try await sharing.load(itemId: folderId)
-        XCTAssertTrue(snapshot.access.owner.isYou)
-        XCTAssertEqual(snapshot.access.owner.type, "USER")
+        XCTAssertEqual(snapshot.access.owner?.isYou, true)
+        XCTAssertEqual(snapshot.access.owner?.type, "USER")
         XCTAssertEqual(snapshot.access.general.level, "RESTRICTED")
         XCTAssertTrue(snapshot.access.grants.isEmpty)
         XCTAssertTrue(snapshot.access.inheritsPermissions)
@@ -122,9 +122,14 @@ final class SharingLiveTests: XCTestCase {
 
         // They can open it as that role.
         let theirs = try await LiveSession.signIn(cfg, email: otherEmail, password: ProcessInfo.processInfo.environment["PLATRIUM_TEST_OTHER_PASSWORD"] ?? cfg.password)
-        let theirInfo = try await theirs.apollo.fetch(query: GetDriveItemInfoQuery(id: folderId), cachePolicy: .networkOnly)
-        XCTAssertTrue(theirInfo.data?.item?.myCapabilities.contains("EDIT") ?? false)
-        XCTAssertFalse(theirInfo.data?.item?.myCapabilities.can(Capability.share) ?? true, "an editor can't manage access")
+        let theirDrives = DriveService(apollo: theirs.apollo)
+        let theirInfo = try await theirDrives.details(id: folderId)
+        XCTAssertTrue(theirInfo.entry.capabilities.can(Capability.edit))
+        XCTAssertFalse(theirInfo.entry.capabilities.can(Capability.share), "an editor can't manage access")
+
+        // It is listed under "Shared with me", with the role it was shared as.
+        let shared = try await theirDrives.entries(in: .sharedWithMe).entries.first { $0.id == folderId }
+        XCTAssertEqual(shared?.sharedRole, "FULL_EDITOR")
 
         // Revoke.
         try await sharing.revoke(grantId: grant.id)

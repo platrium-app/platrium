@@ -50,6 +50,22 @@ enum FileProviderDomainManager {
         }
     }
 
+    /// Takes the account out of Finder and Files. On the Mac the system keeps a
+    /// copy of anything it had not uploaded yet.
+    static func removeDomain(for account: Account) async {
+        let id = NSFileProviderDomainIdentifier(rawValue: account.id)
+        do {
+            guard let domain = try await NSFileProviderManager.domains().first(where: { $0.identifier == id }) else { return }
+            #if os(macOS)
+            _ = try await NSFileProviderManager.remove(domain, mode: .preserveDirtyUserData)
+            #else
+            try await NSFileProviderManager.remove(domain)
+            #endif
+        } catch {
+            logger.error("Could not remove File Provider domain: \(error.localizedDescription, privacy: .public)")
+        }
+    }
+
     /// Tells the system an account that could not authenticate can now try again.
     static func signalSignedBackIn(_ account: Account) async {
         let id = NSFileProviderDomainIdentifier(rawValue: account.id)

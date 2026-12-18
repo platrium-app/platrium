@@ -105,6 +105,26 @@ final class AccountStore {
         }
     }
 
+    /// Signs an account out and forgets it on this device. Being offline doesn't
+    /// stop that: ending the credential on the server is best effort.
+    func removeAccount(_ account: Account) async throws {
+        let server = servers.first { $0.id == account.serverId }
+        let token = try? vault.token(for: account.id)
+
+        try repository.removeAccount(id: account.id)
+        try? vault.deleteToken(for: account.id)
+        reload()
+
+        await FileProviderDomainManager.removeDomain(for: account)
+        if let server, let token {
+            do {
+                try await ClientFactory.revoke(token: token, on: server)
+            } catch {
+                logger.error("Could not end the session on the server: \(error.localizedDescription, privacy: .public)")
+            }
+        }
+    }
+
     /// The server (or the vault) said this account's token no longer works.
     func markNeedsReauth(_ accountId: String) {
         guard accounts.first(where: { $0.id == accountId })?.status == .active else { return }

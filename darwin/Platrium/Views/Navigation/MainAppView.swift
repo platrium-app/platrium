@@ -5,6 +5,7 @@ struct MainAppView: View {
     @Environment(AccountStore.self) private var store
     @State private var selection: SidebarSelection? = .home
     @State private var path = NavigationPath()
+    @State private var drives = DrivesViewModel()
 
     var body: some View {
         @Bindable var store = store
@@ -47,6 +48,21 @@ struct MainAppView: View {
             #else
             macOSOrPadSplitView
             #endif
+        }
+        .environment(drives)
+        .task(id: store.activeAccount?.id) {
+            if let apollo = store.apollo { await drives.load(apollo: apollo) }
+        }
+        .sheet(isPresented: $drives.isCreatingSharedDrive) {
+            NamePromptSheet(
+                title: "New Shared Drive", actionTitle: "Create",
+                message: "A shared drive belongs to your organization. You can add people to it after creating it."
+            ) { name in
+                guard let apollo = store.apollo else { return }
+                let id = try await DriveService(apollo: apollo).createSharedDrive(name: name)
+                await drives.refresh(apollo: apollo)
+                selection = .sharedDrive(id: id)
+            }
         }
     }
 
