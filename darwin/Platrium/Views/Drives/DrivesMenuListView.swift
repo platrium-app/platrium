@@ -92,9 +92,7 @@ struct DrivesMenuListView: View {
                 // Shared Drives (collapsible, always shown)
                 #if os(macOS)
                 HStack {
-                    NavigationLink(value: SidebarSelection.sharedDrivesOverview) {
-                        Label("Shared Drives", systemImage: "externaldrive.badge.person.crop")
-                    }
+                    Label("Shared Drives", systemImage: "externaldrive.badge.person.crop")
                     Spacer()
                     Button {
                         withAnimation {
@@ -108,7 +106,10 @@ struct DrivesMenuListView: View {
                     }
                     .buttonStyle(.plain)
                 }
-                
+                // The row itself is the selection: a link nested in a row with
+                // other views is highlighted when clicked but selects nothing.
+                .tag(SidebarSelection.sharedDrivesOverview)
+
                 if isSharedDrivesExpanded {
                     ForEach(viewModel.sharedDrives, id: \.id) { drive in
                         NavigationLink(value: SidebarSelection.sharedDrive(id: drive.id)) {
