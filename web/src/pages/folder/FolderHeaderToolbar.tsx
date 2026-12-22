@@ -27,7 +27,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { useUpload } from "@/contexts/UploadContext"
 import type { SortField, SortDirection, ViewMode, DriveItemNode, DriveOperation } from "./FolderViewTypes"
-import { allCan, hasCapability, isSharedDriveRoot } from "@/lib/capabilities"
+import { allCan, canTrash, hasCapability, isSharedDriveRoot } from "@/lib/capabilities"
 import { cn, canDownloadItems, downloadItems } from "@/lib/utils"
 
 export interface FolderHeaderToolbarProps {
@@ -226,17 +226,18 @@ export function FolderHeaderToolbar({
               </Button>
             )}
 
-            {/* Delete: Still disabled for now */}
-            <Button
-              variant="ghost"
-              size="sm"
-              disabled
-              className="h-8 gap-1.5 px-1 text-xs font-medium text-destructive opacity-50 cursor-not-allowed"
-              title="Delete"
-            >
-              <Trash2 className="size-3.5" />
-              <span className="hidden sm:inline">Delete</span>
-            </Button>
+            {canTrash(selectedItems) && (
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-8 gap-1.5 px-1 text-xs font-medium text-destructive hover:text-destructive"
+                title="Delete"
+                onClick={() => onOperation?.("TRASH", selectedItems)}
+              >
+                <Trash2 className="size-3.5" />
+                <span className="hidden sm:inline">Delete</span>
+              </Button>
+            )}
           </div>
         </div>
       </div>

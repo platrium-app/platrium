@@ -9,7 +9,6 @@ import (
 
 	"platrium/internal/authz"
 	"platrium/internal/infra/db/ent"
-	"platrium/internal/infra/db/ent/drive"
 	"platrium/internal/infra/db/ent/driveitem"
 )
 
@@ -204,7 +203,7 @@ func (f *FSOps) GetFolderContents(ctx context.Context, p authz.Principal, folder
 	cursor := after
 	for len(items) < limit {
 		q := f.db.DriveItem.Query().
-			Where(driveitem.TenantID(tenantID), driveitem.ParentID(folderId))
+			Where(driveitem.TenantID(tenantID), driveitem.ParentID(folderId), driveitem.TrashedAtIsNil())
 		if cursor != "" {
 			q = q.Where(driveitem.IDGT(cursor))
 		}
@@ -244,13 +243,13 @@ func (f *FSOps) GetFolderContentsTotalCount(ctx context.Context, p authz.Princip
 	}
 
 	inheriting, err := f.db.DriveItem.Query().
-		Where(driveitem.TenantID(tenantID), driveitem.ParentID(folderId), driveitem.InheritPerms(true)).
+		Where(driveitem.TenantID(tenantID), driveitem.ParentID(folderId), driveitem.InheritPerms(true), driveitem.TrashedAtIsNil()).
 		Count(ctx)
 	if err != nil {
 		return 0, err
 	}
 	restricted, err := f.db.DriveItem.Query().
-		Where(driveitem.TenantID(tenantID), driveitem.ParentID(folderId), driveitem.InheritPerms(false)).
+		Where(driveitem.TenantID(tenantID), driveitem.ParentID(folderId), driveitem.InheritPerms(false), driveitem.TrashedAtIsNil()).
 		All(ctx)
 	if err != nil {
 		return 0, err
@@ -317,32 +316,8 @@ func (f *FSOps) MoveItem(ctx context.Context, p authz.Principal, itemID string, 
 	// work; MySQL/MariaDB's default REPEATABLE READ would keep serving the
 	// snapshot taken by the first read and let two moves form a cycle.
 	err = f.db.WithTxOpts(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted}, func(tx *ent.Tx) error {
-		item, err := tx.DriveItem.Query().
-			Where(driveitem.ID(itemID), driveitem.TenantID(tenantID)).
-			Only(ctx)
+		item, err := f.lockItem(ctx, tx, tenantID, itemID)
 		if err != nil {
-			if ent.IsNotFound(err) {
-				return fmt.Errorf("%w: item not found", ErrNotFound)
-			}
-			return err
-		}
-
-		lock := tx.Drive.Query().Where(drive.ID(item.DriveID), drive.TenantID(tenantID))
-		if f.db.RowLocks() {
-			lock = lock.ForUpdate()
-		}
-		if _, err := lock.Only(ctx); err != nil {
-			return fmt.Errorf("failed to lock drive: %w", err)
-		}
-
-		// Re-read under the lock: a concurrent move may have changed what we saw.
-		item, err = tx.DriveItem.Query().
-			Where(driveitem.ID(itemID), driveitem.TenantID(tenantID)).
-			Only(ctx)
-		if err != nil {
-			if ent.IsNotFound(err) {
-				return fmt.Errorf("%w: item not found", ErrNotFound)
-			}
 			return err
 		}
 		if item.ParentID == nil {
@@ -373,6 +348,16 @@ func (f *FSOps) MoveItem(ctx context.Context, p authz.Principal, itemID string, 
 		if slices.Contains(chain, item.ID) {
 			return fmt.Errorf("%w: cannot move a folder into itself or its own subfolder", ErrInvalid)
 		}
+		// Either end may have been put in the trash since access was checked.
+		inTrash, err := tx.DriveItem.Query().
+			Where(driveitem.IDIn(append(chain, item.ID)...), driveitem.TrashedAtNotNil()).
+			Exist(ctx)
+		if err != nil {
+			return err
+		}
+		if inTrash {
+			return fmt.Errorf("%w: item or destination not found", ErrNotFound)
+		}
 
 		return tx.DriveItem.UpdateOneID(item.ID).SetParentID(dest.ID).Exec(ctx)
 	})
@@ -383,10 +368,18 @@ func (f *FSOps) MoveItem(ctx context.Context, p authz.Principal, itemID string, 
 	return f.GetItem(ctx, p, itemID)
 }
 
-// GetFolderChanges returns the children of a folder that were created or
-// updated after a certain time, minus any the actor may not see. Requires LIST
-// on the folder.
-func (f *FSOps) GetFolderChanges(ctx context.Context, p authz.Principal, folderId string, since time.Time) ([]*DriveItemRecord, error) {
+// FolderChange is one child of a folder that changed: its new state, or only its
+// ID when it is no longer there.
+type FolderChange struct {
+	ItemID string
+	// Item is nil when the child was put in the trash.
+	Item *DriveItemRecord
+}
+
+// GetFolderChanges returns the children of a folder that were created, updated
+// or put in the trash after a certain time, minus any the actor may not see.
+// Requires LIST on the folder.
+func (f *FSOps) GetFolderChanges(ctx context.Context, p authz.Principal, folderId string, since time.Time) ([]FolderChange, error) {
 	if err := f.Require(ctx, p, folderId, authz.CapList); err != nil {
 		return nil, err
 	}
@@ -397,14 +390,31 @@ func (f *FSOps) GetFolderChanges(ctx context.Context, p authz.Principal, folderI
 	if err != nil {
 		return nil, fmt.Errorf("failed to list folder changes: %w", err)
 	}
-	visible, caps, err := f.listable(ctx, p, rows)
+	ids := make([]string, len(rows))
+	var trashed []string
+	for i, r := range rows {
+		ids[i] = r.ID
+		if r.TrashedAt != nil {
+			trashed = append(trashed, r.ID)
+		}
+	}
+	caps, err := f.authz.CapsMany(ctx, p, ids)
+	if err != nil {
+		return nil, err
+	}
+	trashCaps, err := f.authz.TrashCapsMany(ctx, p, trashed)
 	if err != nil {
 		return nil, err
 	}
 
-	items := make([]*DriveItemRecord, 0, len(visible))
-	for _, r := range visible {
-		items = append(items, recordFromEnt(r, caps[r.ID]))
+	changes := make([]FolderChange, 0, len(rows))
+	for _, r := range rows {
+		switch {
+		case caps[r.ID].Has(authz.CapList):
+			changes = append(changes, FolderChange{ItemID: r.ID, Item: recordFromEnt(r, caps[r.ID])})
+		case trashCaps[r.ID].Has(authz.CapList):
+			changes = append(changes, FolderChange{ItemID: r.ID})
+		}
 	}
-	return items, nil
+	return changes, nil
 }

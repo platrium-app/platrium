@@ -1,6 +1,8 @@
 import { useMutation } from "@apollo/client/react"
 import { graphql } from "@/graphql"
 import type { DriveItemNode, DriveOperation } from "@/pages/folder/FolderViewTypes"
+import { settleAll } from "@/lib/utils"
+import { ConfirmModal } from "./ConfirmModal"
 import { NamePromptModal } from "./NamePromptModal"
 import { TargetPickerModal } from "./TargetPickerModal"
 import { ShareItemModal } from "./ShareItemModal"
@@ -43,6 +45,12 @@ const COPY_FILE = graphql(`
   }
 `)
 
+const TRASH_ITEM = graphql(`
+  mutation TrashItem($id: ID!) {
+    deleteItem(id: $id)
+  }
+`)
+
 export type OperationMode = DriveOperation | null
 
 export interface DriveOperationManagerProps {
@@ -65,6 +73,10 @@ export function DriveOperationManager({
   const [renameItem] = useMutation(RENAME_ITEM)
   const [moveItem] = useMutation(MOVE_ITEM)
   const [copyFile] = useMutation(COPY_FILE)
+  const [trashItem] = useMutation(TRASH_ITEM, {
+    // The trash was listed before this went into it.
+    update: (cache) => void cache.evict({ fieldName: "trash" }),
+  })
 
   // 1. Create Folder Handler
   const handleCreateFolder = async (name: string) => {
@@ -101,6 +113,15 @@ export function DriveOperationManager({
       },
     })
     onSuccess?.()
+  }
+
+  // 5. Trash Handler
+  const handleTrash = async () => {
+    try {
+      await settleAll(items, (i) => trashItem({ variables: { id: i.id } }))
+    } finally {
+      onSuccess?.() // some may be gone even if one failed
+    }
   }
 
   return (
@@ -140,6 +161,16 @@ export function DriveOperationManager({
         title="Make a Copy"
         submitLabel="Copy Here"
         initialTargetId={currentFolderId}
+      />
+
+      <ConfirmModal
+        isOpen={mode === "TRASH"}
+        onClose={onClose}
+        onConfirm={handleTrash}
+        title={items.length === 1 ? `Delete "${items[0].name}"?` : `Delete ${items.length} items?`}
+        description="You can restore it from the trash for a limited time. Until you do, people it was shared with can't open it."
+        confirmLabel="Move to Trash"
+        destructive
       />
 
       <ShareItemModal

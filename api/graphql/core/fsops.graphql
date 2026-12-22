@@ -88,10 +88,32 @@ type DriveItemConnection {
   totalCount: Int!
 }
 
+type TrashedItem {
+  "Its capabilities say what can be done with it here: TRASH to restore it, DELETE to delete it for good. It can't be opened until it is restored, so its path and versions can't be read."
+  item: DriveItem!
+  trashedAt: DateTime!
+  "The ID of the user who deleted it, if they still exist."
+  trashedBy: ID
+  "When it is deleted for good."
+  purgeAfter: DateTime!
+}
+
+type TrashedItemEdge {
+  cursor: String!
+  node: TrashedItem!
+}
+
+type TrashedItemConnection {
+  edges: [TrashedItemEdge!]!
+  pageInfo: PageInfo!
+}
+
 type Query {
   item(id: ID!): DriveItem
   folderContents(folderId: ID!, first: Int, after: String): DriveItemConnection!
   drives: [Folder!]!
+  "What is in a drive's trash and the signed-in user may restore. Only what was deleted itself is listed, not what is inside it."
+  trash(driveId: ID!, first: Int, after: String): TrashedItemConnection!
 }
 
 type Mutation {
@@ -106,7 +128,10 @@ type Mutation {
   restoreFileVersion(fileId: ID!, versionId: ID!, name: String): FileVersion!
   "Permanently delete a version. The current version cannot be deleted."
   deleteFileVersion(fileId: ID!, versionId: ID!): Boolean!
+  "Move a file or folder to its drive's trash. Everyone loses access to it, and to everything in it, until it is restored."
   deleteItem(id: ID!): Boolean!
+  "Take an item out of the trash. If its folder is in the trash too, it goes to the nearest folder above that isn't."
+  restoreItem(id: ID!): DriveItem!
 }
 
 enum DriveItemEventType {

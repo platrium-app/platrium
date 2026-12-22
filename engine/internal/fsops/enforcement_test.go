@@ -327,7 +327,7 @@ func TestChangeFeedHidesRestrictedItems(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, c := range changes {
-		if c.ID == secret {
+		if c.ItemID == secret {
 			t.Fatal("a restricted item leaked through the change feed")
 		}
 	}

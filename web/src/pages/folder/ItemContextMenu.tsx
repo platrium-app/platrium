@@ -8,7 +8,7 @@ import {
   ContextMenuTrigger,
 } from "@/components/ui/context-menu"
 import type { DriveItemNode, DriveOperation } from "./FolderViewTypes"
-import { allCan, isSharedDriveRoot } from "@/lib/capabilities"
+import { allCan, canTrash, isSharedDriveRoot } from "@/lib/capabilities"
 import { canDownloadItems, downloadItems } from "@/lib/utils"
 
 export interface ItemContextMenuProps {
@@ -76,10 +76,12 @@ export function ItemContextMenu({ children, item, selectedItems = [item], onOper
             <span>{isFolder ? "Folder Information" : "Information"}</span>
           </ContextMenuItem>
         )}
-        <ContextMenuItem disabled variant="destructive">
-          <Trash2 className="size-4" />
-          <span>Delete</span>
-        </ContextMenuItem>
+        {canTrash(selectedItems) && (
+          <ContextMenuItem variant="destructive" onClick={() => onOperation?.("TRASH", selectedItems)}>
+            <Trash2 className="size-4" />
+            <span>Delete</span>
+          </ContextMenuItem>
+        )}
       </ContextMenuContent>
     </ContextMenu>
   )

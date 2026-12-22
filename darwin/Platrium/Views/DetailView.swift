@@ -19,10 +19,7 @@ struct DetailView: View {
             case .sharedWithMe:
                 FolderDetailView(source: .sharedWithMe)
             case .trash:
-                ContentUnavailableView(
-                    "Trash Isn't Available Yet", systemImage: "trash",
-                    description: Text("Deleting files is not supported yet.")
-                )
+                TrashView()
             case .settings:
                 SettingsView()
             case .devices:

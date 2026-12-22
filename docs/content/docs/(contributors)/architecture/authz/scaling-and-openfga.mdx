@@ -44,7 +44,7 @@ There's no permission cache, which makes revocation **instant**: remove a grant 
 
 - **Download passports** are signed tokens valid for 24 hours. Someone who already opened a download keeps fetching chunks after losing access. Shorten the lifetime before relying on instant revocation for downloads.
 - **Anonymous reads aren't rate limited.**
-- **No trash or soft delete yet**, and no user-deletion purge. Grants and drives carry `drive_id` so a purge is a flat batch, not a tree walk.
+- **No user-deletion purge.** Grants and drives carry `drive_id` so a purge is a flat batch, not a tree walk.
 - **Searching across shared content** needs a pre-filter to the roots you can reach; there's no "everything I can see" query by design.
 - **Moving between drives** is rejected for now.
 - **Group membership and user deletion** don't go through the [change rules](./capabilities#changing-access-the-rules) yet. Emptying a group that is a drive's only admin, or deleting its last admin user, can still orphan a drive.

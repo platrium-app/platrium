@@ -27,6 +27,11 @@ export function allCan(items: readonly Capable[], cap: Capability): boolean {
   return items.length > 0 && items.every((i) => hasCapability(i.capabilities, cap))
 }
 
+/** True when every item can go to the trash. A drive itself never can. */
+export function canTrash(items: readonly (Capable & { parentId?: string | null })[]): boolean {
+  return allCan(items, "TRASH") && items.every((i) => !!i.parentId)
+}
+
 /**
  * A drive's root that can be shared is a shared drive: the server never lets a
  * private drive be opened to others. Sharing it means managing its members.

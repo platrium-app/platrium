@@ -1,0 +1,40 @@
+---
+title: Trash
+description: Deleting moves an item to its drive's trash, where it can be restored for 30 days.
+---
+
+**Deleting is one row change.** The item gets a `trashed_at`, and nothing under it is touched, so deleting a folder with a million files costs the same as deleting one file.
+
+| Column on `drive_items` | Meaning |
+|---|---|
+| `trashed_at` | When it was put in the trash. `NULL` for everything else. |
+| `trashed_by` | Who did it. |
+| `purge_after` | When it stops being restorable. 30 days after `trashed_at`, or what `TRASH_RETENTION_DAYS` says. |
+
+A `CHECK` keeps `trashed_at` and `purge_after` together, and only on items with a parent: a drive's root can't go to the trash.
+
+## Who Can See It
+
+An item is **in the trash** if it, or any folder above it, has a `trashed_at`. The [access check](../authz/capabilities#the-check) walks the ancestors anyway, so it sees this on the way and answers with **no capabilities**. Every operation then says *not found*, for everyone, the owner included. Links and shares stop working at once, and nothing needs to remember to check for the trash.
+
+The exception is the trash itself. `TrashCapsMany` answers what somebody *would* be allowed to do if nothing were in the trash, and only for the items that were deleted themselves. The trash list, and restoring, use it and need `TRASH`.
+
+Each drive has its own trash. It lists what was deleted, not what was inside it: to get one file out of a deleted folder, restore the folder.
+
+## Restoring
+
+Restoring clears the three columns, so shares work again as they were.
+
+- The item goes back to the folder it was in. If that folder is in the trash as well, it goes to the **nearest folder above that isn't**, which needs `CREATE` there.
+- If that takes it out of a restricted folder, the item becomes restricted itself. Restoring must never show something to more people than could see it before.
+- After `purge_after` it can't be restored.
+
+Moving, deleting and restoring take the same lock on the item, so two of them at once can't leave it half in the trash.
+
+## Telling Clients
+
+Deleting publishes a `DELETED` event and restoring an `UPDATED` one, so open pages update by themselves. `getChanges` reports an item that went to the trash as deleted.
+
+:::note
+Nothing empties the trash yet. After `purge_after` an item can no longer be restored, but its rows and its data stay.
+:::

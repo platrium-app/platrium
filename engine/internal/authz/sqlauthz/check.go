@@ -58,10 +58,34 @@ func (a *Authorizer) Caps(ctx context.Context, p authz.Principal, itemID string)
 //     in full. Restricting an item cuts out members, never the drive's admins.
 //  5. The root of a private drive never carries SHARE or MANAGE, for anyone
 //     (see withholdPrivateRootSharing).
+//  6. An item in the trash, or inside something that is, yields nothing, owner
+//     included. TrashCapsMany answers for those.
 //
 // Items that do not exist or are not visible yield no capabilities and no
 // error, so callers cannot probe for existence.
 func (a *Authorizer) CapsMany(ctx context.Context, p authz.Principal, itemIDs []string) (map[string]authz.Capability, error) {
+	return a.capsMany(ctx, p, itemIDs, live)
+}
+
+// TrashCapsMany answers for items that are themselves in the trash, as if
+// nothing were. Every other item yields no capabilities.
+func (a *Authorizer) TrashCapsMany(ctx context.Context, p authz.Principal, itemIDs []string) (map[string]authz.Capability, error) {
+	return a.capsMany(ctx, p, itemIDs, trashed)
+}
+
+// scope picks the items a capability check answers for, by their chain of
+// ancestors (the item itself first).
+type scope func(chain []hop) bool
+
+// live is an item with nothing in the trash from itself up to its drive.
+func live(chain []hop) bool {
+	return !slices.ContainsFunc(chain, func(h hop) bool { return h.trashed })
+}
+
+// trashed is an item that was itself put in the trash.
+func trashed(chain []hop) bool { return len(chain) > 0 && chain[0].trashed }
+
+func (a *Authorizer) capsMany(ctx context.Context, p authz.Principal, itemIDs []string, in scope) (map[string]authz.Capability, error) {
 	out := make(map[string]authz.Capability, len(itemIDs))
 	ids := make([]string, 0, len(itemIDs))
 	for _, id := range itemIDs {
@@ -72,7 +96,7 @@ func (a *Authorizer) CapsMany(ctx context.Context, p authz.Principal, itemIDs []
 	}
 
 	for chunk := range slices.Chunk(ids, itemChunk) {
-		if err := a.capsChunk(ctx, p, chunk, out); err != nil {
+		if err := a.capsChunk(ctx, p, chunk, in, out); err != nil {
 			return nil, err
 		}
 	}
@@ -103,7 +127,7 @@ func withholdPrivateRootSharing(items []*ent.DriveItem, drives map[string]*ent.D
 	}
 }
 
-func (a *Authorizer) capsChunk(ctx context.Context, p authz.Principal, ids []string, out map[string]authz.Capability) error {
+func (a *Authorizer) capsChunk(ctx context.Context, p authz.Principal, ids []string, in scope, out map[string]authz.Capability) error {
 	q := a.db.DriveItem.Query().Where(driveitem.IDIn(ids...))
 	if p.TenantID != "" {
 		q = q.Where(driveitem.TenantID(p.TenantID)) // tenant isolation
@@ -112,6 +136,21 @@ func (a *Authorizer) capsChunk(ctx context.Context, p authz.Principal, ids []str
 	if err != nil {
 		return fmt.Errorf("failed to load items: %w", err)
 	}
+	if len(items) == 0 {
+		return nil
+	}
+
+	// Everyone needs the ancestors, the owner too: what is in the trash is out
+	// of reach whoever asks.
+	found := make([]string, len(items))
+	for i, it := range items {
+		found[i] = it.ID
+	}
+	chains, err := a.ancestorChains(ctx, found)
+	if err != nil {
+		return err
+	}
+	items = slices.DeleteFunc(items, func(it *ent.DriveItem) bool { return !in(chains[it.ID]) })
 	if len(items) == 0 {
 		return nil
 	}
@@ -139,13 +178,13 @@ func (a *Authorizer) capsChunk(ctx context.Context, p authz.Principal, ids []str
 	// Drive owners hold every capability on their drive. Only user-owned drives
 	// have an implicit owner; a tenant-owned drive grants access through grants
 	// alone.
-	pending := make([]string, 0, len(items))
+	pending := make(map[string][]hop, len(items))
 	for _, it := range items {
 		if d := drives[it.DriveID]; d != nil && d.OwnerID != nil && *d.OwnerID == p.UserID {
 			out[it.ID] = authz.AllCaps
 			continue
 		}
-		pending = append(pending, it.ID)
+		pending[it.ID] = chains[it.ID]
 	}
 	if len(pending) > 0 {
 		if err := a.grantCaps(ctx, p, pending, out); err != nil {
@@ -159,12 +198,7 @@ func (a *Authorizer) capsChunk(ctx context.Context, p authz.Principal, ids []str
 
 // grantCaps decides the capabilities of items that have no owner shortcut, from
 // the grants on them and on their ancestors.
-func (a *Authorizer) grantCaps(ctx context.Context, p authz.Principal, pending []string, out map[string]authz.Capability) error {
-	chains, err := a.ancestorChains(ctx, pending)
-	if err != nil {
-		return err
-	}
-
+func (a *Authorizer) grantCaps(ctx context.Context, p authz.Principal, chains map[string][]hop, out map[string]authz.Capability) error {
 	// One grant lookup for every ancestor of every pending item.
 	seen := map[string]struct{}{}
 	var resourceIDs []string
@@ -233,6 +267,8 @@ type hop struct {
 	// between this ancestor and the item the chain starts from. Only managers'
 	// grants count on a cut hop.
 	cut bool
+	// trashed is true for an item that was itself put in the trash.
+	trashed bool
 }
 
 // ancestorChains returns, for each item, its own ID followed by its ancestors'
@@ -241,21 +277,24 @@ type hop struct {
 //
 // This is the only raw SQL on the check path: a recursive CTE, identical on
 // Postgres, MySQL 8+, MariaDB 10.2+ and SQLite. One statement walks every
-// item's chain at once, tenant-scoped at every hop. cut is carried as 0 or 1
-// so the same text works on every dialect.
+// item's chain at once, tenant-scoped at every hop. cut and trashed are carried
+// as 0 or 1 so the same text works on every dialect.
 func (a *Authorizer) ancestorChains(ctx context.Context, ids []string) (map[string][]hop, error) {
 	placeholders := strings.TrimSuffix(strings.Repeat("?,", len(ids)), ",")
 	query := a.db.Rebind(`
-WITH RECURSIVE anc(origin, id, parent_id, tenant_id, inherit, cut, depth) AS (
-	SELECT id, id, parent_id, tenant_id, inherit_perms, 0, 0 FROM drive_items WHERE id IN (` + placeholders + `)
+WITH RECURSIVE anc(origin, id, parent_id, tenant_id, inherit, trashed, cut, depth) AS (
+	SELECT id, id, parent_id, tenant_id, inherit_perms,
+		CASE WHEN trashed_at IS NULL THEN 0 ELSE 1 END, 0, 0
+	FROM drive_items WHERE id IN (` + placeholders + `)
 	UNION ALL
 	SELECT a.origin, p.id, p.parent_id, p.tenant_id, p.inherit_perms,
+		CASE WHEN p.trashed_at IS NULL THEN 0 ELSE 1 END,
 		CASE WHEN a.cut = 1 OR a.inherit = ? THEN 1 ELSE 0 END, a.depth + 1
 	FROM drive_items p
 	JOIN anc a ON p.id = a.parent_id AND p.tenant_id = a.tenant_id
 	WHERE a.depth < ?
 )
-SELECT origin, id, cut FROM anc ORDER BY origin, depth`)
+SELECT origin, id, cut, trashed FROM anc ORDER BY origin, depth`)
 
 	args := make([]any, 0, len(ids)+2)
 	for _, id := range ids {
@@ -272,11 +311,11 @@ SELECT origin, id, cut FROM anc ORDER BY origin, depth`)
 	chains := make(map[string][]hop, len(ids))
 	for rows.Next() {
 		var origin, id string
-		var cut int
-		if err := rows.Scan(&origin, &id, &cut); err != nil {
+		var cut, inTrash int
+		if err := rows.Scan(&origin, &id, &cut, &inTrash); err != nil {
 			return nil, fmt.Errorf("failed to scan ancestor: %w", err)
 		}
-		chains[origin] = append(chains[origin], hop{id: id, cut: cut == 1})
+		chains[origin] = append(chains[origin], hop{id: id, cut: cut == 1, trashed: inTrash == 1})
 	}
 	return chains, rows.Err()
 }

@@ -27,7 +27,7 @@ A **capability** is one thing you may do to an item. Each one is a single bit in
 | `EDIT` | 9 | 512 | Rename, replace content |
 | `DELETE` | 10 | 1024 | Delete permanently |
 | `MOVE` | 11 | 2048 | Move within the drive |
-| `TRASH` | 12 | 4096 | Send to trash |
+| `TRASH` | 12 | 4096 | Send to the [trash](../storage-engine/trash), and restore from it |
 | `MOVE_OUT` | 13 | 8192 | Move or copy out of the drive |
 | `SHARE` | 16 | 65536 | Give others access (up to your own) |
 | `MANAGE` | 17 | 131072 | Break inheritance, manage settings |
@@ -70,10 +70,12 @@ flowchart LR
 
     A["Principal<br/>user + groups"] --> B{"Item in<br/>my tenant?"}
     B -->|No| X["Not found"]:::no
-    B -->|Yes| C{"Owner of a<br/>private drive?"}
+    B -->|Yes| D["Ancestor chain and<br/>matching grants"]
+    D --> T{"It or a folder above<br/>in the trash?"}
+    T -->|Yes| X
+    T -->|No| C{"Owner of a<br/>private drive?"}
     C -->|Yes| Y["All capabilities"]:::ok
-    C -->|No| D["Ancestor chain, then<br/>matching grants<br/>(2 queries of their own)"]
-    D --> E["OR the<br/>capabilities"]
+    C -->|No| E["OR the<br/>capabilities"]
     E --> F{"Has what the<br/>operation needs?"}
     F -->|Yes| Y
     F -->|No| Z["Forbidden"]:::no
@@ -83,6 +85,10 @@ Two queries do the heavy lifting (after loading the items and their drives, whic
 
 :::note
 A private drive is its owner's alone. Its **contents** can be shared, but the drive's root never carries `SHARE` or `MANAGE`, for anyone, owner included. It is applied in one place, right after the capabilities are worked out, so granting, revoking, general access and inheritance are all covered at once.
+:::
+
+:::note
+Anything in the [trash](../storage-engine/trash), or inside a folder that is, gives nobody any capability, its owner included. Only the trash list, restoring and deleting for good look past that.
 :::
 
 :::note
@@ -119,6 +125,7 @@ Every `fsops` operation requires a capability on the item(s) involved:
 | Upload, new folder | `CREATE` on the parent |
 | Rename | `EDIT` |
 | Move | `MOVE` on the item and `CREATE` on the destination (same drive only) |
+| Delete (move to the trash), see it there, restore | `TRASH` |
 | Copy | `DOWNLOAD` on the source and `CREATE` on the destination |
 
 Listings, counts, change feeds and breadcrumbs also **hide what you can't see**. A breadcrumb starts at the topmost folder you can open, so someone shared a deep folder never learns the names above it.

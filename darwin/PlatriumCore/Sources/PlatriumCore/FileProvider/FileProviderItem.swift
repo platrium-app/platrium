@@ -65,7 +65,7 @@ extension DriveEntry {
         }
         if capabilities.can(Capability.edit) { result.insert(.allowsRenaming) }
         if capabilities.can(Capability.move) { result.insert(.allowsReparenting) }
-        if capabilities.can(Capability.delete) { result.insert(.allowsDeleting) }
+        if capabilities.can(Capability.trash) { result.insert(.allowsDeleting) }
         return result
     }
 

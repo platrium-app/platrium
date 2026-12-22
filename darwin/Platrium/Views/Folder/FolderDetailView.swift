@@ -57,6 +57,8 @@ struct FolderDetailView: View {
     @State private var saving: [DriveEntry] = []
     @State private var isPickingSaveFolder = false
     @State private var actionError: String?
+    /// What to delete once the user confirmed it.
+    @State private var trashing: [DriveEntry] = []
 
     private var service: DriveService? { store.apollo.map { DriveService(apollo: $0) } }
     private var canCreate: Bool { viewModel.folder?.capabilities.can(Capability.create) == true }
@@ -131,6 +133,15 @@ struct FolderDetailView: View {
         .alert("Something Went Wrong", isPresented: Binding(get: { actionError != nil }, set: { if !$0 { actionError = nil } })) {
         } message: {
             Text(actionError ?? "")
+        }
+        .confirmationDialog(
+            trashing.count == 1 ? "Delete “\(trashing[0].name)”?" : "Delete \(trashing.count) items?",
+            isPresented: Binding(get: { !trashing.isEmpty }, set: { if !$0 { trashing = [] } }),
+            titleVisibility: .visible, presenting: trashing
+        ) { items in
+            Button("Move to Trash", role: .destructive) { trash(items) }
+        } message: { _ in
+            Text("You can restore it from the trash for a limited time. Until you do, people it was shared with can't open it.")
         }
         .task(id: [String(describing: source), store.activeAccount?.id ?? ""]) {
             selection = []
@@ -340,7 +351,17 @@ struct FolderDetailView: View {
                         .tint(.blue)
                     }
                 }
-                .swipeActions(edge: .trailing) {
+                // A full swipe would delete, which is too easy to do by accident.
+                .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                    if item.canTrash {
+                        // Not a destructive role: that removes the row before the user confirmed.
+                        Button {
+                            trashing = [item]
+                        } label: {
+                            Label("Delete", systemImage: "trash")
+                        }
+                        .tint(.red)
+                    }
                     if item.capabilities.can(Capability.edit) {
                         Button {
                             sheet = .rename(item)
@@ -442,6 +463,19 @@ struct FolderDetailView: View {
         previewer.open(item, isInFinder: isInFinder, localFiles: store.localFiles, context: context)
     }
 
+    private func trash(_ items: [DriveEntry]) {
+        guard let service else { return }
+        Task {
+            var failed: Error?
+            for item in items {
+                do { try await service.trash(id: item.id) } catch { failed = failed ?? error }
+            }
+            selection.subtract(items.map(\.id))
+            actionError = failed?.localizedDescription
+            await refresh()
+        }
+    }
+
     private func removeDownloads(_ items: [DriveEntry]) {
         Task {
             for item in items {
@@ -485,6 +519,10 @@ struct FolderDetailView: View {
         // The server can only copy files.
         if files.count == items.count, items.allSatisfy({ $0.capabilities.can(Capability.download) }) {
             Button("Make a Copy…", systemImage: "doc.on.doc") { sheet = .copy(items) }
+        }
+        if !items.isEmpty, items.allSatisfy(\.canTrash) {
+            Divider()
+            Button("Delete…", systemImage: "trash", role: .destructive) { trashing = items }
         }
     }
 

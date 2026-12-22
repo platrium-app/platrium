@@ -19,6 +19,11 @@ import (
 //	rename ..................... EDIT
 //	move ....................... MOVE on the item and CREATE on the destination
 //	copy ....................... DOWNLOAD on the source and CREATE on the destination
+//	move to the trash .......... TRASH
+//	see in the trash, restore .. TRASH (and CREATE where it goes, if its folder is gone)
+//
+// An item in the trash, or inside a folder that is, cannot be reached by any of
+// the others: the authorizer reports no capabilities on it.
 
 // Require checks that p holds need on an item. An item p cannot see at all is
 // ErrNotFound, so existence never leaks; one they can see but may not use is

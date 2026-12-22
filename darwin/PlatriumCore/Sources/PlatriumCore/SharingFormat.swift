@@ -7,6 +7,9 @@ public enum Capability {
     public static let edit = "EDIT"
     public static let create = "CREATE"
     public static let move = "MOVE"
+    /// Put in the trash, and take out again.
+    public static let trash = "TRASH"
+    /// Delete for good.
     public static let delete = "DELETE"
 }
 

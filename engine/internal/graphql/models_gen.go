@@ -450,6 +450,26 @@ type TenantAuthConfig struct {
 	Providers    []*IdpProvider `json:"providers"`
 }
 
+type TrashedItem struct {
+	// Its capabilities say what can be done with it here: TRASH to restore it, DELETE to delete it for good. It can't be opened until it is restored, so its path and versions can't be read.
+	Item      DriveItem `json:"item"`
+	TrashedAt time.Time `json:"trashedAt"`
+	// The ID of the user who deleted it, if they still exist.
+	TrashedBy *string `json:"trashedBy,omitempty"`
+	// When it is deleted for good.
+	PurgeAfter time.Time `json:"purgeAfter"`
+}
+
+type TrashedItemConnection struct {
+	Edges    []*TrashedItemEdge `json:"edges"`
+	PageInfo *PageInfo          `json:"pageInfo"`
+}
+
+type TrashedItemEdge struct {
+	Cursor string       `json:"cursor"`
+	Node   *TrashedItem `json:"node"`
+}
+
 type UpdateIdentityProviderInput struct {
 	Name                *string  `json:"name,omitempty"`
 	JitUsers            *bool    `json:"jitUsers,omitempty"`

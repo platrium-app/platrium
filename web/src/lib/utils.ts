@@ -70,3 +70,10 @@ export function parseFilenameFromContentDisposition(disposition?: string | null,
 
   return fallback
 }
+
+/** Runs `work` on every item, even if some fail, then throws the first failure. */
+export async function settleAll<T>(items: readonly T[], work: (item: T) => Promise<unknown>): Promise<void> {
+  const results = await Promise.allSettled(items.map(work))
+  const failed = results.find((r) => r.status === "rejected")
+  if (failed) throw failed.reason
+}

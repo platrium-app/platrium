@@ -55,7 +55,7 @@ Each `NSFileProviderItem` has `capabilities`, which tell Finder and Files which 
 | `EDIT` | Saving changes to a file, renaming |
 | `CREATE` | Adding items to a folder |
 | `MOVE` | Moving to another folder |
-| `DELETE` | Deleting |
+| `TRASH` | Deleting, which moves it to the trash |
 
 Two places have fixed rules. The domain root is read-only, because drives are created in the app. A drive can be opened and added to, but not renamed, moved or deleted here.
 
@@ -97,6 +97,6 @@ The extension can't start this itself. The app signals it once a minute while it
 **Changes made elsewhere only arrive while the app is running.** The server has no way to wake the extension, and no feed of changes for an account, so every check lists all folders on disk again.
 </Callout>
 
-- **Deleting** is refused, because the server doesn't implement it yet. The item reappears.
+- **The trash** isn't shown. Deleting in Finder or Files moves an item to its drive's [trash](../storage-engine/trash), and restoring it is done in the app or on the web.
 - **Shared with me** is not shown. The domain only lists drives.
 - **Tags** and similar Finder details stay on the device.

@@ -196,3 +196,14 @@ func (r *Resolver) publishFileUpdated(ctx context.Context, p authz.Principal, fi
 		Timestamp: time.Now(),
 	})
 }
+
+// maxTrashPage bounds how much of a drive's trash one request lists.
+const maxTrashPage = 200
+
+func mapTrashedItem(t *fsops.TrashedItem) *TrashedItem {
+	out := &TrashedItem{Item: mapDriveItemRecord(t.Item), TrashedAt: t.TrashedAt, PurgeAfter: t.PurgeAfter}
+	if t.TrashedBy != "" {
+		out.TrashedBy = &t.TrashedBy
+	}
+	return out
+}

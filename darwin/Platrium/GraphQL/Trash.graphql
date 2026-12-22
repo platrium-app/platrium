@@ -1,0 +1,23 @@
+query GetTrash($driveId: ID!, $first: Int, $after: String) {
+  trash(driveId: $driveId, first: $first, after: $after) {
+    pageInfo {
+      hasNextPage
+      endCursor
+    }
+    edges {
+      node {
+        trashedAt
+        purgeAfter
+        item {
+          ...DriveEntryFields
+        }
+      }
+    }
+  }
+}
+
+mutation RestoreItem($id: ID!) {
+  restoreItem(id: $id) {
+    id
+  }
+}

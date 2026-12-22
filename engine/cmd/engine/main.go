@@ -83,6 +83,9 @@ func main() {
 	manifests := fsops.NewManifestStore(kvStore)
 	authorizer := sqlauthz.New(database)
 	fsOps := fsops.NewFSOps(database, manifests, authorizer)
+	if fsOps.TrashRetention, err = fsops.TrashRetentionFromEnv(); err != nil {
+		log.Fatalf("failed to read trash settings: %v", err)
+	}
 
 	// Setup Identity Domain
 	tenantStore := identity.NewTenantStore(database)

@@ -18,6 +18,7 @@ mutation MoveItem($id: ID!, $newParentId: ID!) {
   }
 }
 
+# Moves it to the trash.
 mutation DeleteItem($id: ID!) {
   deleteItem(id: $id)
 }

@@ -27,6 +27,8 @@ export function useDriveEventSubscription(onUpdateNeeded: () => void, enabled = 
         client.cache.evict({ id: `File:${event.deletedId}` })
         client.cache.evict({ id: `Folder:${event.deletedId}` })
         client.cache.gc()
+        // Counts, and the trash it may have gone into, still have to be read again.
+        onUpdateNeeded()
       } else if (event.eventType === "UPDATED" && event.itemId) {
         // An item was created, renamed, or moved.
         // The safest way to handle connections (paginated lists) is to refetch.
