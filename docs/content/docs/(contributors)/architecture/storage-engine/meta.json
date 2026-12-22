@@ -4,6 +4,7 @@
         "chunks",
         "manifests",
         "versions",
+        "trash",
         "supported-backends"
     ]
 }

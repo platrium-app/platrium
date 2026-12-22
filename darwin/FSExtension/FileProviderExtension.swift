@@ -201,13 +201,13 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension {
         let progress = Progress(totalUnitCount: 1)
         Task {
             do {
-                try await session().drives.delete(id: identifier.rawValue)
+                try await session().drives.trash(ids: [identifier.rawValue])
                 completionHandler(nil)
             } catch where FileProviderErrors.isMissing(error) {
                 completionHandler(nil)
             } catch {
                 log(error, "Deleting", identifier)
-                // The server said no (today it always does, deleting isn't built yet). Put the item back.
+                // The server said no. Put the item back.
                 if FileProviderErrors.isServerAnswer(error), let entry = try? await session().drives.entry(id: identifier.rawValue) {
                     completionHandler(NSError.fileProviderErrorForRejectedDeletion(of: FileProviderItem(entry)))
                 } else {

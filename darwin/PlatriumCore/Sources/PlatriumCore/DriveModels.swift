@@ -36,6 +36,9 @@ public struct DriveEntry: Identifiable, Hashable, Sendable {
         self.sharedRole = sharedRole
     }
 
+    /// Whether it can go to the trash. A drive never can.
+    public var canTrash: Bool { parentId != nil && capabilities.can(Capability.trash) }
+
     // Tables sort by non-optional values.
     public var sortableSize: Int64 { size ?? 0 }
     public var sortableDate: Date { updatedAt ?? .distantPast }
@@ -45,6 +48,31 @@ public struct DriveEntryPage: Sendable {
     public var entries: [DriveEntry]
     /// Nil on the last page.
     public var nextCursor: String?
+}
+
+/// Something in a drive's trash. Its `entry` only allows restoring it, and deleting it for good.
+public struct TrashedEntry: Identifiable, Hashable, Sendable {
+    public var entry: DriveEntry
+    public var trashedAt: Date?
+    /// When the server deletes it for good.
+    public var purgeAfter: Date?
+
+    public var id: String { entry.id }
+
+    public init(entry: DriveEntry, trashedAt: Date? = nil, purgeAfter: Date? = nil) {
+        self.entry = entry
+        self.trashedAt = trashedAt
+        self.purgeAfter = purgeAfter
+    }
+
+    /// How long it can still be restored, such as "12 days left".
+    public func timeLeft(now: Date = Date()) -> String? {
+        guard let purgeAfter else { return nil }
+        let days = purgeAfter.timeIntervalSince(now) / 86_400
+        if days < 1 { return "Less than a day left" }
+        // Rounded up, so that something just deleted has all of its days.
+        return days == 1 ? "1 day left" : "\(Int(days.rounded(.up))) days left"
+    }
 }
 
 /// Where a list of entries comes from.

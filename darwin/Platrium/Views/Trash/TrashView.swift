@@ -1,0 +1,233 @@
+import PlatriumCore
+import PlatriumGraphQL
+import SwiftUI
+
+/// What was deleted, one drive at a time, and the way to get it back.
+struct TrashView: View {
+    @Environment(AccountStore.self) private var store
+    @Environment(DrivesViewModel.self) private var drives
+
+    #if os(iOS)
+    @State private var editMode: EditMode = .inactive
+    #endif
+    @State private var chosenDrive: String?
+    @State private var items: [TrashedEntry] = []
+    @State private var selection = Set<String>()
+    @State private var isLoading = true
+    @State private var loadError: String?
+    @State private var actionError: String?
+    /// Restoring or deleting, which takes a while for many items.
+    @State private var isWorking = false
+    /// The drive `items` belongs to, so an answer for another one is dropped.
+    @State private var shownDrive: String?
+
+    private var service: DriveService? { store.apollo.map { DriveService(apollo: $0) } }
+    private var places: [(id: String, name: String)] {
+        (drives.privateDrives + drives.sharedDrives).map { ($0.id, $0.name) }
+    }
+    private var driveId: String? {
+        places.contains { $0.id == chosenDrive } ? chosenDrive : places.first?.id
+    }
+
+    var body: some View {
+        Group {
+            if isLoading {
+                ProgressView("Loading…")
+            } else if let loadError, items.isEmpty {
+                ContentUnavailableView {
+                    Label("Couldn't Load the Trash", systemImage: "exclamationmark.triangle")
+                } description: {
+                    Text(loadError)
+                } actions: {
+                    Button("Try Again") { Task { await load() } }
+                }
+            } else if items.isEmpty {
+                ContentUnavailableView(
+                    "The Trash Is Empty", systemImage: "trash",
+                    description: Text("Files and folders deleted from this drive appear here.")
+                )
+            } else {
+                list
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .navigationTitle(title)
+        .toolbar { toolbarContent }
+        #if os(iOS)
+        .navigationBarBackButtonHidden(editMode.isEditing)
+        // The actions take its place.
+        .toolbar(editMode.isEditing ? .hidden : .automatic, for: .tabBar)
+        #endif
+        .alert("Something Went Wrong", isPresented: Binding(get: { actionError != nil }, set: { if !$0 { actionError = nil } })) {
+        } message: {
+            Text(actionError ?? "")
+        }
+        .task(id: [driveId ?? "", store.activeAccount?.id ?? "", String(drives.isLoading)]) {
+            if shownDrive != driveId {
+                items = []
+                stopSelecting()
+                isLoading = true
+            }
+            await load()
+        }
+    }
+
+    // MARK: - Toolbar
+
+    private var selected: [TrashedEntry] { items.filter { selection.contains($0.id) } }
+
+    @ToolbarContentBuilder
+    private var toolbarContent: some ToolbarContent {
+        #if os(iOS)
+        if editMode.isEditing {
+            ToolbarItem(placement: .topBarLeading) {
+                let all = selection.count == items.count
+                Button(all ? "Deselect All" : "Select All") { selection = all ? [] : Set(items.map(\.id)) }
+            }
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Done") { withAnimation { stopSelecting() } }
+            }
+            ToolbarItemGroup(placement: .bottomBar) {
+                Group { actions(for: selected) }
+                    .labelStyle(.titleOnly)
+                    .disabled(selection.isEmpty || isWorking)
+            }
+        } else {
+            drivePicker
+            if !items.isEmpty {
+                ToolbarItem(placement: .primaryAction) {
+                    Button("Select") { withAnimation { editMode = .active } }.disabled(isWorking)
+                }
+            }
+        }
+        #else
+        drivePicker
+        ToolbarItemGroup(placement: .primaryAction) {
+            actions(for: selected).disabled(selection.isEmpty || isWorking)
+        }
+        #endif
+    }
+
+    @ToolbarContentBuilder
+    private var drivePicker: some ToolbarContent {
+        if places.count > 1 {
+            ToolbarItem(placement: .primaryAction) {
+                Picker("Drive", selection: Binding(get: { driveId }, set: { chosenDrive = $0 })) {
+                    ForEach(places, id: \.id) { Text($0.name).tag(Optional($0.id)) }
+                }
+                .pickerStyle(.menu)
+            }
+        }
+    }
+
+    private var title: String {
+        #if os(iOS)
+        if editMode.isEditing { return selection.isEmpty ? "Select Items" : "\(selection.count) Selected" }
+        #endif
+        return "Trash"
+    }
+
+    private func stopSelecting() {
+        selection = []
+        #if os(iOS)
+        editMode = .inactive
+        #endif
+    }
+
+    /// What can be done to one or several items, wherever it is offered.
+    @ViewBuilder
+    private func actions(for chosen: [TrashedEntry]) -> some View {
+        restoreButton(chosen)
+    }
+
+    // MARK: - Content
+
+    private var list: some View {
+        List(selection: $selection) {
+            ForEach(items) { item in
+                TrashRow(item: item)
+                .swipeActions(edge: .leading) { restoreButton([item]).tint(.blue) }
+            }
+        }
+        .contextMenu(forSelectionType: String.self) { ids in
+            let chosen = items.filter { ids.contains($0.id) }
+            if !chosen.isEmpty { actions(for: chosen) }
+        }
+        .refreshable { await load() }
+        #if os(iOS)
+        .environment(\.editMode, $editMode)
+        #endif
+        .disabled(isWorking)
+    }
+
+    private func restoreButton(_ chosen: [TrashedEntry]) -> some View {
+        Button("Restore", systemImage: "arrow.uturn.backward") { restore(chosen) }
+    }
+
+    // MARK: - Actions
+
+    private func load() async {
+        guard let service, let driveId else {
+            // The list of drives may still be on its way.
+            isLoading = drives.isLoading
+            return
+        }
+        do {
+            let loaded = try await service.trash(inDrive: driveId)
+            guard driveId == self.driveId, !Task.isCancelled else { return }
+            items = loaded
+            selection.formIntersection(loaded.map(\.id))
+            if loaded.isEmpty { stopSelecting() }
+            loadError = nil
+        } catch {
+            guard driveId == self.driveId, !Task.isCancelled else { return }
+            loadError = error.localizedDescription
+        }
+        shownDrive = driveId
+        isLoading = false
+    }
+
+    private func restore(_ chosen: [TrashedEntry]) {
+        guard let service, !isWorking else { return }
+        isWorking = true
+        Task {
+            defer { isWorking = false }
+            var failed: Error?
+            do { try await service.restore(ids: chosen.map(\.id)) } catch { failed = error }
+            actionError = failed?.localizedDescription
+            store.filesChanged()
+            stopSelecting()
+            await load()
+        }
+    }
+}
+
+private struct TrashRow: View {
+    let item: TrashedEntry
+    /// Increased on the accent color of a selected row, where red can't be read.
+    @Environment(\.backgroundProminence) private var prominence
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: item.entry.systemImage)
+                .font(.title2)
+                .foregroundStyle(item.entry.tint)
+                .frame(width: 30)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(item.entry.name).lineLimit(1)
+                HStack(spacing: 4) {
+                    if let trashedAt = item.trashedAt {
+                        Text("Deleted \(trashedAt.formatted(date: .abbreviated, time: .omitted)) •")
+                    }
+                    if let timeLeft = item.timeLeft() {
+                        Text(timeLeft)
+                            .foregroundStyle(prominence == .increased ? AnyShapeStyle(.secondary) : AnyShapeStyle(.red))
+                    }
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+            }
+        }
+    }
+}

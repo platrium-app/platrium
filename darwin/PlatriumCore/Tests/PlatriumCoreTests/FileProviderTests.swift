@@ -16,13 +16,13 @@ final class FileProviderItemTests: XCTestCase {
         XCTAssertEqual(file(["VIEW", "DOWNLOAD"]).capabilities, [.allowsReading])
         XCTAssertEqual(file(["VIEW"]).capabilities, [])
         XCTAssertEqual(
-            file(["VIEW", "DOWNLOAD", "EDIT", "MOVE", "DELETE"]).capabilities,
+            file(["VIEW", "DOWNLOAD", "EDIT", "MOVE", "TRASH"]).capabilities,
             [.allowsReading, .allowsWriting, .allowsRenaming, .allowsReparenting, .allowsDeleting]
         )
     }
 
     func testADriveCanOnlyBeOpenedAndAddedTo() {
-        let all = ["LIST", "CREATE", "EDIT", "MOVE", "DELETE"]
+        let all = ["LIST", "CREATE", "EDIT", "MOVE", "TRASH"]
         let drive = FileProviderItem(DriveEntry(id: "d", parentId: nil, name: "D", isFolder: true, capabilities: all))
         XCTAssertEqual(drive.capabilities, [.allowsContentEnumerating, .allowsAddingSubItems])
         XCTAssertEqual(drive.parentItemIdentifier, .rootContainer)
@@ -321,19 +321,29 @@ final class FileProviderLiveTests: XCTestCase {
         XCTAssertEqual(contents, Data())
     }
 
-    func testDeletingIsRefusedWithoutLosingTheItem() async throws {
+    func testDeletingMovesToTheTrashAndRestoringBringsItBack() async throws {
         let session = try await LiveSession.signIn(try LiveConfig.load())
         let drives = DriveService(apollo: session.apollo)
         let root = try await drives.driveRoots()[0]
-        let id = try await drives.createFolder(parentId: root.id, name: "Keep")
-        do {
-            try await drives.delete(id: id)
-            // Deleting works now: the workaround in `deleteItem` and this test can go.
-            XCTFail("deleteItem is implemented")
-        } catch {
-            XCTAssertTrue(FileProviderErrors.isServerAnswer(error), "\(error)")
+        let folder = try await drives.createFolder(parentId: root.id, name: "Old")
+        let inside = try await drives.createFolder(parentId: folder, name: "Inside")
+
+        try await drives.trash(ids: [folder])
+        for id in [folder, inside] {
+            do {
+                _ = try await drives.entry(id: id)
+                XCTFail("it must be out of reach in the trash")
+            } catch { XCTAssertTrue(FileProviderErrors.isMissing(error), "\(error)") }
         }
-        _ = try await drives.entry(id: id)
+        let trash = try await drives.trash(inDrive: root.id)
+        let trashed = try XCTUnwrap(trash.first { $0.id == folder })
+        XCTAssertFalse(trash.contains { $0.id == inside }, "only what was deleted is listed")
+        XCTAssertGreaterThan(try XCTUnwrap(trashed.purgeAfter), try XCTUnwrap(trashed.trashedAt))
+
+        try await drives.restore(ids: [folder])
+        _ = try await drives.entry(id: inside)
+        let after = try await drives.trash(inDrive: root.id)
+        XCTAssertFalse(after.contains { $0.id == folder })
     }
 
     func testAMissingItem() async throws {

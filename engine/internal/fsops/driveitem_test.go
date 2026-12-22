@@ -256,7 +256,7 @@ func TestGetFolderChanges(t *testing.T) {
 	fresh := e.folder(t, w, w.drive.ID, "fresh")
 
 	changes, err := e.fs.GetFolderChanges(ctx, w.p, w.drive.ID, since)
-	if err != nil || len(changes) != 1 || changes[0].ID != fresh.ID {
+	if err != nil || len(changes) != 1 || changes[0].ItemID != fresh.ID {
 		t.Fatalf("changes since: %+v %v", changes, err)
 	}
 

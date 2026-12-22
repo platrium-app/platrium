@@ -139,7 +139,8 @@ type DriveItemEvent struct {
 	EventType DriveItemEventType `json:"eventType"`
 	ItemID    string             `json:"itemId"`
 	Item      DriveItem          `json:"item,omitempty"`
-	DeletedID *string            `json:"deletedId,omitempty"`
+	// What was deleted. One event covers everything deleted at once, and itemId is then the first of them.
+	DeletedIds []string `json:"deletedIds"`
 }
 
 type DriveMetadata struct {
@@ -318,6 +319,14 @@ type ItemAccess struct {
 	Inherited []*AccessGrant `json:"inherited"`
 }
 
+// An item that a change to several items left as it was.
+type ItemFailure struct {
+	ID string `json:"id"`
+	// What an error's code extension would be, such as NOT_FOUND or FORBIDDEN.
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
 // A reference to an item, for saying where access comes from.
 type ItemRef struct {
 	// Null when the signed-in user cannot open the item.
@@ -448,6 +457,26 @@ type TenantAuthConfig struct {
 	Alias        *string        `json:"alias,omitempty"`
 	DefaultIdpID *string        `json:"defaultIdpId,omitempty"`
 	Providers    []*IdpProvider `json:"providers"`
+}
+
+type TrashedItem struct {
+	// Its capabilities say what can be done with it here: TRASH to restore it, DELETE to delete it for good. It can't be opened until it is restored, so its path and versions can't be read.
+	Item      DriveItem `json:"item"`
+	TrashedAt time.Time `json:"trashedAt"`
+	// The ID of the user who deleted it, if they still exist.
+	TrashedBy *string `json:"trashedBy,omitempty"`
+	// When it is deleted for good.
+	PurgeAfter time.Time `json:"purgeAfter"`
+}
+
+type TrashedItemConnection struct {
+	Edges    []*TrashedItemEdge `json:"edges"`
+	PageInfo *PageInfo          `json:"pageInfo"`
+}
+
+type TrashedItemEdge struct {
+	Cursor string       `json:"cursor"`
+	Node   *TrashedItem `json:"node"`
 }
 
 type UpdateIdentityProviderInput struct {

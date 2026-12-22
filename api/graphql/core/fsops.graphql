@@ -88,10 +88,40 @@ type DriveItemConnection {
   totalCount: Int!
 }
 
+type TrashedItem {
+  "Its capabilities say what can be done with it here: TRASH to restore it, DELETE to delete it for good. It can't be opened until it is restored, so its path and versions can't be read."
+  item: DriveItem!
+  trashedAt: DateTime!
+  "The ID of the user who deleted it, if they still exist."
+  trashedBy: ID
+  "When it is deleted for good."
+  purgeAfter: DateTime!
+}
+
+type TrashedItemEdge {
+  cursor: String!
+  node: TrashedItem!
+}
+
+type TrashedItemConnection {
+  edges: [TrashedItemEdge!]!
+  pageInfo: PageInfo!
+}
+
 type Query {
   item(id: ID!): DriveItem
   folderContents(folderId: ID!, first: Int, after: String): DriveItemConnection!
   drives: [Folder!]!
+  "What is in a drive's trash and the signed-in user may restore. Only what was deleted itself is listed, not what is inside it."
+  trash(driveId: ID!, first: Int, after: String): TrashedItemConnection!
+}
+
+"An item that a change to several items left as it was."
+type ItemFailure {
+  id: ID!
+  "What an error's code extension would be, such as NOT_FOUND or FORBIDDEN."
+  code: String!
+  message: String!
 }
 
 type Mutation {
@@ -106,7 +136,10 @@ type Mutation {
   restoreFileVersion(fileId: ID!, versionId: ID!, name: String): FileVersion!
   "Permanently delete a version. The current version cannot be deleted."
   deleteFileVersion(fileId: ID!, versionId: ID!): Boolean!
-  deleteItem(id: ID!): Boolean!
+  "Move files and folders to their drives' trash, at most 200 at a time. Everyone loses access to them, and to everything in them, until they are restored. Returns the ones that could not be; the others were."
+  deleteItems(ids: [ID!]!): [ItemFailure!]!
+  "Take items out of the trash, at most 200 at a time. One whose folder is in the trash too, and isn't restored with it, goes to the nearest folder above that isn't. Returns the ones that could not be; the others were."
+  restoreItems(ids: [ID!]!): [ItemFailure!]!
 }
 
 enum DriveItemEventType {
@@ -118,7 +151,8 @@ type DriveItemEvent {
   eventType: DriveItemEventType!
   itemId: ID!
   item: DriveItem
-  deletedId: ID
+  "What was deleted. One event covers everything deleted at once, and itemId is then the first of them."
+  deletedIds: [ID!]!
 }
 
 type Subscription {

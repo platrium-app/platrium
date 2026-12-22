@@ -2,6 +2,7 @@ package graphql
 
 import (
 	"context"
+	"log"
 	"time"
 
 	"platrium/internal/authz"
@@ -195,4 +196,52 @@ func (r *Resolver) publishFileUpdated(ctx context.Context, p authz.Principal, fi
 		ParentID:  item.ParentID,
 		Timestamp: time.Now(),
 	})
+}
+
+// publishBulk tells the caller's clients about every item that a bulk call did
+// change, in one event, so that they read their lists again once.
+func (r *Resolver) publishBulk(ctx context.Context, p authz.Principal, what events.DriveEventType, ids []string, failed fsops.BulkErrors) {
+	var changed []string
+	for _, id := range ids {
+		if failed[id] == nil {
+			changed = append(changed, id)
+		}
+	}
+	if len(changed) == 0 {
+		return
+	}
+	event := events.DriveEvent{EventType: what, ItemID: changed[0], Timestamp: time.Now()}
+	if what == events.EventDeleted {
+		event.DeletedIDs = changed
+	}
+	r.Broker.Publish(ctx, []string{p.UserID}, event)
+}
+
+// itemFailures lists what went wrong in a bulk call, in the order it was asked.
+func itemFailures(ids []string, failed fsops.BulkErrors) []*ItemFailure {
+	out := []*ItemFailure{}
+	for _, id := range ids {
+		err := failed[id]
+		if err == nil {
+			continue
+		}
+		failure := &ItemFailure{ID: id, Code: errorCode(err), Message: err.Error()}
+		if failure.Code == "" {
+			log.Printf("bulk change: item %s: %v", id, err)
+			failure.Code, failure.Message = "INTERNAL", "something went wrong"
+		}
+		out = append(out, failure)
+	}
+	return out
+}
+
+// maxTrashPage bounds how much of a drive's trash one request lists.
+const maxTrashPage = 200
+
+func mapTrashedItem(t *fsops.TrashedItem) *TrashedItem {
+	out := &TrashedItem{Item: mapDriveItemRecord(t.Item), TrashedAt: t.TrashedAt, PurgeAfter: t.PurgeAfter}
+	if t.TrashedBy != "" {
+		out.TrashedBy = &t.TrashedBy
+	}
+	return out
 }

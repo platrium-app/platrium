@@ -10,6 +10,7 @@ import DownloadFallbackView from "./pages/DownloadFallbackView"
 import HomeView from "./pages/HomeView"
 import SharedDrivesView from "./pages/drives/SharedDrivesView"
 import SharedWithMeView from "./pages/shared/SharedWithMeView"
+import TrashView from "./pages/trash/TrashView"
 import { FilePreviewView } from "./pages/filepreview/FilePreviewCore"
 
 import LoginView from "./pages/LoginView"
@@ -56,6 +57,7 @@ export function App() {
                       <Route path="/" element={<Navigate to="/home" replace />} />
                       <Route path="/home" element={<HomeView />} />
                       <Route path="/shared" element={<SharedWithMeView />} />
+                      <Route path="/trash" element={<TrashView />} />
                       <Route path="/shared-drives" element={<SharedDrivesView />} />
                       <Route path="/settings/devices" element={<DevicesAppsView />} />
 

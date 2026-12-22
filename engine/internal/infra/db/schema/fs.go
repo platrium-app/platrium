@@ -85,6 +85,16 @@ func (DriveItem) Fields() []ent.Field {
 		// restricted to its own grants and the owner.
 		field.Bool("inherit_perms").Default(true),
 
+		// Set while the item is in the trash. Only the item that was deleted is
+		// marked: everything under a trashed folder is out of reach with it,
+		// because the permission check walks the ancestors.
+		field.Time("trashed_at").SchemaType(timestampType).Optional().Nillable(),
+		// Who put it there. Plain column: it must survive the user.
+		field.String("trashed_by").MaxLen(idLen).SchemaType(idType).Optional().Nillable(),
+		// When a trashed item is gone for good. From then on it can be neither
+		// seen nor restored.
+		field.Time("purge_after").SchemaType(timestampType).Optional().Nillable(),
+
 		// File-only columns; NULL for folders (enforced by a CHECK).
 		field.Int64("size").Optional().Nillable(),
 		field.String("mime_type").MaxLen(255).Optional().Nillable(),
@@ -115,6 +125,10 @@ func (DriveItem) Indexes() []ent.Index {
 		// Change feeds.
 		index.Fields("tenant_id", "parent_id", "updated_at"),
 		index.Fields("drive_id"),
+		// A drive's trash.
+		index.Fields("drive_id", "trashed_at"),
+		// What is due to be deleted for good.
+		index.Fields("purge_after"),
 	}
 }
 
@@ -123,6 +137,8 @@ func (DriveItem) Annotations() []schema.Annotation {
 		entsql.Annotation{Checks: map[string]string{
 			// Only a drive's root has no parent, and its ID is the drive's ID.
 			"drive_item_root": "parent_id IS NOT NULL OR id = drive_id",
+			// A drive itself is never in the trash, and what is has an end date.
+			"drive_item_trash": "trashed_at IS NULL AND purge_after IS NULL OR trashed_at IS NOT NULL AND purge_after IS NOT NULL AND parent_id IS NOT NULL",
 			// File metadata exists only on files.
 			"drive_item_file_columns": "kind = 'FILE' OR (size IS NULL AND mime_type IS NULL AND current_version_id IS NULL)",
 			"drive_item_size_nonneg":  "size IS NULL OR size >= 0",

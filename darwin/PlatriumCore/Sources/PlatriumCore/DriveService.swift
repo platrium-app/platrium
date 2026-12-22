@@ -48,6 +48,24 @@ public struct DriveService: Sendable {
         return all
     }
 
+    /// Everything in a drive's trash that the user may restore, last deleted first.
+    public func trash(inDrive id: String) async throws -> [TrashedEntry] {
+        var all: [TrashedEntry] = []
+        var cursor: String?
+        repeat {
+            let query = GetTrashQuery(driveId: id, first: .some(200), after: cursor.map { .some($0) } ?? .none)
+            let page = try SharingService.data(from: try await apollo.fetch(query: query, cachePolicy: .networkOnly)).trash
+            all += page.edges.map {
+                TrashedEntry(
+                    entry: Self.entry($0.node.item.fragments.driveEntryFields),
+                    trashedAt: SharingFormat.parseDate($0.node.trashedAt), purgeAfter: SharingFormat.parseDate($0.node.purgeAfter)
+                )
+            }
+            cursor = page.pageInfo.hasNextPage ? page.pageInfo.endCursor : nil
+        } while cursor != nil
+        return all.sorted { ($0.trashedAt ?? .distantPast) > ($1.trashedAt ?? .distantPast) }
+    }
+
     /// The roots of the drives the user can open.
     public func driveRoots() async throws -> [DriveEntry] {
         try SharingService.data(from: try await apollo.fetch(query: GetDriveRootsQuery(), cachePolicy: .networkOnly))
@@ -113,8 +131,34 @@ public struct DriveService: Sendable {
         _ = try SharingService.data(from: try await apollo.perform(mutation: mutation))
     }
 
-    public func delete(id: String) async throws {
-        _ = try SharingService.data(from: try await apollo.perform(mutation: DeleteItemMutation(id: id)))
+    /// Moves something to its drive's trash.
+    public func trash(ids: [String]) async throws {
+        try await inBulk(ids) {
+            try SharingService.data(from: try await apollo.perform(mutation: DeleteItemsMutation(ids: $0)))
+                .deleteItems.first.map { SharingError(code: $0.code, serverMessage: $0.message) }
+        }
+    }
+
+    /// Takes items out of the trash, back to where they were.
+    public func restore(ids: [String]) async throws {
+        try await inBulk(ids) {
+            try SharingService.data(from: try await apollo.perform(mutation: RestoreItemsMutation(ids: $0)))
+                .restoreItems.first.map { SharingError(code: $0.code, serverMessage: $0.message) }
+        }
+    }
+
+    /// The most items the server changes in one call.
+    static let maxBulk = 200
+
+    /// Changes all items, as many at a time as the server takes. `send` returns the
+    /// first failure. The other items are done even then, and it is thrown at the end.
+    private func inBulk(_ ids: [String], send: ([String]) async throws -> SharingError?) async throws {
+        var failure: SharingError?
+        for start in stride(from: 0, to: ids.count, by: Self.maxBulk) {
+            let failed = try await send(Array(ids[start..<min(start + Self.maxBulk, ids.count)]))
+            failure = failure ?? failed
+        }
+        if let failure { throw failure }
     }
 
     /// Creates a shared drive, with the signed-in user as its Drive Admin, and returns its id.

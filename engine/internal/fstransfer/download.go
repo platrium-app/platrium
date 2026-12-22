@@ -296,7 +296,7 @@ func (f *Transfers) listRoot(ctx context.Context, p authz.Principal, sel []Downl
 // listFolder lists a batch of one folder's children.
 func (f *Transfers) listFolder(ctx context.Context, p authz.Principal, fr *listFrame, remaining, depth int, out *DownloadListing) (pushed []listFrame, done bool, err error) {
 	q := f.db.DriveItem.Query().
-		Where(driveitem.ParentID(fr.ID), driveitem.TenantID(p.TenantID)).
+		Where(driveitem.ParentID(fr.ID), driveitem.TenantID(p.TenantID), driveitem.TrashedAtIsNil()).
 		Order(driveitem.ByID()).
 		Limit(remaining)
 	if fr.After != "" {

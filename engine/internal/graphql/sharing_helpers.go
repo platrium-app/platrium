@@ -19,26 +19,31 @@ import (
 func ErrorPresenter(ctx context.Context, err error) *gqlerror.Error {
 	gerr := gqlgraphql.DefaultErrorPresenter(ctx, err)
 
-	code := ""
-	switch {
-	case errors.Is(err, actor.ErrUnauthenticated):
-		code = "UNAUTHENTICATED"
-	case errors.Is(err, apperr.ErrForbidden):
-		code = "FORBIDDEN"
-	case errors.Is(err, apperr.ErrNotFound):
-		code = "NOT_FOUND"
-	case errors.Is(err, apperr.ErrConflict):
-		code = "CONFLICT"
-	case errors.Is(err, apperr.ErrInvalid):
-		code = "BAD_REQUEST"
-	}
-	if code != "" {
+	if code := errorCode(err); code != "" {
 		if gerr.Extensions == nil {
 			gerr.Extensions = map[string]any{}
 		}
 		gerr.Extensions["code"] = code
 	}
 	return gerr
+}
+
+// errorCode is the code for an error, or "" for one that clients aren't meant to
+// react to.
+func errorCode(err error) string {
+	switch {
+	case errors.Is(err, actor.ErrUnauthenticated):
+		return "UNAUTHENTICATED"
+	case errors.Is(err, apperr.ErrForbidden):
+		return "FORBIDDEN"
+	case errors.Is(err, apperr.ErrNotFound):
+		return "NOT_FOUND"
+	case errors.Is(err, apperr.ErrConflict):
+		return "CONFLICT"
+	case errors.Is(err, apperr.ErrInvalid):
+		return "BAD_REQUEST"
+	}
+	return ""
 }
 
 const (

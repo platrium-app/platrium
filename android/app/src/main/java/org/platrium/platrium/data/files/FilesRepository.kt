@@ -4,7 +4,7 @@ import com.apollographql.apollo.ApolloClient
 import com.apollographql.apollo.api.ApolloResponse
 import com.apollographql.apollo.api.Operation
 import org.platrium.platrium.graphql.CreateFolderMutation
-import org.platrium.platrium.graphql.DeleteItemMutation
+import org.platrium.platrium.graphql.DeleteItemsMutation
 import org.platrium.platrium.graphql.GetDrivesQuery
 import org.platrium.platrium.graphql.GetFolderContentsQuery
 import org.platrium.platrium.graphql.GetItemQuery
@@ -107,6 +107,7 @@ class FilesRepository(private val apollo: ApolloClient) {
     }
 
     suspend fun delete(id: String) {
-        apollo.mutation(DeleteItemMutation(id)).execute().dataOrFail()
+        val failed = apollo.mutation(DeleteItemsMutation(listOf(id))).execute().dataOrFail().deleteItems
+        failed.firstOrNull()?.let { throw GraphQLException(it.message, it.code) }
     }
 }

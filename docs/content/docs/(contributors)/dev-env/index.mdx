@@ -14,6 +14,8 @@ The engine reads its configuration from environment variables, and it **refuses 
 | `APP_URL` | The public address you open Platrium at, for example `http://localhost:3000`. Upload URLs and identity-provider redirect addresses are built from it. |
 | `PLATRIUM_SECRET_KEY` | One secret the whole cluster shares. It signs upload receipts and seals secrets stored in the database (like an identity provider's client secret). |
 
+One more is optional: `TRASH_RETENTION_DAYS` is how many days something stays restorable in the [trash](../architecture/storage-engine/trash), 30 by default.
+
 A throwaway key for development is one command away:
 
 ```bash

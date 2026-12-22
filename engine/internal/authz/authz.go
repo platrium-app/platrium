@@ -29,6 +29,12 @@ type Checker interface {
 	// CapsMany is Caps for many items in one round trip. Every requested ID has
 	// an entry in the result.
 	CapsMany(ctx context.Context, p Principal, itemIDs []string) (map[string]Capability, error)
+	// TrashCapsMany is CapsMany for items that are themselves in the trash. Caps
+	// and CapsMany yield nothing for an item that is in the trash, or inside
+	// something that is, so no ordinary operation can reach it. This is the one
+	// way in, for the operations on the trash: it answers what p would hold if
+	// nothing were in the trash, and yields nothing for every other item.
+	TrashCapsMany(ctx context.Context, p Principal, itemIDs []string) (map[string]Capability, error)
 	// Check reports whether p holds every capability in need on the item.
 	Check(ctx context.Context, p Principal, itemID string, need Capability) (bool, error)
 }

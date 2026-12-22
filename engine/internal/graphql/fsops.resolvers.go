@@ -7,7 +7,6 @@ package graphql
 
 import (
 	"context"
-	"fmt"
 	"platrium/internal/notifications/events"
 	"time"
 )
@@ -176,9 +175,32 @@ func (r *mutationResolver) DeleteFileVersion(ctx context.Context, fileID string,
 	return true, nil
 }
 
-// DeleteItem is the resolver for the deleteItem field.
-func (r *mutationResolver) DeleteItem(ctx context.Context, id string) (bool, error) {
-	panic(fmt.Errorf("not implemented: DeleteItem - deleteItem"))
+// DeleteItems is the resolver for the deleteItems field.
+func (r *mutationResolver) DeleteItems(ctx context.Context, ids []string) ([]*ItemFailure, error) {
+	p, err := r.Actors.Principal(ctx)
+	if err != nil {
+		return nil, err
+	}
+	_, failed, err := r.FSOps.TrashItems(ctx, p, ids)
+	if err != nil {
+		return nil, err
+	}
+	r.publishBulk(ctx, p, events.EventDeleted, ids, failed)
+	return itemFailures(ids, failed), nil
+}
+
+// RestoreItems is the resolver for the restoreItems field.
+func (r *mutationResolver) RestoreItems(ctx context.Context, ids []string) ([]*ItemFailure, error) {
+	p, err := r.Actors.Principal(ctx)
+	if err != nil {
+		return nil, err
+	}
+	failed, err := r.FSOps.RestoreItems(ctx, p, ids)
+	if err != nil {
+		return nil, err
+	}
+	r.publishBulk(ctx, p, events.EventUpdated, ids, failed)
+	return itemFailures(ids, failed), nil
 }
 
 // Item is the resolver for the item field.
@@ -273,6 +295,31 @@ func (r *queryResolver) Drives(ctx context.Context) ([]*Folder, error) {
 	return folders, nil
 }
 
+// Trash is the resolver for the trash field.
+func (r *queryResolver) Trash(ctx context.Context, driveID string, first *int, after *string) (*TrashedItemConnection, error) {
+	p, err := r.Actors.Principal(ctx)
+	if err != nil {
+		return nil, err
+	}
+	limit := 50
+	if first != nil && *first > 0 {
+		limit = min(*first, maxTrashPage)
+	}
+	// One more than the page says whether another page exists.
+	items, err := r.FSOps.ListTrash(ctx, p, driveID, limit+1, deref(after, ""))
+	if err != nil {
+		return nil, err
+	}
+	out := &TrashedItemConnection{Edges: []*TrashedItemEdge{}, PageInfo: &PageInfo{HasNextPage: len(items) > limit}}
+	for _, it := range items[:min(limit, len(items))] {
+		out.Edges = append(out.Edges, &TrashedItemEdge{Cursor: it.Item.ID, Node: mapTrashedItem(it)})
+	}
+	if n := len(out.Edges); n > 0 {
+		out.PageInfo.EndCursor = &out.Edges[n-1].Cursor
+	}
+	return out, nil
+}
+
 // GetChanges is the resolver for the getChanges field.
 func (r *queryResolver) GetChanges(ctx context.Context, folderID string, since time.Time) ([]*DriveItemEvent, error) {
 	p, err := r.Actors.Principal(ctx)
@@ -287,10 +334,13 @@ func (r *queryResolver) GetChanges(ctx context.Context, folderID string, since t
 
 	var events []*DriveItemEvent
 	for _, item := range changes {
-		events = append(events, &DriveItemEvent{
-			EventType: DriveItemEventTypeUpdated,
-			Item:      mapDriveItemRecord(item),
-		})
+		event := &DriveItemEvent{EventType: DriveItemEventTypeUpdated, ItemID: item.ItemID, DeletedIds: []string{}}
+		if item.Item == nil {
+			event.EventType, event.DeletedIds = DriveItemEventTypeDeleted, []string{item.ItemID}
+		} else {
+			event.Item = mapDriveItemRecord(item.Item)
+		}
+		events = append(events, event)
 	}
 
 	return events, nil

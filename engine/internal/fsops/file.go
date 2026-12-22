@@ -25,6 +25,10 @@ type FSOps struct {
 	db        *db.DB
 	manifests *ManifestStore
 	authz     authz.Checker
+
+	// TrashRetention is how long an item stays in the trash before it is
+	// deleted for good.
+	TrashRetention time.Duration
 }
 
 // File is a file in a drive's tree as of one version: its current one unless
@@ -63,7 +67,7 @@ type FileVersion struct {
 }
 
 func NewFSOps(d *db.DB, m *ManifestStore, az authz.Checker) *FSOps {
-	return &FSOps{db: d, manifests: m, authz: az}
+	return &FSOps{db: d, manifests: m, authz: az, TrashRetention: DefaultTrashRetention}
 }
 
 // CheckGeometry rejects content whose chunk count cannot belong to its size.
