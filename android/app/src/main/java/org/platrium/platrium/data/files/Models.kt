@@ -1,0 +1,113 @@
+package org.platrium.platrium.data.files
+
+import java.time.Instant
+import java.time.format.DateTimeParseException
+
+/** A server timestamp. One that can't be read counts as the oldest possible. */
+fun instantOf(iso: String): Instant = try {
+    Instant.parse(iso)
+} catch (_: DateTimeParseException) {
+    Instant.EPOCH
+}
+
+/** Item capabilities the server reports in `myCapabilities`. */
+object Capability {
+    const val SHARE = "SHARE"
+    const val DOWNLOAD = "DOWNLOAD"
+    const val EDIT = "EDIT"
+    const val CREATE = "CREATE"
+    const val MOVE = "MOVE"
+
+    /** Put in the trash, and take out again. */
+    const val TRASH = "TRASH"
+
+    /** Delete for good. */
+    const val DELETE = "DELETE"
+}
+
+/** A file or folder as the UI shows it, whichever query it came from. */
+data class DriveItem(
+    val id: String,
+    /** Null for a drive's root. */
+    val parentId: String?,
+    val name: String,
+    val isFolder: Boolean,
+    val size: Long? = null,
+    val mimeType: String? = null,
+    val createdAt: String = "",
+    val updatedAt: String = "",
+    /** The file's current version. Null for folders. */
+    val versionId: String? = null,
+    val capabilities: Set<String> = emptySet(),
+    /** The role it was shared with, in "Shared with me". */
+    val sharedRole: String? = null,
+) {
+    fun can(capability: String) = capability in capabilities
+
+    val isDriveRoot: Boolean get() = parentId == null
+
+    /** Whether it can go to the trash. A drive never can. */
+    val canTrash: Boolean get() = !isDriveRoot && can(Capability.TRASH)
+}
+
+data class Drive(
+    val item: DriveItem,
+    val isShared: Boolean,
+    val storageUsed: Long?,
+    val storageQuota: Long?,
+) {
+    val id: String get() = item.id
+    val name: String get() = item.name
+}
+
+data class DriveList(val drives: List<Drive>, val canCreateSharedDrive: Boolean)
+
+data class Page<T>(val items: List<T>, val nextCursor: String?)
+
+data class Breadcrumb(val id: String, val name: String)
+
+/** Everything the info sheet shows about an item. */
+data class ItemDetails(
+    val item: DriveItem,
+    /** The folders above the item, outermost first, as far up as the user can see. */
+    val path: List<Breadcrumb>,
+    /** Null for folders. */
+    val versionCount: Int? = null,
+    /** The label of the current version, if it has one. */
+    val versionName: String? = null,
+    /** Set for a drive's root. */
+    val drive: DriveUsage? = null,
+)
+
+data class DriveUsage(val isShared: Boolean, val used: Long, val quota: Long?)
+
+/** Something in a drive's trash. Its item only allows restoring it, and deleting it for good. */
+data class TrashedItem(val item: DriveItem, val trashedAt: String, val purgeAfter: String) {
+    val id: String get() = item.id
+
+    /** Whole days it can still be restored; 0 for less than one. Null if the date can't be read. */
+    fun daysLeft(now: Instant = Instant.now()): Int? {
+        val purge = instantOf(purgeAfter)
+        if (purge == Instant.EPOCH) return null
+        val seconds = purge.epochSecond - now.epochSecond
+        if (seconds < SECONDS_PER_DAY) return 0
+        // Rounded up, so that something just deleted has all of its days.
+        return ((seconds + SECONDS_PER_DAY - 1) / SECONDS_PER_DAY).toInt()
+    }
+
+    private companion object {
+        const val SECONDS_PER_DAY = 86_400L
+    }
+}
+
+/** Where a list of items comes from. */
+sealed interface ItemSource {
+    data class Folder(val id: String) : ItemSource
+    data object SharedWithMe : ItemSource
+}
+
+/** [code] is the server's stable error code (`FORBIDDEN`, `NOT_FOUND`, `UNAUTHENTICATED`, ...), when it sent one. */
+class GraphQLException(message: String, val code: String? = null, val isNetwork: Boolean = false) : Exception(message) {
+    /** The item is gone, or the user may not open it. */
+    val isDenied: Boolean get() = code == "FORBIDDEN" || code == "NOT_FOUND"
+}

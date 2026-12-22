@@ -16,6 +16,7 @@ import { SelectionArea } from "@/components/custom/SelectionArea"
 import { FilePreviewDialog } from "./FilePreviewDialog"
 import { useItemSelection, useItemSort } from "./itemListState"
 import type { DriveItemNode, ViewMode } from "./FolderViewTypes"
+import { GET_DRIVES } from "../drives/driveQueries"
 import { DriveOperationManager, type OperationMode } from "@/components/modals/DriveOperationManager"
 import { useDriveEventSubscription } from "@/hooks/useDriveEventSubscription"
 import { hasCapability } from "@/lib/capabilities"
@@ -82,6 +83,9 @@ export default function FolderRootView() {
     skip: !id,
   })
 
+  // Tells a shared drive's root from a private one. The sidebar has usually read it already.
+  const drivesQuery = useQuery(GET_DRIVES, { skip: !user })
+
   const contentsQuery = useQuery(GET_FOLDER_CONTENTS, {
     variables: { folderId: id!, first: 100 },
     skip: !id,
@@ -96,6 +100,9 @@ export default function FolderRootView() {
   }, !!user)
 
   const item = infoQuery.data?.item
+  const isSharedDrive = drivesQuery.data?.drives.some(
+    (d) => d.id === id && d.driveMetadata?.driveType === "SHARED"
+  )
 
   // Map GraphQL nodes into DriveItemNode[]
   const rawItems = React.useMemo<DriveItemNode[]>(() => {
@@ -279,6 +286,7 @@ export default function FolderRootView() {
           }}
           selectedItems={items.filter(i => selectedIds.has(i.id))}
           folderCapabilities={item.myCapabilities}
+          trashDriveId={isSharedDrive && hasCapability(item.myCapabilities, "TRASH") ? item.id : undefined}
           currentFolder={{
             id: item.id,
             parentId: item.parentId ?? null,

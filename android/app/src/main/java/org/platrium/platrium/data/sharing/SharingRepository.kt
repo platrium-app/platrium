@@ -55,7 +55,8 @@ data class AccessLevelOption(
 )
 
 data class ItemAccess(
-    val owner: Subject,
+    /** Null in a shared drive, which has no owner: access there is only the grants. */
+    val owner: Subject?,
     val inheritsPermissions: Boolean,
     val generalAccess: GeneralAccess,
     val grants: List<Grant>,
@@ -77,7 +78,7 @@ class SharingRepository(private val apollo: ApolloClient) {
             inheritedFromName = from,
         )
         return ItemAccess(
-            owner = Subject(a.owner.type, a.owner.id, a.owner.name, a.owner.email, a.owner.isYou),
+            owner = a.owner?.let { Subject(it.type, it.id, it.name, it.email, it.isYou) },
             inheritsPermissions = a.inheritsPermissions,
             generalAccess = GeneralAccess(
                 a.generalAccess.level,

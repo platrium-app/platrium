@@ -55,6 +55,13 @@ interface AccountDao {
     @Query("UPDATE account SET status = :status WHERE id = :id")
     suspend fun setStatus(id: String, status: AccountStatus)
 
+    @Query("DELETE FROM account WHERE id = :id")
+    suspend fun deleteAccount(id: String)
+
+    /** Accounts go with their server, so only one without any may be deleted. */
+    @Query("DELETE FROM server WHERE id = :id AND NOT EXISTS (SELECT 1 FROM account WHERE server_id = :id)")
+    suspend fun deleteServerIfUnused(id: String)
+
     @Query("SELECT value FROM setting WHERE `key` = :key")
     suspend fun setting(key: String): String?
 

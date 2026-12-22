@@ -18,6 +18,7 @@ import org.platrium.platrium.data.sharing.ItemAccess
 import org.platrium.platrium.data.sharing.RoleOption
 import org.platrium.platrium.data.sharing.SharingRepository
 import org.platrium.platrium.data.sharing.Subject
+import org.platrium.platrium.data.userMessage
 
 enum class SharePhase { Loading, Denied, Failed, Ready }
 
@@ -31,6 +32,9 @@ data class ShareUiState(
     // Adding people
     val query: String = "",
     val results: List<Subject> = emptyList(),
+    val searching: Boolean = false,
+    /** A search ended and found nobody who doesn't have access yet. */
+    val nobodyFound: Boolean = false,
     val recipients: List<Subject> = emptyList(),
     /** Chosen role for new people; null until picked, then the first role offered. */
     val role: String? = null,
@@ -70,8 +74,8 @@ class ShareViewModel(private val repo: SharingRepository, private val item: Driv
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                val denied = (e as? GraphQLException)?.code in setOf("FORBIDDEN", "NOT_FOUND")
-                _state.update { it.copy(phase = if (denied) SharePhase.Denied else SharePhase.Failed, loadError = friendly(e)) }
+                val denied = (e as? GraphQLException)?.isDenied == true
+                _state.update { it.copy(phase = if (denied) SharePhase.Denied else SharePhase.Failed, loadError = userMessage(e)) }
             }
         }
     }
@@ -81,25 +85,34 @@ class ShareViewModel(private val repo: SharingRepository, private val item: Driv
     fun onQueryChange(query: String) {
         _state.update { it.copy(query = query) }
         searchJob?.cancel()
-        if (query.isBlank()) {
-            _state.update { it.copy(results = emptyList()) }
+        val wanted = query.trim()
+        // One letter matches too many people to be of use.
+        if (wanted.length < 2) {
+            _state.update { it.copy(results = emptyList(), searching = false, nobodyFound = false) }
             return
         }
+        _state.update { it.copy(searching = true, nobodyFound = false) }
         searchJob = viewModelScope.launch {
             delay(250)
             try {
-                val found = repo.searchDirectory(query.trim(), item.id)
-                _state.update { s -> s.copy(results = found.filter { f -> s.recipients.none { it.id == f.id } }) }
+                val found = repo.searchDirectory(wanted, item.id)
+                _state.update { s ->
+                    val new = found.filter { f -> s.recipients.none { it.id == f.id } }
+                    s.copy(results = new, searching = false, nobodyFound = new.isEmpty(), error = null)
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _state.update { it.copy(error = friendly(e)) }
+                _state.update { it.copy(searching = false, error = userMessage(e)) }
             }
         }
     }
 
-    fun addRecipient(subject: Subject) = _state.update {
-        it.copy(recipients = it.recipients + subject, results = it.results.filterNot { r -> r.id == subject.id }, query = "")
+    fun addRecipient(subject: Subject) {
+        searchJob?.cancel()
+        _state.update {
+            it.copy(recipients = it.recipients + subject, results = emptyList(), query = "", searching = false, nobodyFound = false)
+        }
     }
 
     fun removeRecipient(subject: Subject) = _state.update { it.copy(recipients = it.recipients.filterNot { r -> r.id == subject.id }) }
@@ -131,7 +144,7 @@ class ShareViewModel(private val repo: SharingRepository, private val item: Driv
                     // Keep only the people it didn't work for, so they can be retried.
                     recipients = failed,
                     expiresAt = if (failed.isEmpty()) null else it.expiresAt,
-                    error = lastError?.let(::friendly),
+                    error = lastError?.let(::userMessage),
                 )
             }
         }
@@ -165,7 +178,7 @@ class ShareViewModel(private val repo: SharingRepository, private val item: Driv
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                error = friendly(e)
+                error = userMessage(e)
             }
             val access = refreshed()
             _state.update { it.copy(busy = false, busyGrantId = null, access = access ?: it.access, error = error) }
@@ -178,18 +191,5 @@ class ShareViewModel(private val repo: SharingRepository, private val item: Driv
         throw e
     } catch (_: Exception) {
         null
-    }
-
-    private fun friendly(e: Exception): String {
-        val code = (e as? GraphQLException)?.code
-        return when (code) {
-            "FORBIDDEN" ->
-                if (e.message?.contains("public sharing") == true) "Your organization does not allow public sharing."
-                else "You don't have permission to do that."
-            "NOT_FOUND" -> "That item or person no longer exists."
-            "UNAUTHENTICATED" -> "Your session has ended. Sign in again."
-            "CONFLICT" -> "That already exists."
-            else -> e.message ?: "Something went wrong. Try again."
-        }
     }
 }

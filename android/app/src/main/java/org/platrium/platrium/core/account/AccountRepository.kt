@@ -66,6 +66,13 @@ class AccountRepository(private val dao: AccountDao) {
 
     suspend fun setStatus(accountId: String, status: AccountStatus) = dao.setStatus(accountId, status)
 
+    /** Forgets an account, and its server too if it was the last one there. */
+    suspend fun removeAccount(accountId: String) {
+        val account = dao.account(accountId) ?: return
+        dao.deleteAccount(account.id)
+        dao.deleteServerIfUnused(account.serverId)
+    }
+
     suspend fun setActive(accountId: String) {
         val account = dao.account(accountId) ?: return
         dao.upsert(Setting(ACTIVE_ACCOUNT, account.id))

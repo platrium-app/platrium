@@ -23,6 +23,7 @@ The app includes this module as `:platrium-sdk` (`project(":platrium-sdk").proje
 - **Errors** arrive as `PlatriumException` with the cases `Unauthorized`, `BadRequest`, `ApiException` and `InternalException`.
 - **Authenticated clients** come from `PlatriumClient.withToken(baseUrl, token)`. `PlatriumClient(baseUrl)` has no token and is only for the unauthenticated code exchange.
 - **File descriptors:** `DownloadDestination(fd)` and `UploadSource(fileName, fd)` take a raw descriptor. The SDK takes ownership and closes it, so pass `ParcelFileDescriptor.detachFd()`, never a descriptor you still use.
+- **Certificates** of `https` servers are checked against Mozilla's root certificates, which are built into the library. Certificates a user or administrator added to the device are not used.
 - **Progress** comes from `files().onTransferEvent(listener)`. Each call starts another subscription on the process-wide transfer manager, so subscribe once per client, or `cancel()` the subscription it returns when you are done.
 - Rust `u64` arrives as Kotlin `ULong`.
 

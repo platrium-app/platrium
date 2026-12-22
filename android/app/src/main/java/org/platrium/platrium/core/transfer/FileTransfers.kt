@@ -1,0 +1,132 @@
+package org.platrium.platrium.core.transfer
+
+import android.os.ParcelFileDescriptor
+import java.io.File
+import java.util.UUID
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
+import uniffi.platrium_sdk.DownloadDestination
+import uniffi.platrium_sdk.DownloadItem
+import uniffi.platrium_sdk.DownloadRequest
+import uniffi.platrium_sdk.DownloadSession
+import uniffi.platrium_sdk.DownloadSink
+import uniffi.platrium_sdk.FileOpener
+import uniffi.platrium_sdk.NetTransferEvent
+import uniffi.platrium_sdk.PlatriumClient
+import uniffi.platrium_sdk.TransferEventListener
+import uniffi.platrium_sdk.UploadBatch
+import uniffi.platrium_sdk.UploadOptions
+import uniffi.platrium_sdk.UploadSource
+import uniffi.platrium_sdk.UploadStatus
+
+class UploadAnswer(
+    val failures: List<TransferFailure>,
+    /** The ids of the folders the upload made, by path. */
+    val createdFolders: Map<String, String>,
+)
+
+/** Bytes done, and bytes in all. */
+typealias OnProgress = (done: Long, total: Long) -> Unit
+
+/** Moves file contents for one account. Cancelling the coroutine stops the transfer. */
+interface FileTransfers {
+    /** Uploads a tree into a folder as one transfer, whose events carry [transferId]. */
+    suspend fun upload(job: UploadJob, opener: FileOpener, transferId: String): UploadAnswer
+
+    /** Downloads files and whole folders into [sink] as one transfer. Returns what failed. */
+    suspend fun save(itemIds: List<String>, sink: DownloadSink, transferId: String): List<TransferFailure>
+
+    /** Downloads one version of a file into [target], which it replaces. */
+    suspend fun download(fileId: String, versionId: String?, target: File, onProgress: OnProgress)
+
+    /** Opens a file to read parts of it as they are needed. */
+    suspend fun openRanges(fileId: String, versionId: String?): RangeReader
+
+    /** Uploads a new file and returns its id. */
+    suspend fun uploadFile(parentId: String, name: String, file: File): String
+
+    /**
+     * Uploads new contents for a file. They become the current version, whatever was
+     * current before; that one stays in the file's history.
+     */
+    suspend fun replaceContents(fileId: String, name: String, file: File)
+}
+
+class SdkFileTransfers(private val client: PlatriumClient) : FileTransfers {
+    override suspend fun upload(job: UploadJob, opener: FileOpener, transferId: String): UploadAnswer {
+        val batch = UploadBatch(opener)
+        job.tree.folders.forEach { batch.addDirectory(it) }
+        job.tree.files.forEach { batch.addFile(it.path, it.size.toULong(), it.token) }
+        val result = stoppable(transferId) {
+            client.files().uploadBatch(
+                job.parentId, batch, UploadOptions(versionName = null, label = null, transferId = transferId),
+            )
+        }
+        return UploadAnswer(
+            failures = result.outcomes.filter { it.status == UploadStatus.FAILED }
+                .map { TransferFailure(it.path, it.message ?: "Unknown error") },
+            createdFolders = result.folders.associate { it.path to it.folderId },
+        )
+    }
+
+    override suspend fun save(itemIds: List<String>, sink: DownloadSink, transferId: String): List<TransferFailure> {
+        val request = DownloadRequest(
+            items = itemIds.map { DownloadItem(it, versionId = null) }, label = null, transferId = transferId,
+        )
+        val result = stoppable(transferId) { client.files().downloadBatch(request, DownloadDestination.tree(sink)) }
+        return result.failures.map { TransferFailure(it.path, it.message) }
+    }
+
+    override suspend fun download(fileId: String, versionId: String?, target: File, onProgress: OnProgress) {
+        val files = client.files()
+        val session = files.createDownloadSession(fileId, versionId)
+        val total = session.fileSize().toLong()
+        val id = session.sessionId()
+        val listening = files.onTransferEvent(object : TransferEventListener {
+            override fun onEvent(event: NetTransferEvent) {
+                if (event.transferId == id) onProgress(event.bytesTransferred.toLong(), total)
+            }
+        })
+        try {
+            val descriptor = ParcelFileDescriptor.open(
+                target,
+                ParcelFileDescriptor.MODE_CREATE or ParcelFileDescriptor.MODE_TRUNCATE or ParcelFileDescriptor.MODE_WRITE_ONLY,
+            )
+            // An empty file has nothing to fetch.
+            if (total == 0L) return descriptor.close()
+            // The SDK takes the descriptor over and closes it.
+            stoppable(id) { session.streamTo(DownloadDestination(descriptor.detachFd())) }
+        } finally {
+            listening.cancel()
+        }
+    }
+
+    override suspend fun openRanges(fileId: String, versionId: String?): RangeReader {
+        val session: DownloadSession = client.files().createDownloadSession(fileId, versionId)
+        return RangeReader(session.fileSize().toLong()) { start, end -> session.readRange(start.toULong(), end.toULong()) }
+    }
+
+    override suspend fun uploadFile(parentId: String, name: String, file: File): String =
+        client.files().upload(parentId, source(name, file), versionName = null).fileId
+
+    override suspend fun replaceContents(fileId: String, name: String, file: File) {
+        client.files().overwrite(fileId, source(name, file), versionName = null)
+    }
+
+    /** The SDK takes the descriptor over and closes it. */
+    private fun source(name: String, file: File) =
+        UploadSource(name, ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).detachFd())
+
+    /** Tells the SDK too when the coroutine is cancelled, so nothing it started keeps running. */
+    private suspend fun <T> stoppable(transferId: String, transfer: suspend () -> T): T = try {
+        transfer()
+    } catch (e: CancellationException) {
+        withContext(NonCancellable) { client.files().cancelUpload(transferId) }
+        throw e
+    }
+
+    companion object {
+        fun newTransferId(): String = UUID.randomUUID().toString()
+    }
+}

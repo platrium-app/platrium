@@ -13,6 +13,7 @@ import {
   LayoutGridIcon,
   ListIcon,
 } from "lucide-react"
+import { Link } from "react-router-dom"
 import { Button } from "@/components/ui/button"
 import { ButtonGroup } from "@/components/ui/button-group"
 import {
@@ -46,6 +47,8 @@ export interface FolderHeaderToolbarProps {
   folderCapabilities?: string[]
   /** The folder being viewed, so it can be shared itself when nothing is selected. */
   currentFolder?: DriveItemNode
+  /** The shared drive being viewed, if the user may restore what was deleted from it. */
+  trashDriveId?: string
   /** What the `owner` column holds, when it is not the owner. */
   ownerLabel?: string
 }
@@ -62,6 +65,7 @@ export function FolderHeaderToolbar({
   selectedItems = [],
   folderCapabilities,
   currentFolder,
+  trashDriveId,
   ownerLabel = "Owner",
 }: FolderHeaderToolbarProps) {
   const { triggerUpload, triggerFolderUpload } = useUpload()
@@ -127,6 +131,18 @@ export function FolderHeaderToolbar({
             >
               {sharedDriveRoot ? <UserCog className="size-4" /> : <Share2 className="size-4" />}
               <span className="hidden sm:inline">{sharedDriveRoot ? "Manage access" : "Share"}</span>
+            </Button>
+          )}
+          {trashDriveId && (
+            <Button
+              variant="outline"
+              className="gap-1.5"
+              title="View this drive's trash"
+              nativeButton={false}
+              render={<Link to={`/trash?drive=${encodeURIComponent(trashDriveId)}`} />}
+            >
+              <Trash2 className="size-4" />
+              <span className="hidden sm:inline">View trash</span>
             </Button>
           )}
         </div>

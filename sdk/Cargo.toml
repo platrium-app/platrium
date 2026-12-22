@@ -48,6 +48,9 @@ tokio = { version = "1", features = ["full"] }
 # Android Only dependencies
 [target.'cfg(target_os = "android")'.dependencies]
 android_logger = "0.15"
+# The version the generated API client uses, to give it its root certificates.
+api-reqwest = { package = "reqwest", version = "0.13", default-features = false, features = ["rustls"] }
+webpki-root-certs = "1"
 
 
 # Native Dependencies (Linux, MacOS, Windows, etc.)

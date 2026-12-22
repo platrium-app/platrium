@@ -2,6 +2,7 @@ package org.platrium.platrium.core
 
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -31,6 +32,10 @@ class FakeAccountDao : AccountDao {
     override suspend fun upsert(account: Account) { accounts.value = accounts.value.filterNot { it.id == account.id } + account }
     override suspend fun setStatus(id: String, status: AccountStatus) {
         accounts.value = accounts.value.map { if (it.id == id) it.copy(status = status) else it }
+    }
+    override suspend fun deleteAccount(id: String) { accounts.value = accounts.value.filterNot { it.id == id } }
+    override suspend fun deleteServerIfUnused(id: String) {
+        if (accounts.value.none { it.serverId == id }) servers.value = servers.value.filterNot { it.id == id }
     }
     override suspend fun setting(key: String) = settings.value.firstOrNull { it.key == key }?.value
     override suspend fun upsert(setting: Setting) { settings.value = settings.value.filterNot { it.key == setting.key } + setting }
@@ -106,5 +111,31 @@ class AccountRepositoryTest {
         repo.setActive(a.id)
         repo.setActiveServer(s2.id)
         assertNull(dao.setting(AccountRepository.ACTIVE_ACCOUNT))
+    }
+
+    @Test
+    fun removingAnAccountKeepsItsServerWhileOthersUseIt() = runTest {
+        val server = repo.addServer("files.example.com")
+        repo.saveAccount("id-1", server.id, "t", "u1", "a@x.com", "tok-1", null)
+        repo.saveAccount("id-2", server.id, "t", "u2", "b@x.com", "tok-2", null)
+
+        repo.removeAccount("id-1")
+        assertEquals(listOf("id-2"), dao.accounts.value.map { it.id })
+        assertEquals(1, dao.servers.value.size)
+
+        repo.removeAccount("id-2")
+        assertEquals(emptyList<Server>(), dao.servers.value)
+    }
+
+    @Test
+    fun removingTheActiveAccountSelectsAnother() = runTest {
+        val one = repo.addServer("one.example.com")
+        val two = repo.addServer("two.example.com")
+        repo.saveAccount("id-1", one.id, "t", "u", "a@x.com", "tok-1", null)
+        repo.saveAccount("id-2", two.id, "t", "u", "a@x.com", "tok-2", null)
+        repo.setActive("id-1")
+
+        repo.removeAccount("id-1")
+        assertEquals("id-2", repo.selection.first().account?.id)
     }
 }

@@ -9,6 +9,11 @@ import java.util.concurrent.ConcurrentHashMap
 import org.platrium.platrium.core.account.Account
 import org.platrium.platrium.core.account.Server
 import org.platrium.platrium.core.auth.TokenVault
+import org.platrium.platrium.core.transfer.FileTransfers
+import org.platrium.platrium.core.transfer.SdkFileTransfers
+import org.platrium.platrium.core.transfer.TransferContext
+import org.platrium.platrium.data.files.FilesRepository
+import org.platrium.platrium.data.files.GraphQLFilesRepository
 import org.platrium.platrium.graphql.GetServerInfoQuery
 import uniffi.platrium_sdk.PlatriumClient
 
@@ -18,7 +23,14 @@ class AccountSession(
     val server: Server,
     val apollo: ApolloClient,
     val sdk: PlatriumClient,
-)
+) {
+    val files: FilesRepository = GraphQLFilesRepository(apollo)
+    val transfers: FileTransfers = SdkFileTransfers(sdk)
+    val transferContext get() = TransferContext(account.id, transfers)
+
+    /** Tells screens apart that belong to different accounts, or to one that signed in again. */
+    val key: String get() = "${account.id}-${account.tokenId}"
+}
 
 class NoTokenException : Exception("This account is signed out.")
 
@@ -35,6 +47,11 @@ class ClientFactory(
     private data class Key(val accountId: String, val tokenId: String, val url: String)
 
     private val sessions = ConcurrentHashMap<Key, AccountSession>()
+
+    /** Drops the clients of an account that was removed. */
+    fun forget(accountId: String) {
+        sessions.keys.removeAll { it.accountId == accountId }
+    }
 
     fun session(account: Account, server: Server): AccountSession {
         val token = vault.token(account.id) ?: throw NoTokenException()

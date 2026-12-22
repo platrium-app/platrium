@@ -2,112 +2,220 @@ package org.platrium.platrium.data.files
 
 import com.apollographql.apollo.ApolloClient
 import com.apollographql.apollo.api.ApolloResponse
+import com.apollographql.apollo.api.Mutation
 import com.apollographql.apollo.api.Operation
+import com.apollographql.apollo.api.Optional
+import com.apollographql.apollo.api.Query
+import com.apollographql.apollo.exception.ApolloNetworkException
+import org.platrium.platrium.graphql.CopyFileMutation
 import org.platrium.platrium.graphql.CreateFolderMutation
+import org.platrium.platrium.graphql.CreateSharedDriveMutation
+import org.platrium.platrium.graphql.DeleteForeverMutation
 import org.platrium.platrium.graphql.DeleteItemsMutation
 import org.platrium.platrium.graphql.GetDrivesQuery
 import org.platrium.platrium.graphql.GetFolderContentsQuery
+import org.platrium.platrium.graphql.GetItemDetailsQuery
 import org.platrium.platrium.graphql.GetItemQuery
+import org.platrium.platrium.graphql.GetTrashQuery
+import org.platrium.platrium.graphql.MoveItemMutation
 import org.platrium.platrium.graphql.RenameItemMutation
+import org.platrium.platrium.graphql.RestoreItemsMutation
 import org.platrium.platrium.graphql.SharedWithMeQuery
 import org.platrium.platrium.graphql.fragment.ItemFields
-import com.apollographql.apollo.api.Optional
+import org.platrium.platrium.graphql.type.DriveItemType
+import org.platrium.platrium.graphql.type.DriveType
 
-/** A file or folder as the UI shows it. */
-data class DriveItem(
-    val id: String,
-    val parentId: String?,
-    val name: String,
-    val isFolder: Boolean,
-    val size: Long?,
-    val mimeType: String?,
-    val updatedAt: String,
-    val capabilities: Set<String>,
-) {
-    fun can(capability: String) = capability in capabilities
+/** Lists and changes files, folders and drives. Failures are [GraphQLException]s. */
+interface FilesRepository {
+    suspend fun drives(): DriveList
+    suspend fun items(source: ItemSource, after: String? = null): Page<DriveItem>
+    suspend fun item(id: String): DriveItem
+    suspend fun details(id: String): ItemDetails
+
+    /** Everything in a drive's trash that the user may restore, last deleted first. */
+    suspend fun trash(driveId: String): List<TrashedItem>
+
+    /** Creates a shared drive, with the signed-in user as its admin, and returns its id. */
+    suspend fun createSharedDrive(name: String): String
+    suspend fun createFolder(parentId: String, name: String): String
+    suspend fun rename(id: String, name: String)
+    suspend fun move(id: String, parentId: String)
+
+    /** Copies a file and returns the copy's id. Folders can't be copied. */
+    suspend fun copyFile(id: String, parentId: String, name: String): String
+
+    // These three change every item they can. If some couldn't be changed, they
+    // throw the reason for the first one after doing the others.
+    suspend fun moveToTrash(ids: List<String>)
+    suspend fun restore(ids: List<String>)
+    suspend fun deleteForever(ids: List<String>)
 }
 
-data class Drive(val id: String, val name: String, val isShared: Boolean, val storageUsed: Long?, val storageQuota: Long?)
-
-data class Page<T>(val items: List<T>, val endCursor: String?, val hasNextPage: Boolean)
-
-data class Breadcrumb(val id: String, val name: String)
-
-data class ItemDetails(val item: DriveItem, val path: List<Breadcrumb>)
-
-data class SharedItem(val item: DriveItem, val role: String)
-
-/** [code] is the server's stable error code (`FORBIDDEN`, `NOT_FOUND`, `UNAUTHENTICATED`, ...), when it sent one. */
-class GraphQLException(message: String, val code: String? = null) : Exception(message) {
-    val isUnauthorized: Boolean get() = code == "UNAUTHENTICATED"
+/** Everything in a folder, however many pages that takes. */
+suspend fun FilesRepository.allItems(source: ItemSource): List<DriveItem> {
+    val all = mutableListOf<DriveItem>()
+    var cursor: String? = null
+    do {
+        val page = items(source, cursor)
+        all += page.items
+        cursor = page.nextCursor
+    } while (cursor != null)
+    return all.distinctBy { it.id }
 }
 
-internal fun ItemFields.toDriveItem() = DriveItem(
+/**
+ * Copies [items], which are all files, into a folder. A copy whose name is taken there,
+ * as it always is next to the original, gets one of its own. Returns the copies' ids.
+ */
+suspend fun FilesRepository.copyInto(parentId: String, items: List<DriveItem>): List<String> {
+    val taken = allItems(ItemSource.Folder(parentId)).map { it.name }.toMutableSet()
+    return items.map { item ->
+        val name = if (item.name in taken) Names.copyOf(item.name, taken) else item.name
+        taken += name
+        copyFile(item.id, parentId, name)
+    }
+}
+
+internal fun ItemFields.toDriveItem(sharedRole: String? = null) = DriveItem(
     id = id,
     parentId = parentId,
     name = name,
-    isFolder = type == org.platrium.platrium.graphql.type.DriveItemType.FOLDER,
+    isFolder = type == DriveItemType.FOLDER,
     size = onFile?.size,
     mimeType = onFile?.mimeType,
+    createdAt = createdAt,
     updatedAt = updatedAt,
+    versionId = onFile?.versionId,
     capabilities = myCapabilities.toSet(),
+    sharedRole = sharedRole,
 )
 
 /** Unwraps a response, turning transport and GraphQL errors into one exception type. */
 internal fun <D : Operation.Data> ApolloResponse<D>.dataOrFail(): D {
     data?.let { if (!hasErrors()) return it }
-    val message = errors?.firstOrNull()?.message ?: exception?.message ?: "Something went wrong."
-    throw GraphQLException(message, errors?.firstOrNull()?.extensions?.get("code") as? String)
+    val error = errors?.firstOrNull()
+    throw GraphQLException(
+        message = error?.message ?: exception?.message.orEmpty(),
+        code = error?.extensions?.get("code") as? String,
+        isNetwork = error == null && exception is ApolloNetworkException,
+    )
 }
 
-class FilesRepository(private val apollo: ApolloClient) {
-    suspend fun drives(): List<Drive> =
-        apollo.query(GetDrivesQuery()).execute().dataOrFail().drives.map {
-            Drive(
-                id = it.id,
-                name = it.name,
-                isShared = it.driveMetadata?.driveType == org.platrium.platrium.graphql.type.DriveType.SHARED,
-                storageUsed = it.driveMetadata?.storageUsed,
-                storageQuota = it.driveMetadata?.storageQuota,
-            )
+/** The most items the server changes in one call. */
+internal const val MAX_BULK = 200
+
+/**
+ * Changes all of [ids], as many at a time as the server takes. [send] returns the
+ * first failure of its batch. The other items are done even then, and the first
+ * failure overall is thrown at the end.
+ */
+internal suspend fun inBulk(ids: List<String>, send: suspend (List<String>) -> GraphQLException?) {
+    var failure: GraphQLException? = null
+    for (batch in ids.chunked(MAX_BULK)) {
+        val failed = send(batch)
+        failure = failure ?: failed
+    }
+    failure?.let { throw it }
+}
+
+class GraphQLFilesRepository(private val apollo: ApolloClient) : FilesRepository {
+    private suspend fun <D : Query.Data> read(query: Query<D>): D = apollo.query(query).execute().dataOrFail()
+    private suspend fun <D : Mutation.Data> change(mutation: Mutation<D>): D = apollo.mutation(mutation).execute().dataOrFail()
+
+    override suspend fun drives(): DriveList {
+        val data = read(GetDrivesQuery())
+        return DriveList(
+            drives = data.drives.map {
+                Drive(
+                    item = it.itemFields.toDriveItem(),
+                    isShared = it.driveMetadata?.driveType == DriveType.SHARED,
+                    storageUsed = it.driveMetadata?.storageUsed,
+                    storageQuota = it.driveMetadata?.storageQuota,
+                )
+            },
+            canCreateSharedDrive = data.canCreateSharedDrive,
+        )
+    }
+
+    override suspend fun items(source: ItemSource, after: String?): Page<DriveItem> {
+        val first = Optional.present(PAGE_SIZE)
+        val cursor = Optional.presentIfNotNull(after)
+        return when (source) {
+            is ItemSource.Folder -> read(GetFolderContentsQuery(source.id, first, cursor)).folderContents.let { page ->
+                Page(
+                    items = page.edges.map { it.node.itemFields.toDriveItem() },
+                    nextCursor = page.pageInfo.endCursor?.takeIf { page.pageInfo.hasNextPage },
+                )
+            }
+            ItemSource.SharedWithMe -> read(SharedWithMeQuery(first, cursor)).sharedWithMe.let { page ->
+                Page(
+                    items = page.edges.map { it.node.item.itemFields.toDriveItem(sharedRole = it.node.role) },
+                    nextCursor = page.pageInfo.endCursor?.takeIf { page.pageInfo.hasNextPage },
+                )
+            }
         }
+    }
 
-    suspend fun folderContents(folderId: String, after: String? = null, pageSize: Int = 50): Page<DriveItem> {
-        val data = apollo.query(
-            GetFolderContentsQuery(folderId, Optional.present(pageSize), Optional.presentIfNotNull(after)),
-        ).execute().dataOrFail().folderContents
-        return Page(
-            items = data.edges.map { it.node.itemFields.toDriveItem() },
-            endCursor = data.pageInfo.endCursor,
-            hasNextPage = data.pageInfo.hasNextPage,
+    override suspend fun item(id: String): DriveItem =
+        read(GetItemQuery(id)).item?.itemFields?.toDriveItem() ?: throw missing()
+
+    override suspend fun details(id: String): ItemDetails {
+        val data = read(GetItemDetailsQuery(id))
+        val item = data.item ?: throw missing()
+        val versions = item.onFile?.versions
+        return ItemDetails(
+            item = item.itemFields.toDriveItem(),
+            path = item.path.filter { it.id != id }.map { Breadcrumb(it.id, it.name) },
+            versionCount = versions?.size,
+            versionName = versions?.firstOrNull { it.isCurrent }?.name,
+            drive = data.drives.firstOrNull { it.id == id }?.driveMetadata?.let {
+                DriveUsage(it.driveType == DriveType.SHARED, it.storageUsed, it.storageQuota)
+            },
         )
     }
 
-    suspend fun item(id: String): ItemDetails? {
-        val item = apollo.query(GetItemQuery(id)).execute().dataOrFail().item ?: return null
-        return ItemDetails(item.itemFields.toDriveItem(), item.path.map { Breadcrumb(it.id, it.name) })
+    override suspend fun trash(driveId: String): List<TrashedItem> {
+        val all = mutableListOf<TrashedItem>()
+        var cursor: String? = null
+        do {
+            val page = read(GetTrashQuery(driveId, Optional.present(PAGE_SIZE), Optional.presentIfNotNull(cursor))).trash
+            all += page.edges.map { TrashedItem(it.node.item.itemFields.toDriveItem(), it.node.trashedAt, it.node.purgeAfter) }
+            cursor = page.pageInfo.endCursor?.takeIf { page.pageInfo.hasNextPage }
+        } while (cursor != null)
+        return all.sortedByDescending { instantOf(it.trashedAt) }
     }
 
-    suspend fun sharedWithMe(after: String? = null): Page<SharedItem> {
-        val data = apollo.query(SharedWithMeQuery(Optional.present(50), Optional.presentIfNotNull(after)))
-            .execute().dataOrFail().sharedWithMe
-        return Page(
-            items = data.edges.map { SharedItem(it.node.item.itemFields.toDriveItem(), it.node.role) },
-            endCursor = data.pageInfo.endCursor,
-            hasNextPage = data.pageInfo.hasNextPage,
-        )
+    override suspend fun createSharedDrive(name: String): String = change(CreateSharedDriveMutation(name)).createSharedDrive.id
+
+    override suspend fun createFolder(parentId: String, name: String): String =
+        change(CreateFolderMutation(parentId, name)).createFolder.id
+
+    override suspend fun rename(id: String, name: String) {
+        change(RenameItemMutation(id, name))
     }
 
-    suspend fun createFolder(parentId: String, name: String) {
-        apollo.mutation(CreateFolderMutation(parentId, name)).execute().dataOrFail()
+    override suspend fun move(id: String, parentId: String) {
+        change(MoveItemMutation(id, parentId))
     }
 
-    suspend fun rename(id: String, newName: String) {
-        apollo.mutation(RenameItemMutation(id, newName)).execute().dataOrFail()
+    override suspend fun copyFile(id: String, parentId: String, name: String): String =
+        change(CopyFileMutation(id, parentId, name)).copyFile.id
+
+    override suspend fun moveToTrash(ids: List<String>) = inBulk(ids) { batch ->
+        change(DeleteItemsMutation(batch)).deleteItems.firstOrNull()?.let { GraphQLException(it.message, it.code) }
     }
 
-    suspend fun delete(id: String) {
-        val failed = apollo.mutation(DeleteItemsMutation(listOf(id))).execute().dataOrFail().deleteItems
-        failed.firstOrNull()?.let { throw GraphQLException(it.message, it.code) }
+    override suspend fun restore(ids: List<String>) = inBulk(ids) { batch ->
+        change(RestoreItemsMutation(batch)).restoreItems.firstOrNull()?.let { GraphQLException(it.message, it.code) }
+    }
+
+    override suspend fun deleteForever(ids: List<String>) = inBulk(ids) { batch ->
+        change(DeleteForeverMutation(batch)).deleteForever.firstOrNull()?.let { GraphQLException(it.message, it.code) }
+    }
+
+    private fun missing() = GraphQLException("", "NOT_FOUND")
+
+    private companion object {
+        const val PAGE_SIZE = 200
     }
 }

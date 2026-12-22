@@ -1,143 +1,273 @@
 package org.platrium.platrium.ui.files
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.Download
-import androidx.compose.material.icons.outlined.DriveFileRenameOutline
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.DownloadForOffline
 import androidx.compose.material.icons.outlined.MoreVert
-import androidx.compose.material.icons.outlined.OpenInNew
-import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import org.platrium.platrium.R
-import org.platrium.platrium.core.transfer.DownloadAction
 import org.platrium.platrium.data.files.DriveItem
 import org.platrium.platrium.ui.common.formatBytes
 import org.platrium.platrium.ui.common.formatDate
 import org.platrium.platrium.ui.common.iconFor
 
-/** What can be done to an item; each action is offered only when the server's capabilities allow it. */
-class ItemActions(
-    val onOpen: (DriveItem) -> Unit,
-    val onDownload: (DriveItem, DownloadAction) -> Unit,
-    val onShare: ((DriveItem) -> Unit)?,
-    val onRename: ((DriveItem) -> Unit)? = null,
-    val onDelete: ((DriveItem) -> Unit)? = null,
-)
+@Composable
+private fun DriveItem.subtitle(): String = listOfNotNull(
+    if (isFolder) null else size?.let(::formatBytes),
+    updatedAt.takeIf { it.isNotEmpty() }?.let(::formatDate),
+).joinToString(" · ")
 
-private fun DriveItem.subtitle(): String = buildString {
-    if (!isFolder && size != null) append(formatBytes(size)).append(" · ")
-    append(formatDate(updatedAt))
+/** Taps and long presses in a list. While something is selected, a tap selects too. */
+class ItemGestures(
+    val selectedIds: Set<String>,
+    val keptIds: Set<String>,
+    val onOpen: (DriveItem) -> Unit,
+    val onToggle: (DriveItem) -> Unit,
+    val onMore: (DriveItem) -> Unit,
+) {
+    val selecting: Boolean get() = selectedIds.isNotEmpty()
+    fun tap(item: DriveItem) = if (selecting) onToggle(item) else onOpen(item)
 }
 
 @Composable
-fun ItemRow(item: DriveItem, actions: ItemActions, modifier: Modifier = Modifier) {
+fun ItemList(items: List<DriveItem>, gestures: ItemGestures) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 88.dp)) {
+        items(items, key = { it.id }) { ItemRow(it, gestures, Modifier.animateItem()) }
+    }
+}
+
+@Composable
+fun ItemGrid(items: List<DriveItem>, gestures: ItemGestures) {
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(160.dp),
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 88.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        items(items, key = { it.id }) { ItemCard(it, gestures, Modifier.animateItem()) }
+    }
+}
+
+@Composable
+private fun Modifier.itemGestures(item: DriveItem, gestures: ItemGestures): Modifier {
+    val isSelected = item.id in gestures.selectedIds
+    return combinedClickable(
+        onClickLabel = stringResource(if (gestures.selecting) R.string.select else R.string.open),
+        onLongClickLabel = stringResource(R.string.select),
+        onLongClick = { gestures.onToggle(item) },
+        onClick = { gestures.tap(item) },
+    ).semantics { if (gestures.selecting) selected = isSelected }
+}
+
+@Composable
+private fun ItemRow(item: DriveItem, gestures: ItemGestures, modifier: Modifier = Modifier) {
+    val selected = item.id in gestures.selectedIds
     ListItem(
-        modifier = modifier.clickable { actions.onOpen(item) },
-        leadingContent = { Icon(iconFor(item.isFolder, item.mimeType), contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+        modifier = modifier.itemGestures(item, gestures),
+        colors = ListItemDefaults.colors(
+            containerColor = if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
+        ),
+        leadingContent = { ItemIcon(item, selected) },
         headlineContent = { Text(item.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-        supportingContent = { Text(item.subtitle(), maxLines = 1) },
-        trailingContent = { ItemMenu(item, actions) },
+        supportingContent = { Subtitle(item, item.id in gestures.keptIds) },
+        trailingContent = { if (!gestures.selecting) MoreButton(item, gestures) },
     )
 }
 
 @Composable
-fun ItemCard(item: DriveItem, actions: ItemActions, modifier: Modifier = Modifier) {
-    Card(modifier.fillMaxWidth().clickable { actions.onOpen(item) }) {
-        Column(Modifier.padding(start = 16.dp, top = 16.dp, bottom = 8.dp)) {
-            Icon(iconFor(item.isFolder, item.mimeType), null, Modifier.size(36.dp), tint = MaterialTheme.colorScheme.primary)
-            androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f).padding(top = 12.dp)) {
-                    Text(item.name, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text(
-                        item.subtitle(),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                    )
+private fun ItemCard(item: DriveItem, gestures: ItemGestures, modifier: Modifier = Modifier) {
+    val selected = item.id in gestures.selectedIds
+    Card(
+        modifier.fillMaxWidth(),
+        colors = if (selected) CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer) else CardDefaults.cardColors(),
+    ) {
+        Column(Modifier.fillMaxWidth().itemGestures(item, gestures).padding(start = 16.dp, top = 16.dp, bottom = 8.dp)) {
+            ItemIcon(item, selected, Modifier.size(36.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f).padding(top = 12.dp, bottom = 8.dp)) {
+                    Text(item.name, style = MaterialTheme.typography.titleSmall, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Subtitle(item, item.id in gestures.keptIds)
                 }
-                ItemMenu(item, actions)
+                if (!gestures.selecting) MoreButton(item, gestures)
             }
         }
     }
 }
 
 @Composable
-private fun ItemMenu(item: DriveItem, actions: ItemActions) {
-    var open by remember { mutableStateOf(false) }
-    val canDownload = !item.isFolder && item.can("DOWNLOAD")
-    val canShare = actions.onShare != null && item.can("SHARE")
-    val canRename = actions.onRename != null && item.can("EDIT")
-    val canDelete = actions.onDelete != null && (item.can("TRASH") || item.can("DELETE"))
-    if (!(canDownload || canShare || canRename || canDelete)) return
+private fun ItemIcon(item: DriveItem, selected: Boolean, modifier: Modifier = Modifier) {
+    Icon(
+        if (selected) Icons.Filled.CheckCircle else iconFor(item.isFolder, item.mimeType),
+        // The name says enough for a file; a folder has no other sign of being one.
+        contentDescription = if (item.isFolder) stringResource(R.string.kind_folder) else null,
+        modifier = modifier,
+        tint = MaterialTheme.colorScheme.primary,
+    )
+}
 
-    IconButton(onClick = { open = true }) {
-        Icon(Icons.Outlined.MoreVert, contentDescription = stringResource(R.string.more_options))
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            if (canDownload) {
-                MenuItem(R.string.open, Icons.Outlined.OpenInNew) { open = false; actions.onDownload(item, DownloadAction.OPEN) }
-                MenuItem(R.string.download, Icons.Outlined.Download) { open = false; actions.onDownload(item, DownloadAction.SAVE) }
+@Composable
+private fun Subtitle(item: DriveItem, kept: Boolean) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        if (kept) {
+            Icon(
+                Icons.Filled.DownloadForOffline, stringResource(R.string.kept_on_device),
+                Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary,
+            )
+        }
+        Text(
+            item.subtitle(), maxLines = 1, overflow = TextOverflow.Ellipsis,
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun MoreButton(item: DriveItem, gestures: ItemGestures) {
+    IconButton(onClick = { gestures.onMore(item) }) {
+        Icon(Icons.Outlined.MoreVert, contentDescription = stringResource(R.string.more_options_for, item.name))
+    }
+}
+
+/** Everything that can be done to [items], in a sheet with room for long labels. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ItemActionsSheet(
+    items: List<DriveItem>,
+    actions: List<ItemAction>,
+    onAction: (ItemAction) -> Unit,
+    onDismiss: () -> Unit,
+    icon: ImageVector? = items.singleOrNull()?.let { iconFor(it.isFolder, it.mimeType) },
+) {
+    val only = items.singleOrNull()
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        LazyColumn {
+            item {
+                ListItem(
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                    leadingContent = icon?.let { { Icon(it, null, tint = MaterialTheme.colorScheme.primary) } },
+                    headlineContent = {
+                        Text(
+                            only?.name ?: pluralStringResource(R.plurals.items, items.size, items.size),
+                            maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        )
+                    },
+                )
+                HorizontalDivider()
             }
-            if (canShare) MenuItem(R.string.share, Icons.Outlined.PersonAdd) { open = false; actions.onShare?.invoke(item) }
-            if (canRename) MenuItem(R.string.rename, Icons.Outlined.DriveFileRenameOutline) { open = false; actions.onRename?.invoke(item) }
-            if (canDelete) MenuItem(R.string.delete, Icons.Outlined.Delete) { open = false; actions.onDelete?.invoke(item) }
+            items(actions, key = { it.name }) { action ->
+                val drive = action == ItemAction.SHARE && only?.isDriveRoot == true
+                SheetRow(stringResource(if (drive) R.string.manage_access else action.label), action.icon) { onAction(action) }
+            }
         }
     }
 }
 
 @Composable
-private fun MenuItem(label: Int, icon: androidx.compose.ui.graphics.vector.ImageVector, onClick: () -> Unit) {
-    DropdownMenuItem(text = { Text(stringResource(label)) }, leadingIcon = { Icon(icon, null) }, onClick = onClick)
+fun SheetRow(label: String, icon: ImageVector, onClick: () -> Unit) {
+    // Lower than a list item, so that a file's actions fit on the screen, but still easy to tap.
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).heightIn(min = 48.dp).padding(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(label, style = MaterialTheme.typography.bodyLarge)
+    }
 }
 
 /** A one-field dialog for naming a new folder or renaming an item. */
 @Composable
 fun NameDialog(title: String, initial: String, confirmLabel: String, onConfirm: (String) -> Unit, onDismiss: () -> Unit) {
-    var name by remember { mutableStateOf(initial) }
+    // Typing replaces the name but keeps the extension.
+    val stem = initial.lastIndexOf('.').takeIf { it > 0 } ?: initial.length
+    var name by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue(initial, TextRange(0, stem))) }
+    val text = name.text.trim()
+    val valid = text.isNotEmpty() && text != initial
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focus.requestFocus() }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
-            OutlinedTextField(name, { name = it }, singleLine = true, label = { Text(stringResource(R.string.name)) })
+            OutlinedTextField(
+                name, { name = it },
+                modifier = Modifier.focusRequester(focus),
+                singleLine = true,
+                label = { Text(stringResource(R.string.name)) },
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { if (valid) onConfirm(text) }),
+            )
         },
-        confirmButton = {
-            TextButton(onClick = { onConfirm(name.trim()) }, enabled = name.isNotBlank()) { Text(confirmLabel) }
-        },
+        confirmButton = { TextButton(onClick = { onConfirm(text) }, enabled = valid) { Text(confirmLabel) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
     )
 }
 
+/** Asks before something that takes things away. */
 @Composable
-fun ConfirmDeleteDialog(item: DriveItem, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+fun ConfirmDialog(title: String, body: String, confirmLabel: String, onConfirm: () -> Unit, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.delete_title, item.name)) },
-        text = { Text(stringResource(R.string.delete_body)) },
-        confirmButton = { TextButton(onClick = onConfirm) { Text(stringResource(R.string.delete)) } },
+        title = { Text(title) },
+        text = { Text(body) },
+        confirmButton = {
+            TextButton(onClick = onConfirm) { Text(confirmLabel, color = MaterialTheme.colorScheme.error) }
+        },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
     )
 }
