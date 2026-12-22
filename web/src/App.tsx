@@ -1,21 +1,13 @@
+import { lazy, Suspense } from "react"
 import { BrowserRouter, Routes, Route, Navigate, Outlet } from "react-router-dom"
 import { TelescopeIcon } from "lucide-react"
 import AuthAwareLayout from "./layouts/AuthAwareLayout"
-import FolderRootView from "./pages/folder/FolderRootView"
 import { UploadProvider } from "./contexts/UploadContext"
 import { BreadcrumbProvider } from "./contexts/BreadcrumbContext"
+import { PageLoading } from "./components/custom/PageLoading"
 import { PlaceholderView } from "./components/custom/PlaceholderView"
-import DownloadFallbackView from "./pages/DownloadFallbackView"
-
-import HomeView from "./pages/HomeView"
-import SharedDrivesView from "./pages/drives/SharedDrivesView"
-import SharedWithMeView from "./pages/shared/SharedWithMeView"
-import TrashView from "./pages/trash/TrashView"
-import { FilePreviewView } from "./pages/filepreview/FilePreviewCore"
 
 import LoginView from "./pages/LoginView"
-import AuthorizeView from "./pages/AuthorizeView"
-import DevicesAppsView from "./pages/DevicesAppsView"
 import { ServerInfoProvider } from "./contexts/ServerInfoContext"
 import { ApolloProvider } from "@apollo/client/react"
 import { client } from "./lib/apollo"
@@ -23,8 +15,22 @@ import { client } from "./lib/apollo"
 import { AuthProvider } from "./contexts/AuthContext"
 import { RequireAuth } from "./components/auth/RequireAuth"
 import { RequirePermission } from "./components/auth/RequirePermission"
-import AdminUsersView from "./pages/admin/users/AdminUsersView"
-import AdminIdentityProvidersView from "./pages/admin/idp/AdminIdentityProvidersView"
+
+// Each page is its own download, so signing in does not wait for the admin
+// console or the file previews. The sign-in page itself comes with the app.
+const FolderRootView = lazy(() => import("./pages/folder/FolderRootView"))
+const DownloadFallbackView = lazy(() => import("./pages/DownloadFallbackView"))
+const HomeView = lazy(() => import("./pages/HomeView"))
+const SharedDrivesView = lazy(() => import("./pages/drives/SharedDrivesView"))
+const SharedWithMeView = lazy(() => import("./pages/shared/SharedWithMeView"))
+const TrashView = lazy(() => import("./pages/trash/TrashView"))
+const AuthorizeView = lazy(() => import("./pages/AuthorizeView"))
+const DevicesAppsView = lazy(() => import("./pages/DevicesAppsView"))
+const AdminUsersView = lazy(() => import("./pages/admin/users/AdminUsersView"))
+const AdminIdentityProvidersView = lazy(() => import("./pages/admin/idp/AdminIdentityProvidersView"))
+const FilePreviewView = lazy(() =>
+  import("./pages/filepreview/FilePreviewCore").then((m) => ({ default: m.FilePreviewView }))
+)
 
 export function App() {
   return (
@@ -34,6 +40,7 @@ export function App() {
           <UploadProvider>
             <BreadcrumbProvider>
               <BrowserRouter>
+                <Suspense fallback={<PageLoading fullScreen />}>
                 <Routes>
                   {/* Auth Routes */}
                   <Route path="/login" element={<LoginView />} />
@@ -99,6 +106,7 @@ export function App() {
                     </Route>
                   </Route>
                 </Routes>
+                </Suspense>
               </BrowserRouter>
             </BreadcrumbProvider>
           </UploadProvider>
@@ -107,7 +115,6 @@ export function App() {
     </ApolloProvider>
   )
 }
-
 
 export default App
 

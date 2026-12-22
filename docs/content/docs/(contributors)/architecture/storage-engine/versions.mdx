@@ -89,8 +89,8 @@ An upload to an existing file names it explicitly (`file_id` + `base_version_id`
 
 Anonymous visitors on a public link only ever see the current version.
 
-:::warning
-**Deleting a version removes its row, not its data.** Chunks and manifests are shared with other versions and files, so freeing them needs the garbage collector, which isn't built yet. See [Chunks](./chunks) and [Manifests](./manifests).
+:::note
+**Deleting a version removes its row, not its data.** Chunks and manifests are shared with other versions and files. See [Chunks](./chunks) and [Manifests](./manifests).
 :::
 
 ## GraphQL Surface
@@ -117,8 +117,5 @@ Uploading a new version isn't a GraphQL mutation: it's an [upload session](../..
 <Accordions>
   <Accordion title="Why no version numbers or ULIDs?">
     The ID identifies a version and `created_at` orders it, so a counter would only be a label, and the name covers that. A ULID would be minted when the upload is planned, not when it commits, so it could not order versions correctly.
-  </Accordion>
-  <Accordion title="What isn't built yet?">
-    Retention (keep the last N versions or N days), pinning a version so retention skips it, quota accounting across versions, and the garbage collector that frees chunks and manifests nobody uses.
   </Accordion>
 </Accordions>

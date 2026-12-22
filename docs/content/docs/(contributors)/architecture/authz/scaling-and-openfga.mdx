@@ -22,9 +22,9 @@ Through the Go implementation (several round trips, over Docker) one `Caps` call
 Listing a folder is one check on the folder plus one batched check on the page, because children inherit. You never pay per file.
 :::
 
-## What We Don't Cache (Yet)
+## What We Don't Cache
 
-There's no permission cache, which makes revocation **instant**: remove a grant and the very next request is refused. We decided that's worth more than shaving a millisecond.
+There's no permission cache, which makes revocation **instant**: remove a grant and the very next request is refused. The one exception is a download that was already opened, which keeps working until its signed token expires after 24 hours. We decided that's worth more than shaving a millisecond.
 
 <Accordions>
   <Accordion title="Isn't the per-request identity a cache?">
@@ -40,20 +40,11 @@ There's no permission cache, which makes revocation **instant**: remove a grant 
   </Accordion>
 </Accordions>
 
-## Known Gaps
-
-- **Download passports** are signed tokens valid for 24 hours. Someone who already opened a download keeps fetching chunks after losing access. Shorten the lifetime before relying on instant revocation for downloads.
-- **Anonymous reads aren't rate limited.**
-- **No user-deletion purge.** Grants and drives carry `drive_id` so a purge is a flat batch, not a tree walk.
-- **Searching across shared content** needs a pre-filter to the roots you can reach; there's no "everything I can see" query by design.
-- **Moving between drives** is rejected for now.
-- **Group membership and user deletion** don't go through the [change rules](./capabilities#changing-access-the-rules) yet. Emptying a group that is a drive's only admin, or deleting its last admin user, can still orphan a drive.
-
 ## OpenFGA
 
 [OpenFGA](https://openfga.dev) is a Zanzibar-style engine: you store relationship tuples (`user, relation, object`) and ask questions with `Check`, `BatchCheck`, `ListObjects` and `ListUsers`. It can run **embedded in the Go server** (as Grafana does with Zanzana) or as its own service, over Postgres, MySQL or SQLite.
 
-It isn't built yet. If a customer needs fine-grained features beyond SQL (conditions, `ListUsers` audits, giant group graphs), it would be an **EE engine behind the same `Authorizer` interface**, never a replacement for the SQL one.
+Platrium uses its SQL engine, not OpenFGA. This section is about how the two would fit together. If somebody needs fine-grained features beyond SQL (conditions, `ListUsers` audits, giant group graphs), it would be an **EE engine behind the same `Authorizer` interface**, never a replacement for the SQL one.
 
 ### Two Ways To Wire It
 

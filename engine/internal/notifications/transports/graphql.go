@@ -95,8 +95,8 @@ func serializeDriveEvent(e events.DriveEvent) *graphql.DriveItemEvent {
 	}
 
 	return &graphql.DriveItemEvent{
-		EventType: gqlEventType,
-		ItemID:    e.ItemID,
+		EventType:  gqlEventType,
+		ItemID:     e.ItemID,
 		DeletedIds: append([]string{}, e.DeletedIDs...),
 	}
 }

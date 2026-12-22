@@ -83,7 +83,7 @@ The Mac and iPhone apps are one SwiftUI target. Screens, sheets, view models and
 
 - **Move** and **Make a Copy** share `FolderPickerSheet`, which starts at the folder on screen. Moving can't leave the drive, so its picker doesn't go above the drive's root. The server can't copy folders, so copying is only offered for files. A copy gets a new name ("Report copy.pdf") only when the destination already has one with that name.
 
-- **Trash** (`TrashView`) lists what was deleted, one drive at a time, and restores it. On iPhone and iPad, *Select* picks several or all of them, with the actions at the bottom. *Delete* is in the item menu and in the swipe from the right, always asks first, and only appears where the user has `TRASH`.
+- **Trash** (`TrashView`) lists what was deleted, one drive at a time, and restores it or deletes it for good. On iPhone and iPad, *Select* picks several or all of them, with the actions at the bottom. *Delete* is in the item menu and in the swipe from the right, always asks first, and only appears where the user has `TRASH`.
 
 To add an item action, put the call in `DriveService`, the state in `FolderViewModel`, and the button in the shared item menu. Actions for several items at once go in `fileActions(for:)`.
 
@@ -157,33 +157,3 @@ The most critical job of the native app is to host and register the **FileProvid
 Because Apple enforces strict security sandboxes, a File Provider Extension cannot run independently: it *must* be bundled inside a host `.app`.
 
 The host app registers **one domain per account** with `NSFileProviderManager` (essentially a virtual hard drive for that user on that server). The domain identifier is the account id, which is how the extension finds out whose files it is serving. Once registered, the system takes over, launching the `FSExtension` process in the background and asking it to populate the files.
-
-## Future Work
-
-None of this is built yet.
-
-### Transfers That Continue in the Background
-
-iOS only keeps transfers going for a suspended app if they belong to a background `URLSession`, which runs outside the app. The SDK does its own networking inside the app, so its transfers stop. What makes moving to `URLSession` hard:
-
-- **Background uploads are sent from files.** Each 4 MB chunk would have to be a file of its own on disk while it waits.
-- **Many small requests suit it badly.** The system decides when queued requests run, and starts new ones slowly while the app is suspended. One file is hundreds of them.
-- **The steps between requests need the app.** Chunk addresses expire, and a file only exists once the app commits it, so the app has to be woken to continue.
-
-Options, from least to most work:
-
-1. `BGContinuedProcessingTask` (iOS 26 and later) keeps the app running for a transfer the user started, and the SDK stays as it is.
-2. Let the File Provider extension do uploads started in the app, since the system already runs it in the background.
-3. A background `URLSession` with the SDK planning and committing, and the system moving the bytes. It likely needs larger units than one chunk, so the server would change too.
-
-### Large Files Saved Through Files
-
-*Save to Files* already works: the system hands the extension a finished file, and the SDK uploads it in chunks. Very large files are untested. To measure: memory (extensions get much less than apps), how long the system lets an upload run, and what happens when it is interrupted. The SDK asks the server which chunks it already has, so a second attempt should only send the rest.
-
-### Turning Platrium On in Files
-
-The user has to turn Platrium on in the Files app before *Download* works there. Apps can read this setting (`NSFileProviderDomain.userEnabled`) but not change it. The app could check it after sign-in and when *Download* is used, and show the steps. Today it only shows an error.
-
-### Sharing to Platrium
-
-A share extension would let people send something to Platrium from any app and pick the folder. *Save to Files* covers this already, but not everyone knows about it.

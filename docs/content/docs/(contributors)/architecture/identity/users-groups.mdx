@@ -61,10 +61,7 @@ Groups are collections that users can be assigned to for bulk authorization (e.g
 }
 ```
 
-:::info
-**Planned**
-Group membership and access grants (who is in a group, and what a group may edit) are part of the upcoming authorization work and are not implemented yet. The diagram below shows the intended shape: memberships and grants become rows in association tables.
-:::
+Memberships and grants are rows in association tables:
 
 ```mermaid
 flowchart TD
@@ -80,9 +77,9 @@ flowchart TD
     F["Folder (Campaign Assets)"]:::folder
 
     T -->|"owns"| G
-    U1 -->|"member of (planned)"| G
-    U2 -->|"member of (planned)"| G
-    G -->|"can edit (planned)"| F
+    U1 -->|"member of"| G
+    U2 -->|"member of"| G
+    G -->|"can edit"| F
 ```
 
 ## IdP Linking (Single Source of Truth)

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from "react";
+import React, { Suspense, useState, useEffect, useCallback } from "react";
 import { useParams } from "react-router-dom";
 import { previewRegistry } from "./PluginRegistry";
 import { DEFAULT_MAX_PREVIEW_SIZE_BYTES, type FilePreviewInfo, type PreviewFeatures } from "./PluginDefinition";
@@ -141,12 +141,14 @@ const FilePreviewInner: React.FC<FilePreviewCoreProps> = ({ fileId, isModal, onC
                         />
                         {fileInfo && PluginComponent && !isTooLarge && (
                             <div className="hidden">
-                                <PluginComponent
-                                    info={fileInfo}
-                                    registerFeatures={setFeatures}
-                                    onLoaded={handleLoaded}
-                                    onError={setError}
-                                />
+                                <Suspense fallback={null}>
+                                    <PluginComponent
+                                        info={fileInfo}
+                                        registerFeatures={setFeatures}
+                                        onLoaded={handleLoaded}
+                                        onError={setError}
+                                    />
+                                </Suspense>
                             </div>
                         )}
                     </>

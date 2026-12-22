@@ -6,6 +6,7 @@ import { ConfirmModal } from "./ConfirmModal"
 import { NamePromptModal } from "./NamePromptModal"
 import { TargetPickerModal } from "./TargetPickerModal"
 import { ShareItemModal } from "./ShareItemModal"
+import { ItemInfoModal } from "./ItemInfoModal"
 
 const CREATE_FOLDER = graphql(`
   mutation CreateFolder($parentId: ID!, $name: String!) {
@@ -174,6 +175,11 @@ export function DriveOperationManager({
         description="You can restore it from the trash for a limited time. Until you do, people it was shared with can't open it."
         confirmLabel="Move to Trash"
         destructive
+      />
+
+      <ItemInfoModal
+        item={mode === "INFO" ? (items[0] ?? null) : null}
+        onClose={onClose}
       />
 
       <ShareItemModal

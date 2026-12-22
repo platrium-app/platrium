@@ -1,5 +1,7 @@
+import { Suspense } from "react"
 import { AppSidebar } from "@/components/sidebar/AppSidebar"
 import { AppBreadcrumbs } from "@/components/custom/AppBreadcrumbs"
+import { PageLoading } from "@/components/custom/PageLoading"
 import { Separator } from "@/components/ui/separator"
 import {
   SidebarInset,
@@ -35,7 +37,9 @@ export default function RootLayout() {
             key={pageKey(pathname)}
             className="flex min-h-0 flex-1 animate-in flex-col duration-150 fade-in-0 slide-in-from-bottom-1 motion-reduce:animate-none"
           >
-            <Outlet />
+            <Suspense fallback={<PageLoading />}>
+              <Outlet />
+            </Suspense>
           </div>
         </div>
       </SidebarInset>

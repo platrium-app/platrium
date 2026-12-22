@@ -12,11 +12,13 @@ export interface DriveItemNode {
   createdAt: string
   updatedAt: string
   owner?: string
+  /** The role it was shared with the user as, when it was. */
+  sharedAs?: string
   /** What the current user may do with this item (see lib/capabilities). */
   capabilities?: string[]
 }
 
-export type DriveOperation = "CREATE_FOLDER" | "RENAME" | "MOVE" | "COPY" | "SHARE" | "TRASH"
+export type DriveOperation = "CREATE_FOLDER" | "RENAME" | "MOVE" | "COPY" | "SHARE" | "TRASH" | "INFO"
 
 export type SortField = "name" | "updatedAt" | "size" | "type" | "owner"
 export type SortDirection = "asc" | "desc"

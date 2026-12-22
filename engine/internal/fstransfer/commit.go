@@ -165,16 +165,16 @@ func (f *Transfers) CommitUploads(ctx context.Context, actor authz.Principal, co
 		return false
 	})
 
-	// Manifests are written before any row refers to them. Pages are
-	// content-addressed, so a manifest left by a commit that then fails is
-	// harmless and never deleted here: another file may share it.
+	// Manifests are written before any row refers to them. One left by a commit
+	// that then fails is never deleted here: the client may send the commit again,
+	// and that writes the same pages.
 	manifests := make(map[int]fsops.Content, len(live))
 	live = slices.DeleteFunc(live, func(i int) bool {
 		c := commits[i]
 		name, err := fsops.CleanVersionName(c.Claims.VersionName)
 		if err == nil {
 			var ref fsops.ManifestRef
-			if ref, err = f.manifests.Put(ctx, c.HexHashes); err == nil {
+			if ref, err = f.manifests.Put(ctx, c.Claims.VersionID, c.HexHashes); err == nil {
 				manifests[i] = fsops.Content{Size: c.Claims.Size, MimeType: c.Claims.MimeType, Ref: ref, Name: name}
 			}
 		}

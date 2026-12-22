@@ -38,6 +38,7 @@ Foreign key relationships enforce the hierarchy (e.g., all identities and storag
 | `drives` | A distinct container of files/folders. | Belongs to `tenants` (`tenant_id`), owned by `users` (`owner_id`). |
 | `drive_items` | Unified table for both FOLDERS and FILES. | Belongs to `drives` (`drive_id`), references itself (`parent_id`). |
 | `file_versions` | One row per committed upload of a file: its size, type and [manifest](../storage-engine/manifests). | Belongs to `drive_items` (`file_id`). See [File Versions](../storage-engine/versions). |
+| `purged_versions` | A version that was deleted for good, with its manifest, so its data can be freed later. See [Trash](../storage-engine/trash#the-purge). | None. It outlives the file, the drive and the tenant. |
 
 ## The Drive Tree
 

@@ -1,7 +1,6 @@
 import React, { createContext, useContext, useEffect, useRef, useState } from "react"
-import { UploadBatch } from "platrium-sdk"
 import type { NetTransferEvent } from "platrium-sdk"
-import { usePlatriumSdk } from "./PlatriumSdkContext"
+import { loadSdk } from "@/lib/sdk"
 import { FileTransferStack } from "@/components/custom/FileTransferStack"
 
 
@@ -27,45 +26,60 @@ export function UploadProvider({ children }: { children: React.ReactNode }) {
   const fileInputRef = useRef<HTMLInputElement>(null)
   const folderInputRef = useRef<HTMLInputElement>(null)
   const targetFolderIdRef = useRef<string | null>(null)
-  const client = usePlatriumSdk()
 
   const [transfers, setTransfers] = useState<NetTransferEvent[]>([])
 
+  // Follows the SDK's transfer events, from the first upload on.
+  const unsubscribeRef = useRef<(() => void) | null>(null)
+  const mountedRef = useRef(false)
+
   useEffect(() => {
-    if (!client) return
-
-    const filesApi = client.files()
-    const subscription = filesApi.onTransferEvent((event: NetTransferEvent) => {
-      setTransfers((prev) => {
-        const existingIdx = prev.findIndex((t) => t.transferId === event.transferId)
-        if (existingIdx >= 0) {
-          const updated = [...prev]
-          updated[existingIdx] = event
-          return updated
-        } else {
-          return [event, ...prev]
-        }
-      })
-    })
-
+    mountedRef.current = true
     return () => {
-      subscription.unsubscribe()
+      mountedRef.current = false
+      unsubscribeRef.current?.()
+      unsubscribeRef.current = null
     }
-  }, [client])
+  }, [])
+
+  const loadUploads = async () => {
+    const sdk = await loadSdk()
+    if (!unsubscribeRef.current && mountedRef.current) {
+      const subscription = sdk.client.files().onTransferEvent((event: NetTransferEvent) => {
+        setTransfers((prev) => {
+          const existingIdx = prev.findIndex((t) => t.transferId === event.transferId)
+          if (existingIdx >= 0) {
+            const updated = [...prev]
+            updated[existingIdx] = event
+            return updated
+          } else {
+            return [event, ...prev]
+          }
+        })
+      })
+      unsubscribeRef.current = () => subscription.unsubscribe()
+    }
+    return sdk
+  }
+
+  /** Fetches the SDK while the user is still picking files. A failure shows up on upload. */
+  const warmUp = () => void loadUploads().catch(() => {})
 
   const triggerUpload = (folderId: string) => {
     targetFolderIdRef.current = folderId
     fileInputRef.current?.click()
+    warmUp()
   }
 
   const triggerFolderUpload = (folderId: string) => {
     targetFolderIdRef.current = folderId
     folderInputRef.current?.click()
+    warmUp()
   }
 
   const cancelTransfer = async (transferId: string) => {
-    if (!client) return
     try {
+      const { client } = await loadSdk()
       await client.files().cancelUpload(transferId)
     } catch (err) {
       console.error(`Failed to cancel transfer ${transferId}:`, err)
@@ -91,8 +105,9 @@ export function UploadProvider({ children }: { children: React.ReactNode }) {
     const folderId = targetFolderIdRef.current
     targetFolderIdRef.current = null
 
-    if (files.length > 0 && folderId && client) {
+    if (files.length > 0 && folderId) {
       try {
+        const { client, UploadBatch } = await loadUploads()
         const batch = new UploadBatch()
         for (const file of files) {
           batch.addFile(file.webkitRelativePath || file.name, file)

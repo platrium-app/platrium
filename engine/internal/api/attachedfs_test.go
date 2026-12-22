@@ -50,7 +50,8 @@ func afsServer(t *testing.T, size int) (chunkURL string, data []byte, srv *httpt
 	rand.New(rand.NewSource(1)).Read(data)
 	sum := sha256.Sum256(data)
 	hash := hex.EncodeToString(sum[:])
-	path := filepath.Join(dir, storage.GetShardedPath(storage.ObjectTypeChunk, hash))
+	chunk := fsops.ChunkCopy{Hash: hash, WriteID: "w1", BackendID: "default"}
+	path := filepath.Join(dir, storage.GetShardedPath(storage.ObjectTypeChunk, storage.ChunkName(chunk)))
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +60,7 @@ func afsServer(t *testing.T, size int) (chunkURL string, data []byte, srv *httpt
 	}
 
 	backend, _ := sm.GetActiveBackend("default")
-	urls, err := backend.GenerateChunkDownloadURLs(context.Background(), []string{hash})
+	urls, err := backend.GenerateChunkDownloadURLs(context.Background(), []fsops.ChunkCopy{chunk})
 	if err != nil {
 		t.Fatal(err)
 	}

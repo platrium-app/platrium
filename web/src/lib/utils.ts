@@ -9,16 +9,21 @@ export function constructRawContentUrl(fileId: string): string {
   return `/rawcontent/${fileId}`
 }
 
-export function triggerFileDownload(fileId: string, fileName?: string): void {
-  const url = `${constructRawContentUrl(fileId)}?dl=1`
+/**
+ * Follows a link that the service worker answers with a file. The link must not
+ * have a `download` attribute: browsers then skip the service worker, and the
+ * app's own page is saved instead. The worker names the file.
+ */
+function openDownload(url: string): void {
   const link = document.createElement("a")
   link.href = url
-  if (fileName) {
-    link.download = fileName
-  }
   document.body.appendChild(link)
   link.click()
   document.body.removeChild(link)
+}
+
+export function triggerFileDownload(fileId: string): void {
+  openDownload(`${constructRawContentUrl(fileId)}?dl=1`)
 }
 
 /** What the download actions need to know about a selected item. */
@@ -41,18 +46,13 @@ const MAX_ARCHIVE_ITEMS = 100
  */
 export function downloadItems(items: readonly DownloadableItem[]): void {
   if (items.length === 1 && items[0].type !== "FOLDER") {
-    triggerFileDownload(items[0].id, items[0].name)
+    triggerFileDownload(items[0].id)
     return
   }
   const picked = items.slice(0, MAX_ARCHIVE_ITEMS)
   const name = picked.length === 1 ? `${picked[0].name}.zip` : "Download.zip"
   const params = new URLSearchParams({ ids: picked.map((i) => i.id).join(","), name })
-  const link = document.createElement("a")
-  link.href = `/rawarchive?${params}`
-  link.download = name
-  document.body.appendChild(link)
-  link.click()
-  document.body.removeChild(link)
+  openDownload(`/rawarchive?${params}`)
 }
 
 export function parseFilenameFromContentDisposition(disposition?: string | null, fallback = ""): string {

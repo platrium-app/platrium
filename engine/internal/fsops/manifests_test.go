@@ -34,7 +34,7 @@ func TestManifestRoundTrip(t *testing.T) {
 	// Around the inline limit (4), page boundary (256) and several pages.
 	for _, n := range []int{0, 1, 4, 5, 255, 256, 257, 512, 1000} {
 		want := hashes(n)
-		ref, err := m.Put(ctx, want)
+		ref, err := m.Put(ctx, "v1", want)
 		if err != nil {
 			t.Fatalf("%d chunks: %v", n, err)
 		}
@@ -61,7 +61,7 @@ func TestManifestChunkWindows(t *testing.T) {
 	ctx := context.Background()
 	m := newManifestStore(t)
 	all := hashes(600)
-	ref, err := m.Put(ctx, all)
+	ref, err := m.Put(ctx, "v1", all)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,20 +85,24 @@ func TestManifestChunkWindows(t *testing.T) {
 	}
 }
 
-// The same list yields the same ref, so a retried commit and files with
-// identical content share pages.
-func TestManifestPutIsContentAddressed(t *testing.T) {
+// A retried commit writes the same pages, and no other upload ever does, so pages
+// can be deleted with the last version that refers to them.
+func TestManifestBelongsToOneUpload(t *testing.T) {
 	ctx := context.Background()
 	m := newManifestStore(t)
-	a, _ := m.Put(ctx, hashes(300))
-	b, _ := m.Put(ctx, hashes(300))
+	a, _ := m.Put(ctx, "v1", hashes(300))
+	b, _ := m.Put(ctx, "v1", hashes(300))
 	if string(a.Bytes()) != string(b.Bytes()) {
-		t.Error("same chunks must give the same ref")
+		t.Error("the same upload must give the same ref")
+	}
+	c, _ := m.Put(ctx, "v2", hashes(300))
+	if c.StoreID() == a.StoreID() {
+		t.Error("another upload of the same content must have its own pages")
 	}
 	other := hashes(300)
 	other[150] = hashA
-	c, _ := m.Put(ctx, other)
-	if c.StoreID() == a.StoreID() {
+	d, _ := m.Put(ctx, "v1", other)
+	if d.StoreID() == a.StoreID() {
 		t.Error("different chunks must give a different ref")
 	}
 }
@@ -107,7 +111,7 @@ func TestManifestRejectsBadInput(t *testing.T) {
 	ctx := context.Background()
 	m := newManifestStore(t)
 	for _, bad := range [][]string{{"zz"}, {"aabb"}, {hashA + "00"}} {
-		if _, err := m.Put(ctx, bad); err == nil {
+		if _, err := m.Put(ctx, "v1", bad); err == nil {
 			t.Errorf("hash %q must be rejected", bad)
 		}
 	}
@@ -124,7 +128,7 @@ func TestManifestAtMaxFileSize(t *testing.T) {
 	m := newManifestStore(t)
 	const n = 524288
 	all := hashes(n)
-	ref, err := m.Put(ctx, all)
+	ref, err := m.Put(ctx, "v1", all)
 	if err != nil {
 		t.Fatal(err)
 	}

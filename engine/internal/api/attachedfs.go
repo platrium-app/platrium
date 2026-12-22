@@ -28,29 +28,29 @@ func NewAttachedFSHandler(storageManager *storage.Manager) *AttachedFSHandler {
 // Routes returns a chi.Router with the local file upload endpoints mounted.
 func (h *AttachedFSHandler) Routes() chi.Router {
 	r := chi.NewRouter()
-	r.Put("/{backendId}/{writeId}", h.AttachedFSUploadHandler)
-	r.Get("/{backendId}/{hash}", h.AttachedFSDownloadHandler)
+	r.Put("/{backendId}/{stagingId}", h.AttachedFSUploadHandler)
+	r.Get("/{backendId}/{name}", h.AttachedFSDownloadHandler)
 	return r
 }
 
-// AttachedFSUploadHandler handles PUT /api/attachedfs/{writeId}, streaming the body directly to the storage backend.
+// AttachedFSUploadHandler handles PUT /api/attachedfs/{stagingId}, streaming the body directly to the storage backend.
 //
 // @Summary      Stream Object Chunk
-// @Description  Directly streams a chunk payload into local storage using a temporary writeId. Performs real-time SHA256 cryptographic verification.
+// @Description  Directly streams a chunk payload into local storage using a temporary stagingId. Performs real-time SHA256 cryptographic verification.
 // @Tags         attachedfs
 // @Accept       application/octet-stream
 // @Produce      json
-// @Param        writeId path string true "The temporary write session UUID"
+// @Param        stagingId path string true "The temporary write session UUID"
 // @Param        file body string true "The binary chunk data"
 // @Success      200  {string}  string "OK"
 // @Failure      400  {string}  string "Bad Request - Invalid Hash or Stream"
-// @Failure      401  {string}  string "Unauthorized - Expired or Invalid writeId"
+// @Failure      401  {string}  string "Unauthorized - Expired or Invalid stagingId"
 // @Failure      500  {string}  string "Internal Server Error"
-// @Router       /api/attachedfs/{writeId} [put]
+// @Router       /api/attachedfs/{stagingId} [put]
 func (h *AttachedFSHandler) AttachedFSUploadHandler(w http.ResponseWriter, r *http.Request) {
 	backendId := chi.URLParam(r, "backendId")
 	writeSig := r.URL.Query().Get("sig")
-	writeId := chi.URLParam(r, "writeId")
+	stagingId := chi.URLParam(r, "stagingId")
 
 	// Enforce strict chunk size limits at the HTTP stream level
 	r.Body = http.MaxBytesReader(w, r.Body, constants.DedupChunkSizeBytes)
@@ -69,8 +69,8 @@ func (h *AttachedFSHandler) AttachedFSUploadHandler(w http.ResponseWriter, r *ht
 		return
 	}
 
-	if err := afsBackend.CommitLocalWrite(r.Context(), writeId, writeSig, r.Body); err != nil {
-		log.Printf("upload failed for writeId %s: %v", writeId, err)
+	if err := afsBackend.CommitLocalWrite(r.Context(), stagingId, writeSig, r.Body); err != nil {
+		log.Printf("upload failed for stagingId %s: %v", stagingId, err)
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
@@ -78,21 +78,21 @@ func (h *AttachedFSHandler) AttachedFSUploadHandler(w http.ResponseWriter, r *ht
 	w.WriteHeader(http.StatusOK)
 }
 
-// AttachedFSDownloadHandler handles GET /api/attachedfs/{backendId}/{hash}, streaming chunk data from local storage.
+// AttachedFSDownloadHandler handles GET /api/attachedfs/{backendId}/{name}, streaming chunk data from local storage.
 //
 // @Summary      Stream Object Chunk
 // @Description  Directly streams a chunk payload from local storage using a signed download URL. Supports HTTP Range requests natively.
 // @Tags         attachedfs
 // @Produce      application/octet-stream
 // @Param        backendId path string true "The storage backend ID"
-// @Param        hash path string true "The chunk hash"
+// @Param        name path string true "The name the chunk is stored under: its hash and write ID"
 // @Success      200  {file}  file "Chunk data"
 // @Failure      400  {string}  string "Bad Request"
 // @Failure      401  {string}  string "Unauthorized - Expired or Invalid signature"
-// @Router       /api/attachedfs/{backendId}/{hash} [get]
+// @Router       /api/attachedfs/{backendId}/{name} [get]
 func (h *AttachedFSHandler) AttachedFSDownloadHandler(w http.ResponseWriter, r *http.Request) {
 	backendId := chi.URLParam(r, "backendId")
-	hash := chi.URLParam(r, "hash")
+	name := chi.URLParam(r, "name")
 	sig := r.URL.Query().Get("sig")
 	expiresStr := r.URL.Query().Get("expires")
 
@@ -114,12 +114,12 @@ func (h *AttachedFSHandler) AttachedFSDownloadHandler(w http.ResponseWriter, r *
 		return
 	}
 
-	if !afsBackend.VerifyReadURL(hash, expiresStr, sig) {
+	if !afsBackend.VerifyReadURL(name, expiresStr, sig) {
 		http.Error(w, "Invalid read signature", http.StatusUnauthorized)
 		return
 	}
 
-	stream, err := afsBackend.GetChunkReader(hash)
+	stream, err := afsBackend.GetChunkReader(name)
 	if err != nil {
 		http.Error(w, "Chunk not found", http.StatusNotFound)
 		return
@@ -128,5 +128,5 @@ func (h *AttachedFSHandler) AttachedFSDownloadHandler(w http.ResponseWriter, r *
 
 	// Prevent ServeContent from sniffing the MIME type, since chunks are raw binary blobs.
 	w.Header().Set("Content-Type", "application/octet-stream")
-	http.ServeContent(w, r, hash, time.Time{}, stream)
+	http.ServeContent(w, r, name, time.Time{}, stream)
 }

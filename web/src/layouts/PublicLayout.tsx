@@ -1,5 +1,7 @@
+import { Suspense } from "react"
 import { Outlet, useLocation, useNavigate } from "react-router-dom"
 import { AppBreadcrumbs } from "@/components/custom/AppBreadcrumbs"
+import { PageLoading } from "@/components/custom/PageLoading"
 import { Button } from "@/components/ui/button"
 import { Separator } from "@/components/ui/separator"
 import PlatriumLogo from "@/assets/PlatriumLogo"
@@ -26,7 +28,9 @@ export default function PublicLayout() {
         </Button>
       </header>
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden p-4">
-        <Outlet />
+        <Suspense fallback={<PageLoading />}>
+          <Outlet />
+        </Suspense>
       </div>
     </div>
   )

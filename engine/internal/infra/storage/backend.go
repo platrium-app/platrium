@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"path"
+	"regexp"
 	"time"
 
 	"platrium/internal/fsops"
@@ -18,16 +19,29 @@ const (
 	// that are stored as full files without CAS chunks.
 )
 
-// GetShardedPath enforces 3-level prefix sharding to improve file system efficiency
-// and faster performance. This is a unified layout for all providers.
-func GetShardedPath(objectType ObjectType, hash string) string {
-	return path.Join(
-		string(objectType),
-		hash[0:2],
-		hash[2:4],
-		hash[4:6],
-		hash,
-	)
+// ChunkName is what a copy of a chunk is called in storage: its hash, so anyone
+// can check its bytes, and the ID of the upload that wrote it, so no other upload
+// writes the same object.
+func ChunkName(c fsops.ChunkCopy) string { return c.Hash + "." + c.WriteID }
+
+var chunkName = regexp.MustCompile(`^([0-9a-f]{64})\.([A-Za-z0-9_-]+)$`)
+
+// ParseChunkName splits a name into the hash and the write ID. ok is false for
+// anything that ChunkName would not have made, which makes a parsed name safe to
+// use in a path.
+func ParseChunkName(name string) (hash, writeID string, ok bool) {
+	m := chunkName.FindStringSubmatch(name)
+	if m == nil {
+		return "", "", false
+	}
+	return m[1], m[2], true
+}
+
+// GetShardedPath is where an object lives in a backend. Three levels of folders,
+// from the start of its name, keep any one of them small. The layout is the same
+// in every backend.
+func GetShardedPath(objectType ObjectType, name string) string {
+	return path.Join(string(objectType), name[0:2], name[2:4], name[4:6], name)
 }
 
 // DownloadURL is a presigned read target and the moment it stops working. A
@@ -40,6 +54,9 @@ type DownloadURL struct {
 
 // ChunkUploadInfo contains metadata required by backends to generate precise upload URLs.
 type ChunkUploadInfo struct {
+	// WriteID is the ID of this upload. The backend reports it back in the ChunkCopy.
+	WriteID string
+	// Path is where the object must end up.
 	Path string
 }
 
@@ -57,9 +74,13 @@ type Backend interface {
 	GenerateChunkUploadURLs(ctx context.Context, chunks map[string]ChunkUploadInfo) (map[string]string, error)
 
 	// GenerateChunkDownloadURLs builds direct-to-client presigned read targets to bypass the double download tax.
-	GenerateChunkDownloadURLs(ctx context.Context, chunkHashes []string) (map[string]DownloadURL, error)
+	// They are returned by chunk hash.
+	GenerateChunkDownloadURLs(ctx context.Context, copies []fsops.ChunkCopy) (map[string]DownloadURL, error)
 
-	// SubscribeUploadEvents hooks into the backend's notification stream and funnels clean hashes to the app layer.
-	// Used to add VALIDATED chunks to the store.
-	SubscribeUploadEvents(ctx context.Context, chunkValidationCh chan<- fsops.ValidatedChunk)
+	// DeleteChunks deletes copies of chunks. One that isn't there is not an error.
+	DeleteChunks(ctx context.Context, copies []fsops.ChunkCopy) error
+
+	// SubscribeUploadEvents reports every copy that arrived and was checked against
+	// its hash, so that the chunk becomes VALIDATED. The same copy may be reported twice.
+	SubscribeUploadEvents(ctx context.Context, chunkValidationCh chan<- fsops.ChunkCopy)
 }

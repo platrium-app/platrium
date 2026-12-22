@@ -116,7 +116,7 @@ On every sign-in the user's **email and display name are refreshed** from the pr
     A rule like "members of this group are admins" would be an explicit, audited mapping, designed on its own.
   </Accordion>
   <Accordion title="What about groups?">
-    Not in yet. Mirroring a provider's groups into Platrium means adding and removing memberships on every login, with edge cases (a provider that drops the claim for users with too many groups would silently wipe memberships). Enterprises that need it have SCIM, which is built for exactly that.
+    Platrium doesn't mirror them. Mirroring a provider's groups into Platrium means adding and removing memberships on every login, with edge cases (a provider that drops the claim for users with too many groups would silently wipe memberships). Enterprises that need it have SCIM, which is built for exactly that.
   </Accordion>
 </Accordions>
 
@@ -239,9 +239,7 @@ A failed sign-in sends the person back to the login page with `?error=<code>`, a
 
 For `sso_expired`, look for the log line starting with `oidc callback`. It says exactly why: no cookie, a cookie from another sign-in, the wrong provider, or too slow.
 
-## Not Yet
+## Good to Know
 
-- **Logout.** Signing out of Platrium does not sign you out of the provider, and a provider's logout notice does not end Platrium sessions. (`sessions_valid_after` is already there for the second.)
-- **Disabling doesn't sign anyone out.** It stops new sign-ins; existing sessions run until they end.
-- **Groups and group-based roles.** See above.
-- **SSRF protection.** The server fetches the issuer URL an administrator types in. That is fine while only the cluster operator sets issuers, but **before multi-tenancy ships**, a tenant's own administrator must not be able to point it at internal addresses. It needs a guard that refuses private ranges (by resolved IP), switchable off for self-hosted installs that really do use an internal provider.
+- **Signing out of Platrium does not sign you out of the provider**, and signing out at the provider does not end Platrium sessions.
+- **Disabling a provider stops new sign-ins.** Existing sessions run until they end. To end one person's sessions, disable that user.

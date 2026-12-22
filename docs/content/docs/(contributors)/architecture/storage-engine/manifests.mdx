@@ -12,7 +12,7 @@ Everything about *how* a manifest is stored lives in one file, `fsops/manifests.
 ```go
 type ManifestRef struct{ /* private */ }
 
-func (m *ManifestStore) Put(ctx, hexHashes []string) (ManifestRef, error)
+func (m *ManifestStore) Put(ctx, versionID string, hexHashes []string) (ManifestRef, error)
 func (m *ManifestStore) Chunks(ctx, ref ManifestRef, first, count int) ([]string, error)
 ```
 
@@ -32,7 +32,7 @@ flowchart LR
 ```
 
 - **Inline (up to 4 chunks, 16 MiB).** The hashes (32 bytes each) are packed right into the `ManifestRef`. Reading them needs **no KV access at all**, and committing such a file is one SQL transaction with nothing in the KV store.
-- **Paged (5 chunks and up).** Hashes go into the KV store in **pages of 256** (8 KiB, which covers 1 GiB of file), under a **content-addressed** ID: the SHA-256 of all the hashes concatenated.
+- **Paged (5 chunks and up).** Hashes go into the KV store in **pages of 256** (8 KiB, which covers 1 GiB of file), under an ID of their own: the SHA-256 of the version's ID and all the hashes.
 
 Because most files are small, the common case touches the key-value store only for chunk metadata, never for the manifest.
 
@@ -46,16 +46,17 @@ To find chunk `i`, the page is `i / 256` and the position in it is `(i % 256) * 
 
 A seek is one division to find the chunk index, then one small read: seeking into a 50 GB video touches a single page.
 
-## Content-Addressed on Purpose
+## One Manifest per Upload
 
-The manifest ID is the hash of its chunk list, so:
+The manifest ID is made from the ID of the version being committed and its chunk list, so:
 
 - **Writes are idempotent.** Retrying a commit rewrites the same bytes under the same keys. A failed commit can't leave a half-different manifest.
-- **Identical files share one manifest.** [Copying a file, or restoring a version](./versions), just points a new version row at the same ref. No manifest is copied.
+- **Two uploads never share pages,** even of the same file. The chunks are still stored once: only the list of them is written twice, at 8 KiB per GiB of file.
+- **Copies share it.** [Copying a file, or restoring a version](./versions), just points a new version row at the same ref. No manifest is copied.
 - **No orphan bookkeeping at write time.** A manifest written before its SQL row is harmless if the insert then fails.
 
-:::warning
-**Manifests aren't deleted when a version is.** Pages are shared by every version with identical content, so "count references, then delete" races with an identical upload happening at the same moment, and losing that race would corrupt a live file. There is no delete operation yet. Reclaiming manifests belongs to the garbage collector, with a grace period. Until then deleted versions leak about 8 KiB of manifest per GB, which is the safe way to fail.
+:::note
+**Manifests aren't deleted when a version is.** A copy may still use the same pages. A deleted version leaves its ref in [`purged_versions`](./trash#the-purge), which says which chunks it had. Since no other upload can write the same pages, "no version uses it any more" stays true once it is.
 :::
 
 ## What It Asks of the KV Store

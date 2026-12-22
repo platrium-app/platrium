@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -43,7 +44,7 @@ type AttachedFSBackend struct {
 	mountPath    string
 	apiBaseURL   string
 	hmacSecret   string
-	validationCh chan<- fsops.ValidatedChunk // Pure, raw Go channel. Completely thread-safe because it's immutable.
+	validationCh chan<- fsops.ChunkCopy // Pure, raw Go channel. Completely thread-safe because it's immutable.
 }
 
 // Ensure the driver perfectly satisfies the core storage data contract
@@ -81,7 +82,7 @@ func AttachedFSBackendFactory(store AttachedFSStore) BackendFactory {
 
 // SubscribeUploadEvents wires up the validation pipeline channel synchronously.
 // Because the manager executes this BEFORE publishing the instance, it is 100% thread-safe.
-func (l *AttachedFSBackend) SubscribeUploadEvents(ctx context.Context, chunkValidationCh chan<- fsops.ValidatedChunk) {
+func (l *AttachedFSBackend) SubscribeUploadEvents(ctx context.Context, chunkValidationCh chan<- fsops.ChunkCopy) {
 	l.validationCh = chunkValidationCh
 }
 
@@ -89,30 +90,31 @@ func (l *AttachedFSBackend) SubscribeUploadEvents(ctx context.Context, chunkVali
 func (l *AttachedFSBackend) GenerateChunkUploadURLs(ctx context.Context, chunks map[string]ChunkUploadInfo) (map[string]string, error) {
 	urls := make(map[string]string)
 	for hash, info := range chunks {
-		writeId := nanoid.Must()
+		stagingId := nanoid.Must()
 
-		if err := l.store.SetUploadPath(ctx, writeId, info.Path); err != nil {
+		if err := l.store.SetUpload(ctx, stagingId, UploadSession{Hash: hash, WriteID: info.WriteID, Path: info.Path}); err != nil {
 			return nil, fmt.Errorf("failed to create upload session: %w", err)
 		}
 
-		sig := l.SignWriteURL(writeId)
-		urls[hash] = fmt.Sprintf("%s/api/attachedfs/%s/%s?sig=%s", l.apiBaseURL, l.backendId, writeId, sig)
+		sig := l.SignWriteURL(stagingId)
+		urls[hash] = fmt.Sprintf("%s/api/attachedfs/%s/%s?sig=%s", l.apiBaseURL, l.backendId, stagingId, sig)
 	}
 	return urls, nil
 }
 
-// GenerateChunkDownloadURLs implements stateless time-bound URL generation for chunk hashes.
-func (l *AttachedFSBackend) GenerateChunkDownloadURLs(ctx context.Context, chunkHashes []string) (map[string]DownloadURL, error) {
-	urls := make(map[string]DownloadURL, len(chunkHashes))
+// GenerateChunkDownloadURLs implements stateless time-bound URL generation for chunks.
+func (l *AttachedFSBackend) GenerateChunkDownloadURLs(ctx context.Context, copies []fsops.ChunkCopy) (map[string]DownloadURL, error) {
+	urls := make(map[string]DownloadURL, len(copies))
 
 	// TODO: Take an arg for expiry if default isn't the preferred one.
 	expiresAt := time.Now().Add(downloadURLLifetime)
 	expiresStr := strconv.FormatInt(expiresAt.Unix(), 10)
 
-	for _, hash := range chunkHashes {
-		sig := l.SignReadURL(hash, expiresStr)
-		urls[hash] = DownloadURL{
-			URL:       fmt.Sprintf("%s/api/attachedfs/%s/%s?expires=%s&sig=%s", l.apiBaseURL, l.backendId, hash, expiresStr, sig),
+	for _, c := range copies {
+		name := ChunkName(c)
+		sig := l.SignReadURL(name, expiresStr)
+		urls[c.Hash] = DownloadURL{
+			URL:       fmt.Sprintf("%s/api/attachedfs/%s/%s?expires=%s&sig=%s", l.apiBaseURL, l.backendId, name, expiresStr, sig),
 			ExpiresAt: time.Unix(expiresAt.Unix(), 0),
 		}
 	}
@@ -120,32 +122,34 @@ func (l *AttachedFSBackend) GenerateChunkDownloadURLs(ctx context.Context, chunk
 }
 
 // CommitLocalWrite safely streams the HTTP request body directly to disk, performing real-time cryptographic hash validation.
-func (l *AttachedFSBackend) CommitLocalWrite(ctx context.Context, writeId string, signature string, stream io.Reader) error {
+func (l *AttachedFSBackend) CommitLocalWrite(ctx context.Context, stagingId string, signature string, stream io.Reader) error {
 	// 0. Validate HMAC Signature
-	if !l.VerifyWriteURL(writeId, signature) {
+	if !l.VerifyWriteURL(stagingId, signature) {
 		return fmt.Errorf("Invalid Write Signature!")
 	}
 
-	// 1. Fetch active session relative path from the KV store
-	relPath, err := l.store.GetUploadPath(ctx, writeId)
+	// 1. Look up what this URL may write
+	upload, err := l.store.GetUpload(ctx, stagingId)
 	if err != nil {
 		return fmt.Errorf("invalid or expired write session: %w", err)
 	}
 
-	expectedHash := filepath.Base(relPath)
-	writeCachePath := filepath.Join(l.mountPath, WriteCacheDir, writeId)
-	finalPath := filepath.Join(l.mountPath, relPath)
+	stagingDir := filepath.Join(l.mountPath, WriteCacheDir)
+	finalPath := filepath.Join(l.mountPath, upload.Path)
 
 	// 2. Provision directories for the staging write cache
-	if err := os.MkdirAll(filepath.Dir(writeCachePath), 0755); err != nil {
+	if err := os.MkdirAll(stagingDir, 0755); err != nil {
 		return fmt.Errorf("failed to create write cache dir: %w", err)
 	}
 
-	// 3. Create the temporary file inside the cache staging area
-	tmpFile, err := os.Create(writeCachePath)
+	// 3. Create the staging file. The random suffix gives every request its own: a
+	// client that sends a chunk twice at once must not overwrite bytes that the other
+	// request has already checked.
+	tmpFile, err := os.CreateTemp(stagingDir, stagingId+".*")
 	if err != nil {
 		return fmt.Errorf("failed to create tmp file: %w", err)
 	}
+	writeCachePath := tmpFile.Name()
 
 	var streamSuccess bool
 	defer func() {
@@ -156,10 +160,15 @@ func (l *AttachedFSBackend) CommitLocalWrite(ctx context.Context, writeId string
 	}()
 
 	// 4. Build the ingestion pipeline with inline cryptographic hash verification
-	pipeline := pipelines.NewEncodingPipeline(stream).EnableHashVerification(expectedHash)
+	pipeline := pipelines.NewEncodingPipeline(stream).EnableHashVerification(upload.Hash)
 	validStream, err := pipeline.Build()
 	if err != nil {
 		return fmt.Errorf("failed to build pipeline: %w", err)
+	}
+
+	// Temporary files are private to the user that made them; chunks are not.
+	if err := tmpFile.Chmod(0644); err != nil {
+		return fmt.Errorf("failed to set chunk permissions: %w", err)
 	}
 
 	// 5. Stream the verified payload directly to the staging file
@@ -182,7 +191,7 @@ func (l *AttachedFSBackend) CommitLocalWrite(ctx context.Context, writeId string
 	err = os.Link(writeCachePath, finalPath)
 	if err != nil {
 		if os.IsExist(err) {
-			// Duplicate chunk already successfully written by a concurrent worker. Drop ours cleanly.
+			// The same upload was sent twice and the other request finished first.
 			os.Remove(writeCachePath)
 		} else {
 			return fmt.Errorf("failed to link finalized chunk: %w", err)
@@ -195,16 +204,17 @@ func (l *AttachedFSBackend) CommitLocalWrite(ctx context.Context, writeId string
 	streamSuccess = true
 
 	// 8. Delete the temporary upload session metadata from the store
-	if deleteErr := l.store.DeleteUploadPath(ctx, writeId); deleteErr != nil {
+	if deleteErr := l.store.DeleteUpload(ctx, stagingId); deleteErr != nil {
 		return fmt.Errorf("failed to clear upload session keys: %w", deleteErr)
 	}
 
 	// 9. Hand off hash to the manager's validation queue. Blocks if the buffer is full.
 	if l.validationCh != nil {
 		select {
-		case l.validationCh <- fsops.ValidatedChunk{
-			Hash:      expectedHash,
-			BackendId: l.backendId,
+		case l.validationCh <- fsops.ChunkCopy{
+			Hash:      upload.Hash,
+			WriteID:   upload.WriteID,
+			BackendID: l.backendId,
 		}:
 
 		case <-ctx.Done():
@@ -215,36 +225,65 @@ func (l *AttachedFSBackend) CommitLocalWrite(ctx context.Context, writeId string
 	return nil
 }
 
-// SignWriteURL generates a HMAC signature for a writeId bound to this backend instance.
-func (l *AttachedFSBackend) SignWriteURL(writeId string) string {
+// SignWriteURL generates a HMAC signature for a stagingId bound to this backend instance.
+func (l *AttachedFSBackend) SignWriteURL(stagingId string) string {
 	h := hmac.New(sha256.New, []byte(l.hmacSecret))
-	h.Write([]byte(l.backendId + ":" + writeId))
+	h.Write([]byte(l.backendId + ":" + stagingId))
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-// VerifyWriteURL checks if a provided signature matches the writeId bound to this backend instance.
-func (l *AttachedFSBackend) VerifyWriteURL(writeId string, signature string) bool {
-	expected := l.SignWriteURL(writeId)
+// VerifyWriteURL checks if a provided signature matches the stagingId bound to this backend instance.
+func (l *AttachedFSBackend) VerifyWriteURL(stagingId string, signature string) bool {
+	expected := l.SignWriteURL(stagingId)
 	return hmac.Equal([]byte(expected), []byte(signature))
 }
 
-// SignReadURL generates a stateless time-bound HMAC signature for a read request.
-func (l *AttachedFSBackend) SignReadURL(hash string, expiresStr string) string {
+// SignReadURL generates a stateless time-bound HMAC signature for reading the chunk stored under name.
+func (l *AttachedFSBackend) SignReadURL(name string, expiresStr string) string {
 	h := hmac.New(sha256.New, []byte(l.hmacSecret))
-	h.Write([]byte(l.backendId + ":" + hash + ":" + expiresStr))
+	h.Write([]byte(l.backendId + ":" + name + ":" + expiresStr))
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-// VerifyReadURL checks if the provided signature matches the chunk hash and expiry.
-func (l *AttachedFSBackend) VerifyReadURL(hash string, expiresStr string, signature string) bool {
-	expected := l.SignReadURL(hash, expiresStr)
+// VerifyReadURL checks if the provided signature matches the chunk's name and expiry.
+func (l *AttachedFSBackend) VerifyReadURL(name string, expiresStr string, signature string) bool {
+	expected := l.SignReadURL(name, expiresStr)
 	return hmac.Equal([]byte(expected), []byte(signature))
 }
 
-// GetChunkReader opens a chunk and returns a stream that supports seeking.
+// chunkPath is where the chunk stored under name is on disk. Only names that
+// ChunkName makes are accepted, so a name can't lead out of the mount.
+func (l *AttachedFSBackend) chunkPath(name string) (string, error) {
+	if _, _, ok := ParseChunkName(name); !ok {
+		return "", fmt.Errorf("%q is not a chunk name", name)
+	}
+	return filepath.Join(l.mountPath, GetShardedPath(ObjectTypeChunk, name)), nil
+}
+
+// GetChunkReader opens the chunk stored under name and returns a stream that supports seeking.
 // The caller is responsible for closing the stream.
-func (l *AttachedFSBackend) GetChunkReader(hash string) (io.ReadSeekCloser, error) {
-	relPath := GetShardedPath(ObjectTypeChunk, hash)
-	chunkPath := filepath.Join(l.mountPath, relPath)
-	return os.Open(chunkPath)
+func (l *AttachedFSBackend) GetChunkReader(name string) (io.ReadSeekCloser, error) {
+	p, err := l.chunkPath(name)
+	if err != nil {
+		return nil, err
+	}
+	return os.Open(p)
+}
+
+// DeleteChunks implements Backend.
+func (l *AttachedFSBackend) DeleteChunks(ctx context.Context, copies []fsops.ChunkCopy) error {
+	var failed []error
+	for _, c := range copies {
+		if err := ctx.Err(); err != nil {
+			return errors.Join(append(failed, err)...)
+		}
+		p, err := l.chunkPath(ChunkName(c))
+		if err == nil {
+			err = os.Remove(p)
+		}
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			failed = append(failed, err)
+		}
+	}
+	return errors.Join(failed...)
 }

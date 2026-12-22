@@ -1,4 +1,4 @@
-import * as pdfjsLib from 'pdfjs-dist';
+import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { PERF_ENABLED, createPerfLog, nowMs, round } from '@/lib/perf';
 
 const log = createPerfLog('pdf');

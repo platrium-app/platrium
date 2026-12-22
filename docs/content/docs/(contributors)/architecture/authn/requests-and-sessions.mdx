@@ -76,13 +76,13 @@ The identity lives for **one request** and is read fresh each time a new request
 
 <Accordions>
   <Accordion title="Why not put the role or permissions in the session?">
-    The session is created at sign-in and lives for up to 72 hours. A role stored in it would keep a demoted administrator an administrator until it expired, and a disabled user signed in. Reading one row per request is cheap, and it makes every change take effect immediately. (See [what we don't cache](../authz/scaling-and-openfga#what-we-dont-cache-yet).)
+    The session is created at sign-in and lives for up to 72 hours. A role stored in it would keep a demoted administrator an administrator until it expired, and a disabled user signed in. Reading one row per request is cheap, and it makes every change take effect immediately. (See [what we don't cache](../authz/scaling-and-openfga#what-we-dont-cache).)
   </Accordion>
   <Accordion title="Why does every caller get a copy?">
     The remembered identity is shared by the directive, every resolver and every handler in the request. If one of them could change what it was handed, it would change what the others see. So each call returns its **own copy**, groups included, and `PermissionSet` has no way to be modified at all. A test tampers with a copy and checks the next one is untouched.
   </Accordion>
   <Accordion title="Why are WebSockets left out?">
-    A subscription outlives any single request. A memo made when it connected would still be answering days later. The middleware skips `Upgrade: websocket`, so every call there resolves fresh. (An already open connection is not cut when a user is revoked later, see the gaps below.)
+    A subscription outlives any single request. A memo made when it connected would still be answering days later. The middleware skips `Upgrade: websocket`, so every call there resolves fresh. The check happens when the subscription opens.
   </Accordion>
 </Accordions>
 
@@ -157,27 +157,7 @@ The single entry point is `UserStore.RevokeSessionsTx`. Anything that should sig
 - **Unknown email and wrong password take about the same time.** When no user matches, the handler still runs a bcrypt comparison against a throwaway hash (`local.BurnVerify`), so a stopwatch cannot tell which emails have accounts. A test fails if that comparison is removed.
 - **Every path that creates a local user shares the same rules.** `local.NormalizeEmail` and `local.ValidatePassword` are used by `UserAdmin` and by the setup flow that makes a tenant's first administrator, so nobody can create an account an admin could not.
 
-Login rate limiting is left to the load balancer or proxy in front of the engine.
-
-## Single Sign-On (Planned)
-
-External identity providers don't tell Platrium when someone changes their password there, and the session Platrium issued lives on independently. When SSO lands, the plan is for the provider interface to have a mandatory core (the normalized handoff) plus optional capabilities, checked with a type assertion:
-
-| Capability | Meaning | Who implements it |
-|---|---|---|
-| Session revalidation | Periodically refresh against the provider and end the session if it refuses | OIDC (refresh token). SAML has no equivalent |
-| Logout receiver | The provider tells us a session ended | OIDC back-channel logout, SAML single logout where supported |
-| Maximum session age | A hard ceiling per provider (SAML honors `SessionNotOnOrAfter`) | Every provider, as the fallback |
-
-Directory sync (SCIM) removals set `disabled_at`, which already works. Every one of these triggers ends in the same call, `RevokeSessionsTx`, so enforcing them needs nothing new.
-
-## Known Gaps
-
-- **Open WebSockets are not cut** when a user is revoked or disabled later. The check happens when the subscription opens. Cutting them needs a periodic re-check or a hook on revocation.
-- **Browser sessions are in memory** (SCS default). They are lost on restart, can't be shared by two engine instances, and can't be listed. SSO needs a persistent store first, and the cookie's `Secure` flag is off.
-- **Clock skew** between engine instances blurs the revocation moment slightly, since issue times and revocations come from the application's clock.
-- **The bootstrap administrator** (`example@platrium.org`) is created with a fixed password at first start. It is marked TODO until the first-run flow exists. Change it.
-- **Revocation is per user, not per session**, as described above.
+Password sign-ins are limited to 60 a minute per IP address.
 
 ## Code Layout
 
