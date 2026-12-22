@@ -7,7 +7,14 @@ import { PlaceholderView } from "@/components/custom/PlaceholderView"
 import { ConfirmModal } from "@/components/modals/ConfirmModal"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
-import { NativeSelect } from "@/components/ui/native-select"
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
 import { Spinner } from "@/components/ui/spinner"
 import { useSetBreadcrumbs } from "@/contexts/BreadcrumbContext"
 import type { GetTrashQuery } from "@/graphql/graphql"
@@ -58,20 +65,26 @@ export default function TrashView() {
     <div className="flex h-full w-full flex-1 flex-col overflow-hidden">
       {drives.length > 1 && (
         <div className="flex h-12 shrink-0 items-center gap-2 pb-2">
-          <NativeSelect
-            aria-label="Drive"
-            className="w-56"
+          <Select
             value={drive.id}
-            onChange={(e) =>
-              setParams({ drive: e.target.value }, { replace: true })
+            onValueChange={(id) =>
+              id && setParams({ drive: id }, { replace: true })
             }
+            items={Object.fromEntries(drives.map((d) => [d.id, d.name]))}
           >
-            {drives.map((d) => (
-              <option key={d.id} value={d.id}>
-                {d.name}
-              </option>
-            ))}
-          </NativeSelect>
+            <SelectTrigger aria-label="Drive" className="w-56">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent align="start" alignItemWithTrigger={false}>
+              <SelectGroup>
+                {drives.map((d) => (
+                  <SelectItem key={d.id} value={d.id}>
+                    {d.name}
+                  </SelectItem>
+                ))}
+              </SelectGroup>
+            </SelectContent>
+          </Select>
         </div>
       )}
       {/* Keyed, so a selection never carries over to another drive. */}
