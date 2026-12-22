@@ -132,6 +132,8 @@ type Mutation {
   deleteItem(id: ID!): Boolean!
   "Take an item out of the trash. If its folder is in the trash too, it goes to the nearest folder above that isn't."
   restoreItem(id: ID!): DriveItem!
+  "Delete an item in the trash, and everything in it, for good. Requires DELETE on it."
+  deleteForever(id: ID!): Boolean!
 }
 
 enum DriveItemEventType {

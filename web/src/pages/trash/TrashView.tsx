@@ -4,6 +4,7 @@ import { useMutation, useQuery } from "@apollo/client/react"
 import { AlertTriangle, Folder, RotateCcw, Trash2 } from "lucide-react"
 
 import { PlaceholderView } from "@/components/custom/PlaceholderView"
+import { ConfirmModal } from "@/components/modals/ConfirmModal"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { NativeSelect } from "@/components/ui/native-select"
@@ -15,7 +16,7 @@ import { errorMessage } from "@/lib/errors"
 import { getFileIcon } from "@/lib/fileIcons"
 import { settleAll } from "@/lib/utils"
 import { GET_DRIVES } from "../drives/driveQueries"
-import { GET_TRASH, RESTORE_ITEM } from "./trashQueries"
+import { DELETE_FOREVER, GET_TRASH, RESTORE_ITEM } from "./trashQueries"
 
 const PAGE_SIZE = 100
 
@@ -24,6 +25,10 @@ type TrashedNode = GetTrashQuery["trash"]["edges"][number]["node"]
 // Dates arrive as ISO strings, which the generated types call unknown.
 const formatDate = (iso: unknown) =>
   new Date(iso as string).toLocaleDateString(undefined, { dateStyle: "medium" })
+
+/** Only some roles may delete for good; the rest can still restore. */
+const canDelete = (nodes: TrashedNode[]) =>
+  nodes.every((n) => n.item.myCapabilities.includes("DELETE"))
 
 /** What was deleted from one drive, with a way to get it back. Every drive has its own trash. */
 export default function TrashView() {
@@ -87,6 +92,14 @@ function DriveTrash({ driveId }: { driveId: string }) {
   const [selected, setSelected] = React.useState<ReadonlySet<string>>(new Set())
   const [busy, setBusy] = React.useState(false)
   const [actionError, setActionError] = React.useState<string | null>(null)
+  // What to delete for good once the user confirmed it.
+  const [deleting, setDeleting] = React.useState<TrashedNode[]>([])
+  // Apart from the list, which stays as it is while the dialog fades out.
+  const [confirming, setConfirming] = React.useState(false)
+  const askToDelete = (targets: TrashedNode[]) => {
+    setDeleting(targets)
+    setConfirming(true)
+  }
 
   const { data, loading, error, fetchMore, refetch } = useQuery(GET_TRASH, {
     variables: { driveId, first: PAGE_SIZE },
@@ -96,6 +109,8 @@ function DriveTrash({ driveId }: { driveId: string }) {
     // Folders listed earlier don't have it yet.
     update: (cache) => void cache.evict({ fieldName: "folderContents" }),
   })
+
+  const [deleteForever] = useMutation(DELETE_FOREVER)
 
   // The list is shown whole, so keep reading pages until there are no more.
   const nextCursor = data?.trash.pageInfo.hasNextPage
@@ -133,6 +148,16 @@ function DriveTrash({ driveId }: { driveId: string }) {
       setBusy(false)
       setSelected(new Set())
       refetch()
+    }
+  }
+
+  const confirmDelete = async () => {
+    try {
+      await settleAll(deleting, (t) =>
+        deleteForever({ variables: { id: t.item.id } })
+      )
+    } finally {
+      refetch() // some may be gone even if one failed
     }
   }
 
@@ -179,6 +204,17 @@ function DriveTrash({ driveId }: { driveId: string }) {
           )}
           <span>Restore</span>
         </Button>
+        {chosen.length > 0 && canDelete(chosen) && (
+          <Button
+            variant="ghost"
+            className="text-destructive hover:text-destructive"
+            disabled={busy}
+            onClick={() => askToDelete(chosen)}
+          >
+            <Trash2 className="size-4" />
+            <span>Delete Forever</span>
+          </Button>
+        )}
         {chosen.length > 0 && (
           <span className="text-xs text-muted-foreground">
             {chosen.length} selected
@@ -211,7 +247,7 @@ function DriveTrash({ driveId }: { driveId: string }) {
               <th className="hidden w-44 px-2 py-3 font-medium md:table-cell">
                 Gone for good on
               </th>
-              <th className="w-14" />
+              <th className="w-24" />
             </tr>
           </thead>
           <tbody>
@@ -261,12 +297,39 @@ function DriveTrash({ driveId }: { driveId: string }) {
                   >
                     <RotateCcw className="size-4 text-muted-foreground" />
                   </Button>
+                  {canDelete([node]) && (
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="size-8"
+                      title="Delete Forever"
+                      aria-label={`Delete ${node.item.name} forever`}
+                      disabled={busy}
+                      onClick={() => askToDelete([node])}
+                    >
+                      <Trash2 className="size-4 text-destructive" />
+                    </Button>
+                  )}
                 </td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
+
+      <ConfirmModal
+        isOpen={confirming}
+        onClose={() => setConfirming(false)}
+        onConfirm={confirmDelete}
+        title={
+          deleting.length === 1
+            ? `Delete "${deleting[0].item.name}" forever?`
+            : `Delete ${deleting.length} items forever?`
+        }
+        description="This can't be undone. Everything inside a folder is deleted with it."
+        confirmLabel="Delete Forever"
+        destructive
+      />
     </>
   )
 }

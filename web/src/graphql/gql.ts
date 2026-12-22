@@ -56,6 +56,7 @@ type Documents = {
     "\n  query GetSharedWithMe($first: Int, $after: String) {\n    sharedWithMe(first: $first, after: $after) {\n      pageInfo {\n        hasNextPage\n        endCursor\n      }\n      edges {\n        cursor\n        node {\n          role\n          item {\n            id\n            parentId\n            name\n            type\n            myCapabilities\n            createdAt\n            updatedAt\n            ... on File {\n              size\n              mimeType\n            }\n          }\n        }\n      }\n    }\n  }\n": typeof types.GetSharedWithMeDocument,
     "\n  query GetTrash($driveId: ID!, $first: Int, $after: String) {\n    trash(driveId: $driveId, first: $first, after: $after) {\n      pageInfo {\n        hasNextPage\n        endCursor\n      }\n      edges {\n        cursor\n        node {\n          trashedAt\n          purgeAfter\n          item {\n            id\n            name\n            type\n            myCapabilities\n            ... on File {\n              size\n              mimeType\n            }\n          }\n        }\n      }\n    }\n  }\n": typeof types.GetTrashDocument,
     "\n  mutation RestoreItem($id: ID!) {\n    restoreItem(id: $id) {\n      id\n      parentId\n      name\n      myCapabilities\n    }\n  }\n": typeof types.RestoreItemDocument,
+    "\n  mutation DeleteForever($id: ID!) {\n    deleteForever(id: $id)\n  }\n": typeof types.DeleteForeverDocument,
 };
 const documents: Documents = {
     "\n  query GetAuthConfig {\n    tenantAuthConfig {\n      tenantId\n      name\n      alias\n      defaultIdpId\n      providers {\n        id\n        name\n        type\n      }\n    }\n  }\n": types.GetAuthConfigDocument,
@@ -100,6 +101,7 @@ const documents: Documents = {
     "\n  query GetSharedWithMe($first: Int, $after: String) {\n    sharedWithMe(first: $first, after: $after) {\n      pageInfo {\n        hasNextPage\n        endCursor\n      }\n      edges {\n        cursor\n        node {\n          role\n          item {\n            id\n            parentId\n            name\n            type\n            myCapabilities\n            createdAt\n            updatedAt\n            ... on File {\n              size\n              mimeType\n            }\n          }\n        }\n      }\n    }\n  }\n": types.GetSharedWithMeDocument,
     "\n  query GetTrash($driveId: ID!, $first: Int, $after: String) {\n    trash(driveId: $driveId, first: $first, after: $after) {\n      pageInfo {\n        hasNextPage\n        endCursor\n      }\n      edges {\n        cursor\n        node {\n          trashedAt\n          purgeAfter\n          item {\n            id\n            name\n            type\n            myCapabilities\n            ... on File {\n              size\n              mimeType\n            }\n          }\n        }\n      }\n    }\n  }\n": types.GetTrashDocument,
     "\n  mutation RestoreItem($id: ID!) {\n    restoreItem(id: $id) {\n      id\n      parentId\n      name\n      myCapabilities\n    }\n  }\n": types.RestoreItemDocument,
+    "\n  mutation DeleteForever($id: ID!) {\n    deleteForever(id: $id)\n  }\n": types.DeleteForeverDocument,
 };
 
 /**
@@ -284,6 +286,10 @@ export function graphql(source: "\n  query GetTrash($driveId: ID!, $first: Int, 
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
 export function graphql(source: "\n  mutation RestoreItem($id: ID!) {\n    restoreItem(id: $id) {\n      id\n      parentId\n      name\n      myCapabilities\n    }\n  }\n"): (typeof documents)["\n  mutation RestoreItem($id: ID!) {\n    restoreItem(id: $id) {\n      id\n      parentId\n      name\n      myCapabilities\n    }\n  }\n"];
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation DeleteForever($id: ID!) {\n    deleteForever(id: $id)\n  }\n"): (typeof documents)["\n  mutation DeleteForever($id: ID!) {\n    deleteForever(id: $id)\n  }\n"];
 
 export function graphql(source: string) {
   return (documents as any)[source] ?? {};

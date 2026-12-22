@@ -45,4 +45,17 @@ func TestTrashThroughGraphQL(t *testing.T) {
 	if page, err := h.q().Trash(ctx, h.drive, ptr(1), nil); err != nil || len(page.Edges) != 0 || page.PageInfo.EndCursor != nil {
 		t.Errorf("trash after restoring: %+v, %v", page, err)
 	}
+
+	if ok, err := h.m().DeleteForever(ctx, h.file); ok || code(err) != "NOT_FOUND" {
+		t.Errorf("deleting something for good that isn't in the trash: %v, %v", ok, err)
+	}
+	if _, err := h.m().DeleteItem(ctx, h.file); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := h.m().DeleteForever(ctx, h.file); err != nil || !ok {
+		t.Fatalf("delete forever: %v, %v", ok, err)
+	}
+	if page, err := h.q().Trash(ctx, h.drive, nil, nil); err != nil || len(page.Edges) != 0 {
+		t.Errorf("trash after deleting for good: %+v, %v", page, err)
+	}
 }

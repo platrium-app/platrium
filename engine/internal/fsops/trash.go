@@ -11,7 +11,6 @@ import (
 
 	"platrium/internal/authz"
 	"platrium/internal/infra/db/ent"
-	"platrium/internal/infra/db/ent/drive"
 	"platrium/internal/infra/db/ent/driveitem"
 )
 
@@ -74,12 +73,8 @@ func (f *FSOps) lockItem(ctx context.Context, tx *ent.Tx, tenantID, itemID strin
 	if err != nil {
 		return nil, err
 	}
-	lock := tx.Drive.Query().Where(drive.ID(item.DriveID), drive.TenantID(tenantID))
-	if f.db.RowLocks() {
-		lock = lock.ForUpdate()
-	}
-	if _, err := lock.Only(ctx); err != nil {
-		return nil, fmt.Errorf("failed to lock drive: %w", err)
+	if err := f.lockDrive(ctx, tx, item.DriveID); err != nil {
+		return nil, err
 	}
 	return read() // a concurrent change may have altered what we saw
 }
@@ -216,6 +211,10 @@ func (f *FSOps) restoreTarget(ctx context.Context, q rawQuerier, items *ent.Driv
 	first := 0
 	for i, id := range above {
 		if r := byID[id]; r != nil && r.TrashedAt != nil {
+			// The purge may have begun on what is in there.
+			if !r.PurgeAfter.After(time.Now()) {
+				return restoreTarget{}, fmt.Errorf("%w: the folder this was in was deleted for good", ErrConflict)
+			}
 			first = i + 1
 		}
 	}

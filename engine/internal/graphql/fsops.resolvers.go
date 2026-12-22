@@ -215,6 +215,25 @@ func (r *mutationResolver) RestoreItem(ctx context.Context, id string) (DriveIte
 	return res, nil
 }
 
+// DeleteForever is the resolver for the deleteForever field.
+func (r *mutationResolver) DeleteForever(ctx context.Context, id string) (bool, error) {
+	p, err := r.Actors.Principal(ctx)
+	if err != nil {
+		return false, err
+	}
+	if err := r.FSOps.DeleteForever(ctx, p, id); err != nil {
+		return false, err
+	}
+	// Other open pages may be showing it in the trash.
+	r.Broker.Publish(ctx, []string{p.UserID}, events.DriveEvent{
+		EventType: events.EventDeleted,
+		ItemID:    id,
+		DeletedID: &id,
+		Timestamp: time.Now(),
+	})
+	return true, nil
+}
+
 // Item is the resolver for the item field.
 func (r *queryResolver) Item(ctx context.Context, id string) (DriveItem, error) {
 	p, err := r.Actors.PrincipalOrAnonymous(ctx)

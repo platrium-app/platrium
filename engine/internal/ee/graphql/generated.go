@@ -226,6 +226,7 @@ type ComplexityRoot struct {
 		CreateLocalUser            func(childComplexity int, input graphql1.CreateLocalUserInput) int
 		CreateSharedDrive          func(childComplexity int, name string) int
 		DeleteFileVersion          func(childComplexity int, fileID string, versionID string) int
+		DeleteForever              func(childComplexity int, id string) int
 		DeleteIdentityProvider     func(childComplexity int, id string) int
 		DeleteItem                 func(childComplexity int, id string) int
 		MoveItem                   func(childComplexity int, id string, newParentID string) int
@@ -379,6 +380,7 @@ type MutationResolver interface {
 	DeleteFileVersion(ctx context.Context, fileID string, versionID string) (bool, error)
 	DeleteItem(ctx context.Context, id string) (bool, error)
 	RestoreItem(ctx context.Context, id string) (graphql1.DriveItem, error)
+	DeleteForever(ctx context.Context, id string) (bool, error)
 	CreateLocalUser(ctx context.Context, input graphql1.CreateLocalUserInput) (*graphql1.AdminUser, error)
 	UpdateUser(ctx context.Context, id string, input graphql1.UpdateUserInput) (*graphql1.AdminUser, error)
 	ResetLocalUserPassword(ctx context.Context, id string, password string) (bool, error)
@@ -1211,6 +1213,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.DeleteFileVersion(childComplexity, args["fileId"].(string), args["versionId"].(string)), true
+	case "Mutation.deleteForever":
+		if e.ComplexityRoot.Mutation.DeleteForever == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_deleteForever_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.DeleteForever(childComplexity, args["id"].(string)), true
 	case "Mutation.deleteIdentityProvider":
 		if e.ComplexityRoot.Mutation.DeleteIdentityProvider == nil {
 			break
@@ -2267,6 +2280,8 @@ type Mutation {
   deleteItem(id: ID!): Boolean!
   "Take an item out of the trash. If its folder is in the trash too, it goes to the nearest folder above that isn't."
   restoreItem(id: ID!): DriveItem!
+  "Delete an item in the trash, and everything in it, for good. Requires DELETE on it."
+  deleteForever(id: ID!): Boolean!
 }
 
 enum DriveItemEventType {
@@ -3394,6 +3409,20 @@ func (ec *executionContext) field_Mutation_deleteFileVersion_args(ctx context.Co
 		return nil, err
 	}
 	args["versionId"] = arg1
+	return args, nil
+}
+
+func (ec *executionContext) field_Mutation_deleteForever_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "id",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNID2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["id"] = arg0
 	return args, nil
 }
 
@@ -7270,6 +7299,50 @@ func (ec *executionContext) fieldContext_Mutation_restoreItem(ctx context.Contex
 	}()
 	ctx = graphql.WithFieldContext(ctx, fc)
 	if fc.Args, err = ec.field_Mutation_restoreItem_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_deleteForever(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_deleteForever(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().DeleteForever(ctx, fc.Args["id"].(string))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_deleteForever(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Boolean does not have child fields")
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_deleteForever_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
 		ec.Error(ctx, err)
 		return fc, err
 	}
@@ -13433,6 +13506,13 @@ func (ec *executionContext) _Mutation(ctx context.Context, sel ast.SelectionSet)
 		case "restoreItem":
 			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
 				return ec._Mutation_restoreItem(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "deleteForever":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_deleteForever(ctx, field)
 			})
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
