@@ -328,7 +328,7 @@ final class FileProviderLiveTests: XCTestCase {
         let folder = try await drives.createFolder(parentId: root.id, name: "Old")
         let inside = try await drives.createFolder(parentId: folder, name: "Inside")
 
-        try await drives.trash(id: folder)
+        try await drives.trash(ids: [folder])
         for id in [folder, inside] {
             do {
                 _ = try await drives.entry(id: id)
@@ -340,7 +340,7 @@ final class FileProviderLiveTests: XCTestCase {
         XCTAssertFalse(trash.contains { $0.id == inside }, "only what was deleted is listed")
         XCTAssertGreaterThan(try XCTUnwrap(trashed.purgeAfter), try XCTUnwrap(trashed.trashedAt))
 
-        try await drives.restore(id: folder)
+        try await drives.restore(ids: [folder])
         _ = try await drives.entry(id: inside)
         let after = try await drives.trash(inDrive: root.id)
         XCTAssertFalse(after.contains { $0.id == folder })
@@ -351,15 +351,15 @@ final class FileProviderLiveTests: XCTestCase {
         let drives = DriveService(apollo: session.apollo)
         let root = try await drives.driveRoots()[0]
         let folder = try await drives.createFolder(parentId: root.id, name: "Gone")
-        try await drives.trash(id: folder)
+        try await drives.trash(ids: [folder])
         let trashed = try await drives.trash(inDrive: root.id).first { $0.id == folder }
         XCTAssertEqual(trashed?.entry.capabilities.can(Capability.delete), true, "the owner may")
 
-        try await drives.deleteForever(id: folder)
+        try await drives.deleteForever(ids: [folder])
         let after = try await drives.trash(inDrive: root.id)
         XCTAssertFalse(after.contains { $0.id == folder })
         do {
-            try await drives.restore(id: folder)
+            try await drives.restore(ids: [folder])
             XCTFail("it must not come back")
         } catch { XCTAssertTrue(FileProviderErrors.isMissing(error), "\(error)") }
     }

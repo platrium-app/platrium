@@ -1,6 +1,7 @@
 package fsops_test
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
@@ -23,6 +24,11 @@ func (e *env) purge(t *testing.T) int {
 	return n
 }
 
+func (e *env) deleteForever(p authz.Principal, id string) error {
+	failed, err := e.fs.DeleteForever(context.Background(), p, []string{id})
+	return cmp.Or(err, failed[id])
+}
+
 func TestDeleteForever(t *testing.T) {
 	ctx := context.Background()
 	e := newEnv(t)
@@ -36,18 +42,18 @@ func TestDeleteForever(t *testing.T) {
 	e.share(t, w, sub.ID, bob, authz.RoleViewer)
 	versions := e.db.FileVersion.Query().Where(fileversion.FileIDIn(files...)).AllX(ctx)
 
-	wantErr(t, "not in the trash", e.fs.DeleteForever(ctx, w.p, docs.ID), fsops.ErrNotFound)
+	wantErr(t, "not in the trash", e.deleteForever(w.p, docs.ID), fsops.ErrNotFound)
 	e.trash(t, w.p, inTrash.ID)
 	e.trash(t, w.p, docs.ID)
-	wantErr(t, "a file inside it", e.fs.DeleteForever(ctx, w.p, files[0]), fsops.ErrNotFound)
+	wantErr(t, "a file inside it", e.deleteForever(w.p, files[0]), fsops.ErrNotFound)
 	if n := e.purge(t); n != 0 {
 		t.Fatalf("purged %d items that can still be restored", n)
 	}
 
-	if err := e.fs.DeleteForever(ctx, w.p, docs.ID); err != nil {
+	if err := e.deleteForever(w.p, docs.ID); err != nil {
 		t.Fatal(err)
 	}
-	wantErr(t, "twice", e.fs.DeleteForever(ctx, w.p, docs.ID), fsops.ErrNotFound)
+	wantErr(t, "twice", e.deleteForever(w.p, docs.ID), fsops.ErrNotFound)
 	if slices.Contains(e.trashIDs(t, w.p, w.drive.ID), docs.ID) {
 		t.Error("still in the trash")
 	}
@@ -106,12 +112,12 @@ func TestWhoMayDeleteForever(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.trash(t, editor, theirs.ID)
-	wantErr(t, "editor", e.fs.DeleteForever(ctx, editor, theirs.ID), fsops.ErrForbidden)
-	wantErr(t, "stranger", e.fs.DeleteForever(ctx, stranger, theirs.ID), fsops.ErrNotFound)
-	if err := e.fs.DeleteForever(ctx, w.p, theirs.ID); err != nil {
+	wantErr(t, "editor", e.deleteForever(editor, theirs.ID), fsops.ErrForbidden)
+	wantErr(t, "stranger", e.deleteForever(stranger, theirs.ID), fsops.ErrNotFound)
+	if err := e.deleteForever(w.p, theirs.ID); err != nil {
 		t.Errorf("the drive's owner: %v", err)
 	}
-	wantErr(t, "the drive itself", e.fs.DeleteForever(ctx, w.p, w.drive.ID), fsops.ErrNotFound)
+	wantErr(t, "the drive itself", e.deleteForever(w.p, w.drive.ID), fsops.ErrNotFound)
 }
 
 // More files in a folder, and more versions of a file, than one transaction takes.
@@ -130,7 +136,7 @@ func TestPurgeWorksInBatches(t *testing.T) {
 			SetMimeType(v.MimeType).SetChunkCount(v.ChunkCount).SetManifest(v.Manifest).SaveX(ctx)
 	}
 	e.trash(t, w.p, docs.ID)
-	if err := e.fs.DeleteForever(ctx, w.p, docs.ID); err != nil {
+	if err := e.deleteForever(w.p, docs.ID); err != nil {
 		t.Fatal(err)
 	}
 	e.purge(t)

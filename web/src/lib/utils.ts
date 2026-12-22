@@ -71,9 +71,22 @@ export function parseFilenameFromContentDisposition(disposition?: string | null,
   return fallback
 }
 
-/** Runs `work` on every item, even if some fail, then throws the first failure. */
-export async function settleAll<T>(items: readonly T[], work: (item: T) => Promise<unknown>): Promise<void> {
-  const results = await Promise.allSettled(items.map(work))
-  const failed = results.find((r) => r.status === "rejected")
-  if (failed) throw failed.reason
+/** The most items the server changes in one call. */
+const MAX_BULK = 200
+
+/**
+ * Runs a bulk mutation on all items, as many at a time as the server takes. `send`
+ * returns the ones that failed. The rest are done even then, and the first
+ * failure is thrown at the end.
+ */
+export async function inBulk(
+  items: readonly { id: string }[],
+  send: (ids: string[]) => Promise<readonly { message: string }[] | undefined>,
+): Promise<void> {
+  let failure: string | undefined
+  for (let i = 0; i < items.length; i += MAX_BULK) {
+    const failed = await send(items.slice(i, i + MAX_BULK).map((item) => item.id))
+    failure ??= failed?.[0]?.message
+  }
+  if (failure !== undefined) throw new Error(failure)
 }

@@ -201,7 +201,7 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension {
         let progress = Progress(totalUnitCount: 1)
         Task {
             do {
-                try await session().drives.trash(id: identifier.rawValue)
+                try await session().drives.trash(ids: [identifier.rawValue])
                 completionHandler(nil)
             } catch where FileProviderErrors.isMissing(error) {
                 completionHandler(nil)

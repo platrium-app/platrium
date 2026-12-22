@@ -10,7 +10,6 @@ import (
 
 	"platrium/internal/authz"
 	"platrium/internal/infra/db/ent"
-	"platrium/internal/infra/db/ent/drive"
 	"platrium/internal/infra/db/ent/driveitem"
 	"platrium/internal/infra/db/ent/fileversion"
 	"platrium/internal/infra/db/ent/grant"
@@ -37,24 +36,27 @@ const (
 	purgeGrace = 5 * time.Minute
 )
 
-// DeleteForever deletes an item in the trash, and everything in it, for good.
-// Requires DELETE. It is gone from the trash at once; its rows follow at the next
-// purge.
-func (f *FSOps) DeleteForever(ctx context.Context, p authz.Principal, itemID string) error {
-	if err := f.requireTrashed(ctx, p, itemID, authz.CapDelete); err != nil {
-		return err
+// DeleteForever deletes items in the trash, and everything in them, for good.
+// Requires DELETE on each. They are gone from the trash at once; their rows follow
+// at the next purge. It returns why some could not be deleted.
+func (f *FSOps) DeleteForever(ctx context.Context, p authz.Principal, itemIDs []string) (BulkErrors, error) {
+	if err := checkBulk(p, itemIDs); err != nil {
+		return nil, err
 	}
-	return f.db.WithTxOpts(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted}, func(tx *ent.Tx) error {
-		item, err := f.lockItem(ctx, tx, p.TenantID, itemID)
-		if err != nil {
-			return err
-		}
-		now := time.Now().UTC()
-		if item.TrashedAt == nil || !item.PurgeAfter.After(now) {
-			return fmt.Errorf("%w: item is not in the trash", ErrNotFound)
-		}
-		return tx.DriveItem.UpdateOne(item).SetPurgeAfter(now).Exec(ctx)
-	})
+	caps, err := f.authz.TrashCapsMany(ctx, p, itemIDs)
+	if err != nil {
+		return nil, err
+	}
+	now := time.Now().UTC()
+	return f.updateByDrive(ctx, p, itemIDs,
+		func(id string) error { return denyUnlessTrashed(caps[id], authz.CapDelete) },
+		func(item *ent.DriveItem) error {
+			if item.TrashedAt == nil || !item.PurgeAfter.After(now) {
+				return fmt.Errorf("%w: item is not in the trash", ErrNotFound)
+			}
+			return nil
+		},
+		func(upd *ent.DriveItemUpdate) { upd.SetPurgeAfter(now) })
 }
 
 // StartTrashPurger purges what is due now and then every hour, until ctx ends.
@@ -206,16 +208,4 @@ func purgeVersions(ctx context.Context, tx *ent.Tx, versions []*ent.FileVersion)
 	}
 	_, err := tx.FileVersion.Delete().Where(fileversion.IDIn(ids...)).Exec(ctx)
 	return err
-}
-
-// lockDrive takes the lock that structural changes to a drive share.
-func (f *FSOps) lockDrive(ctx context.Context, tx *ent.Tx, driveID string) error {
-	q := tx.Drive.Query().Where(drive.ID(driveID))
-	if f.db.RowLocks() {
-		q = q.ForUpdate()
-	}
-	if _, err := q.Only(ctx); err != nil {
-		return fmt.Errorf("failed to lock drive: %w", err)
-	}
-	return nil
 }
