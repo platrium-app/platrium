@@ -86,7 +86,6 @@ func main() {
 	if fsOps.TrashRetention, err = fsops.TrashRetentionFromEnv(); err != nil {
 		log.Fatalf("failed to read trash settings: %v", err)
 	}
-	fsOps.StartTrashPurger(context.Background())
 
 	// Setup Identity Domain
 	tenantStore := identity.NewTenantStore(database)

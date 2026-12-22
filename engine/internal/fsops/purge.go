@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"log"
 	"time"
 
 	"platrium/internal/authz"
@@ -19,26 +18,19 @@ import (
 // Deleting for good.
 //
 // Nothing is deleted while somebody waits. DeleteForever only ends an item's time
-// in the trash, which hides it at once, and PurgeTrash later removes the rows of
-// everything whose time is up, a batch at a time.
+// in the trash, which hides it at once, and PurgeTrash removes the rows of
+// everything whose time is up, a batch at a time. Nothing calls PurgeTrash yet: it
+// is for a background worker, and until there is one the rows stay.
 //
 // The data itself is not freed here. Each deleted version leaves a PurgedVersion
 // row that says which chunks it used.
 
-const (
-	// purgeBatch bounds how many rows one purge transaction deletes from a table.
-	purgeBatch = 200
-	// purgeInterval is how often an engine looks for something to purge.
-	purgeInterval = time.Hour
-	// purgeGrace keeps the purge behind the moment an item stops being restorable,
-	// so that an engine whose clock is a little slow can't restore an item that
-	// another one has begun to purge.
-	purgeGrace = 5 * time.Minute
-)
+// purgeBatch bounds how many rows one purge transaction deletes from a table.
+const purgeBatch = 200
 
 // DeleteForever deletes items in the trash, and everything in them, for good.
-// Requires DELETE on each. They are gone from the trash at once; their rows follow
-// at the next purge. It returns why some could not be deleted.
+// Requires DELETE on each. They are gone from the trash at once; their rows stay
+// until they are purged. It returns why some could not be deleted.
 func (f *FSOps) DeleteForever(ctx context.Context, p authz.Principal, itemIDs []string) (BulkErrors, error) {
 	if err := checkBulk(p, itemIDs); err != nil {
 		return nil, err
@@ -59,32 +51,12 @@ func (f *FSOps) DeleteForever(ctx context.Context, p authz.Principal, itemIDs []
 		func(upd *ent.DriveItemUpdate) { upd.SetPurgeAfter(now) })
 }
 
-// StartTrashPurger purges what is due now and then every hour, until ctx ends.
-// Any number of engines may run it on the same database.
-func (f *FSOps) StartTrashPurger(ctx context.Context) {
-	go func() {
-		tick := time.NewTicker(purgeInterval)
-		defer tick.Stop()
-		for {
-			n, err := f.PurgeTrash(ctx, time.Now().Add(-purgeGrace))
-			if err != nil && ctx.Err() == nil {
-				log.Printf("trash: some items could not be purged and will be tried again: %v", err)
-			}
-			if n > 0 {
-				log.Printf("trash: purged %d items with everything in them", n)
-			}
-			select {
-			case <-ctx.Done():
-				return
-			case <-tick.C:
-			}
-		}
-	}()
-}
-
 // PurgeTrash deletes the rows of every item whose time in the trash was up at
 // due, and of everything in them. It returns how many items from the trash it
 // purged, not counting what was in them.
+//
+// due should lie a few minutes back. Otherwise an engine whose clock is a little
+// slow could restore an item that is already being purged.
 //
 // It can stop at any point and be run again. An item that fails is left for the
 // next run and doesn't hold up the others; the errors come back joined.
