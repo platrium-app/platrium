@@ -38,6 +38,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.InputChip
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -55,6 +56,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -191,6 +193,7 @@ private fun ReadyContent(state: ShareUiState, vm: ShareViewModel, item: DriveIte
         }
         items(state.results, key = { "result-${it.id}" }) { subject ->
             ListItem(
+                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                 modifier = Modifier.clickable { vm.addRecipient(subject) },
                 leadingContent = { SubjectAvatar(subject.type, subject.name) },
                 headlineContent = { Text(subject.name) },
@@ -226,6 +229,7 @@ private fun ReadyContent(state: ShareUiState, vm: ShareViewModel, item: DriveIte
         access.owner?.let { owner ->
             item(key = "owner") {
                 ListItem(
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     leadingContent = { SubjectAvatar(owner.type, owner.name) },
                     headlineContent = { Text(owner.name + if (owner.isYou) " (${stringResource(R.string.share_you)})" else "") },
                     supportingContent = (if (owner.type == "TENANT") stringResource(R.string.share_your_organization) else owner.email)
@@ -288,6 +292,7 @@ private fun GrantRow(grant: Grant, state: ShareUiState, vm: ShareViewModel, edit
     )
     val busy = state.busy && state.busyGrantId == grant.id
     ListItem(
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         leadingContent = { SubjectAvatar(grant.subjectType, grant.subjectName) },
         headlineContent = { Text(grant.subjectName + if (grant.isYou) " (${stringResource(R.string.share_you)})" else "") },
         supportingContent = if (notes.isNotEmpty()) { { Text(notes.joinToString(" · ")) } } else null,
