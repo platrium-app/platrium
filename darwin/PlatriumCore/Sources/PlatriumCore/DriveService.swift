@@ -132,13 +132,33 @@ public struct DriveService: Sendable {
     }
 
     /// Moves something to its drive's trash.
-    public func trash(id: String) async throws {
-        _ = try SharingService.data(from: try await apollo.perform(mutation: DeleteItemMutation(id: id)))
+    public func trash(ids: [String]) async throws {
+        try await inBulk(ids) {
+            try SharingService.data(from: try await apollo.perform(mutation: DeleteItemsMutation(ids: $0)))
+                .deleteItems.first.map { SharingError(code: $0.code, serverMessage: $0.message) }
+        }
     }
 
-    /// Takes something out of the trash, back to where it was.
-    public func restore(id: String) async throws {
-        _ = try SharingService.data(from: try await apollo.perform(mutation: RestoreItemMutation(id: id)))
+    /// Takes items out of the trash, back to where they were.
+    public func restore(ids: [String]) async throws {
+        try await inBulk(ids) {
+            try SharingService.data(from: try await apollo.perform(mutation: RestoreItemsMutation(ids: $0)))
+                .restoreItems.first.map { SharingError(code: $0.code, serverMessage: $0.message) }
+        }
+    }
+
+    /// The most items the server changes in one call.
+    static let maxBulk = 200
+
+    /// Changes all items, as many at a time as the server takes. `send` returns the
+    /// first failure. The other items are done even then, and it is thrown at the end.
+    private func inBulk(_ ids: [String], send: ([String]) async throws -> SharingError?) async throws {
+        var failure: SharingError?
+        for start in stride(from: 0, to: ids.count, by: Self.maxBulk) {
+            let failed = try await send(Array(ids[start..<min(start + Self.maxBulk, ids.count)]))
+            failure = failure ?? failed
+        }
+        if let failure { throw failure }
     }
 
     /// Creates a shared drive, with the signed-in user as its Drive Admin, and returns its id.

@@ -19,7 +19,7 @@ type Documents = {
     "\n  mutation RenameItem($id: ID!, $newName: String!) {\n    renameItem(id: $id, newName: $newName) {\n      id\n      name\n    }\n  }\n": typeof types.RenameItemDocument,
     "\n  mutation MoveItem($id: ID!, $newParentId: ID!) {\n    moveItem(id: $id, newParentId: $newParentId) {\n      id\n      name\n      parentId\n    }\n  }\n": typeof types.MoveItemDocument,
     "\n  mutation CopyFile($fileId: ID!, $newParentId: ID!, $newName: String!) {\n    copyFile(fileId: $fileId, newParentId: $newParentId, newName: $newName) {\n      id\n      name\n      parentId\n    }\n  }\n": typeof types.CopyFileDocument,
-    "\n  mutation TrashItem($id: ID!) {\n    deleteItem(id: $id)\n  }\n": typeof types.TrashItemDocument,
+    "\n  mutation TrashItems($ids: [ID!]!) {\n    deleteItems(ids: $ids) {\n      id\n      message\n    }\n  }\n": typeof types.TrashItemsDocument,
     "\n  query GetDrivesForPicker {\n    drives {\n      id\n      name\n    }\n  }\n": typeof types.GetDrivesForPickerDocument,
     "\n  query GetSubfoldersPicker($folderId: ID!) {\n    folderContents(folderId: $folderId, first: 100) {\n      edges {\n        node {\n          id\n          name\n          type\n        }\n      }\n    }\n  }\n": typeof types.GetSubfoldersPickerDocument,
     "\n  query ItemAccess($itemId: ID!) {\n    itemAccess(itemId: $itemId) {\n      itemId\n      inheritsPermissions\n      owner {\n        type\n        id\n        name\n        email\n        isYou\n      }\n      generalAccess {\n        level\n        role\n        noDownload\n        expiresAt\n      }\n      grants {\n        id\n        subjectType\n        subjectId\n        subjectName\n        role\n        noDownload\n        capabilities\n        expiresAt\n        isYou\n      }\n      inherited {\n        id\n        subjectType\n        subjectId\n        subjectName\n        role\n        noDownload\n        capabilities\n        expiresAt\n        isYou\n        inheritedFrom {\n          id\n          name\n        }\n      }\n    }\n  }\n": typeof types.ItemAccessDocument,
@@ -32,7 +32,7 @@ type Documents = {
     "\n  mutation SetInheritance($itemId: ID!, $inherit: Boolean!) {\n    setInheritance(itemId: $itemId, inherit: $inherit)\n  }\n": typeof types.SetInheritanceDocument,
     "\n  query GetSubfoldersSidebar($folderId: ID!) {\n    folderContents(folderId: $folderId, first: 100) {\n      edges {\n        node {\n          id\n          name\n          type\n        }\n      }\n    }\n  }\n": typeof types.GetSubfoldersSidebarDocument,
     "\n  query GetEEAuthConfig($alias: String!) {\n    tenantAuthConfigByAlias(alias: $alias) {\n      tenantId\n      name\n      alias\n      defaultIdpId\n      providers {\n        id\n        name\n        type\n      }\n    }\n  }\n": typeof types.GetEeAuthConfigDocument,
-    "\n  subscription DriveItemChanged {\n    driveItemChanged {\n      eventType\n      itemId\n      deletedId\n    }\n  }\n": typeof types.DriveItemChangedDocument,
+    "\n  subscription DriveItemChanged {\n    driveItemChanged {\n      eventType\n      itemId\n      deletedIds\n    }\n  }\n": typeof types.DriveItemChangedDocument,
     "\n  query GetMe {\n    me {\n      userId\n      tenantId\n      email\n      displayName\n      role\n      permissions\n      assignableRoles\n    }\n  }\n": typeof types.GetMeDocument,
     "\n  query IdentityProviders {\n    identityProviders {\n      id\n      name\n      type\n      isLocal\n      enabled\n      jitUsers\n      defaultRole\n      allowedEmailDomains\n      userCount\n      config {\n        __typename\n        ... on OidcConfig {\n          issuer\n          clientId\n          scopes\n          emailClaim\n          nameClaim\n          pictureClaim\n          requireEmailVerified\n          extraAuthParams {\n            name\n            value\n          }\n          redirectUri\n        }\n      }\n    }\n  }\n": typeof types.IdentityProvidersDocument,
     "\n  mutation CreateIdentityProvider($input: CreateIdentityProviderInput!) {\n    createIdentityProvider(input: $input) {\n      id\n      config {\n        __typename\n        ... on OidcConfig {\n          redirectUri\n        }\n      }\n    }\n  }\n": typeof types.CreateIdentityProviderDocument,
@@ -55,7 +55,7 @@ type Documents = {
     "\n  query GetFolderContents($folderId: ID!, $first: Int, $after: String) {\n    folderContents(folderId: $folderId, first: $first, after: $after) {\n      totalCount\n      pageInfo {\n        hasNextPage\n        endCursor\n      }\n      edges {\n        cursor\n        node {\n          id\n          parentId\n          name\n          type\n          myCapabilities\n          createdAt\n          updatedAt\n          ... on File {\n            size\n            mimeType\n          }\n        }\n      }\n    }\n  }\n": typeof types.GetFolderContentsDocument,
     "\n  query GetSharedWithMe($first: Int, $after: String) {\n    sharedWithMe(first: $first, after: $after) {\n      pageInfo {\n        hasNextPage\n        endCursor\n      }\n      edges {\n        cursor\n        node {\n          role\n          item {\n            id\n            parentId\n            name\n            type\n            myCapabilities\n            createdAt\n            updatedAt\n            ... on File {\n              size\n              mimeType\n            }\n          }\n        }\n      }\n    }\n  }\n": typeof types.GetSharedWithMeDocument,
     "\n  query GetTrash($driveId: ID!, $first: Int, $after: String) {\n    trash(driveId: $driveId, first: $first, after: $after) {\n      pageInfo {\n        hasNextPage\n        endCursor\n      }\n      edges {\n        cursor\n        node {\n          trashedAt\n          purgeAfter\n          item {\n            id\n            name\n            type\n            myCapabilities\n            ... on File {\n              size\n              mimeType\n            }\n          }\n        }\n      }\n    }\n  }\n": typeof types.GetTrashDocument,
-    "\n  mutation RestoreItem($id: ID!) {\n    restoreItem(id: $id) {\n      id\n      parentId\n      name\n      myCapabilities\n    }\n  }\n": typeof types.RestoreItemDocument,
+    "\n  mutation RestoreItems($ids: [ID!]!) {\n    restoreItems(ids: $ids) {\n      id\n      message\n    }\n  }\n": typeof types.RestoreItemsDocument,
 };
 const documents: Documents = {
     "\n  query GetAuthConfig {\n    tenantAuthConfig {\n      tenantId\n      name\n      alias\n      defaultIdpId\n      providers {\n        id\n        name\n        type\n      }\n    }\n  }\n": types.GetAuthConfigDocument,
@@ -63,7 +63,7 @@ const documents: Documents = {
     "\n  mutation RenameItem($id: ID!, $newName: String!) {\n    renameItem(id: $id, newName: $newName) {\n      id\n      name\n    }\n  }\n": types.RenameItemDocument,
     "\n  mutation MoveItem($id: ID!, $newParentId: ID!) {\n    moveItem(id: $id, newParentId: $newParentId) {\n      id\n      name\n      parentId\n    }\n  }\n": types.MoveItemDocument,
     "\n  mutation CopyFile($fileId: ID!, $newParentId: ID!, $newName: String!) {\n    copyFile(fileId: $fileId, newParentId: $newParentId, newName: $newName) {\n      id\n      name\n      parentId\n    }\n  }\n": types.CopyFileDocument,
-    "\n  mutation TrashItem($id: ID!) {\n    deleteItem(id: $id)\n  }\n": types.TrashItemDocument,
+    "\n  mutation TrashItems($ids: [ID!]!) {\n    deleteItems(ids: $ids) {\n      id\n      message\n    }\n  }\n": types.TrashItemsDocument,
     "\n  query GetDrivesForPicker {\n    drives {\n      id\n      name\n    }\n  }\n": types.GetDrivesForPickerDocument,
     "\n  query GetSubfoldersPicker($folderId: ID!) {\n    folderContents(folderId: $folderId, first: 100) {\n      edges {\n        node {\n          id\n          name\n          type\n        }\n      }\n    }\n  }\n": types.GetSubfoldersPickerDocument,
     "\n  query ItemAccess($itemId: ID!) {\n    itemAccess(itemId: $itemId) {\n      itemId\n      inheritsPermissions\n      owner {\n        type\n        id\n        name\n        email\n        isYou\n      }\n      generalAccess {\n        level\n        role\n        noDownload\n        expiresAt\n      }\n      grants {\n        id\n        subjectType\n        subjectId\n        subjectName\n        role\n        noDownload\n        capabilities\n        expiresAt\n        isYou\n      }\n      inherited {\n        id\n        subjectType\n        subjectId\n        subjectName\n        role\n        noDownload\n        capabilities\n        expiresAt\n        isYou\n        inheritedFrom {\n          id\n          name\n        }\n      }\n    }\n  }\n": types.ItemAccessDocument,
@@ -76,7 +76,7 @@ const documents: Documents = {
     "\n  mutation SetInheritance($itemId: ID!, $inherit: Boolean!) {\n    setInheritance(itemId: $itemId, inherit: $inherit)\n  }\n": types.SetInheritanceDocument,
     "\n  query GetSubfoldersSidebar($folderId: ID!) {\n    folderContents(folderId: $folderId, first: 100) {\n      edges {\n        node {\n          id\n          name\n          type\n        }\n      }\n    }\n  }\n": types.GetSubfoldersSidebarDocument,
     "\n  query GetEEAuthConfig($alias: String!) {\n    tenantAuthConfigByAlias(alias: $alias) {\n      tenantId\n      name\n      alias\n      defaultIdpId\n      providers {\n        id\n        name\n        type\n      }\n    }\n  }\n": types.GetEeAuthConfigDocument,
-    "\n  subscription DriveItemChanged {\n    driveItemChanged {\n      eventType\n      itemId\n      deletedId\n    }\n  }\n": types.DriveItemChangedDocument,
+    "\n  subscription DriveItemChanged {\n    driveItemChanged {\n      eventType\n      itemId\n      deletedIds\n    }\n  }\n": types.DriveItemChangedDocument,
     "\n  query GetMe {\n    me {\n      userId\n      tenantId\n      email\n      displayName\n      role\n      permissions\n      assignableRoles\n    }\n  }\n": types.GetMeDocument,
     "\n  query IdentityProviders {\n    identityProviders {\n      id\n      name\n      type\n      isLocal\n      enabled\n      jitUsers\n      defaultRole\n      allowedEmailDomains\n      userCount\n      config {\n        __typename\n        ... on OidcConfig {\n          issuer\n          clientId\n          scopes\n          emailClaim\n          nameClaim\n          pictureClaim\n          requireEmailVerified\n          extraAuthParams {\n            name\n            value\n          }\n          redirectUri\n        }\n      }\n    }\n  }\n": types.IdentityProvidersDocument,
     "\n  mutation CreateIdentityProvider($input: CreateIdentityProviderInput!) {\n    createIdentityProvider(input: $input) {\n      id\n      config {\n        __typename\n        ... on OidcConfig {\n          redirectUri\n        }\n      }\n    }\n  }\n": types.CreateIdentityProviderDocument,
@@ -99,7 +99,7 @@ const documents: Documents = {
     "\n  query GetFolderContents($folderId: ID!, $first: Int, $after: String) {\n    folderContents(folderId: $folderId, first: $first, after: $after) {\n      totalCount\n      pageInfo {\n        hasNextPage\n        endCursor\n      }\n      edges {\n        cursor\n        node {\n          id\n          parentId\n          name\n          type\n          myCapabilities\n          createdAt\n          updatedAt\n          ... on File {\n            size\n            mimeType\n          }\n        }\n      }\n    }\n  }\n": types.GetFolderContentsDocument,
     "\n  query GetSharedWithMe($first: Int, $after: String) {\n    sharedWithMe(first: $first, after: $after) {\n      pageInfo {\n        hasNextPage\n        endCursor\n      }\n      edges {\n        cursor\n        node {\n          role\n          item {\n            id\n            parentId\n            name\n            type\n            myCapabilities\n            createdAt\n            updatedAt\n            ... on File {\n              size\n              mimeType\n            }\n          }\n        }\n      }\n    }\n  }\n": types.GetSharedWithMeDocument,
     "\n  query GetTrash($driveId: ID!, $first: Int, $after: String) {\n    trash(driveId: $driveId, first: $first, after: $after) {\n      pageInfo {\n        hasNextPage\n        endCursor\n      }\n      edges {\n        cursor\n        node {\n          trashedAt\n          purgeAfter\n          item {\n            id\n            name\n            type\n            myCapabilities\n            ... on File {\n              size\n              mimeType\n            }\n          }\n        }\n      }\n    }\n  }\n": types.GetTrashDocument,
-    "\n  mutation RestoreItem($id: ID!) {\n    restoreItem(id: $id) {\n      id\n      parentId\n      name\n      myCapabilities\n    }\n  }\n": types.RestoreItemDocument,
+    "\n  mutation RestoreItems($ids: [ID!]!) {\n    restoreItems(ids: $ids) {\n      id\n      message\n    }\n  }\n": types.RestoreItemsDocument,
 };
 
 /**
@@ -139,7 +139,7 @@ export function graphql(source: "\n  mutation CopyFile($fileId: ID!, $newParentI
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
-export function graphql(source: "\n  mutation TrashItem($id: ID!) {\n    deleteItem(id: $id)\n  }\n"): (typeof documents)["\n  mutation TrashItem($id: ID!) {\n    deleteItem(id: $id)\n  }\n"];
+export function graphql(source: "\n  mutation TrashItems($ids: [ID!]!) {\n    deleteItems(ids: $ids) {\n      id\n      message\n    }\n  }\n"): (typeof documents)["\n  mutation TrashItems($ids: [ID!]!) {\n    deleteItems(ids: $ids) {\n      id\n      message\n    }\n  }\n"];
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
@@ -191,7 +191,7 @@ export function graphql(source: "\n  query GetEEAuthConfig($alias: String!) {\n 
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
-export function graphql(source: "\n  subscription DriveItemChanged {\n    driveItemChanged {\n      eventType\n      itemId\n      deletedId\n    }\n  }\n"): (typeof documents)["\n  subscription DriveItemChanged {\n    driveItemChanged {\n      eventType\n      itemId\n      deletedId\n    }\n  }\n"];
+export function graphql(source: "\n  subscription DriveItemChanged {\n    driveItemChanged {\n      eventType\n      itemId\n      deletedIds\n    }\n  }\n"): (typeof documents)["\n  subscription DriveItemChanged {\n    driveItemChanged {\n      eventType\n      itemId\n      deletedIds\n    }\n  }\n"];
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
@@ -283,7 +283,7 @@ export function graphql(source: "\n  query GetTrash($driveId: ID!, $first: Int, 
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
-export function graphql(source: "\n  mutation RestoreItem($id: ID!) {\n    restoreItem(id: $id) {\n      id\n      parentId\n      name\n      myCapabilities\n    }\n  }\n"): (typeof documents)["\n  mutation RestoreItem($id: ID!) {\n    restoreItem(id: $id) {\n      id\n      parentId\n      name\n      myCapabilities\n    }\n  }\n"];
+export function graphql(source: "\n  mutation RestoreItems($ids: [ID!]!) {\n    restoreItems(ids: $ids) {\n      id\n      message\n    }\n  }\n"): (typeof documents)["\n  mutation RestoreItems($ids: [ID!]!) {\n    restoreItems(ids: $ids) {\n      id\n      message\n    }\n  }\n"];
 
 export function graphql(source: string) {
   return (documents as any)[source] ?? {};

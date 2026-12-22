@@ -328,7 +328,7 @@ final class FileProviderLiveTests: XCTestCase {
         let folder = try await drives.createFolder(parentId: root.id, name: "Old")
         let inside = try await drives.createFolder(parentId: folder, name: "Inside")
 
-        try await drives.trash(id: folder)
+        try await drives.trash(ids: [folder])
         for id in [folder, inside] {
             do {
                 _ = try await drives.entry(id: id)
@@ -340,7 +340,7 @@ final class FileProviderLiveTests: XCTestCase {
         XCTAssertFalse(trash.contains { $0.id == inside }, "only what was deleted is listed")
         XCTAssertGreaterThan(try XCTUnwrap(trashed.purgeAfter), try XCTUnwrap(trashed.trashedAt))
 
-        try await drives.restore(id: folder)
+        try await drives.restore(ids: [folder])
         _ = try await drives.entry(id: inside)
         let after = try await drives.trash(inDrive: root.id)
         XCTAssertFalse(after.contains { $0.id == folder })

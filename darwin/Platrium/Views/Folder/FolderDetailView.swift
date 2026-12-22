@@ -467,9 +467,7 @@ struct FolderDetailView: View {
         guard let service else { return }
         Task {
             var failed: Error?
-            for item in items {
-                do { try await service.trash(id: item.id) } catch { failed = failed ?? error }
-            }
+            do { try await service.trash(ids: items.map(\.id)) } catch { failed = error }
             selection.subtract(items.map(\.id))
             actionError = failed?.localizedDescription
             await refresh()

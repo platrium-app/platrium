@@ -28,13 +28,11 @@ export const GET_TRASH = graphql(`
   }
 `)
 
-export const RESTORE_ITEM = graphql(`
-  mutation RestoreItem($id: ID!) {
-    restoreItem(id: $id) {
+export const RESTORE_ITEMS = graphql(`
+  mutation RestoreItems($ids: [ID!]!) {
+    restoreItems(ids: $ids) {
       id
-      parentId
-      name
-      myCapabilities
+      message
     }
   }
 `)

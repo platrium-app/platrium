@@ -13,9 +13,9 @@ import type { GetTrashQuery } from "@/graphql/graphql"
 import { useDriveEventSubscription } from "@/hooks/useDriveEventSubscription"
 import { errorMessage } from "@/lib/errors"
 import { getFileIcon } from "@/lib/fileIcons"
-import { settleAll } from "@/lib/utils"
+import { inBulk } from "@/lib/utils"
 import { GET_DRIVES } from "../drives/driveQueries"
-import { GET_TRASH, RESTORE_ITEM } from "./trashQueries"
+import { GET_TRASH, RESTORE_ITEMS } from "./trashQueries"
 
 const PAGE_SIZE = 100
 
@@ -92,7 +92,7 @@ function DriveTrash({ driveId }: { driveId: string }) {
     variables: { driveId, first: PAGE_SIZE },
     fetchPolicy: "cache-and-network",
   })
-  const [restoreItem] = useMutation(RESTORE_ITEM, {
+  const [restoreItems] = useMutation(RESTORE_ITEMS, {
     // Folders listed earlier don't have it yet.
     update: (cache) => void cache.evict({ fieldName: "folderContents" }),
   })
@@ -124,8 +124,10 @@ function DriveTrash({ driveId }: { driveId: string }) {
     setBusy(true)
     setActionError(null)
     try {
-      await settleAll(targets, (t) =>
-        restoreItem({ variables: { id: t.item.id } })
+      await inBulk(
+        targets.map((t) => t.item),
+        async (ids) =>
+          (await restoreItems({ variables: { ids } })).data?.restoreItems
       )
     } catch (err) {
       setActionError(errorMessage(err))

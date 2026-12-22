@@ -1,10 +1,13 @@
 package fsops
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"fmt"
+	"maps"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/caarlos0/env/v11"
@@ -74,42 +77,62 @@ func (f *FSOps) lockItem(ctx context.Context, tx *ent.Tx, tenantID, itemID strin
 	if err != nil {
 		return nil, err
 	}
-	lock := tx.Drive.Query().Where(drive.ID(item.DriveID), drive.TenantID(tenantID))
-	if f.db.RowLocks() {
-		lock = lock.ForUpdate()
-	}
-	if _, err := lock.Only(ctx); err != nil {
-		return nil, fmt.Errorf("failed to lock drive: %w", err)
+	if err := f.lockDrive(ctx, tx, item.DriveID); err != nil {
+		return nil, err
 	}
 	return read() // a concurrent change may have altered what we saw
 }
 
-// TrashItem puts a file or folder in its drive's trash. Requires TRASH. Everyone
-// loses access to it and to everything in it. It returns the folder it was in.
+// TrashItem is TrashItems for one item. It returns the folder it was in.
 func (f *FSOps) TrashItem(ctx context.Context, p authz.Principal, itemID string) (parentID string, err error) {
-	if err := f.Require(ctx, p, itemID, authz.CapTrash); err != nil {
+	parents, failed, err := f.TrashItems(ctx, p, []string{itemID})
+	if err != nil {
 		return "", err
 	}
-	err = f.db.WithTxOpts(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted}, func(tx *ent.Tx) error {
-		item, err := f.lockItem(ctx, tx, p.TenantID, itemID)
-		if err != nil {
-			return err
-		}
-		if item.ParentID == nil {
-			return fmt.Errorf("%w: a drive cannot be put in the trash", ErrInvalid)
-		}
-		if item.TrashedAt != nil {
-			return fmt.Errorf("%w: item not found", ErrNotFound)
-		}
-		parentID = *item.ParentID
-		now := time.Now().UTC()
-		return tx.DriveItem.UpdateOne(item).
-			SetTrashedAt(now).
-			SetTrashedBy(p.UserID).
-			SetPurgeAfter(now.Add(f.TrashRetention)).
-			Exec(ctx)
-	})
-	return parentID, err
+	return parents[itemID], failed[itemID]
+}
+
+// TrashItems puts files and folders in their drives' trash. Requires TRASH on
+// each. Everyone loses access to them and to everything in them. It returns the
+// folder each was in, and why the others could not be deleted.
+func (f *FSOps) TrashItems(ctx context.Context, p authz.Principal, itemIDs []string) (parents map[string]string, failed BulkErrors, err error) {
+	if err := checkBulk(p, itemIDs); err != nil {
+		return nil, nil, err
+	}
+	caps, err := f.authz.CapsMany(ctx, p, itemIDs)
+	if err != nil {
+		return nil, nil, err
+	}
+	parents = make(map[string]string, len(itemIDs))
+	failed, err = f.updateByDrive(ctx, p, itemIDs,
+		func(id string) error { return DenyUnless(caps[id], authz.CapTrash, "item") },
+		func(item *ent.DriveItem) error {
+			if item.ParentID == nil {
+				return fmt.Errorf("%w: a drive cannot be put in the trash", ErrInvalid)
+			}
+			if item.TrashedAt != nil {
+				return fmt.Errorf("%w: item not found", ErrNotFound)
+			}
+			parents[item.ID] = *item.ParentID
+			return nil
+		},
+		func(upd *ent.DriveItemUpdate) {
+			now := time.Now().UTC()
+			upd.SetTrashedAt(now).SetTrashedBy(p.UserID).SetPurgeAfter(now.Add(f.TrashRetention))
+		})
+	return parents, failed, err
+}
+
+// lockDrive takes the lock that structural changes to a drive share.
+func (f *FSOps) lockDrive(ctx context.Context, tx *ent.Tx, driveID string) error {
+	q := tx.Drive.Query().Where(drive.ID(driveID))
+	if f.db.RowLocks() {
+		q = q.ForUpdate()
+	}
+	if _, err := q.Only(ctx); err != nil {
+		return fmt.Errorf("failed to lock drive: %w", err)
+	}
+	return nil
 }
 
 // ListTrash lists what is in a drive's trash and the actor could restore, with
@@ -290,4 +313,33 @@ func (f *FSOps) RestoreItem(ctx context.Context, p authz.Principal, itemID strin
 		return nil, err
 	}
 	return f.GetItem(ctx, p, itemID)
+}
+
+// RestoreItems is RestoreItem for several items. It returns why some could not
+// be restored.
+func (f *FSOps) RestoreItems(ctx context.Context, p authz.Principal, itemIDs []string) (failed BulkErrors, err error) {
+	if err := checkBulk(p, itemIDs); err != nil {
+		return nil, err
+	}
+	// Outermost first. Otherwise an item whose folder is restored along with it
+	// would leave that folder.
+	depth := make(map[string]int, len(itemIDs))
+	for _, id := range itemIDs {
+		chain, err := f.ancestorIDs(ctx, f.db, p.TenantID, id)
+		if err != nil {
+			return nil, err
+		}
+		depth[id] = len(chain)
+	}
+	ids := slices.SortedFunc(maps.Keys(depth), func(a, b string) int {
+		return cmp.Or(depth[a]-depth[b], strings.Compare(a, b))
+	})
+
+	failed = BulkErrors{}
+	for _, id := range ids {
+		if _, err := f.RestoreItem(ctx, p, id); err != nil {
+			failed[id] = err
+		}
+	}
+	return failed, ctx.Err()
 }

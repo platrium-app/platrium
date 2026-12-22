@@ -112,10 +112,10 @@ type ComplexityRoot struct {
 	}
 
 	DriveItemEvent struct {
-		DeletedID func(childComplexity int) int
-		EventType func(childComplexity int) int
-		Item      func(childComplexity int) int
-		ItemID    func(childComplexity int) int
+		DeletedIds func(childComplexity int) int
+		EventType  func(childComplexity int) int
+		Item       func(childComplexity int) int
+		ItemID     func(childComplexity int) int
 	}
 
 	DriveMetadata struct {
@@ -203,6 +203,12 @@ type ComplexityRoot struct {
 		Owner               func(childComplexity int) int
 	}
 
+	ItemFailure struct {
+		Code    func(childComplexity int) int
+		ID      func(childComplexity int) int
+		Message func(childComplexity int) int
+	}
+
 	ItemRef struct {
 		ID   func(childComplexity int) int
 		Name func(childComplexity int) int
@@ -226,13 +232,13 @@ type ComplexityRoot struct {
 		CreateSharedDrive          func(childComplexity int, name string) int
 		DeleteFileVersion          func(childComplexity int, fileID string, versionID string) int
 		DeleteIdentityProvider     func(childComplexity int, id string) int
-		DeleteItem                 func(childComplexity int, id string) int
+		DeleteItems                func(childComplexity int, ids []string) int
 		MoveItem                   func(childComplexity int, id string, newParentID string) int
 		RenameFileVersion          func(childComplexity int, fileID string, versionID string, name *string) int
 		RenameItem                 func(childComplexity int, id string, newName string) int
 		ResetLocalUserPassword     func(childComplexity int, id string, password string) int
 		RestoreFileVersion         func(childComplexity int, fileID string, versionID string, name *string) int
-		RestoreItem                func(childComplexity int, id string) int
+		RestoreItems               func(childComplexity int, ids []string) int
 		RevokeAccess               func(childComplexity int, grantID string) int
 		SetGeneralAccess           func(childComplexity int, input GeneralAccessInput) int
 		SetIdentityProviderEnabled func(childComplexity int, id string, enabled bool) int
@@ -375,8 +381,8 @@ type MutationResolver interface {
 	RenameFileVersion(ctx context.Context, fileID string, versionID string, name *string) (*FileVersion, error)
 	RestoreFileVersion(ctx context.Context, fileID string, versionID string, name *string) (*FileVersion, error)
 	DeleteFileVersion(ctx context.Context, fileID string, versionID string) (bool, error)
-	DeleteItem(ctx context.Context, id string) (bool, error)
-	RestoreItem(ctx context.Context, id string) (DriveItem, error)
+	DeleteItems(ctx context.Context, ids []string) ([]*ItemFailure, error)
+	RestoreItems(ctx context.Context, ids []string) ([]*ItemFailure, error)
 	CreateLocalUser(ctx context.Context, input CreateLocalUserInput) (*AdminUser, error)
 	UpdateUser(ctx context.Context, id string, input UpdateUserInput) (*AdminUser, error)
 	ResetLocalUserPassword(ctx context.Context, id string, password string) (bool, error)
@@ -704,12 +710,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.DriveItemEdge.Node(childComplexity), true
 
-	case "DriveItemEvent.deletedId":
-		if e.ComplexityRoot.DriveItemEvent.DeletedID == nil {
+	case "DriveItemEvent.deletedIds":
+		if e.ComplexityRoot.DriveItemEvent.DeletedIds == nil {
 			break
 		}
 
-		return e.ComplexityRoot.DriveItemEvent.DeletedID(childComplexity), true
+		return e.ComplexityRoot.DriveItemEvent.DeletedIds(childComplexity), true
 	case "DriveItemEvent.eventType":
 		if e.ComplexityRoot.DriveItemEvent.EventType == nil {
 			break
@@ -1086,6 +1092,25 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.ItemAccess.Owner(childComplexity), true
 
+	case "ItemFailure.code":
+		if e.ComplexityRoot.ItemFailure.Code == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ItemFailure.Code(childComplexity), true
+	case "ItemFailure.id":
+		if e.ComplexityRoot.ItemFailure.ID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ItemFailure.ID(childComplexity), true
+	case "ItemFailure.message":
+		if e.ComplexityRoot.ItemFailure.Message == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ItemFailure.Message(childComplexity), true
+
 	case "ItemRef.id":
 		if e.ComplexityRoot.ItemRef.ID == nil {
 			break
@@ -1219,17 +1244,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.DeleteIdentityProvider(childComplexity, args["id"].(string)), true
-	case "Mutation.deleteItem":
-		if e.ComplexityRoot.Mutation.DeleteItem == nil {
+	case "Mutation.deleteItems":
+		if e.ComplexityRoot.Mutation.DeleteItems == nil {
 			break
 		}
 
-		args, err := ec.field_Mutation_deleteItem_args(ctx, rawArgs)
+		args, err := ec.field_Mutation_deleteItems_args(ctx, rawArgs)
 		if err != nil {
 			return 0, false
 		}
 
-		return e.ComplexityRoot.Mutation.DeleteItem(childComplexity, args["id"].(string)), true
+		return e.ComplexityRoot.Mutation.DeleteItems(childComplexity, args["ids"].([]string)), true
 	case "Mutation.moveItem":
 		if e.ComplexityRoot.Mutation.MoveItem == nil {
 			break
@@ -1285,17 +1310,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.RestoreFileVersion(childComplexity, args["fileId"].(string), args["versionId"].(string), args["name"].(*string)), true
-	case "Mutation.restoreItem":
-		if e.ComplexityRoot.Mutation.RestoreItem == nil {
+	case "Mutation.restoreItems":
+		if e.ComplexityRoot.Mutation.RestoreItems == nil {
 			break
 		}
 
-		args, err := ec.field_Mutation_restoreItem_args(ctx, rawArgs)
+		args, err := ec.field_Mutation_restoreItems_args(ctx, rawArgs)
 		if err != nil {
 			return 0, false
 		}
 
-		return e.ComplexityRoot.Mutation.RestoreItem(childComplexity, args["id"].(string)), true
+		return e.ComplexityRoot.Mutation.RestoreItems(childComplexity, args["ids"].([]string)), true
 	case "Mutation.revokeAccess":
 		if e.ComplexityRoot.Mutation.RevokeAccess == nil {
 			break
@@ -2237,6 +2262,14 @@ type Query {
   trash(driveId: ID!, first: Int, after: String): TrashedItemConnection!
 }
 
+"An item that a change to several items left as it was."
+type ItemFailure {
+  id: ID!
+  "What an error's code extension would be, such as NOT_FOUND or FORBIDDEN."
+  code: String!
+  message: String!
+}
+
 type Mutation {
   createFolder(parentId: ID!, name: String!): Folder!
   renameItem(id: ID!, newName: String!): DriveItem!
@@ -2249,10 +2282,10 @@ type Mutation {
   restoreFileVersion(fileId: ID!, versionId: ID!, name: String): FileVersion!
   "Permanently delete a version. The current version cannot be deleted."
   deleteFileVersion(fileId: ID!, versionId: ID!): Boolean!
-  "Move a file or folder to its drive's trash. Everyone loses access to it, and to everything in it, until it is restored."
-  deleteItem(id: ID!): Boolean!
-  "Take an item out of the trash. If its folder is in the trash too, it goes to the nearest folder above that isn't."
-  restoreItem(id: ID!): DriveItem!
+  "Move files and folders to their drives' trash, at most 200 at a time. Everyone loses access to them, and to everything in them, until they are restored. Returns the ones that could not be; the others were."
+  deleteItems(ids: [ID!]!): [ItemFailure!]!
+  "Take items out of the trash, at most 200 at a time. One whose folder is in the trash too, and isn't restored with it, goes to the nearest folder above that isn't. Returns the ones that could not be; the others were."
+  restoreItems(ids: [ID!]!): [ItemFailure!]!
 }
 
 enum DriveItemEventType {
@@ -2264,7 +2297,8 @@ type DriveItemEvent {
   eventType: DriveItemEventType!
   itemId: ID!
   item: DriveItem
-  deletedId: ID
+  "What was deleted. One event covers everything deleted at once, and itemId is then the first of them."
+  deletedIds: [ID!]!
 }
 
 type Subscription {
@@ -2777,8 +2811,8 @@ func (ec *executionContext) childFields_DriveItemEvent(ctx context.Context, fiel
 		return ec.fieldContext_DriveItemEvent_itemId(ctx, field)
 	case "item":
 		return ec.fieldContext_DriveItemEvent_item(ctx, field)
-	case "deletedId":
-		return ec.fieldContext_DriveItemEvent_deletedId(ctx, field)
+	case "deletedIds":
+		return ec.fieldContext_DriveItemEvent_deletedIds(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type DriveItemEvent", field.Name)
 }
@@ -2951,6 +2985,18 @@ func (ec *executionContext) childFields_ItemAccess(ctx context.Context, field gr
 		return ec.fieldContext_ItemAccess_inherited(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type ItemAccess", field.Name)
+}
+
+func (ec *executionContext) childFields_ItemFailure(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "id":
+		return ec.fieldContext_ItemFailure_id(ctx, field)
+	case "code":
+		return ec.fieldContext_ItemFailure_code(ctx, field)
+	case "message":
+		return ec.fieldContext_ItemFailure_message(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type ItemFailure", field.Name)
 }
 
 func (ec *executionContext) childFields_ItemRef(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
@@ -3393,17 +3439,17 @@ func (ec *executionContext) field_Mutation_deleteIdentityProvider_args(ctx conte
 	return args, nil
 }
 
-func (ec *executionContext) field_Mutation_deleteItem_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+func (ec *executionContext) field_Mutation_deleteItems_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
-	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "id",
-		func(ctx context.Context, v any) (string, error) {
-			return ec.unmarshalNID2string(ctx, v)
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "ids",
+		func(ctx context.Context, v any) ([]string, error) {
+			return ec.unmarshalNID2ᚕstringᚄ(ctx, v)
 		})
 	if err != nil {
 		return nil, err
 	}
-	args["id"] = arg0
+	args["ids"] = arg0
 	return args, nil
 }
 
@@ -3533,17 +3579,17 @@ func (ec *executionContext) field_Mutation_restoreFileVersion_args(ctx context.C
 	return args, nil
 }
 
-func (ec *executionContext) field_Mutation_restoreItem_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+func (ec *executionContext) field_Mutation_restoreItems_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
-	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "id",
-		func(ctx context.Context, v any) (string, error) {
-			return ec.unmarshalNID2string(ctx, v)
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "ids",
+		func(ctx context.Context, v any) ([]string, error) {
+			return ec.unmarshalNID2ᚕstringᚄ(ctx, v)
 		})
 	if err != nil {
 		return nil, err
 	}
-	args["id"] = arg0
+	args["ids"] = arg0
 	return args, nil
 }
 
@@ -5212,26 +5258,26 @@ func (ec *executionContext) fieldContext_DriveItemEvent_item(_ context.Context, 
 	return fc, nil
 }
 
-func (ec *executionContext) _DriveItemEvent_deletedId(ctx context.Context, field graphql.CollectedField, obj *DriveItemEvent) (ret graphql.Marshaler) {
+func (ec *executionContext) _DriveItemEvent_deletedIds(ctx context.Context, field graphql.CollectedField, obj *DriveItemEvent) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
 		ec.OperationContext,
 		field,
 		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_DriveItemEvent_deletedId(ctx, field)
+			return ec.fieldContext_DriveItemEvent_deletedIds(ctx, field)
 		},
 		func(ctx context.Context) (any, error) {
-			return obj.DeletedID, nil
+			return obj.DeletedIds, nil
 		},
 		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
-			return ec.marshalOID2ᚖstring(ctx, selections, v)
+		func(ctx context.Context, selections ast.SelectionSet, v []string) graphql.Marshaler {
+			return ec.marshalNID2ᚕstringᚄ(ctx, selections, v)
 		},
 		true,
-		false,
+		true,
 	)
 }
-func (ec *executionContext) fieldContext_DriveItemEvent_deletedId(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+func (ec *executionContext) fieldContext_DriveItemEvent_deletedIds(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("DriveItemEvent", field, false, false, errors.New("field of type ID does not have child fields"))
 }
 
@@ -6641,6 +6687,75 @@ func (ec *executionContext) fieldContext_ItemAccess_inherited(_ context.Context,
 	return fc, nil
 }
 
+func (ec *executionContext) _ItemFailure_id(ctx context.Context, field graphql.CollectedField, obj *ItemFailure) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ItemFailure_id(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNID2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ItemFailure_id(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ItemFailure", field, false, false, errors.New("field of type ID does not have child fields"))
+}
+
+func (ec *executionContext) _ItemFailure_code(ctx context.Context, field graphql.CollectedField, obj *ItemFailure) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ItemFailure_code(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Code, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ItemFailure_code(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ItemFailure", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _ItemFailure_message(ctx context.Context, field graphql.CollectedField, obj *ItemFailure) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ItemFailure_message(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Message, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ItemFailure_message(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ItemFailure", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
 func (ec *executionContext) _ItemRef_id(ctx context.Context, field graphql.CollectedField, obj *ItemRef) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -7156,34 +7271,34 @@ func (ec *executionContext) fieldContext_Mutation_deleteFileVersion(ctx context.
 	return fc, nil
 }
 
-func (ec *executionContext) _Mutation_deleteItem(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+func (ec *executionContext) _Mutation_deleteItems(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
 		ec.OperationContext,
 		field,
 		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_Mutation_deleteItem(ctx, field)
+			return ec.fieldContext_Mutation_deleteItems(ctx, field)
 		},
 		func(ctx context.Context) (any, error) {
 			fc := graphql.GetFieldContext(ctx)
-			return ec.Resolvers.Mutation().DeleteItem(ctx, fc.Args["id"].(string))
+			return ec.Resolvers.Mutation().DeleteItems(ctx, fc.Args["ids"].([]string))
 		},
 		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
-			return ec.marshalNBoolean2bool(ctx, selections, v)
+		func(ctx context.Context, selections ast.SelectionSet, v []*ItemFailure) graphql.Marshaler {
+			return ec.marshalNItemFailure2ᚕᚖplatriumᚋinternalᚋgraphqlᚐItemFailureᚄ(ctx, selections, v)
 		},
 		true,
 		true,
 	)
 }
-func (ec *executionContext) fieldContext_Mutation_deleteItem(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+func (ec *executionContext) fieldContext_Mutation_deleteItems(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	fc = &graphql.FieldContext{
 		Object:     "Mutation",
 		Field:      field,
 		IsMethod:   true,
 		IsResolver: true,
 		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return nil, errors.New("field of type Boolean does not have child fields")
+			return ec.childFields_ItemFailure(ctx, field)
 		},
 	}
 	defer func() {
@@ -7193,41 +7308,41 @@ func (ec *executionContext) fieldContext_Mutation_deleteItem(ctx context.Context
 		}
 	}()
 	ctx = graphql.WithFieldContext(ctx, fc)
-	if fc.Args, err = ec.field_Mutation_deleteItem_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+	if fc.Args, err = ec.field_Mutation_deleteItems_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
 		ec.Error(ctx, err)
 		return fc, err
 	}
 	return fc, nil
 }
 
-func (ec *executionContext) _Mutation_restoreItem(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+func (ec *executionContext) _Mutation_restoreItems(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
 		ec.OperationContext,
 		field,
 		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_Mutation_restoreItem(ctx, field)
+			return ec.fieldContext_Mutation_restoreItems(ctx, field)
 		},
 		func(ctx context.Context) (any, error) {
 			fc := graphql.GetFieldContext(ctx)
-			return ec.Resolvers.Mutation().RestoreItem(ctx, fc.Args["id"].(string))
+			return ec.Resolvers.Mutation().RestoreItems(ctx, fc.Args["ids"].([]string))
 		},
 		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v DriveItem) graphql.Marshaler {
-			return ec.marshalNDriveItem2platriumᚋinternalᚋgraphqlᚐDriveItem(ctx, selections, v)
+		func(ctx context.Context, selections ast.SelectionSet, v []*ItemFailure) graphql.Marshaler {
+			return ec.marshalNItemFailure2ᚕᚖplatriumᚋinternalᚋgraphqlᚐItemFailureᚄ(ctx, selections, v)
 		},
 		true,
 		true,
 	)
 }
-func (ec *executionContext) fieldContext_Mutation_restoreItem(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+func (ec *executionContext) fieldContext_Mutation_restoreItems(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	fc = &graphql.FieldContext{
 		Object:     "Mutation",
 		Field:      field,
 		IsMethod:   true,
 		IsResolver: true,
 		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return nil, errors.New("FieldContext.Child cannot be called on type INTERFACE")
+			return ec.childFields_ItemFailure(ctx, field)
 		},
 	}
 	defer func() {
@@ -7237,7 +7352,7 @@ func (ec *executionContext) fieldContext_Mutation_restoreItem(ctx context.Contex
 		}
 	}()
 	ctx = graphql.WithFieldContext(ctx, fc)
-	if fc.Args, err = ec.field_Mutation_restoreItem_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+	if fc.Args, err = ec.field_Mutation_restoreItems_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
 		ec.Error(ctx, err)
 		return fc, err
 	}
@@ -12455,9 +12570,9 @@ func (ec *executionContext) _DriveItemEvent(ctx context.Context, sel ast.Selecti
 			if out.Values[i] == graphql.RequiredNull {
 				out.Invalids++
 			}
-		case "deletedId":
-			out.Values[i] = ec._DriveItemEvent_deletedId(ctx, field, obj)
-			if out.Values[i] == graphql.RequiredNull {
+		case "deletedIds":
+			out.Values[i] = ec._DriveItemEvent_deletedIds(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
 		default:
@@ -13167,6 +13282,54 @@ func (ec *executionContext) _ItemAccess(ctx context.Context, sel ast.SelectionSe
 	return out
 }
 
+var itemFailureImplementors = []string{"ItemFailure"}
+
+func (ec *executionContext) _ItemFailure(ctx context.Context, sel ast.SelectionSet, obj *ItemFailure) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, itemFailureImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferredFieldSet := graphql.NewFieldSet(nil)
+	deferLabelToView := make(map[string]*graphql.FieldSetView)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("ItemFailure")
+		case "id":
+			out.Values[i] = ec._ItemFailure_id(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "code":
+			out.Values[i] = ec._ItemFailure_code(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "message":
+			out.Values[i] = ec._ItemFailure_message(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferLabelToView), math.MaxInt32)))
+
+	ec.ProcessDeferredGroup(graphql.DeferredGroup{
+		Defers:   deferLabelToView,
+		Path:     graphql.GetPath(ctx),
+		FieldSet: deferredFieldSet,
+		Context:  ctx,
+	})
+
+	return out
+}
+
 var itemRefImplementors = []string{"ItemRef"}
 
 func (ec *executionContext) _ItemRef(ctx context.Context, sel ast.SelectionSet, obj *ItemRef) graphql.Marshaler {
@@ -13347,16 +13510,16 @@ func (ec *executionContext) _Mutation(ctx context.Context, sel ast.SelectionSet)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
-		case "deleteItem":
+		case "deleteItems":
 			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
-				return ec._Mutation_deleteItem(ctx, field)
+				return ec._Mutation_deleteItems(ctx, field)
 			})
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
-		case "restoreItem":
+		case "restoreItems":
 			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
-				return ec._Mutation_restoreItem(ctx, field)
+				return ec._Mutation_restoreItems(ctx, field)
 			})
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
@@ -15549,6 +15712,32 @@ func (ec *executionContext) marshalNItemAccess2ᚖplatriumᚋinternalᚋgraphql�
 		return graphql.Null
 	}
 	return ec._ItemAccess(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNItemFailure2ᚕᚖplatriumᚋinternalᚋgraphqlᚐItemFailureᚄ(ctx context.Context, sel ast.SelectionSet, v []*ItemFailure) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNItemFailure2ᚖplatriumᚋinternalᚋgraphqlᚐItemFailure(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNItemFailure2ᚖplatriumᚋinternalᚋgraphqlᚐItemFailure(ctx context.Context, sel ast.SelectionSet, v *ItemFailure) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._ItemFailure(ctx, sel, v)
 }
 
 func (ec *executionContext) marshalNMe2ᚖplatriumᚋinternalᚋgraphqlᚐMe(ctx context.Context, sel ast.SelectionSet, v *Me) graphql.Marshaler {

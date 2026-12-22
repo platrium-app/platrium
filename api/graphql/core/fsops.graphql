@@ -116,6 +116,14 @@ type Query {
   trash(driveId: ID!, first: Int, after: String): TrashedItemConnection!
 }
 
+"An item that a change to several items left as it was."
+type ItemFailure {
+  id: ID!
+  "What an error's code extension would be, such as NOT_FOUND or FORBIDDEN."
+  code: String!
+  message: String!
+}
+
 type Mutation {
   createFolder(parentId: ID!, name: String!): Folder!
   renameItem(id: ID!, newName: String!): DriveItem!
@@ -128,10 +136,10 @@ type Mutation {
   restoreFileVersion(fileId: ID!, versionId: ID!, name: String): FileVersion!
   "Permanently delete a version. The current version cannot be deleted."
   deleteFileVersion(fileId: ID!, versionId: ID!): Boolean!
-  "Move a file or folder to its drive's trash. Everyone loses access to it, and to everything in it, until it is restored."
-  deleteItem(id: ID!): Boolean!
-  "Take an item out of the trash. If its folder is in the trash too, it goes to the nearest folder above that isn't."
-  restoreItem(id: ID!): DriveItem!
+  "Move files and folders to their drives' trash, at most 200 at a time. Everyone loses access to them, and to everything in them, until they are restored. Returns the ones that could not be; the others were."
+  deleteItems(ids: [ID!]!): [ItemFailure!]!
+  "Take items out of the trash, at most 200 at a time. One whose folder is in the trash too, and isn't restored with it, goes to the nearest folder above that isn't. Returns the ones that could not be; the others were."
+  restoreItems(ids: [ID!]!): [ItemFailure!]!
 }
 
 enum DriveItemEventType {
@@ -143,7 +151,8 @@ type DriveItemEvent {
   eventType: DriveItemEventType!
   itemId: ID!
   item: DriveItem
-  deletedId: ID
+  "What was deleted. One event covers everything deleted at once, and itemId is then the first of them."
+  deletedIds: [ID!]!
 }
 
 type Subscription {

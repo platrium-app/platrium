@@ -175,44 +175,32 @@ func (r *mutationResolver) DeleteFileVersion(ctx context.Context, fileID string,
 	return true, nil
 }
 
-// DeleteItem is the resolver for the deleteItem field.
-func (r *mutationResolver) DeleteItem(ctx context.Context, id string) (bool, error) {
+// DeleteItems is the resolver for the deleteItems field.
+func (r *mutationResolver) DeleteItems(ctx context.Context, ids []string) ([]*ItemFailure, error) {
 	p, err := r.Actors.Principal(ctx)
 	if err != nil {
-		return false, err
+		return nil, err
 	}
-	parentID, err := r.FSOps.TrashItem(ctx, p, id)
+	_, failed, err := r.FSOps.TrashItems(ctx, p, ids)
 	if err != nil {
-		return false, err
+		return nil, err
 	}
-	r.Broker.Publish(ctx, []string{p.UserID}, events.DriveEvent{
-		EventType: events.EventDeleted,
-		ItemID:    id,
-		ParentID:  &parentID,
-		DeletedID: &id,
-		Timestamp: time.Now(),
-	})
-	return true, nil
+	r.publishBulk(ctx, p, events.EventDeleted, ids, failed)
+	return itemFailures(ids, failed), nil
 }
 
-// RestoreItem is the resolver for the restoreItem field.
-func (r *mutationResolver) RestoreItem(ctx context.Context, id string) (DriveItem, error) {
+// RestoreItems is the resolver for the restoreItems field.
+func (r *mutationResolver) RestoreItems(ctx context.Context, ids []string) ([]*ItemFailure, error) {
 	p, err := r.Actors.Principal(ctx)
 	if err != nil {
 		return nil, err
 	}
-	item, err := r.FSOps.RestoreItem(ctx, p, id)
+	failed, err := r.FSOps.RestoreItems(ctx, p, ids)
 	if err != nil {
 		return nil, err
 	}
-	res := mapDriveItemRecord(item)
-	r.Broker.Publish(ctx, []string{p.UserID}, events.DriveEvent{
-		EventType: events.EventUpdated,
-		ItemID:    id,
-		ParentID:  res.GetParentID(),
-		Timestamp: time.Now(),
-	})
-	return res, nil
+	r.publishBulk(ctx, p, events.EventUpdated, ids, failed)
+	return itemFailures(ids, failed), nil
 }
 
 // Item is the resolver for the item field.
@@ -346,9 +334,9 @@ func (r *queryResolver) GetChanges(ctx context.Context, folderID string, since t
 
 	var events []*DriveItemEvent
 	for _, item := range changes {
-		event := &DriveItemEvent{EventType: DriveItemEventTypeUpdated, ItemID: item.ItemID}
+		event := &DriveItemEvent{EventType: DriveItemEventTypeUpdated, ItemID: item.ItemID, DeletedIds: []string{}}
 		if item.Item == nil {
-			event.EventType, event.DeletedID = DriveItemEventTypeDeleted, &item.ItemID
+			event.EventType, event.DeletedIds = DriveItemEventTypeDeleted, []string{item.ItemID}
 		} else {
 			event.Item = mapDriveItemRecord(item.Item)
 		}

@@ -11,14 +11,16 @@ func TestTrashThroughGraphQL(t *testing.T) {
 	ctx := h.as(h.alice)
 	since := time.Now().Add(-time.Second)
 
-	if _, err := h.m().DeleteItem(anonymous(), h.file); code(err) != "UNAUTHENTICATED" {
+	if _, err := h.m().DeleteItems(anonymous(), []string{h.file}); code(err) != "UNAUTHENTICATED" {
 		t.Errorf("signed out: %v", err)
 	}
-	if _, err := h.m().DeleteItem(h.as(h.bob), h.file); code(err) != "NOT_FOUND" {
-		t.Errorf("no access: %v", err)
+	if failed, err := h.m().DeleteItems(h.as(h.bob), []string{h.file}); err != nil || len(failed) != 1 || failed[0].Code != "NOT_FOUND" {
+		t.Errorf("no access: %+v, %v", failed, err)
 	}
-	if ok, err := h.m().DeleteItem(ctx, h.file); err != nil || !ok {
-		t.Fatalf("delete: %v, %v", ok, err)
+	// One that can't be deleted doesn't hold up the other.
+	failed, err := h.m().DeleteItems(ctx, []string{h.drive, h.file})
+	if err != nil || len(failed) != 1 || failed[0].ID != h.drive || failed[0].Code != "BAD_REQUEST" {
+		t.Fatalf("delete: %+v, %v", failed, err)
 	}
 
 	page, err := h.q().Trash(ctx, h.drive, nil, nil)
@@ -34,13 +36,15 @@ func TestTrashThroughGraphQL(t *testing.T) {
 	if err != nil || len(changes) != 1 {
 		t.Fatalf("changes: %+v, %v", changes, err)
 	}
-	if c := changes[0]; c.EventType != DriveItemEventTypeDeleted || c.ItemID != h.file || c.DeletedID == nil || c.Item != nil {
+	if c := changes[0]; c.EventType != DriveItemEventTypeDeleted || c.ItemID != h.file || !slices.Equal(c.DeletedIds, []string{h.file}) || c.Item != nil {
 		t.Errorf("change: %+v", c)
 	}
 
-	got, err := h.m().RestoreItem(ctx, h.file)
-	if err != nil || got.GetID() != h.file || *got.GetParentID() != h.docs {
-		t.Fatalf("restore: %+v, %v", got, err)
+	if failed, err := h.m().RestoreItems(ctx, []string{h.file}); err != nil || len(failed) != 0 {
+		t.Fatalf("restore: %+v, %v", failed, err)
+	}
+	if got, err := h.q().Item(ctx, h.file); err != nil || *got.GetParentID() != h.docs {
+		t.Errorf("after restoring: %+v, %v", got, err)
 	}
 	if page, err := h.q().Trash(ctx, h.drive, ptr(1), nil); err != nil || len(page.Edges) != 0 || page.PageInfo.EndCursor != nil {
 		t.Errorf("trash after restoring: %+v, %v", page, err)
