@@ -5,17 +5,22 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 import org.platrium.platrium.core.auth.CustomTabAuthenticator
 import org.platrium.platrium.core.auth.SignInResult
 import org.platrium.platrium.core.auth.SignInService
+import org.platrium.platrium.core.auth.TokenVault
 import org.platrium.platrium.core.network.AccountSession
 import org.platrium.platrium.core.network.ClientFactory
 import org.platrium.platrium.core.network.NoTokenException
 import org.platrium.platrium.core.network.ServerDetails
 import org.platrium.platrium.core.network.ServerProbe
+import uniffi.platrium_sdk.PlatriumClient
+import uniffi.platrium_sdk.PlatriumException
 
 /**
  * What the UI observes: the servers and accounts, which one is selected, and
@@ -27,7 +32,10 @@ class AccountStore(
     private val clients: ClientFactory,
     private val signIn: SignInService,
     private val authenticator: CustomTabAuthenticator,
-    scope: CoroutineScope,
+    private val vault: TokenVault,
+    private val scope: CoroutineScope,
+    /** Deletes what the app holds of an account's files. */
+    private val onRemoved: suspend (accountId: String) -> Unit,
 ) {
     /** Null until the database has been read the first time. */
     val servers: StateFlow<List<Server>?> =
@@ -73,6 +81,48 @@ class AccountStore(
         val result = signIn.signIn(server, authenticator::authenticate)
         repository.setActive(result.account.id)
         return result
+    }
+
+    /**
+     * Signs an account out and forgets it on this device. Being offline doesn't stop
+     * that: ending the credential on the server is best effort, in the background.
+     */
+    suspend fun remove(account: Account) {
+        val server = repository.server(account.serverId)
+        val token = vault.token(account.id)
+        repository.removeAccount(account.id)
+        vault.deleteToken(account.id)
+        clients.forget(account.id)
+        onRemoved(account.id)
+        if (server == null || token == null) return
+        scope.launch {
+            try {
+                PlatriumClient.withToken(server.restBaseUrl, token).use { it.auth().revokeClient(account.tokenId) }
+            } catch (_: PlatriumException) {
+                // Offline, or the server had already ended it.
+            }
+        }
+    }
+
+    /** The account's credential has ended, so it has to sign in again. */
+    suspend fun signedOut(accountId: String) = repository.setStatus(accountId, AccountStatus.NEEDS_REAUTH)
+
+    /** Every account with its server, read from the database, so right even just after a start. */
+    suspend fun all(): List<Pair<Account, Server>> {
+        val servers = repository.servers.first().associateBy { it.id }
+        return repository.accounts.first().mapNotNull { account -> servers[account.serverId]?.let { account to it } }
+    }
+
+    /** The clients for any signed-in account, selected or not. Null when it can't be used. */
+    suspend fun sessionFor(accountId: String): AccountSession? {
+        val account = repository.account(accountId)?.takeIf { it.status == AccountStatus.ACTIVE } ?: return null
+        val server = repository.server(account.serverId) ?: return null
+        return try {
+            clients.session(account, server)
+        } catch (_: NoTokenException) {
+            repository.setStatus(account.id, AccountStatus.NEEDS_REAUTH)
+            null
+        }
     }
 
     suspend fun select(accountId: String) = repository.setActive(accountId)

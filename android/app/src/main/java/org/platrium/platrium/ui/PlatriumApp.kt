@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -61,7 +62,8 @@ fun PlatriumApp() {
                     SignedOutScreen(current.account, server, onSwitchAccount = { showSwitcher = true })
                 }
 
-            else -> SignedInApp(session = session!!, openAccounts = { showSwitcher = true })
+            // A different account has different files, so everything starts over with it.
+            else -> key(session!!.account.id) { SignedInApp(session = session!!, openAccounts = { showSwitcher = true }) }
         }
 
         if (showSwitcher && adding == null && servers != null) {

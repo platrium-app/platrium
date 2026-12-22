@@ -3,18 +3,15 @@ package org.platrium.platrium.ui.navigation
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Icon
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -24,42 +21,62 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.platform.LocalContext
+import androidx.navigation.NavBackStackEntry
+import kotlinx.coroutines.launch
+import org.platrium.platrium.R
 import org.platrium.platrium.core.network.AccountSession
-import org.platrium.platrium.data.files.DriveItem
 import org.platrium.platrium.ui.common.rememberContainer
+import org.platrium.platrium.data.files.ItemSource
+import org.platrium.platrium.ui.common.appViewModel
 import org.platrium.platrium.ui.files.DrivesScreen
-import org.platrium.platrium.ui.files.FolderScreen
-import org.platrium.platrium.ui.files.SharedWithMeScreen
+import org.platrium.platrium.ui.files.ItemListScreen
+import org.platrium.platrium.ui.files.KeptFilesScreen
+import org.platrium.platrium.ui.files.OperationsViewModel
+import org.platrium.platrium.ui.files.itemActionHost
+import org.platrium.platrium.ui.preview.PreviewScreen
 import org.platrium.platrium.ui.settings.SettingsScreen
-import org.platrium.platrium.ui.share.ShareSheet
-import org.platrium.platrium.ui.transfers.DownloadHost
+import org.platrium.platrium.ui.transfers.TransferNotices
 import org.platrium.platrium.ui.transfers.TransfersSheet
+import org.platrium.platrium.ui.transfers.notificationRequest
+import org.platrium.platrium.ui.transfers.openSaved
+import org.platrium.platrium.ui.trash.TrashScreen
 
 /** The app once an account is selected and signed in: bottom/side navigation over files, shared items and settings. */
 @Composable
 fun SignedInApp(session: AccountSession, openAccounts: () -> Unit) {
     val container = rememberContainer()
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val noApp = stringResource(R.string.no_app_to_open)
     val nav = rememberNavController()
     val snackbar = remember { SnackbarHostState() }
 
-    val transfers by container.downloads.transfers.collectAsStateWithLifecycle()
-    var showTransfers by remember { mutableStateOf(false) }
-    var sharing by remember { mutableStateOf<DriveItem?>(null) }
-    val download = DownloadHost(session, snackbar)
-
-    // A different account has different files: start over at the root.
-    LaunchedEffect(session.account.id) {
-        nav.navigate(Routes.FILES) { popUpTo(nav.graph.findStartDestination().id) { inclusive = false } }
+    val transfers by container.transfers.transfers.collectAsStateWithLifecycle()
+    var showTransfers by rememberSaveable { mutableStateOf(false) }
+    val operations = appViewModel(key = "operations-${session.key}") {
+        OperationsViewModel(session.files, session.account.id, it.changes, it.kept)
     }
+    val askForNotifications = notificationRequest()
+
+    val act = itemActionHost(
+        session, operations, snackbar, askForNotifications,
+        onOpenFolder = { nav.navigate(Routes.folder(it)) },
+        onPreview = { nav.navigate(Routes.preview(it.id)) { launchSingleTop = true } },
+    )
+    TransferNotices(snackbar, onShowTransfers = { showTransfers = true })
 
     val chrome = AppChrome(
         email = session.account.email,
-        activeTransfers = transfers.count { it.state.isActive },
+        transfers = transfers,
         snackbar = snackbar,
         openAccounts = openAccounts,
         openTransfers = { showTransfers = true },
-        download = download,
-        share = { sharing = it },
+        act = act,
+        createFolder = operations::createFolder,
+        askForNotifications = askForNotifications,
     )
 
     val backStack by nav.currentBackStackEntryAsState()
@@ -69,7 +86,8 @@ fun SignedInApp(session: AccountSession, openAccounts: () -> Unit) {
         NavigationSuiteScaffold(
             navigationSuiteItems = {
                 TopLevel.entries.forEach { dest ->
-                    val selected = currentRoute == dest.route || (dest == TopLevel.Files && currentRoute == Routes.FOLDER)
+                    // A folder or preview belongs to the tab it was opened from, which is below it on the stack.
+                    val selected = backStack != null && dest == nav.currentTopLevel(currentRoute)
                     item(
                         selected = selected,
                         onClick = { nav.navigateTopLevel(dest.route) },
@@ -80,34 +98,43 @@ fun SignedInApp(session: AccountSession, openAccounts: () -> Unit) {
             },
         ) {
             Box(Modifier.fillMaxSize()) {
+                val back: () -> Unit = { nav.popBackStack() }
+                val openFolder: (String) -> Unit = { nav.navigate(Routes.folder(it)) }
                 NavHost(nav, startDestination = Routes.FILES, modifier = Modifier.fillMaxSize()) {
-                    composable(Routes.FILES) { DrivesScreen(session, onOpenFolder = { nav.navigate(Routes.folder(it)) }) }
-                    composable(Routes.SHARED) { SharedWithMeScreen(session, onOpenFolder = { nav.navigate(Routes.folder(it)) }) }
-                    composable(Routes.SETTINGS) { SettingsScreen(session, container.device) }
-                    composable(Routes.FOLDER) { entry ->
-                        FolderScreen(
-                            session = session,
-                            folderId = android.net.Uri.decode(entry.arguments?.getString("id").orEmpty()),
-                            onOpenFolder = { nav.navigate(Routes.folder(it)) },
-                            onBack = { nav.popBackStack() },
+                    composable(Routes.FILES) {
+                        DrivesScreen(
+                            session, onOpenFolder = openFolder,
+                            onOpenTrash = { nav.navigate(Routes.TRASH) }, onOpenKept = { nav.navigate(Routes.KEPT) },
                         )
                     }
+                    composable(Routes.SHARED) { ItemListScreen(session, ItemSource.SharedWithMe, openFolder, onBack = null) }
+                    composable(Routes.FOLDER) { ItemListScreen(session, ItemSource.Folder(it.itemId), openFolder, back) }
+                    composable(Routes.PREVIEW) { PreviewScreen(session, it.itemId, back) }
+                    composable(Routes.TRASH) { TrashScreen(session, back) }
+                    composable(Routes.KEPT) { KeptFilesScreen(session, back) }
+                    composable(Routes.SETTINGS) { SettingsScreen(session, container.device) }
                 }
-                SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
             }
         }
 
-        sharing?.let { ShareSheet(session, it, onDismiss = { sharing = null }) }
         if (showTransfers) {
             TransfersSheet(
-                transfers = transfers,
-                onCancel = { container.downloads.cancel(it.id) },
-                onDismissTransfer = { container.downloads.dismiss(it.id) },
-                onClearFinished = container.downloads::clearFinished,
+                transfers, container.transfers,
+                onOpen = {
+                    if (!context.openSaved(it)) scope.launch { snackbar.showSnackbar(noApp) }
+                },
                 onClose = { showTransfers = false },
             )
         }
     }
+}
+
+private val NavBackStackEntry.itemId: String get() = arguments?.getString("id").orEmpty()
+
+private fun NavHostController.currentTopLevel(route: String?): TopLevel = when (route) {
+    Routes.SETTINGS, Routes.DEVICES, Routes.TOKENS -> TopLevel.Settings
+    Routes.SHARED -> TopLevel.Shared
+    else -> if (runCatching { getBackStackEntry(Routes.SHARED) }.isSuccess) TopLevel.Shared else TopLevel.Files
 }
 
 private fun NavHostController.navigateTopLevel(route: String) {

@@ -14,8 +14,14 @@ object Routes {
     const val FILES = "files"
     const val SHARED = "shared"
     const val SETTINGS = "settings"
+    const val TRASH = "trash"
+    const val KEPT = "kept"
+    const val DEVICES = "devices"
+    const val TOKENS = "tokens"
     const val FOLDER = "folder/{id}"
+    const val PREVIEW = "preview/{id}"
     fun folder(id: String) = "folder/${android.net.Uri.encode(id)}"
+    fun preview(id: String) = "preview/${android.net.Uri.encode(id)}"
 }
 
 /** The top-level destinations shown in the navigation bar (or rail on wide screens). */

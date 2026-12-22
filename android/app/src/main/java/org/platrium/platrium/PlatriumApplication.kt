@@ -2,6 +2,7 @@ package org.platrium.platrium
 
 import android.app.Application
 import android.os.Build
+import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -15,26 +16,40 @@ import org.platrium.platrium.core.auth.DeviceDescriptor
 import org.platrium.platrium.core.auth.KeystoreTokenVault
 import org.platrium.platrium.core.auth.SignInService
 import org.platrium.platrium.core.network.ClientFactory
-import org.platrium.platrium.core.transfer.DownloadManager
+import org.platrium.platrium.core.transfer.KeptFiles
+import org.platrium.platrium.core.transfer.LocalCopies
+import org.platrium.platrium.core.transfer.PickedContent
+import org.platrium.platrium.core.transfer.PreviewCache
+import org.platrium.platrium.core.transfer.TransferManager
+import org.platrium.platrium.core.transfer.TransferService
+import org.platrium.platrium.core.transfer.UriAccess
+import org.platrium.platrium.data.files.FileChanges
+import org.platrium.platrium.ui.common.ListPreferences
 
 class PlatriumApplication : Application() {
-    lateinit var container: AppContainer
-        private set
+    /** Built on first use: the system can ask the documents provider for files before [onCreate] has run. */
+    val container: AppContainer by lazy { AppContainer(this) }
 
     override fun onCreate() {
         super.onCreate()
-        container = AppContainer(this)
+        container.start()
     }
 }
 
 /** The app's long-lived objects, built once per process. */
-class AppContainer(app: Application) {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+class AppContainer(private val app: Application) {
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
-    val repository = AccountRepository(AppDatabase.open(app).accounts())
+    private val repository = AccountRepository(AppDatabase.open(app).accounts())
     private val vault = KeystoreTokenVault(app)
 
-    val downloads = DownloadManager(app, scope).also { it.clearCache() }
+    val changes = FileChanges()
+    val kept = KeptFiles(File(app.filesDir, "kept"))
+    val previews = PreviewCache(File(app.cacheDir, "previews"))
+    val copies = LocalCopies(kept, previews)
+    val uriAccess = UriAccess(app.contentResolver)
+    val transfers = TransferManager(scope, onActive = { TransferService.start(app) }, onUploaded = changes::changed)
+    val lists = ListPreferences(app)
     val authenticator = CustomTabAuthenticator(app)
 
     val device = DeviceDescriptor(
@@ -42,18 +57,35 @@ class AppContainer(app: Application) {
         appVersion = BuildConfig.VERSION_NAME,
     )
 
-    private val clients = ClientFactory(
-        vault = vault,
-        // The server turned the token down (revoked or expired): ask the user to sign in again.
-        onUnauthorized = { accountId -> scope.launch { repository.setStatus(accountId, AccountStatus.NEEDS_REAUTH) } },
-        onSdkCreated = downloads::attach,
-    )
-
     val accounts = AccountStore(
         repository = repository,
-        clients = clients,
+        clients = ClientFactory(
+            vault = vault,
+            // The server turned the token down (revoked or expired): ask the user to sign in again.
+            onUnauthorized = { accountId -> scope.launch { repository.setStatus(accountId, AccountStatus.NEEDS_REAUTH) } },
+            onSdkCreated = transfers::attach,
+        ),
         signIn = SignInService(repository, vault, device),
         authenticator = authenticator,
+        vault = vault,
         scope = scope,
+        onRemoved = { accountId ->
+            kept.removeAccount(accountId)
+            // It doesn't say whose files it holds, and it is only a cache.
+            previews.prune(0)
+        },
     )
+
+    /** Housekeeping at launch. */
+    fun start() {
+        scope.launch {
+            PickedContent.clearCopies(app)
+            kept.refresh()
+            previews.prune(PREVIEW_AGE_MILLIS)
+        }
+    }
+
+    private companion object {
+        const val PREVIEW_AGE_MILLIS = 7L * 24 * 60 * 60 * 1000
+    }
 }

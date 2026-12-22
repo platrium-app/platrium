@@ -9,31 +9,29 @@ fragment ItemFields on DriveItem {
   ... on File {
     size
     mimeType
+    versionId
   }
 }
 
 query GetDrives {
   drives {
-    id
-    name
-    myCapabilities
+    ...ItemFields
     driveMetadata {
       driveType
       storageUsed
       storageQuota
     }
   }
+  canCreateSharedDrive
 }
 
 query GetFolderContents($folderId: ID!, $first: Int, $after: String) {
   folderContents(folderId: $folderId, first: $first, after: $after) {
-    totalCount
     pageInfo {
       hasNextPage
       endCursor
     }
     edges {
-      cursor
       node {
         ...ItemFields
       }
@@ -44,10 +42,56 @@ query GetFolderContents($folderId: ID!, $first: Int, $after: String) {
 query GetItem($id: ID!) {
   item(id: $id) {
     ...ItemFields
+  }
+}
+
+query GetItemDetails($id: ID!) {
+  item(id: $id) {
+    ...ItemFields
     path {
       id
       name
     }
+    ... on File {
+      versions {
+        id
+        name
+        isCurrent
+      }
+    }
+  }
+  # Drive metadata is only filled in on this list, not on an item.
+  drives {
+    id
+    driveMetadata {
+      driveType
+      storageUsed
+      storageQuota
+    }
+  }
+}
+
+query GetTrash($driveId: ID!, $first: Int, $after: String) {
+  trash(driveId: $driveId, first: $first, after: $after) {
+    pageInfo {
+      hasNextPage
+      endCursor
+    }
+    edges {
+      node {
+        trashedAt
+        purgeAfter
+        item {
+          ...ItemFields
+        }
+      }
+    }
+  }
+}
+
+mutation CreateSharedDrive($name: String!) {
+  createSharedDrive(name: $name) {
+    id
   }
 }
 
@@ -60,12 +104,41 @@ mutation CreateFolder($parentId: ID!, $name: String!) {
 mutation RenameItem($id: ID!, $newName: String!) {
   renameItem(id: $id, newName: $newName) {
     id
-    name
   }
 }
 
+mutation MoveItem($id: ID!, $newParentId: ID!) {
+  moveItem(id: $id, newParentId: $newParentId) {
+    id
+  }
+}
+
+mutation CopyFile($fileId: ID!, $newParentId: ID!, $newName: String!) {
+  copyFile(fileId: $fileId, newParentId: $newParentId, newName: $newName) {
+    id
+  }
+}
+
+# Moves them to the trash.
 mutation DeleteItems($ids: [ID!]!) {
   deleteItems(ids: $ids) {
+    id
+    code
+    message
+  }
+}
+
+mutation RestoreItems($ids: [ID!]!) {
+  restoreItems(ids: $ids) {
+    id
+    code
+    message
+  }
+}
+
+mutation DeleteForever($ids: [ID!]!) {
+  deleteForever(ids: $ids) {
+    id
     code
     message
   }

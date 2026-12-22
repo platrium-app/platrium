@@ -2,6 +2,8 @@ package org.platrium.platrium.ui.common
 
 import java.text.DateFormat
 import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
 import java.time.format.DateTimeParseException
 import java.util.Date
 import java.util.Locale
@@ -22,9 +24,17 @@ fun formatDate(iso: String): String = try {
     iso
 }
 
-/** `yyyy-MM-dd` of an ISO instant, for date pickers. */
-fun isoToEpochMillis(iso: String?): Long? = iso?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() }
+/** The last second of the picked day where the user is, as the ISO instant the server stores expiries in. */
+fun endOfDayIso(pickedUtcMillis: Long, zone: ZoneId = ZoneId.systemDefault()): String =
+    LocalDate.ofEpochDay(Math.floorDiv(pickedUtcMillis, 86_400_000L)).plusDays(1).atStartOfDay(zone).toInstant().minusSeconds(1).toString()
 
-/** The end of the given UTC day, as the ISO instant the server stores expiries in. */
-fun endOfDayIso(epochMillisUtcDay: Long): String =
-    Instant.ofEpochMilli(epochMillisUtcDay).plusSeconds(86_399).toString()
+/** A server timestamp as a local date and time. */
+fun formatDateTime(iso: String): String = try {
+    DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date.from(Instant.parse(iso)))
+} catch (_: DateTimeParseException) {
+    iso
+}
+
+/** "VIEWER" -> "Viewer", for values the server didn't label. */
+fun humanize(value: String): String =
+    value.lowercase().split('_').joinToString(" ") { it.replaceFirstChar(Char::uppercase) }

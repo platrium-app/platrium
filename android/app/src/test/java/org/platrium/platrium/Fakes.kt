@@ -1,0 +1,162 @@
+package org.platrium.platrium
+
+import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.TestDispatcher
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
+import org.junit.rules.TestWatcher
+import org.junit.runner.Description
+import org.platrium.platrium.core.transfer.FileTransfers
+import org.platrium.platrium.core.transfer.OnProgress
+import org.platrium.platrium.core.transfer.RangeReader
+import org.platrium.platrium.core.transfer.TransferFailure
+import org.platrium.platrium.core.transfer.UploadAnswer
+import org.platrium.platrium.core.transfer.UploadJob
+import org.platrium.platrium.data.files.Breadcrumb
+import org.platrium.platrium.data.files.Capability
+import org.platrium.platrium.data.files.Drive
+import org.platrium.platrium.data.files.DriveItem
+import org.platrium.platrium.data.files.DriveList
+import org.platrium.platrium.data.files.FilesRepository
+import org.platrium.platrium.data.files.GraphQLException
+import org.platrium.platrium.data.files.ItemDetails
+import org.platrium.platrium.data.files.ItemSource
+import org.platrium.platrium.data.files.Page
+import org.platrium.platrium.data.files.TrashedItem
+import uniffi.platrium_sdk.DownloadSink
+import uniffi.platrium_sdk.FileOpener
+
+val ALL = setOf(
+    Capability.SHARE, Capability.DOWNLOAD, Capability.EDIT, Capability.CREATE, Capability.MOVE, Capability.TRASH, Capability.DELETE,
+)
+
+fun file(id: String, name: String = id, parent: String? = "root", size: Long = 1, updated: String = "", can: Set<String> = ALL) =
+    DriveItem(id, parent, name, isFolder = false, size = size, updatedAt = updated, versionId = "v-$id", capabilities = can)
+
+fun folder(id: String, name: String = id, parent: String? = "root", can: Set<String> = ALL) =
+    DriveItem(id, parent, name, isFolder = true, capabilities = can)
+
+/** View models run their work on the main dispatcher, which tests have to provide. */
+@OptIn(ExperimentalCoroutinesApi::class)
+class MainDispatcherRule(val dispatcher: TestDispatcher = UnconfinedTestDispatcher()) : TestWatcher() {
+    override fun starting(description: Description) = Dispatchers.setMain(dispatcher)
+    override fun finished(description: Description) = Dispatchers.resetMain()
+}
+
+/** An in-memory drive. */
+class FakeFiles(vararg items: DriveItem) : FilesRepository {
+    val items = items.associateBy { it.id }.toMutableMap()
+    val trash = mutableMapOf<String, TrashedItem>()
+    val shared = mutableListOf<DriveItem>()
+
+    /** Thrown by the next call of any kind, and by every one after it until cleared. */
+    var failure: GraphQLException? = null
+    var pageSize = 2
+    private var made = 0
+
+    private fun check() {
+        failure?.let { throw it }
+    }
+
+    private fun get(id: String) = items[id] ?: throw GraphQLException("", "NOT_FOUND")
+
+    override suspend fun drives(): DriveList {
+        check()
+        return DriveList(items.values.filter { it.isDriveRoot }.map { Drive(it, isShared = it.id != "root", 0, null) }, true)
+    }
+
+    override suspend fun items(source: ItemSource, after: String?): Page<DriveItem> {
+        check()
+        val all = when (source) {
+            is ItemSource.Folder -> items.values.filter { it.parentId == get(source.id).id }
+            ItemSource.SharedWithMe -> shared
+        }
+        val start = after?.toInt() ?: 0
+        val end = start + pageSize
+        return Page(all.drop(start).take(pageSize), if (end < all.size) "$end" else null)
+    }
+
+    override suspend fun item(id: String): DriveItem {
+        check()
+        return get(id)
+    }
+
+    override suspend fun details(id: String): ItemDetails {
+        check()
+        val path = generateSequence(get(id).parentId) { items[it]?.parentId }.map { Breadcrumb(it, get(it).name) }.toList()
+        return ItemDetails(get(id), path.reversed())
+    }
+
+    override suspend fun trash(driveId: String): List<TrashedItem> {
+        check()
+        return if (driveId == "root") trash.values.toList() else emptyList()
+    }
+
+    override suspend fun createSharedDrive(name: String): String {
+        check()
+        return "drive-${++made}".also { items[it] = folder(it, name, parent = null) }
+    }
+
+    override suspend fun createFolder(parentId: String, name: String): String {
+        check()
+        return "folder-${++made}".also { items[it] = folder(it, name, parentId) }
+    }
+
+    override suspend fun rename(id: String, name: String) {
+        check()
+        items[id] = get(id).copy(name = name)
+    }
+
+    override suspend fun move(id: String, parentId: String) {
+        check()
+        items[id] = get(id).copy(parentId = parentId)
+    }
+
+    override suspend fun copyFile(id: String, parentId: String, name: String): String {
+        check()
+        return "copy-${++made}".also { items[it] = get(id).copy(id = it, parentId = parentId, name = name) }
+    }
+
+    override suspend fun moveToTrash(ids: List<String>) {
+        check()
+        ids.forEach { trash[it] = TrashedItem(checkNotNull(items.remove(it)), "", "") }
+    }
+
+    override suspend fun restore(ids: List<String>) {
+        check()
+        ids.forEach { items[it] = checkNotNull(trash.remove(it)).item }
+    }
+
+    override suspend fun deleteForever(ids: List<String>) {
+        check()
+        ids.forEach(trash::remove)
+    }
+}
+
+/** Transfers that end at once, or as the test says. */
+class FakeTransfers : FileTransfers {
+    val uploads = mutableListOf<UploadJob>()
+    val downloads = mutableListOf<String>()
+    var onUpload: suspend (UploadJob, String) -> UploadAnswer = { _, _ -> UploadAnswer(emptyList(), emptyMap()) }
+    var onSave: suspend (DownloadSink, String) -> List<TransferFailure> = { _, _ -> emptyList() }
+    var onDownload: suspend (File) -> Unit = { it.writeText("contents") }
+
+    override suspend fun upload(job: UploadJob, opener: FileOpener, transferId: String): UploadAnswer {
+        uploads += job
+        return onUpload(job, transferId)
+    }
+
+    override suspend fun save(itemIds: List<String>, sink: DownloadSink, transferId: String) = onSave(sink, transferId)
+
+    override suspend fun download(fileId: String, versionId: String?, target: File, onProgress: OnProgress) {
+        downloads += fileId
+        onDownload(target)
+    }
+
+    override suspend fun openRanges(fileId: String, versionId: String?) = RangeReader(0) { _, _ -> ByteArray(0) }
+    override suspend fun uploadFile(parentId: String, name: String, file: File) = "new"
+    override suspend fun replaceContents(fileId: String, name: String, file: File) = Unit
+}
