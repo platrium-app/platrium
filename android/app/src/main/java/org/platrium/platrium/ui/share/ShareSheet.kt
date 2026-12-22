@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Business
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Event
@@ -50,6 +51,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -70,21 +72,21 @@ import org.platrium.platrium.ui.common.Avatar
 import org.platrium.platrium.ui.common.appViewModel
 import org.platrium.platrium.ui.common.endOfDayIso
 import org.platrium.platrium.ui.common.formatDate
-
-/** "VIEWER" -> "Viewer", for roles the server didn't label. */
-private fun humanize(value: String): String =
-    value.lowercase().split('_').joinToString(" ") { it.replaceFirstChar(Char::uppercase) }
+import org.platrium.platrium.ui.common.humanize
 
 private fun roleLabel(roles: List<RoleOption>, role: String): String = roles.firstOrNull { it.role == role }?.label ?: humanize(role)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ShareSheet(session: AccountSession, item: DriveItem, onDismiss: () -> Unit) {
-    val vm = appViewModel(key = "share-${session.account.id}-${session.account.tokenId}-${item.id}") {
+    // Each opening reads who has access afresh.
+    val opening = rememberSaveable { java.util.UUID.randomUUID().toString() }
+    val vm = appViewModel(key = "share-${session.key}-${item.id}-$opening") {
         ShareViewModel(SharingRepository(session.apollo), item)
     }
     val state by vm.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    var copied by remember { mutableStateOf(false) }
 
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.navigationBarsPadding()) {
@@ -132,9 +134,10 @@ fun ShareSheet(session: AccountSession, item: DriveItem, onDismiss: () -> Unit) 
                         val kind = if (item.isFolder) "folder" else "file"
                         val link = "${session.server.url}/$kind/${item.id}"
                         context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(item.name, link))
+                        copied = true
                     }) {
-                        Icon(Icons.Outlined.ContentCopy, null, Modifier.size(18.dp))
-                        Text(stringResource(R.string.share_copy_link), Modifier.padding(start = 8.dp))
+                        Icon(if (copied) Icons.Outlined.Check else Icons.Outlined.ContentCopy, null, Modifier.size(18.dp))
+                        Text(stringResource(if (copied) R.string.share_link_copied else R.string.share_copy_link), Modifier.padding(start = 8.dp))
                     }
                 } else {
                     Box {}
@@ -177,12 +180,21 @@ private fun ReadyContent(state: ShareUiState, vm: ShareViewModel, item: DriveIte
                 }
             }
         }
+        if (state.results.isEmpty() && (state.searching || state.nobodyFound)) {
+            item(key = "search-status") {
+                Text(
+                    stringResource(if (state.searching) R.string.share_searching else R.string.share_no_one_found),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
+                )
+            }
+        }
         items(state.results, key = { "result-${it.id}" }) { subject ->
             ListItem(
                 modifier = Modifier.clickable { vm.addRecipient(subject) },
                 leadingContent = { SubjectAvatar(subject.type, subject.name) },
                 headlineContent = { Text(subject.name) },
-                supportingContent = subject.email?.let { { Text(it) } },
+                supportingContent = (if (subject.type == "GROUP") stringResource(R.string.share_group) else subject.email)?.let { { Text(it) } },
             )
         }
         if (state.recipients.isNotEmpty()) {
@@ -340,7 +352,7 @@ private fun GeneralAccessSection(value: GeneralAccess, state: ShareUiState, vm: 
                         enabled = !state.busy,
                         onSelect = { next ->
                             val keepsDownload = state.roles.firstOrNull { it.role == next }?.downloadOptional == true
-                            vm.setGeneralAccess(current.level, next, keepsDownload && value.noDownload, value.expiresAt)
+                            vm.setGeneralAccess(current.level, next, keepsDownload && value.noDownload, value.expiresAt.takeIf { current.supportsExpiry })
                         },
                     )
                 } else {
@@ -356,7 +368,7 @@ private fun GeneralAccessSection(value: GeneralAccess, state: ShareUiState, vm: 
                 Text(stringResource(R.string.share_allow_download))
                 Switch(
                     checked = !value.noDownload,
-                    onCheckedChange = { vm.setGeneralAccess(current.level, role, !it, value.expiresAt) },
+                    onCheckedChange = { vm.setGeneralAccess(current.level, role, !it, value.expiresAt.takeIf { current.supportsExpiry }) },
                     enabled = !state.busy,
                 )
             }
@@ -437,14 +449,20 @@ private fun ExpiryButton(expiresAt: String?, enabled: Boolean, onChange: (String
         label = { Text(expiresAt?.let { formatDate(it) } ?: stringResource(R.string.share_expires)) },
         leadingIcon = { Icon(Icons.Outlined.Event, null, Modifier.size(18.dp)) },
         trailingIcon = if (expiresAt != null) {
-            { Icon(Icons.Outlined.Close, null, Modifier.size(18.dp).clickable { onChange(null) }) }
+            {
+                Icon(
+                    Icons.Outlined.Close, stringResource(R.string.share_clear_expiry),
+                    Modifier.size(18.dp).clickable(enabled) { onChange(null) },
+                )
+            }
         } else null,
     )
     if (showPicker) {
-        val tomorrow = System.currentTimeMillis() + 86_400_000
+        // The picker counts days in UTC, whatever the time zone here.
+        val today = java.time.LocalDate.now().toEpochDay() * 86_400_000
         val pickerState = rememberDatePickerState(
             selectableDates = object : androidx.compose.material3.SelectableDates {
-                override fun isSelectableDate(utcTimeMillis: Long) = utcTimeMillis >= tomorrow - 86_400_000
+                override fun isSelectableDate(utcTimeMillis: Long) = utcTimeMillis >= today
             },
         )
         DatePickerDialog(
