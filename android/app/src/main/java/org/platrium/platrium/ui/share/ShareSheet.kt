@@ -211,13 +211,16 @@ private fun ReadyContent(state: ShareUiState, vm: ShareViewModel, item: DriveIte
 
         // ---- People with access --------------------------------------------
         item(key = "people-header") { SectionTitle(stringResource(R.string.share_people_with_access)) }
-        item(key = "owner") {
-            ListItem(
-                leadingContent = { SubjectAvatar(access.owner.type, access.owner.name) },
-                headlineContent = { Text(access.owner.name + if (access.owner.isYou) " (${stringResource(R.string.share_you)})" else "") },
-                supportingContent = (if (access.owner.type == "TENANT") null else access.owner.email)?.let { { Text(it) } },
-                trailingContent = { Text(stringResource(R.string.share_owner), color = MaterialTheme.colorScheme.onSurfaceVariant) },
-            )
+        access.owner?.let { owner ->
+            item(key = "owner") {
+                ListItem(
+                    leadingContent = { SubjectAvatar(owner.type, owner.name) },
+                    headlineContent = { Text(owner.name + if (owner.isYou) " (${stringResource(R.string.share_you)})" else "") },
+                    supportingContent = (if (owner.type == "TENANT") stringResource(R.string.share_your_organization) else owner.email)
+                        ?.let { { Text(it) } },
+                    trailingContent = { Text(stringResource(R.string.share_owner), color = MaterialTheme.colorScheme.onSurfaceVariant) },
+                )
+            }
         }
         items(access.grants, key = { "grant-${it.id}" }) { grant ->
             GrantRow(grant, state, vm, editable = !grant.isYou)

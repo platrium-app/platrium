@@ -63,7 +63,7 @@ class DownloadManager(private val context: Context, private val scope: Coroutine
         jobs[id] = scope.launch(Dispatchers.IO) {
             var target: Target? = null
             try {
-                val download = session.sdk.files().createDownloadSession(fileId)
+                val download = session.sdk.files().createDownloadSession(fileId, versionId = null)
                 sdkTransferIds[download.sessionId()] = id
                 update(id) { it.copy(name = download.fileName(), totalBytes = download.fileSize().toLong(), mimeType = download.mimeType()) }
 

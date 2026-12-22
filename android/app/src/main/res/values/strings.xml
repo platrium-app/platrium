@@ -88,6 +88,7 @@
     <string name="share_action">Share</string>
     <string name="share_people_with_access">People with access</string>
     <string name="share_owner_only">Only the owner can open this. Add people above to share it.</string>
+    <string name="share_your_organization">Your organization</string>
     <string name="share_owner">Owner</string>
     <string name="share_you">You</string>
     <string name="share_remove_access">Remove access</string>
