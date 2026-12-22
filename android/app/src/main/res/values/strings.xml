@@ -199,8 +199,6 @@
     <string name="share_add_people">Add people or groups</string>
     <string name="share_search_hint">Search by name or email</string>
     <string name="share_role_for_new">Role</string>
-    <string name="share_expires">Expires</string>
-    <string name="share_no_expiry">No expiry</string>
     <string name="share_action">Share</string>
     <string name="share_people_with_access">People with access</string>
     <string name="share_owner_only">Only the owner can open this. Add people above to share it.</string>
@@ -213,17 +211,17 @@
     <string name="share_expires_on">Expires %1$s</string>
     <string name="share_general_access">General access</string>
     <string name="share_allow_download">Allow downloading</string>
-    <string name="share_inherit_on">People with access to the folder above can also open this %1$s.</string>
-    <string name="share_inherit_off">Only the people listed here can open this %1$s. Access from the folder above doesn\'t apply.</string>
-    <string name="share_restrict">Restrict access</string>
-    <string name="share_inherit">Inherit access</string>
+    <string name="share_inherit">Access from the folder above</string>
+    <string name="share_inherit_on">People who can open that folder can also open this %1$s</string>
+    <string name="share_inherit_off">People who can open that folder can\'t open this %1$s through it</string>
+    <string name="share_set_expiry">Set an end date</string>
+    <string name="share_ends">Access ends</string>
     <string name="share_denied">Only people who can share this item can see or change who has access to it. Ask its owner for more access.</string>
     <string name="share_copy_link">Copy link</string>
     <string name="share_link_copied">Link copied</string>
     <string name="share_group">Group</string>
     <string name="share_searching">Searching…</string>
     <string name="share_no_one_found">No one found</string>
-    <string name="share_clear_expiry">Remove the expiry date</string>
 
     <!-- Settings -->
     <string name="settings_account">Account</string>

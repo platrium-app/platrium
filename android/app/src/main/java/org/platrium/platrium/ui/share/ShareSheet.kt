@@ -9,12 +9,15 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ArrowDropDown
 import androidx.compose.material.icons.outlined.Business
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
@@ -24,7 +27,6 @@ import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.PersonRemove
-import androidx.compose.material.icons.outlined.ArrowDropDown
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -33,7 +35,6 @@ import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.InputChip
@@ -59,14 +60,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import java.time.LocalDate
 import org.platrium.platrium.R
 import org.platrium.platrium.core.network.AccountSession
 import org.platrium.platrium.data.files.DriveItem
 import org.platrium.platrium.data.sharing.AccessLevelOption
-import org.platrium.platrium.data.sharing.GeneralAccess
 import org.platrium.platrium.data.sharing.Grant
+import org.platrium.platrium.data.sharing.ItemAccess
 import org.platrium.platrium.data.sharing.RoleOption
 import org.platrium.platrium.data.sharing.SharingRepository
 import org.platrium.platrium.data.sharing.Subject
@@ -194,13 +197,14 @@ private fun ReadyContent(state: ShareUiState, vm: ShareViewModel, item: DriveIte
         items(state.results, key = { "result-${it.id}" }) { subject ->
             ListItem(
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                modifier = Modifier.clickable { vm.addRecipient(subject) },
+                modifier = Modifier.clickable { vm.addRecipient(subject) }.padding(horizontal = 8.dp),
                 leadingContent = { SubjectAvatar(subject.type, subject.name) },
                 headlineContent = { Text(subject.name) },
                 supportingContent = (if (subject.type == "GROUP") stringResource(R.string.share_group) else subject.email)?.let { { Text(it) } },
             )
         }
         if (state.recipients.isNotEmpty()) {
+            item(key = "new-expiry") { ExpiryRows(state.expiresAt, enabled = !state.busy, onChange = vm::setExpiry) }
             item(key = "new-access") {
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp),
@@ -213,7 +217,6 @@ private fun ReadyContent(state: ShareUiState, vm: ShareViewModel, item: DriveIte
                         enabled = !state.busy,
                         onSelect = vm::setRole,
                     )
-                    ExpiryButton(state.expiresAt, enabled = !state.busy, onChange = vm::setExpiry)
                     Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
                         Button(onClick = vm::share, enabled = !state.busy && state.activeRole.isNotEmpty()) {
                             if (state.busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
@@ -229,6 +232,7 @@ private fun ReadyContent(state: ShareUiState, vm: ShareViewModel, item: DriveIte
         access.owner?.let { owner ->
             item(key = "owner") {
                 ListItem(
+                    modifier = Modifier.padding(horizontal = 8.dp),
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     leadingContent = { SubjectAvatar(owner.type, owner.name) },
                     headlineContent = { Text(owner.name + if (owner.isYou) " (${stringResource(R.string.share_you)})" else "") },
@@ -244,7 +248,7 @@ private fun ReadyContent(state: ShareUiState, vm: ShareViewModel, item: DriveIte
         items(access.inherited, key = { "inherited-${it.id}" }) { grant ->
             GrantRow(grant, state, vm, editable = false)
         }
-        if (access.grants.isEmpty() && access.inherited.isEmpty()) {
+        if (access.grants.isEmpty() && access.inherited.isEmpty() && access.generalAccess.role == null) {
             item(key = "only-owner") {
                 Text(
                     stringResource(R.string.share_owner_only),
@@ -256,30 +260,7 @@ private fun ReadyContent(state: ShareUiState, vm: ShareViewModel, item: DriveIte
         }
 
         // ---- General access ------------------------------------------------
-        item(key = "general") { GeneralAccessSection(access.generalAccess, state, vm) }
-
-        // ---- Inheritance -----------------------------------------------------
-        if (item.parentId != null) {
-            item(key = "inheritance") {
-                val kind = if (item.isFolder) "folder" else "file"
-                HorizontalDivider(Modifier.padding(vertical = 8.dp))
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                ) {
-                    Text(
-                        stringResource(if (access.inheritsPermissions) R.string.share_inherit_on else R.string.share_inherit_off, kind),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.weight(1f),
-                    )
-                    OutlinedButton(onClick = { vm.setInheritance(!access.inheritsPermissions) }, enabled = !state.busy) {
-                        Text(stringResource(if (access.inheritsPermissions) R.string.share_restrict else R.string.share_inherit))
-                    }
-                }
-            }
-        }
+        item(key = "general") { GeneralAccessSection(access, item, state, vm) }
     }
 }
 
@@ -292,6 +273,7 @@ private fun GrantRow(grant: Grant, state: ShareUiState, vm: ShareViewModel, edit
     )
     val busy = state.busy && state.busyGrantId == grant.id
     ListItem(
+        modifier = Modifier.padding(horizontal = 8.dp),
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         leadingContent = { SubjectAvatar(grant.subjectType, grant.subjectName) },
         headlineContent = { Text(grant.subjectName + if (grant.isYou) " (${stringResource(R.string.share_you)})" else "") },
@@ -319,7 +301,8 @@ private fun GrantRow(grant: Grant, state: ShareUiState, vm: ShareViewModel, edit
 }
 
 @Composable
-private fun GeneralAccessSection(value: GeneralAccess, state: ShareUiState, vm: ShareViewModel) {
+private fun GeneralAccessSection(access: ItemAccess, item: DriveItem, state: ShareUiState, vm: ShareViewModel) {
+    val value = access.generalAccess
     // A level set earlier but no longer offered (a policy changed) still shows.
     val current = state.levels.firstOrNull { it.level == value.level } ?: AccessLevelOption(
         level = value.level, label = humanize(value.level), blurb = "",
@@ -368,25 +351,44 @@ private fun GeneralAccessSection(value: GeneralAccess, state: ShareUiState, vm: 
         if (current.blurb.isNotEmpty()) {
             Text(current.blurb, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        if (takesRole && downloadOptional) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                Text(stringResource(R.string.share_allow_download))
-                Switch(
-                    checked = !value.noDownload,
-                    onCheckedChange = { vm.setGeneralAccess(current.level, role, !it, value.expiresAt.takeIf { current.supportsExpiry }) },
-                    enabled = !state.busy,
-                )
-            }
+    }
+    if (takesRole && downloadOptional) {
+        SwitchRow(
+            stringResource(R.string.share_allow_download), checked = !value.noDownload, enabled = !state.busy,
+            onChange = { vm.setGeneralAccess(current.level, role, !it, value.expiresAt.takeIf { current.supportsExpiry }) },
+        )
+    }
+    if (takesRole && current.supportsExpiry) {
+        ExpiryRows(value.expiresAt, enabled = !state.busy, onChange = { vm.setGeneralAccess(current.level, role, value.noDownload, it) })
+    }
+    // A drive has no folder above it.
+    if (item.parentId != null) {
+        SwitchRow(
+            stringResource(R.string.share_inherit), checked = access.inheritsPermissions, enabled = !state.busy,
+            onChange = vm::setInheritance,
+            body = stringResource(
+                if (access.inheritsPermissions) R.string.share_inherit_on else R.string.share_inherit_off,
+                if (item.isFolder) "folder" else "file",
+            ),
+        )
+    }
+}
+
+/** A setting that is on or off. The whole row can be tapped. */
+@Composable
+private fun SwitchRow(label: String, checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit, body: String? = null) {
+    Row(
+        Modifier.fillMaxWidth()
+            .toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = onChange)
+            .heightIn(min = 56.dp).padding(horizontal = 24.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(label, style = MaterialTheme.typography.bodyLarge)
+            body?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
-        if (takesRole && current.supportsExpiry) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                ExpiryButton(
-                    value.expiresAt,
-                    enabled = !state.busy,
-                    onChange = { vm.setGeneralAccess(current.level, role, value.noDownload, it) },
-                )
-            }
-        }
+        Switch(checked, onCheckedChange = null, enabled = enabled)
     }
 }
 
@@ -443,28 +445,33 @@ private fun Choice(
     }
 }
 
-/** Pick an expiry date, or clear it. Value and result are ISO instants. */
+/** Turns an end date on, starting with tomorrow, and picks another. Value and result are ISO instants. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ExpiryButton(expiresAt: String?, enabled: Boolean, onChange: (String?) -> Unit) {
+private fun ExpiryRows(expiresAt: String?, enabled: Boolean, onChange: (String?) -> Unit) {
     var showPicker by remember { mutableStateOf(false) }
-    AssistChip(
-        onClick = { showPicker = true },
-        enabled = enabled,
-        label = { Text(expiresAt?.let { formatDate(it) } ?: stringResource(R.string.share_expires)) },
-        leadingIcon = { Icon(Icons.Outlined.Event, null, Modifier.size(18.dp)) },
-        trailingIcon = if (expiresAt != null) {
-            {
-                Icon(
-                    Icons.Outlined.Close, stringResource(R.string.share_clear_expiry),
-                    Modifier.size(18.dp).clickable(enabled) { onChange(null) },
-                )
-            }
-        } else null,
+    SwitchRow(
+        stringResource(R.string.share_set_expiry), checked = expiresAt != null, enabled = enabled,
+        onChange = { on -> onChange(if (on) endOfDayIso(LocalDate.now().plusDays(1).toEpochDay() * DAY_MILLIS) else null) },
     )
+    if (expiresAt != null) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 24.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(stringResource(R.string.share_ends), style = MaterialTheme.typography.bodyLarge)
+            AssistChip(
+                onClick = { showPicker = true },
+                enabled = enabled,
+                label = { Text(formatDate(expiresAt)) },
+                leadingIcon = { Icon(Icons.Outlined.Event, null, Modifier.size(18.dp)) },
+            )
+        }
+    }
     if (showPicker) {
         // The picker counts days in UTC, whatever the time zone here.
-        val today = java.time.LocalDate.now().toEpochDay() * 86_400_000
+        val today = LocalDate.now().toEpochDay() * DAY_MILLIS
         val pickerState = rememberDatePickerState(
             selectableDates = object : androidx.compose.material3.SelectableDates {
                 override fun isSelectableDate(utcTimeMillis: Long) = utcTimeMillis >= today
@@ -485,3 +492,5 @@ private fun ExpiryButton(expiresAt: String?, enabled: Boolean, onChange: (String
         ) { DatePicker(state = pickerState) }
     }
 }
+
+private const val DAY_MILLIS = 86_400_000L
