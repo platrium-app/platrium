@@ -209,7 +209,7 @@ function DriveTrash({ driveId }: { driveId: string }) {
                 Deleted
               </th>
               <th className="hidden w-44 px-2 py-3 font-medium md:table-cell">
-                Gone for good on
+                Permanently deleted on
               </th>
               <th className="w-14" />
             </tr>

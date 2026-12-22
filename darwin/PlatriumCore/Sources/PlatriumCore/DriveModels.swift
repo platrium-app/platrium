@@ -64,6 +64,15 @@ public struct TrashedEntry: Identifiable, Hashable, Sendable {
         self.trashedAt = trashedAt
         self.purgeAfter = purgeAfter
     }
+
+    /// How long it can still be restored, such as "12 days left".
+    public func timeLeft(now: Date = Date()) -> String? {
+        guard let purgeAfter else { return nil }
+        let days = purgeAfter.timeIntervalSince(now) / 86_400
+        if days < 1 { return "Less than a day left" }
+        // Rounded up, so that something just deleted has all of its days.
+        return days == 1 ? "1 day left" : "\(Int(days.rounded(.up))) days left"
+    }
 }
 
 /// Where a list of entries comes from.

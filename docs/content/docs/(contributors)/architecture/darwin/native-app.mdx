@@ -83,7 +83,7 @@ The Mac and iPhone apps are one SwiftUI target. Screens, sheets, view models and
 
 - **Move** and **Make a Copy** share `FolderPickerSheet`, which starts at the folder on screen. Moving can't leave the drive, so its picker doesn't go above the drive's root. The server can't copy folders, so copying is only offered for files. A copy gets a new name ("Report copy.pdf") only when the destination already has one with that name.
 
-- **Trash** (`TrashView`) lists what was deleted, one drive at a time, and restores it. *Delete* is in the item menu and in the swipe from the right, always asks first, and only appears where the user has `TRASH`.
+- **Trash** (`TrashView`) lists what was deleted, one drive at a time, and restores it. The *…* menu selects all or several, for doing it in bulk. *Delete* is in the item menu and in the swipe from the right, always asks first, and only appears where the user has `TRASH`.
 
 To add an item action, put the call in `DriveService`, the state in `FolderViewModel`, and the button in the shared item menu. Actions for several items at once go in `fileActions(for:)`.
 

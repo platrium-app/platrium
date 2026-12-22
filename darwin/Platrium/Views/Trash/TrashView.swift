@@ -7,12 +7,17 @@ struct TrashView: View {
     @Environment(AccountStore.self) private var store
     @Environment(DrivesViewModel.self) private var drives
 
+    #if os(iOS)
+    @State private var editMode: EditMode = .inactive
+    #endif
     @State private var chosenDrive: String?
     @State private var items: [TrashedEntry] = []
     @State private var selection = Set<String>()
     @State private var isLoading = true
     @State private var loadError: String?
     @State private var actionError: String?
+    /// Restoring or deleting, which takes a while for many items.
+    @State private var isWorking = false
     /// The drive `items` belongs to, so an answer for another one is dropped.
     @State private var shownDrive: String?
 
@@ -47,16 +52,7 @@ struct TrashView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .navigationTitle("Trash")
-        .toolbar {
-            if places.count > 1 {
-                ToolbarItem(placement: .primaryAction) {
-                    Picker("Drive", selection: Binding(get: { driveId }, set: { chosenDrive = $0 })) {
-                        ForEach(places, id: \.id) { Text($0.name).tag(Optional($0.id)) }
-                    }
-                    .pickerStyle(.menu)
-                }
-            }
-        }
+        .toolbar { toolbarContent }
         .alert("Something Went Wrong", isPresented: Binding(get: { actionError != nil }, set: { if !$0 { actionError = nil } })) {
         } message: {
             Text(actionError ?? "")
@@ -64,45 +60,103 @@ struct TrashView: View {
         .task(id: [driveId ?? "", store.activeAccount?.id ?? "", String(drives.isLoading)]) {
             if shownDrive != driveId {
                 items = []
-                selection = []
+                stopSelecting()
                 isLoading = true
             }
             await load()
         }
     }
 
+    // MARK: - Toolbar
+
+    private var selected: [TrashedEntry] { items.filter { selection.contains($0.id) } }
+
+    @ToolbarContentBuilder
+    private var toolbarContent: some ToolbarContent {
+        if places.count > 1 {
+            ToolbarItem(placement: .primaryAction) {
+                Picker("Drive", selection: Binding(get: { driveId }, set: { chosenDrive = $0 })) {
+                    ForEach(places, id: \.id) { Text($0.name).tag(Optional($0.id)) }
+                }
+                .pickerStyle(.menu)
+            }
+        }
+        if !items.isEmpty {
+            ToolbarItem(placement: .primaryAction) {
+                Menu {
+                    #if os(iOS)
+                    if !editMode.isEditing {
+                        Button("Select", systemImage: "checkmark.circle") { withAnimation { editMode = .active } }
+                    }
+                    #endif
+                    if selection.count < items.count {
+                        Button("Select All", systemImage: "checklist") { selectAll() }
+                    }
+                    if !selection.isEmpty {
+                        Button("Deselect All", systemImage: "circle") { selection = [] }
+                        Section("\(selection.count) Selected") { actions(for: selected) }
+                    }
+                } label: {
+                    Label("More", systemImage: "ellipsis")
+                }
+                .menuIndicator(.hidden)
+                .disabled(isWorking)
+            }
+        }
+        #if os(iOS)
+        if editMode.isEditing {
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Done") { withAnimation { stopSelecting() } }
+            }
+            ToolbarItemGroup(placement: .bottomBar) {
+                actions(for: selected).disabled(selection.isEmpty || isWorking)
+            }
+        }
+        #endif
+    }
+
+    private func selectAll() {
+        #if os(iOS)
+        withAnimation { editMode = .active }
+        #endif
+        selection = Set(items.map(\.id))
+    }
+
+    private func stopSelecting() {
+        selection = []
+        #if os(iOS)
+        editMode = .inactive
+        #endif
+    }
+
+    /// What can be done to one or several items, wherever it is offered.
+    @ViewBuilder
+    private func actions(for chosen: [TrashedEntry]) -> some View {
+        restoreButton(chosen)
+    }
+
+    // MARK: - Content
+
     private var list: some View {
         List(selection: $selection) {
             ForEach(items) { item in
-                HStack(spacing: 12) {
-                    Image(systemName: item.entry.systemImage)
-                        .font(.title2)
-                        .foregroundStyle(item.entry.tint)
-                        .frame(width: 30)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(item.entry.name).lineLimit(1)
-                        Text(subtitle(for: item)).font(.caption).foregroundStyle(.secondary)
-                    }
-                }
+                TrashRow(item: item)
                 .swipeActions(edge: .leading) { restoreButton([item]).tint(.blue) }
             }
         }
         .contextMenu(forSelectionType: String.self) { ids in
             let chosen = items.filter { ids.contains($0.id) }
-            if !chosen.isEmpty { restoreButton(chosen) }
+            if !chosen.isEmpty { actions(for: chosen) }
         }
         .refreshable { await load() }
+        #if os(iOS)
+        .environment(\.editMode, $editMode)
+        #endif
+        .disabled(isWorking)
     }
 
     private func restoreButton(_ chosen: [TrashedEntry]) -> some View {
         Button("Restore", systemImage: "arrow.uturn.backward") { restore(chosen) }
-    }
-
-    private func subtitle(for item: TrashedEntry) -> String {
-        [
-            item.trashedAt.map { "Deleted \($0.formatted(date: .abbreviated, time: .omitted))" },
-            item.purgeAfter.map { "Gone for good on \($0.formatted(date: .abbreviated, time: .omitted))" },
-        ].compactMap { $0 }.joined(separator: " • ")
     }
 
     // MARK: - Actions
@@ -118,6 +172,7 @@ struct TrashView: View {
             guard driveId == self.driveId, !Task.isCancelled else { return }
             items = loaded
             selection.formIntersection(loaded.map(\.id))
+            if loaded.isEmpty { stopSelecting() }
             loadError = nil
         } catch {
             guard driveId == self.driveId, !Task.isCancelled else { return }
@@ -128,15 +183,48 @@ struct TrashView: View {
     }
 
     private func restore(_ chosen: [TrashedEntry]) {
-        guard let service else { return }
+        guard let service, !isWorking else { return }
+        isWorking = true
         Task {
+            defer { isWorking = false }
             var failed: Error?
             for item in chosen {
                 do { try await service.restore(id: item.id) } catch { failed = failed ?? error }
             }
             actionError = failed?.localizedDescription
             store.filesChanged()
+            stopSelecting()
             await load()
+        }
+    }
+}
+
+private struct TrashRow: View {
+    let item: TrashedEntry
+    /// Increased on the accent color of a selected row, where red can't be read.
+    @Environment(\.backgroundProminence) private var prominence
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: item.entry.systemImage)
+                .font(.title2)
+                .foregroundStyle(item.entry.tint)
+                .frame(width: 30)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(item.entry.name).lineLimit(1)
+                HStack(spacing: 4) {
+                    if let trashedAt = item.trashedAt {
+                        Text("Deleted \(trashedAt.formatted(date: .abbreviated, time: .omitted)) •")
+                    }
+                    if let timeLeft = item.timeLeft() {
+                        Text(timeLeft)
+                            .foregroundStyle(prominence == .increased ? AnyShapeStyle(.secondary) : AnyShapeStyle(.red))
+                    }
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+            }
         }
     }
 }
