@@ -39,9 +39,7 @@ interface PickedFiles : FileOpener {
 /** Where a download is written, and which of the saved files can be opened afterwards. */
 interface SaveTarget {
     val sink: TreeSink<*>
-    val isDownloads: Boolean get() = false
     fun savedUri(): Uri?
-    fun release() = Unit
 }
 
 /**
@@ -119,16 +117,15 @@ class TransferManager(
         }))
     }
 
-    /** Saves files and folders into a folder outside the app. */
+    /** Saves files and folders outside the app. */
     fun save(context: TransferContext, items: List<DriveItem>, target: SaveTarget) {
         val id = UUID.randomUUID().toString()
-        add(Transfer(id, TransferKind.SAVE, items.map { it.name }, inDownloads = target.isDownloads), Run(release = {}, work = { run ->
+        add(Transfer(id, TransferKind.SAVE, items.map { it.name }), Run(release = {}, work = { run ->
             try {
                 part(run) { context.transfers.save(items.map(DriveItem::id), target.sink, it) }
                     .also { update(id) { t -> t.copy(savedUri = target.savedUri()) } }
             } finally {
                 target.sink.close()
-                target.release()
             }
         }))
     }

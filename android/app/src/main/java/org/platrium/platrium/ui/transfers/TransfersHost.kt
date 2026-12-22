@@ -62,7 +62,7 @@ fun TransferNotices(snackbar: SnackbarHostState, onShowTransfers: () -> Unit) {
             } else if (transfer.kind == TransferKind.SAVE) {
                 // The other kinds show in the list itself when they are done.
                 val result = snackbar.showSnackbar(
-                    resources.getString(if (transfer.inDownloads) R.string.saved_to_downloads else R.string.saved_to_folder),
+                    resources.getString(R.string.saved_to_downloads),
                     resources.getString(R.string.open).takeIf { transfer.savedUri != null },
                     duration = SnackbarDuration.Long,
                 )

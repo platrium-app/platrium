@@ -46,6 +46,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.platrium.platrium.R
 import org.platrium.platrium.core.network.AccountSession
 import org.platrium.platrium.data.files.DriveItem
+import org.platrium.platrium.ui.common.DriveIcon
 import org.platrium.platrium.ui.common.EmptyState
 import org.platrium.platrium.ui.common.LoadingBox
 import org.platrium.platrium.ui.common.appViewModel
@@ -135,7 +136,7 @@ fun FolderPicker(
                             CompositionLocalProvider(LocalContentColor provides color) {
                                 ListItem(
                                     modifier = Modifier.clickable(enabled) { vm.open(folder.id) },
-                                    leadingContent = { Icon(Icons.Outlined.Folder, null, tint = color) },
+                                    leadingContent = { Icon(if (state.folder == null) DriveIcon else Icons.Outlined.Folder, null, tint = color) },
                                     headlineContent = { Text(folder.name, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                 )
                             }

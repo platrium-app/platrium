@@ -1,5 +1,6 @@
 package org.platrium.platrium.ui.files
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -8,6 +9,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -15,6 +17,8 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DownloadForOffline
@@ -45,18 +49,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.foundation.clickable
 import org.platrium.platrium.R
 import org.platrium.platrium.data.files.DriveItem
 import org.platrium.platrium.ui.common.formatBytes
@@ -184,14 +186,20 @@ private fun MoreButton(item: DriveItem, gestures: ItemGestures) {
 /** Everything that can be done to [items], in a sheet with room for long labels. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ItemActionsSheet(items: List<DriveItem>, actions: List<ItemAction>, onAction: (ItemAction) -> Unit, onDismiss: () -> Unit) {
+fun ItemActionsSheet(
+    items: List<DriveItem>,
+    actions: List<ItemAction>,
+    onAction: (ItemAction) -> Unit,
+    onDismiss: () -> Unit,
+    icon: ImageVector? = items.singleOrNull()?.let { iconFor(it.isFolder, it.mimeType) },
+) {
     val only = items.singleOrNull()
     ModalBottomSheet(onDismissRequest = onDismiss) {
         LazyColumn {
             item {
                 ListItem(
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                    leadingContent = only?.let { { Icon(iconFor(it.isFolder, it.mimeType), null, tint = MaterialTheme.colorScheme.primary) } },
+                    leadingContent = icon?.let { { Icon(it, null, tint = MaterialTheme.colorScheme.primary) } },
                     headlineContent = {
                         Text(
                             only?.name ?: pluralStringResource(R.plurals.items, items.size, items.size),
@@ -210,13 +218,16 @@ fun ItemActionsSheet(items: List<DriveItem>, actions: List<ItemAction>, onAction
 }
 
 @Composable
-fun SheetRow(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, onClick: () -> Unit) {
-    ListItem(
-        modifier = Modifier.clickable(onClick = onClick),
-        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-        leadingContent = { Icon(icon, contentDescription = null) },
-        headlineContent = { Text(label) },
-    )
+fun SheetRow(label: String, icon: ImageVector, onClick: () -> Unit) {
+    // Lower than a list item, so that a file's actions fit on the screen, but still easy to tap.
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).heightIn(min = 48.dp).padding(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(label, style = MaterialTheme.typography.bodyLarge)
+    }
 }
 
 /** A one-field dialog for naming a new folder or renaming an item. */

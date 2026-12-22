@@ -10,12 +10,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.DownloadForOffline
-import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.FolderShared
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
@@ -42,9 +41,10 @@ import org.platrium.platrium.R
 import org.platrium.platrium.core.network.AccountSession
 import org.platrium.platrium.data.files.Capability
 import org.platrium.platrium.data.files.Drive
+import org.platrium.platrium.ui.common.DriveIcon
 import org.platrium.platrium.ui.common.EmptyState
 import org.platrium.platrium.ui.common.LoadingBox
-import org.platrium.platrium.ui.common.SharedFolderIcon
+import org.platrium.platrium.ui.common.SharedDriveIcon
 import org.platrium.platrium.ui.common.appViewModel
 import org.platrium.platrium.ui.common.formatBytes
 import org.platrium.platrium.ui.common.rememberContainer
@@ -53,7 +53,13 @@ import org.platrium.platrium.ui.navigation.LocalAppChrome
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun DrivesScreen(session: AccountSession, onOpenFolder: (String) -> Unit, onOpenTrash: () -> Unit, onOpenKept: () -> Unit) {
+fun BrowseScreen(
+    session: AccountSession,
+    onOpenFolder: (String) -> Unit,
+    onOpenShared: () -> Unit,
+    onOpenTrash: () -> Unit,
+    onOpenKept: () -> Unit,
+) {
     val container = rememberContainer()
     val vm = appViewModel(key = "drives-${session.key}") { DrivesViewModel(session.files, session.account.id, it.changes) }
     val state by vm.state.collectAsStateWithLifecycle()
@@ -75,12 +81,16 @@ fun DrivesScreen(session: AccountSession, onOpenFolder: (String) -> Unit, onOpen
 
     Scaffold(
         snackbarHost = { SnackbarHost(LocalAppChrome.current.snackbar) },
-        topBar = { TopAppBar(title = { Text(stringResource(R.string.nav_files)) }, actions = { AppBarActions() }) },
+        topBar = { TopAppBar(title = { Text(stringResource(R.string.nav_browse)) }, actions = { AppBarActions() }) },
         floatingActionButton = {
             if (state.canCreateSharedDrive) {
                 ExtendedFloatingActionButton(
                     onClick = { if (!state.creating) naming = true },
-                    icon = { if (state.creating) CircularProgressIndicator() else Icon(Icons.Outlined.Add, null) },
+                    // The button hides its text from TalkBack, so the icon names it.
+                    icon = {
+                        if (state.creating) CircularProgressIndicator()
+                        else Icon(Icons.Outlined.Add, stringResource(R.string.new_shared_drive))
+                    },
                     text = { Text(stringResource(R.string.new_shared_drive)) },
                 )
             }
@@ -90,25 +100,26 @@ fun DrivesScreen(session: AccountSession, onOpenFolder: (String) -> Unit, onOpen
             when {
                 state.loading -> LoadingBox()
                 // Without a connection, what is kept on this device can still be opened.
-                state.drives.isEmpty() && !hasKept -> EmptyState(
-                    Icons.Outlined.Folder, state.error ?: stringResource(R.string.drives_empty),
-                    actionLabel = stringResource(R.string.retry).takeIf { state.error != null }, onAction = vm::retry,
+                state.drives.isEmpty() && state.error != null && !hasKept -> EmptyState(
+                    DriveIcon, state.error.orEmpty(), actionLabel = stringResource(R.string.retry), onAction = vm::retry,
                 )
                 else -> {
-                    val (shared, mine) = state.drives.partition { it.isShared }
+                    // The user's own drives come first.
+                    val drives = state.drives.sortedBy { it.isShared }
                     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 88.dp)) {
-                        if (state.drives.isEmpty()) {
-                            state.error?.let { item { Text(it, Modifier.padding(16.dp), color = MaterialTheme.colorScheme.error) } }
+                        item { SectionHeader(stringResource(R.string.drives)) }
+                        if (drives.isEmpty()) {
+                            item {
+                                val error = state.error
+                                Text(
+                                    error ?: stringResource(R.string.drives_empty), Modifier.padding(16.dp),
+                                    color = if (error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                         }
-                        if (mine.isNotEmpty()) {
-                            item { SectionHeader(stringResource(R.string.drives_private)) }
-                            items(mine, key = { it.id }) { DriveRow(it, onOpenFolder, onMore = { menuFor = it }) }
-                        }
-                        if (shared.isNotEmpty()) {
-                            item { SectionHeader(stringResource(R.string.drives_shared)) }
-                            items(shared, key = { it.id }) { DriveRow(it, onOpenFolder, onMore = { menuFor = it }) }
-                        }
-                        item { HorizontalDivider(Modifier.padding(vertical = 8.dp)) }
+                        items(drives, key = { it.id }) { DriveRow(it, onOpenFolder, onMore = { menuFor = it }) }
+                        item { SectionHeader(stringResource(R.string.locations)) }
+                        item { PlaceRow(stringResource(R.string.shared_with_me), Icons.Outlined.FolderShared, onOpenShared) }
                         if (hasKept) {
                             item {
                                 PlaceRow(stringResource(R.string.on_this_device), Icons.Outlined.DownloadForOffline, onOpenKept)
@@ -129,10 +140,10 @@ fun DrivesScreen(session: AccountSession, onOpenFolder: (String) -> Unit, onOpen
         val actions = listOfNotNull(
             ItemAction.OPEN,
             ItemAction.SHARE.takeIf { drive.item.can(Capability.SHARE) },
-            ItemAction.INFO,
             ItemAction.RENAME.takeIf { drive.isShared && drive.item.can(Capability.EDIT) },
+            ItemAction.INFO,
         )
-        ItemActionsSheet(on, actions, onAction = { menuFor = null; chrome.act(it, on) }, onDismiss = { menuFor = null })
+        ItemActionsSheet(on, actions, icon = driveIcon(drive), onAction = { menuFor = null; chrome.act(it, on) }, onDismiss = { menuFor = null })
     }
     if (naming) {
         NameDialog(
@@ -161,14 +172,15 @@ private fun PlaceRow(label: String, icon: androidx.compose.ui.graphics.vector.Im
     )
 }
 
+private fun driveIcon(drive: Drive) = if (drive.isShared) SharedDriveIcon else DriveIcon
+
 @Composable
 private fun DriveRow(drive: Drive, onOpen: (String) -> Unit, onMore: () -> Unit) {
     ListItem(
         modifier = Modifier.clickable { onOpen(drive.id) },
         leadingContent = {
             Icon(
-                if (drive.isShared) SharedFolderIcon else Icons.Outlined.Folder,
-                contentDescription = null, tint = MaterialTheme.colorScheme.primary,
+                driveIcon(drive), contentDescription = null, tint = MaterialTheme.colorScheme.primary,
             )
         },
         headlineContent = { Text(drive.name) },

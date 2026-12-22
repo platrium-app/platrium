@@ -19,8 +19,8 @@
     <string name="signed_out_body">Your session on %1$s has ended. Sign in again to continue as %2$s.</string>
 
     <!-- Navigation -->
-    <string name="nav_files">Files</string>
-    <string name="nav_shared">Shared with me</string>
+    <string name="nav_home">Home</string>
+    <string name="nav_browse">Browse</string>
     <string name="nav_settings">Settings</string>
     <string name="back">Back</string>
     <string name="more_options">More options</string>
@@ -41,13 +41,14 @@
     <string name="remove_account_body">This device is signed out and the files kept on it are deleted. Nothing on the server is deleted.</string>
 
     <!-- Files -->
-    <string name="drives_private">My drive</string>
-    <string name="drives_shared">Shared drives</string>
     <string name="new_shared_drive">New shared drive</string>
     <string name="storage_used">%1$s used</string>
     <string name="storage_used_of">%1$s of %2$s used</string>
     <string name="folder_empty">This folder is empty</string>
     <string name="shared_empty">Nothing has been shared with you yet</string>
+    <string name="home_body">Signed in as %1$s on %2$s. Recent files and quick access items will be shown here.</string>
+    <string name="locations">Locations</string>
+    <string name="shared_with_me">Shared with me</string>
     <string name="drives_empty">No drives yet</string>
     <string name="view_list">List view</string>
     <string name="view_grid">Grid view</string>
@@ -88,7 +89,6 @@
     <string name="keep">Keep on this device</string>
     <string name="keep_remove">Remove from this device</string>
     <string name="download">Download</string>
-    <string name="save_to">Save to…</string>
     <string name="send_copy">Send a copy</string>
     <string name="move">Move</string>
     <string name="make_copy">Make a copy</string>
@@ -189,7 +189,6 @@
     <string name="send_via">Send with</string>
     <string name="no_app_to_open">No app can open this file.</string>
     <string name="saved_to_downloads">Saved to Downloads/Platrium</string>
-    <string name="saved_to_folder">Saved</string>
     <string name="transfer_failed_named">“%1$s” failed: %2$s</string>
     <string name="show">Show</string>
 

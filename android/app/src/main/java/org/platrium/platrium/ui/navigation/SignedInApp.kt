@@ -31,11 +31,12 @@ import org.platrium.platrium.core.network.AccountSession
 import org.platrium.platrium.ui.common.rememberContainer
 import org.platrium.platrium.data.files.ItemSource
 import org.platrium.platrium.ui.common.appViewModel
-import org.platrium.platrium.ui.files.DrivesScreen
+import org.platrium.platrium.ui.files.BrowseScreen
 import org.platrium.platrium.ui.files.ItemListScreen
 import org.platrium.platrium.ui.files.KeptFilesScreen
 import org.platrium.platrium.ui.files.OperationsViewModel
 import org.platrium.platrium.ui.files.itemActionHost
+import org.platrium.platrium.ui.home.HomeScreen
 import org.platrium.platrium.ui.preview.PreviewScreen
 import org.platrium.platrium.ui.settings.ClientsScreen
 import org.platrium.platrium.ui.settings.SettingsScreen
@@ -46,7 +47,7 @@ import org.platrium.platrium.ui.transfers.openSaved
 import org.platrium.platrium.ui.trash.TrashScreen
 import uniffi.platrium_sdk.AuthKind
 
-/** The app once an account is selected and signed in: bottom/side navigation over files, shared items and settings. */
+/** The app once an account is selected and signed in: bottom/side navigation over home, files and settings. */
 @Composable
 fun SignedInApp(session: AccountSession, openAccounts: () -> Unit) {
     val container = rememberContainer()
@@ -88,8 +89,8 @@ fun SignedInApp(session: AccountSession, openAccounts: () -> Unit) {
         NavigationSuiteScaffold(
             navigationSuiteItems = {
                 TopLevel.entries.forEach { dest ->
-                    // A folder or preview belongs to the tab it was opened from, which is below it on the stack.
-                    val selected = backStack != null && dest == nav.currentTopLevel(currentRoute)
+                    // Folders, previews and the trash are all opened from Browse.
+                    val selected = backStack != null && dest == topLevelOf(currentRoute)
                     item(
                         selected = selected,
                         onClick = { nav.navigateTopLevel(dest.route) },
@@ -102,14 +103,15 @@ fun SignedInApp(session: AccountSession, openAccounts: () -> Unit) {
             Box(Modifier.fillMaxSize()) {
                 val back: () -> Unit = { nav.popBackStack() }
                 val openFolder: (String) -> Unit = { nav.navigate(Routes.folder(it)) }
-                NavHost(nav, startDestination = Routes.FILES, modifier = Modifier.fillMaxSize()) {
-                    composable(Routes.FILES) {
-                        DrivesScreen(
-                            session, onOpenFolder = openFolder,
+                NavHost(nav, startDestination = Routes.HOME, modifier = Modifier.fillMaxSize()) {
+                    composable(Routes.HOME) { HomeScreen(session) }
+                    composable(Routes.BROWSE) {
+                        BrowseScreen(
+                            session, onOpenFolder = openFolder, onOpenShared = { nav.navigate(Routes.SHARED) },
                             onOpenTrash = { nav.navigate(Routes.TRASH) }, onOpenKept = { nav.navigate(Routes.KEPT) },
                         )
                     }
-                    composable(Routes.SHARED) { ItemListScreen(session, ItemSource.SharedWithMe, openFolder, onBack = null) }
+                    composable(Routes.SHARED) { ItemListScreen(session, ItemSource.SharedWithMe, openFolder, back) }
                     composable(Routes.FOLDER) { ItemListScreen(session, ItemSource.Folder(it.itemId), openFolder, back) }
                     composable(Routes.PREVIEW) { PreviewScreen(session, it.itemId, back) }
                     composable(Routes.TRASH) { TrashScreen(session, back) }
@@ -140,10 +142,10 @@ fun SignedInApp(session: AccountSession, openAccounts: () -> Unit) {
 
 private val NavBackStackEntry.itemId: String get() = arguments?.getString("id").orEmpty()
 
-private fun NavHostController.currentTopLevel(route: String?): TopLevel = when (route) {
+private fun topLevelOf(route: String?): TopLevel = when (route) {
     Routes.SETTINGS, Routes.DEVICES, Routes.TOKENS -> TopLevel.Settings
-    Routes.SHARED -> TopLevel.Shared
-    else -> if (runCatching { getBackStackEntry(Routes.SHARED) }.isSuccess) TopLevel.Shared else TopLevel.Files
+    Routes.HOME -> TopLevel.Home
+    else -> TopLevel.Browse
 }
 
 private fun NavHostController.navigateTopLevel(route: String) {

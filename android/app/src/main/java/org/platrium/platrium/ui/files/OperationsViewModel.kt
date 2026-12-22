@@ -34,9 +34,6 @@ class OperationsViewModel(
     // Kept here so that turning the device doesn't close a dialog or forget what it was about.
     var prompt by mutableStateOf<Prompt?>(null)
 
-    /** Waits for the user to pick a folder on the device. */
-    var toSave: List<DriveItem> = emptyList()
-
     private val _notices = Channel<Notice>(Channel.UNLIMITED)
     val notices: Flow<Notice> = _notices.receiveAsFlow()
 

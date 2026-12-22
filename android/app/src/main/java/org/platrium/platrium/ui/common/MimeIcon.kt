@@ -5,7 +5,6 @@ import androidx.compose.material.icons.automirrored.outlined.Article
 import androidx.compose.material.icons.outlined.AudioFile
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Folder
-import androidx.compose.material.icons.outlined.FolderShared
 import androidx.compose.material.icons.outlined.FolderZip
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.automirrored.outlined.InsertDriveFile
@@ -29,5 +28,3 @@ fun iconFor(isFolder: Boolean, mimeType: String?): ImageVector {
         else -> Icons.AutoMirrored.Outlined.InsertDriveFile
     }
 }
-
-val SharedFolderIcon: ImageVector get() = Icons.Outlined.FolderShared

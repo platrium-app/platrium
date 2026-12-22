@@ -65,7 +65,7 @@ import org.platrium.platrium.ui.navigation.LocalAppChrome
 /** The items in a folder, or what others shared with the user. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ItemListScreen(session: AccountSession, source: ItemSource, onOpenFolder: (String) -> Unit, onBack: (() -> Unit)?) {
+fun ItemListScreen(session: AccountSession, source: ItemSource, onOpenFolder: (String) -> Unit, onBack: () -> Unit) {
     val container = rememberContainer()
     val vm = appViewModel(key = "items-${session.key}-$source") { ItemListViewModel(session.files, source, it.changes.version) }
     val state by vm.state.collectAsStateWithLifecycle()
@@ -126,15 +126,13 @@ fun ItemListScreen(session: AccountSession, source: ItemSource, onOpenFolder: (S
                 TopAppBar(
                     title = {
                         Text(
-                            if (inFolder) folder?.name.orEmpty() else stringResource(R.string.nav_shared),
+                            if (inFolder) folder?.name.orEmpty() else stringResource(R.string.shared_with_me),
                             maxLines = 1, overflow = TextOverflow.Ellipsis,
                         )
                     },
                     navigationIcon = {
-                        if (onBack != null) {
-                            IconButton(onClick = onBack) {
-                                Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.back))
-                            }
+                        IconButton(onClick = onBack) {
+                            Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.back))
                         }
                     },
                     actions = {

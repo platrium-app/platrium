@@ -42,8 +42,6 @@ data class Transfer(
     val canRetry: Boolean = false,
     /** Where a single saved file is, so it can be opened. */
     val savedUri: Uri? = null,
-    /** Saved into the device's Downloads folder, not one the user picked. */
-    val inDownloads: Boolean = false,
 ) {
     /** 0f..1f, or null while it isn't known how much there is to do. */
     val fraction: Float? get() = if (totalBytes > 0) (bytes.toFloat() / totalBytes).coerceIn(0f, 1f) else null

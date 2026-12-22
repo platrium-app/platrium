@@ -19,7 +19,6 @@ import org.platrium.platrium.ui.files.ItemAction.MOVE
 import org.platrium.platrium.ui.files.ItemAction.OPEN
 import org.platrium.platrium.ui.files.ItemAction.REMOVE_KEPT
 import org.platrium.platrium.ui.files.ItemAction.RENAME
-import org.platrium.platrium.ui.files.ItemAction.SAVE_TO
 import org.platrium.platrium.ui.files.ItemAction.SHARE
 import org.platrium.platrium.ui.files.actionsFor
 import org.platrium.platrium.ui.preview.PreviewKind
@@ -36,7 +35,7 @@ class ItemActionTest {
 
     @Test
     fun aFolderCannotBeCopiedOrKept() {
-        assertEquals(listOf(OPEN, SHARE, INFO, RENAME, DOWNLOAD, SAVE_TO, MOVE, DELETE), actions(folder("a")))
+        assertEquals(listOf(OPEN, SHARE, RENAME, DOWNLOAD, MOVE, DELETE, INFO), actions(folder("a")))
     }
 
     @Test
@@ -47,10 +46,10 @@ class ItemActionTest {
 
     @Test
     fun severalItemsOfferWhatAllOfThemAllow() {
-        assertEquals(listOf(KEEP, DOWNLOAD, SAVE_TO, MOVE, COPY, DELETE), actions(file("a"), file("b")))
-        assertEquals(listOf(DOWNLOAD, SAVE_TO, MOVE, DELETE), actions(file("a"), folder("b")))
+        assertEquals(listOf(KEEP, DOWNLOAD, MOVE, COPY, DELETE), actions(file("a"), file("b")))
+        assertEquals(listOf(DOWNLOAD, MOVE, DELETE), actions(file("a"), folder("b")))
         val fixed = file("b", can = ALL - Capability.MOVE - Capability.TRASH)
-        assertEquals(listOf(KEEP, DOWNLOAD, SAVE_TO, COPY), actions(file("a"), fixed))
+        assertEquals(listOf(KEEP, DOWNLOAD, COPY), actions(file("a"), fixed))
     }
 
     @Test

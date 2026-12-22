@@ -4,8 +4,6 @@ import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.LinearProgressIndicator
@@ -30,7 +28,6 @@ import kotlinx.coroutines.CancellationException
 import org.platrium.platrium.R
 import org.platrium.platrium.core.network.AccountSession
 import org.platrium.platrium.core.transfer.DownloadsTarget
-import org.platrium.platrium.core.transfer.PickedFolderTarget
 import org.platrium.platrium.core.transfer.mimeTypeFor
 import org.platrium.platrium.data.files.DriveItem
 import org.platrium.platrium.data.userMessage
@@ -75,15 +72,6 @@ fun itemActionHost(
                 },
             )
         }
-    }
-
-    val pickDestination = rememberLauncherForActivityResult(OpenDocumentTree()) { tree ->
-        if (tree != null && operations.toSave.isNotEmpty()) {
-            container.transfers.save(
-                session.transferContext, operations.toSave, PickedFolderTarget(context.applicationContext, container.uriAccess, tree),
-            )
-        }
-        operations.toSave = emptyList()
     }
 
     when (val p = prompt) {
@@ -144,11 +132,6 @@ fun itemActionHost(
             ItemAction.DOWNLOAD -> {
                 askForNotifications()
                 container.transfers.save(session.transferContext, items, DownloadsTarget(context.applicationContext))
-            }
-            ItemAction.SAVE_TO -> {
-                askForNotifications()
-                operations.toSave = items
-                pickDestination.launch(null)
             }
             ItemAction.MOVE -> prompt = Prompt.Place(items, PickerPurpose.MOVE)
             ItemAction.COPY -> prompt = Prompt.Place(items, PickerPurpose.COPY)

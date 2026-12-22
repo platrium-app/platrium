@@ -96,7 +96,8 @@ Servers are `https`. Release builds allow cleartext only to `localhost`, `127.0.
 
 ## Files
 
-- **Files** lists the user's drives, split into private and shared, with the trash and the files kept on this device below them. People who may create shared drives get a button for it.
+- The app has three tabs: Home, Browse and Settings.
+- **Browse** lists the user's drives, their own first, and below them the locations: Shared with me, the files kept on this device and the trash. Shared drives have a person on their icon. People who may create shared drives get a button for it.
 - **Shared with me** and every folder use the same screen, `ItemListScreen`. It reads all pages of the list, so that sorting by name, date or size covers everything. Folders come first, and numbers in names sort by value. The sort order and the choice of list or grid are remembered.
 - `FileChanges` counts the changes this app made. A list compares the count with the one it was read at when it is on screen, and reads again if they differ. Pulling down reads it again at any time.
 - Without a connection, a list that was already read stays readable.
@@ -110,13 +111,13 @@ Servers are `https`. Release builds allow cleartext only to `localhost`, `127.0.
 | Open | Folders, and files with `DOWNLOAD`. |
 | Open with another app, Send a copy | One file with `DOWNLOAD`. |
 | Share | One item with `SHARE`. For a drive it is called Manage access. |
-| Get info | One item. |
 | Rename | One item with `EDIT`. |
 | Keep on this device | Files with `DOWNLOAD`. |
-| Download, Save to… | Files and folders with `DOWNLOAD`. |
+| Download | Files and folders with `DOWNLOAD`. |
 | Move | Items with `MOVE`, in a folder. |
 | Make a copy | Files with `DOWNLOAD`. |
 | Delete | Items with `TRASH`, except drives. |
+| Get info | One item. |
 
 A row's menu opens a bottom sheet with its actions. A long press starts selecting, and the app bar then shows the number of items, Select all and what can be done to all of them. Back ends the selection. The dialogs belong to one `itemActionHost` in the signed-in shell, so every screen offers the same ones.
 
@@ -147,7 +148,7 @@ Any other file is downloaded into the cache and opened in another app through a 
 
 ## Sharing
 
-The **share sheet** mirrors the web dialog. The server decides which roles and general-access levels to offer and what they are called. It shows the people with access, inherited access, the people picker (directory search, from two letters), the role and expiry for new people, general access with its download and expiry settings, and the inheritance toggle. An expiry lasts until the end of the picked day in the user's time zone. Roles and levels are plain strings, so values this client does not know are shown by name and never fail.
+The **share sheet** mirrors the web dialog. The server decides which roles and general-access levels to offer and what they are called. It shows the people with access, inherited access, the people picker (directory search, from two letters), the role and expiry for new people, and general access with switches for downloading, an end date and access from the folder above. An end date starts as tomorrow and lasts until the end of the picked day in the user's time zone. Roles and levels are plain strings, so values this client does not know are shown by name and never fail.
 
 ## Transfers
 
@@ -166,7 +167,6 @@ Trying again after a failure uploads only what is left, into the folders the fir
 ### Downloads
 
 - **Download** writes to `Download/Platrium` through `MediaStore`. A file stays marked as pending until it is complete.
-- **Save to…** writes into a folder the user picks, on the device or in another app's storage.
 - **Keep on this device** stores files inside the app, as `<account>/<item>/<version>/<name>`. They open without a connection. Opening one after it changed on the server replaces the kept version.
 
 Several items and whole folders are one SDK batch. `TreeSink` creates the folders and files it asks for. It refuses paths that would leave the folder, never replaces a file that is already there, and deletes files that were not finished.

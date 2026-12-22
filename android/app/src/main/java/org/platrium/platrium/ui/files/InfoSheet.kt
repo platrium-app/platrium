@@ -37,6 +37,7 @@ import org.platrium.platrium.data.files.DriveItem
 import org.platrium.platrium.data.files.ItemDetails
 import org.platrium.platrium.data.userMessage
 import org.platrium.platrium.ui.common.formatBytes
+import org.platrium.platrium.ui.common.DriveIcon
 import org.platrium.platrium.ui.common.formatDateTime
 import org.platrium.platrium.ui.common.humanize
 import org.platrium.platrium.ui.common.iconFor
@@ -65,7 +66,7 @@ fun InfoSheet(session: AccountSession, item: DriveItem, onDismiss: () -> Unit) {
             val shown = details?.item ?: item
             ListItem(
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                leadingContent = { Icon(iconFor(shown.isFolder, shown.mimeType), null, tint = MaterialTheme.colorScheme.primary) },
+                leadingContent = { Icon(if (shown.isFolder && item.isDriveRoot) DriveIcon else iconFor(shown.isFolder, shown.mimeType), null, tint = MaterialTheme.colorScheme.primary) },
                 headlineContent = { Text(shown.name, style = MaterialTheme.typography.titleLarge) },
             )
             val found = details
