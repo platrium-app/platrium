@@ -3,6 +3,7 @@ package fsops_test
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"testing"
@@ -10,6 +11,7 @@ import (
 
 	"platrium/internal/authz"
 	"platrium/internal/fsops"
+	"platrium/internal/infra/db/ent"
 	"platrium/internal/infra/db/ent/driveitem"
 	"platrium/internal/infra/db/ent/fileversion"
 )
@@ -162,5 +164,42 @@ func TestDeletingAVersionRecordsIt(t *testing.T) {
 	}
 	if r := e.db.PurgedVersion.Query().OnlyX(ctx); r.ID != old.ID {
 		t.Errorf("recorded %s, want %s", r.ID, old.ID)
+	}
+}
+
+// More items than one page holds, most of them due at the same moment. None may be
+// passed over, and those that fail are tried once and then left for the next run.
+func TestPurgePagesThroughWhatIsDue(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t)
+	w := e.newWorld(t, "acme")
+	const n = 450
+	at := time.Now().UTC().Add(-time.Hour).Truncate(time.Second)
+	for i := range n {
+		due := at
+		if i%10 == 0 {
+			due = at.Add(-time.Duration(i) * time.Second)
+		}
+		e.db.DriveItem.Create().SetTenantID(w.tenantID).SetDriveID(w.drive.ID).SetParentID(w.drive.ID).
+			SetKind(driveitem.KindFILE).SetName(fmt.Sprint(i)).SetSize(0).SetMimeType("text/plain").
+			SetTrashedAt(at.Add(-time.Hour)).SetTrashedBy(w.userID).SetPurgeAfter(due).SaveX(ctx)
+	}
+
+	broken, tries := true, 0
+	e.db.DriveItem.Use(func(next ent.Mutator) ent.Mutator {
+		return ent.MutateFunc(func(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+			if broken && m.Op().Is(ent.OpDelete) {
+				tries++
+				return nil, errors.New("broken")
+			}
+			return next.Mutate(ctx, m)
+		})
+	})
+	if got, err := e.fs.PurgeTrash(ctx, time.Now()); err == nil || got != 0 || tries != n {
+		t.Fatalf("while deleting fails: %d purged, %d tries, error %v", got, tries, err != nil)
+	}
+	broken = false
+	if got := e.purge(t); got != n {
+		t.Errorf("purged %d, want %d", got, n)
 	}
 }

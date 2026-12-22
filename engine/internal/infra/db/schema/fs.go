@@ -127,8 +127,8 @@ func (DriveItem) Indexes() []ent.Index {
 		index.Fields("drive_id"),
 		// A drive's trash.
 		index.Fields("drive_id", "trashed_at"),
-		// What is due to be deleted for good.
-		index.Fields("purge_after"),
+		// What is due to be deleted for good, and keyset pagination of it.
+		index.Fields("purge_after", "id"),
 	}
 }
 
