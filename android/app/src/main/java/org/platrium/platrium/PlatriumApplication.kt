@@ -6,6 +6,8 @@ import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import org.platrium.platrium.core.account.AccountRepository
 import org.platrium.platrium.core.account.AccountStatus
@@ -24,6 +26,7 @@ import org.platrium.platrium.core.transfer.TransferManager
 import org.platrium.platrium.core.transfer.TransferService
 import org.platrium.platrium.core.transfer.UriAccess
 import org.platrium.platrium.data.files.FileChanges
+import org.platrium.platrium.documents.PlatriumDocumentsProvider
 import org.platrium.platrium.ui.common.ListPreferences
 
 class PlatriumApplication : Application() {
@@ -80,8 +83,15 @@ class AppContainer(private val app: Application) {
     fun start() {
         scope.launch {
             PickedContent.clearCopies(app)
+            PlatriumDocumentsProvider.clearOldEdits(app)
             kept.refresh()
             previews.prune(PREVIEW_AGE_MILLIS)
+        }
+        // Tell the system's file picker.
+        scope.launch { changes.accounts.collect { PlatriumDocumentsProvider.filesChanged(app) } }
+        scope.launch {
+            accounts.accounts.map { list -> list.map { it.id to it.status } }.distinctUntilChanged()
+                .collect { PlatriumDocumentsProvider.accountsChanged(app) }
         }
     }
 
