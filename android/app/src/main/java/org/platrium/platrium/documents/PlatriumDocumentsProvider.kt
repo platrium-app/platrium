@@ -35,6 +35,7 @@ import org.platrium.platrium.R
 import org.platrium.platrium.core.network.AccountSession
 import org.platrium.platrium.core.transfer.RangeReader
 import org.platrium.platrium.core.transfer.mimeTypeFor
+import org.platrium.platrium.data.files.Capability
 import org.platrium.platrium.data.files.DriveItem
 import org.platrium.platrium.data.files.GraphQLException
 import org.platrium.platrium.data.files.ItemSource
@@ -86,7 +87,9 @@ class PlatriumDocumentsProvider : DocumentsProvider() {
                 .add(Document.COLUMN_MIME_TYPE, Document.MIME_TYPE_DIR)
                 .add(Document.COLUMN_FLAGS, 0)
         } else {
-            result.addItem(id.accountId, blocking { item(id) })
+            val item = onDevice(id) ?: blocking { item(id) }
+            // The other app knows a file it created by the id it got then.
+            result.addItem(id.accountId, item, id)
         }
         return result
     }
@@ -112,8 +115,8 @@ class PlatriumDocumentsProvider : DocumentsProvider() {
         return result
     }
 
-    private fun MatrixCursor.addItem(accountId: String, item: DriveItem) {
-        val id = DocumentId(accountId, item.id).toString()
+    private fun MatrixCursor.addItem(accountId: String, item: DriveItem, document: DocumentId = DocumentId(accountId, item.id)) {
+        val id = document.toString()
         parents[id] = DocumentId(accountId, item.parentId).toString()
         newRow()
             .add(Document.COLUMN_DOCUMENT_ID, id)
@@ -126,7 +129,7 @@ class PlatriumDocumentsProvider : DocumentsProvider() {
 
     override fun getDocumentType(documentId: String): String {
         val id = parse(documentId)
-        return if (id.isRoot) Document.MIME_TYPE_DIR else typeOf(blocking { item(id) })
+        return if (id.isRoot) Document.MIME_TYPE_DIR else typeOf(onDevice(id) ?: blocking { item(id) })
     }
 
     private fun typeOf(item: DriveItem) =
@@ -139,7 +142,12 @@ class PlatriumDocumentsProvider : DocumentsProvider() {
         if (parent.isRoot) return true
         // An item can have moved since it was seen, so only the server can say no, or yes for good.
         return try {
-            blocking { session(child.accountId).files.details(checkNotNull(child.itemId)).path.any { it.id == parent.itemId } }
+            val created = container.created.find(child)
+            if (created != null && created.itemId == null && created.folderId == parent.itemId) return true
+            blocking {
+                val item = if (created == null) child.item() else created.itemId ?: created.folderId
+                session(child.accountId).files.details(item).path.any { it.id == parent.itemId }
+            }
         } catch (_: FileNotFoundException) {
             generateSequence(parents[documentId]) { parents[it] }.take(MAX_DEPTH).any { it == parentDocumentId }
         }
@@ -149,6 +157,9 @@ class PlatriumDocumentsProvider : DocumentsProvider() {
 
     override fun openDocument(documentId: String, mode: String, signal: CancellationSignal?): ParcelFileDescriptor {
         val id = parse(documentId)
+        container.created.find(id)?.let { file ->
+            return blocking(signal) { if (mode == "r") openCreatedToRead(id, file) else openCreatedToWrite(id, file, mode) }
+        }
         return blocking(signal) {
             val session = session(id.accountId)
             val item = item(id)
@@ -201,17 +212,54 @@ class PlatriumDocumentsProvider : DocumentsProvider() {
             folder.deleteRecursively()
             throw e
         }
+        return openDraft(file, mode, savesUnchanged = startsEmpty) { save ->
+            if (!save) {
+                folder.deleteRecursively()
+            } else {
+                container.transfers.write(session.account.id, item.name, release = { folder.deleteRecursively() }) {
+                    session.transfers.replaceContents(item.id, item.name, file)
+                }
+            }
+        }
+    }
+
+    /** Lets the other app write into [file], and says whether to save it once it is closed. */
+    private fun openDraft(file: File, mode: String, savesUnchanged: Boolean, onClose: (save: Boolean) -> Unit): ParcelFileDescriptor {
         val before = file.lastModified() to file.length()
         val thread = HandlerThread("platrium-write").apply { start() }
         return ParcelFileDescriptor.open(file, ParcelFileDescriptor.parseMode(mode), Handler(thread.looper)) { failure ->
-            val unchanged = !startsEmpty && before == file.lastModified() to file.length()
             // An app that crashed may have written half a file.
-            if (failure != null || unchanged) {
-                folder.deleteRecursively()
-            } else {
-                container.transfers.replaceContents(session.transferContext, item, file) { folder.deleteRecursively() }
-            }
+            onClose(failure == null && (savesUnchanged || before != file.lastModified() to file.length()))
             thread.quitSafely()
+        }
+    }
+
+    private suspend fun openCreatedToRead(id: DocumentId, file: CreatedFile): ParcelFileDescriptor {
+        val contents = container.created.waiting(id)
+        if (contents == null && file.itemId != null) return openToRead(session(id.accountId), item(id))
+        // Nothing was written yet, so it reads as an empty file.
+        val source = contents ?: container.created.draft(id)
+        return ParcelFileDescriptor.open(source, ParcelFileDescriptor.MODE_READ_ONLY).also { if (contents == null) source.delete() }
+    }
+
+    /** Closing it uploads the contents: the first ones make the file, and later ones a new version. */
+    private suspend fun openCreatedToWrite(id: DocumentId, file: CreatedFile, mode: String): ParcelFileDescriptor {
+        val draft = container.created.draft(id)
+        val startsEmpty = 't' in mode || mode == "w"
+        val contents = container.created.waiting(id)
+        val isNew = file.itemId == null && contents == null
+        try {
+            if (!startsEmpty && !isNew) {
+                contents?.copyTo(draft, overwrite = true)
+                    ?: item(id).let { session(id.accountId).transfers.download(it.id, it.versionId, draft) { _, _ -> } }
+            }
+        } catch (e: Exception) {
+            draft.delete()
+            throw e
+        }
+        // A new file is made even if nothing was written into it.
+        return openDraft(draft, mode, savesUnchanged = startsEmpty || isNew) { save ->
+            if (save) container.createdUploads.save(id, draft) else draft.delete()
         }
     }
 
@@ -224,17 +272,15 @@ class PlatriumDocumentsProvider : DocumentsProvider() {
         val parent = parse(parentDocumentId)
         val folderId = parent.itemId ?: throw FileNotFoundException(requireContext().getString(R.string.cannot_add_here))
         return changing(parent.accountId) { session ->
-            val taken = session.files.allItems(ItemSource.Folder(folderId)).map { it.name }.toSet()
             if (mimeType == Document.MIME_TYPE_DIR) {
+                val taken = session.files.allItems(ItemSource.Folder(folderId)).map { it.name }.toSet()
                 parent.of(session.files.createFolder(folderId, Names.unique(displayName, taken))).toString()
             } else {
-                val name = Names.unique(withExtension(displayName, mimeType), taken)
-                val empty = File.createTempFile("new", null, requireContext().cacheDir)
-                try {
-                    parent.of(session.transfers.uploadFile(folderId, name, empty)).toString()
-                } finally {
-                    empty.delete()
+                if (!session.files.item(folderId).can(Capability.CREATE)) {
+                    throw FileNotFoundException(requireContext().getString(R.string.cannot_add_here))
                 }
+                // The first contents make it on the server, so its history doesn't start with an empty file.
+                container.created.create(parent.accountId, folderId, withExtension(displayName, mimeType), mimeType).toString()
             }
         }
     }
@@ -248,7 +294,10 @@ class PlatriumDocumentsProvider : DocumentsProvider() {
     /** The id stays the same, which returning null says. */
     override fun renameDocument(documentId: String, displayName: String): String? {
         val id = parse(documentId)
-        changing(id.accountId) { it.files.rename(id.item(), displayName) }
+        changing(id.accountId) {
+            if (container.created.find(id) != null) container.created.rename(id, displayName, it.files)
+            else it.files.rename(id.item(), displayName)
+        }
         return null
     }
 
@@ -256,22 +305,23 @@ class PlatriumDocumentsProvider : DocumentsProvider() {
     override fun deleteDocument(documentId: String) {
         val id = parse(documentId)
         changing(id.accountId) {
-            it.files.moveToTrash(listOf(id.item()))
-            container.kept.remove(id.accountId, listOf(id.item()))
+            val itemId = if (container.created.find(id) != null) container.created.delete(id, it.files)
+            else id.item().also { item -> it.files.moveToTrash(listOf(item)) }
+            container.kept.remove(id.accountId, listOfNotNull(itemId))
         }
         revokeDocumentPermission(documentId)
     }
 
     override fun moveDocument(sourceDocumentId: String, sourceParentDocumentId: String?, targetParentDocumentId: String): String {
         val (source, target) = pair(sourceDocumentId, targetParentDocumentId)
-        changing(source.accountId) { it.files.move(source.item(), target.item()) }
+        changing(source.accountId) { it.files.move(itemId(source), target.item()) }
         return sourceDocumentId
     }
 
     override fun copyDocument(sourceDocumentId: String, targetParentDocumentId: String): String {
         val (source, target) = pair(sourceDocumentId, targetParentDocumentId)
         return changing(source.accountId) {
-            target.of(it.files.copyInto(target.item(), listOf(it.files.item(source.item()))).single()).toString()
+            target.of(it.files.copyInto(target.item(), listOf(it.files.item(itemId(source)))).single()).toString()
         }
     }
 
@@ -280,6 +330,19 @@ class PlatriumDocumentsProvider : DocumentsProvider() {
     private fun authority() = authority(requireContext())
     private fun parse(id: String) = DocumentId.parse(id) ?: throw FileNotFoundException(id)
     private fun DocumentId.item() = itemId ?: throw FileNotFoundException(requireContext().getString(R.string.cannot_add_here))
+
+    /** The id on the server. A file another app created has none until something is written into it. */
+    private fun itemId(id: DocumentId): String {
+        val created = container.created.find(id) ?: return id.item()
+        return created.itemId ?: throw FileNotFoundException(created.name)
+    }
+
+    /** A created file as it is on this device, while the server doesn't have it or its newest contents. */
+    private fun onDevice(id: DocumentId): DriveItem? {
+        val file = container.created.find(id) ?: return null
+        val contents = container.created.waiting(id)
+        return if (file.itemId != null && contents == null) null else file.asItem(id, contents)
+    }
 
     private fun pair(source: String, target: String): Pair<DocumentId, DocumentId> {
         val from = parse(source)
@@ -300,7 +363,7 @@ class PlatriumDocumentsProvider : DocumentsProvider() {
 
     private suspend fun item(id: DocumentId): DriveItem {
         val session = session(id.accountId)
-        val itemId = id.item()
+        val itemId = itemId(id)
         return try {
             session.files.item(itemId)
         } catch (e: GraphQLException) {

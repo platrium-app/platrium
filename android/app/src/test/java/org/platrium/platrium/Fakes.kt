@@ -157,6 +157,24 @@ class FakeTransfers : FileTransfers {
     }
 
     override suspend fun openRanges(fileId: String, versionId: String?) = RangeReader(0) { _, _ -> ByteArray(0) }
-    override suspend fun uploadFile(parentId: String, name: String, file: File) = "new"
-    override suspend fun replaceContents(fileId: String, name: String, file: File) = Unit
+
+    /** The contents of each version of each file, by file id, and the names files were made with. */
+    val versions = mutableMapOf<String, MutableList<String>>()
+    val names = mutableListOf<String>()
+
+    /** Runs before each write of a whole file, to fail or wait. */
+    var onWrite: suspend () -> Unit = {}
+
+    override suspend fun uploadFile(parentId: String, name: String, file: File): String {
+        val contents = file.readText()
+        onWrite()
+        names += name
+        return "made-${names.size}".also { versions[it] = mutableListOf(contents) }
+    }
+
+    override suspend fun replaceContents(fileId: String, name: String, file: File) {
+        val contents = file.readText()
+        onWrite()
+        versions.getValue(fileId) += contents
+    }
 }

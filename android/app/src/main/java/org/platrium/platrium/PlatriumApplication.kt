@@ -26,6 +26,9 @@ import org.platrium.platrium.core.transfer.TransferManager
 import org.platrium.platrium.core.transfer.TransferService
 import org.platrium.platrium.core.transfer.UriAccess
 import org.platrium.platrium.data.files.FileChanges
+import org.platrium.platrium.documents.CreatedFileClients
+import org.platrium.platrium.documents.CreatedFileUploads
+import org.platrium.platrium.documents.CreatedFiles
 import org.platrium.platrium.documents.PlatriumDocumentsProvider
 import org.platrium.platrium.ui.common.ListPreferences
 
@@ -52,6 +55,7 @@ class AppContainer(private val app: Application) {
     val copies = LocalCopies(kept, previews)
     val uriAccess = UriAccess(app.contentResolver)
     val transfers = TransferManager(scope, onActive = { TransferService.start(app) }, onUploaded = changes::changed)
+    val created = CreatedFiles(File(app.filesDir, "created"))
     val lists = ListPreferences(app)
     val authenticator = CustomTabAuthenticator(app)
 
@@ -74,16 +78,22 @@ class AppContainer(private val app: Application) {
         scope = scope,
         onRemoved = { accountId ->
             kept.removeAccount(accountId)
+            created.removeAccount(accountId)
             // It doesn't say whose files it holds, and it is only a cache.
             previews.prune(0)
         },
     )
+
+    val createdUploads = CreatedFileUploads(created, transfers) { accountId ->
+        accounts.sessionFor(accountId)?.let { CreatedFileClients(it.files, it.transfers) }
+    }
 
     /** Housekeeping at launch. */
     fun start() {
         scope.launch {
             PickedContent.clearCopies(app)
             PlatriumDocumentsProvider.clearOldEdits(app)
+            created.clearOldDrafts(DRAFT_AGE_MILLIS)
             kept.refresh()
             previews.prune(PREVIEW_AGE_MILLIS)
         }
@@ -91,11 +101,16 @@ class AppContainer(private val app: Application) {
         scope.launch { changes.accounts.collect { PlatriumDocumentsProvider.filesChanged(app) } }
         scope.launch {
             accounts.accounts.map { list -> list.map { it.id to it.status } }.distinctUntilChanged()
-                .collect { PlatriumDocumentsProvider.accountsChanged(app) }
+                .collect {
+                    PlatriumDocumentsProvider.accountsChanged(app)
+                    // At launch, and when an account signs in again.
+                    createdUploads.resume()
+                }
         }
     }
 
     private companion object {
+        const val DRAFT_AGE_MILLIS = 24L * 60 * 60 * 1000
         const val PREVIEW_AGE_MILLIS = 7L * 24 * 60 * 60 * 1000
     }
 }

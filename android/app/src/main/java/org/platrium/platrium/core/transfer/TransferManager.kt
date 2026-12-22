@@ -1,7 +1,6 @@
 package org.platrium.platrium.core.transfer
 
 import android.net.Uri
-import java.io.File
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
@@ -153,12 +152,12 @@ class TransferManager(
         }))
     }
 
-    /** Uploads what another app wrote into a file. [release] is called when [file] is no longer needed. */
-    fun replaceContents(context: TransferContext, item: DriveItem, file: File, release: () -> Unit) {
+    /** Runs [upload] for what another app wrote into a file. [release] is called when that is no longer needed. */
+    fun write(accountId: String, name: String, release: () -> Unit, upload: suspend () -> Unit) {
         val id = UUID.randomUUID().toString()
-        add(Transfer(id, TransferKind.UPLOAD, listOf(item.name)), Run(release = release, work = {
-            context.transfers.replaceContents(item.id, item.name, file)
-            onUploaded(context.accountId)
+        add(Transfer(id, TransferKind.UPLOAD, listOf(name)), Run(release = release, work = {
+            upload()
+            onUploaded(accountId)
             emptyList()
         }))
     }
