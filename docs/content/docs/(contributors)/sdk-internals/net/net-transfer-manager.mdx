@@ -47,10 +47,6 @@ When a file upload starts, we spin up to **500 concurrent async tasks** for the 
 
 Because the semaphore only has 5 slots available, 495 tasks sit frozen in a zero-memory state. Only 5 tasks will pull their 4MB chunk into memory at any given time. This guarantees that our upload pipeline will never exceed ~20MB of RAM, even if you are uploading a massive 50GB file!
 
-:::info
-**Future Optimization:** Currently, the concurrency limit is hardcoded to 5 slots. In the future, the `NetworkTransferManager` will dynamically scale the number of semaphore slots in real-time based on the client's network bandwidth and device capabilities (e.g., allocating more slots for a 5G iPhone and fewer for a constrained browser tab).
-:::
-
 ## Cross-Platform Cancellation
 
 Building an SDK that targets iOS, Android, and WebAssembly means dealing with very different async lifecycles. 

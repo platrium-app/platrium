@@ -70,10 +70,6 @@ AttachedFS stores chunks as files on a disk or mount the engine can reach. It is
 Writes are streamed to disk with a signed write URL and the bytes are verified against their hash as they arrive, so a corrupt upload can't become a `VALIDATED` chunk.
 :::
 
-## S3-Compatible Storage
-
-S3 support is planned and not implemented yet. It will use native presigned `PUT` and `GET` URLs, which is where `ExpiresAt` comes from, and S3 event notifications for validation. S3 honors `Range` on its own, so it needs nothing special for partial reads.
-
 ## Adding a Backend
 
 1. Implement `Backend` and a `BackendFactory` that parses the backend's own config.

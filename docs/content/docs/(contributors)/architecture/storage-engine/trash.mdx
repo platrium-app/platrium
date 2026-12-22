@@ -45,10 +45,6 @@ It only sets `purge_after` to now. The item is gone from the trash at once and c
 
 `PurgeTrash` deletes the rows of everything whose `purge_after` has passed, whether somebody deleted it for good or its 30 days are over.
 
-:::warning
-**Nothing runs it yet.** It is meant for a background worker that isn't built. Until then these items stay hidden and can't be restored, but their rows stay in the database.
-:::
-
 How it works:
 
 1. Rows can't go while others point at them, so it works from the deepest folder up.
@@ -59,6 +55,4 @@ How it works:
 
 Each deleted version leaves a row in `purged_versions` with its manifest, written in the same transaction. Deleting a single version from a file's history does the same.
 
-:::note
-The **disk space isn't freed** by this either. Chunks are shared between files, so that needs the garbage collector, which will start from `purged_versions`.
-:::
+It doesn't touch chunks, because other files may share them.

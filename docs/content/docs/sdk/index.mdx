@@ -14,7 +14,3 @@ When you invoke a simple upload or download method, the SDK is actively managing
 - **Hash Generation:** Calculating SHA-256 hashes for deduplication and HMAC verification in real-time.
 - **Network Transfer Management:** Orchestrating batch presigning, managing concurrency, and handling upload/download session passports automatically.
 - **Streaming & Deduplication:** Managing the underlying network requests to skip uploading duplicate chunks and stitch together downloaded streams.
-
-### Future GraphQL Integration
-
-Currently, the SDK acts as the ultimate tool for heavy binary transfers. However, we are actively evaluating the roadmap to include a minimal subset of GraphQL functionality directly as top-level functions in the SDK. This will allow developers to wire up quick, dirty, and powerful scripts (like fetching a list of files and immediately downloading them) using a single library!

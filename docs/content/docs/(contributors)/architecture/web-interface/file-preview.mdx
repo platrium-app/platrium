@@ -64,6 +64,8 @@ export interface PluginDefinition {
 
 Plugins register with the global `previewRegistry` instance (`previewRegistry.register(ImagePlugin)`). When a file is loaded, `previewRegistry.getPluginForMimeType(mimeType)` finds the matching handler and caches the lookup for O(1) evaluation. If no plugin matches, it returns `FallbackPlugin`.
 
+A plugin that needs a large library makes its component `lazy()`, as the PDF plugin does. The definition is always there to be matched, and the library is downloaded the first time such a file is opened.
+
 #### Preview File Size Limits (`maxSizeBytes`)
 
 To prevent non-range plugins from crashing browser memory with huge files (like a 500MB PNG image), Platrium enforces file size limits during the initial `HEAD /rawcontent/{id}` call:
@@ -76,7 +78,7 @@ To prevent non-range plugins from crashing browser memory with huge files (like 
 
 Instead of hardcoding toolbar buttons, menu contributions are fully reactive:
 1. `FilePreviewCore` wraps the previewer with `<FilePreviewMenuProvider>`.
-2. `FilePreviewMenuBar` registers core defaults (`Download`, `File Info`) under the `File` category using `useRegisterMenu("File", [...])`.
+2. `FilePreviewMenuBar` registers the core defaults using `useRegisterMenu`: `Download`, `Share` and `File Info` under `File`, and `Copy File ID` and `Show QR Code` under `Tools`. The QR code holds the file's link, so opening it needs access to the file like any other link.
 3. The active plugin calls `useRegisterMenu("Tools", [...])` or `useRegisterMenu("View", [...])` directly inside its component body.
 4. `FilePreviewMenuBar` groups registered items by category and renders the top Menubar and right-click `ContextMenu`.
 5. On plugin unmount, `useRegisterMenu` automatically cleans up the plugin's items.

@@ -50,6 +50,8 @@ flowchart TD
 
 When the web app wants to display a file (like an inline PDF or a Video tag), it simply sets the `src` to `/rawcontent/{fileId}`. 
 
+The worker only answers `/rawcontent/{fileId}` and `/rawarchive`, and only those wait for the WASM SDK to load. The browser handles every other request itself.
+
 The Service Worker intercepts this `fetch` event. Instead of letting the browser look for a real server, the worker:
 1. Instantiates a `PlatriumClient` and requests a `DownloadSession` via WASM.
 2. Creates a native JavaScript `TransformStream`.

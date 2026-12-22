@@ -1,0 +1,35 @@
+---
+title: Loading the Web App
+description: What the browser downloads, and when.
+---
+
+The web app is split into parts, and the browser only downloads a part when something needs it.
+
+| Part | Downloaded when |
+|---|---|
+| The app itself and the sign-in page | Always |
+| Every other page, the sidebar, the admin console | It is opened |
+| The file preview | A file is opened |
+| PDF.js | A PDF is opened |
+| The Rust SDK (WASM) | The first upload, or the first download or preview |
+
+## Adding a Page
+
+Load pages with `lazy()` in `App.tsx`. The layouts show a spinner in the content area while a page loads, so the sidebar stays in place.
+
+Never import `platrium-sdk` directly in the app, except for its types. `loadSdk()` in `lib/sdk.ts` fetches it on first use, starts it, and returns it with a client for this server:
+
+```ts
+const { client } = await loadSdk()
+```
+
+## How the Engine Serves It
+
+`serveStatic` in `engine/ui` compresses text and WASM, and sets how long the browser may keep each file:
+
+| Path | Cached |
+|---|---|
+| `/assets/*` | For good. The name holds a hash of the content, so a changed file gets a new name |
+| Everything else, such as `index.html` and the service worker | Checked every time |
+
+A path that isn't a file gets `index.html`, because the app does its own routing. The exception is `/assets/*`, where a missing file is a `404`: it means the page was opened before an update, and the app then reloads itself to get the new version.

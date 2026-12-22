@@ -57,7 +57,7 @@ If a backend ignores the `Range` header and answers `200` with the whole chunk, 
 A chunk is readable once storage has confirmed it. If a presign comes back without a URL for a chunk, the SDK fails with a clear "chunk N is not available" error. **A chunk is never silently skipped**: a file with a hole in it would be worse than an error. In a zip the whole download fails; into a tree, only that file does.
 
 :::note
-Confirmation is asynchronous on the server, so a download started within a moment of an upload can meet a chunk that has no URL yet. That race is known and is not hidden by the client; closing it belongs on the server.
+Confirmation is asynchronous on the server, so a download started within a moment of an upload can meet a chunk that has no URL yet. The SDK asks again for a few seconds before it reports the chunk as unavailable.
 :::
 
 ### Step 4: Concurrency and Writing

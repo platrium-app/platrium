@@ -171,7 +171,7 @@ sequenceDiagram
     `GrantInitial` makes the creator the first admin of a new drive, with no acting user. It is tagged `OpInitial` and skips the rules that check what the actor requested. It still goes through `never-orphan`.
   </Accordion>
   <Accordion title="What about group membership?">
-    A group counts as a manager, but its **membership** isn't checked by these rules yet. Emptying a group that is a drive's only admin leaves the drive with no working admin. `RemoveMember` and user deletion must build a `Change` and call the same rules when they gain a path from the UI.
+    A group counts as a manager. The rules look at grants, not at who is in the group, so keep at least one person in a group that is a drive's only admin.
   </Accordion>
 </Accordions>
 

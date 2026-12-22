@@ -77,7 +77,7 @@ Everything else, such as `javascript:`, `file:` or `http://example.com`, is refu
 
 ### CLI and FUSE
 
-The CLI opens the browser at `/authorize` with `redirect_uri=http://127.0.0.1:<port>/callback`, listens on that port, and exchanges the code, the same way `gh` and `gcloud` do. Headless machines and CI create a token by hand under **Devices & Apps** and pass it as a bearer token. An RFC 8628 device grant is not implemented; if added later it would mint the same kind of token.
+The CLI opens the browser at `/authorize` with `redirect_uri=http://127.0.0.1:<port>/callback`, listens on that port, and exchanges the code, the same way `gh` and `gcloud` do. Headless machines and CI create a token by hand under **Devices & Apps** and pass it as a bearer token.
 
 ## Using a Token
 
@@ -119,8 +119,7 @@ Authorization: Bearer plt_...
 
 The token is stored on the device row (`push_transport`, `push_token`, marked sensitive). The device is the one that owns the calling token, so a client can only ever set its own push token. The notification broker will read these when it fans events out to devices.
 
-## Not Yet
+## Good to Know
 
-- **Browser sessions are not listed.** They are still in-memory SCS sessions. Listing them under Devices & Apps needs a persistent session store.
-- **No scopes.** Tokens act as the user. A `scopes` column can be added when something needs narrower tokens.
-- **Rate limiting** covers `/auth/token` only. The password login endpoint is not limited yet.
+- **Tokens act as the user** and can do everything that user can.
+- **`/auth/token` and `/auth/login` are rate limited** per IP address.
