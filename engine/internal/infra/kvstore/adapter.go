@@ -32,6 +32,12 @@ func (k Key) String() string {
 	return string(k.Namespace) + ":" + k.ID
 }
 
+// Entry is a key and its value, as a scan returns them.
+type Entry struct {
+	ID    string // without the namespace
+	Value []byte
+}
+
 // Tx defines atomic transactional operations.
 type Tx interface {
 	Get(key Key) ([]byte, error)
@@ -45,6 +51,16 @@ type Tx interface {
 // KVStore is the entrypoint. It forces all operations into secure transactional closures.
 type KVStore interface {
 	ReadTx(ctx context.Context, fn func(tx Tx) error) error
+	// WriteTx runs fn and commits what it wrote. If another transaction changed
+	// something fn read, fn runs again from the start, so it must not leave
+	// anything behind that a second run doesn't replace.
 	WriteTx(ctx context.Context, fn func(tx Tx) error) error
+	// Scan lists the entries of a namespace in the order of their IDs, up to limit
+	// of them, starting after the ID in cursor (empty for the first page). next is
+	// the cursor of the following page, and empty when there is none.
+	//
+	// The pages aren't one snapshot: an entry written meanwhile may be missing, but
+	// one that is there throughout is always listed.
+	Scan(ctx context.Context, ns Namespace, cursor string, limit int) (entries []Entry, next string, err error)
 	Close() error
 }

@@ -2,9 +2,13 @@ package storage
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"log"
 	"maps"
 	"time"
+
+	nanoid "github.com/matoous/go-nanoid/v2"
 
 	"platrium/internal/fsops"
 	"platrium/pkg/syncx"
@@ -14,7 +18,7 @@ type Manager struct {
 	supportedBackendTypes map[string]BackendFactory   // Maps a supported backend type string (like "s3") to its initialization logic
 	activeBackends        *syncx.Map[string, Backend] // Stores the Initialized Backends
 	cancels               *syncx.Map[string, context.CancelFunc]
-	chunkValidationCh     chan fsops.ValidatedChunk
+	chunkValidationCh     chan fsops.ChunkCopy
 	chunkStore            *fsops.ChunkStore
 }
 
@@ -23,7 +27,7 @@ func NewManager(chunkStore *fsops.ChunkStore) *Manager {
 		supportedBackendTypes: make(map[string]BackendFactory),
 		activeBackends:        syncx.NewMap[string, Backend](),
 		cancels:               syncx.NewMap[string, context.CancelFunc](),
-		chunkValidationCh:     make(chan fsops.ValidatedChunk, 10000),
+		chunkValidationCh:     make(chan fsops.ChunkCopy, 10000),
 		chunkStore:            chunkStore,
 	}
 }
@@ -80,8 +84,11 @@ func (m *Manager) GenerateChunkUploadURLs(ctx context.Context, chunkHashes []str
 
 	chunks := make(map[string]ChunkUploadInfo, len(chunkHashes))
 	for _, hash := range chunkHashes {
+		// Made here and not by the backend, so that every kind of storage gets one.
+		c := fsops.ChunkCopy{Hash: hash, WriteID: nanoid.Must()}
 		chunks[hash] = ChunkUploadInfo{
-			Path: GetShardedPath(ObjectTypeChunk, hash),
+			WriteID: c.WriteID,
+			Path:    GetShardedPath(ObjectTypeChunk, ChunkName(c)),
 		}
 	}
 
@@ -89,7 +96,7 @@ func (m *Manager) GenerateChunkUploadURLs(ctx context.Context, chunkHashes []str
 }
 
 // GenerateChunkDownloadURLs routes a set of requested chunk hashes to their respective backends
-// and returns presigned read targets, simultaneously updating their GC referenced timestamps.
+// and returns presigned read targets. Chunks that aren't VALIDATED get none.
 func (m *Manager) GenerateChunkDownloadURLs(ctx context.Context, chunkHashes []string) (map[string]DownloadURL, error) {
 	if len(chunkHashes) == 0 {
 		return make(map[string]DownloadURL), nil
@@ -101,23 +108,23 @@ func (m *Manager) GenerateChunkDownloadURLs(ctx context.Context, chunkHashes []s
 		return nil, fmt.Errorf("failed to fetch chunk metadata: %w", err)
 	}
 
-	// 2. Group hashes by BackendID
-	backendGroups := make(map[string][]string)
+	// 2. Group the copies by backend
+	backendGroups := make(map[string][]fsops.ChunkCopy)
 	for hash, meta := range current {
 		if meta.State == fsops.ChunkStateValidated {
-			backendGroups[meta.StorageBackend] = append(backendGroups[meta.StorageBackend], hash)
+			backendGroups[meta.StorageBackend] = append(backendGroups[meta.StorageBackend], meta.Copy(hash))
 		}
 	}
 
 	// 3. Request presigned URLs from each specific backend
 	results := make(map[string]DownloadURL, len(chunkHashes))
-	for backendId, hashes := range backendGroups {
+	for backendId, copies := range backendGroups {
 		backend, ok := m.activeBackends.Load(backendId)
 		if !ok {
 			return nil, fmt.Errorf("storage backend %q is not active", backendId)
 		}
 
-		urls, err := backend.GenerateChunkDownloadURLs(ctx, hashes)
+		urls, err := backend.GenerateChunkDownloadURLs(ctx, copies)
 		if err != nil {
 			return nil, fmt.Errorf("failed to generate download URLs for backend %q: %w", backendId, err)
 		}
@@ -128,52 +135,98 @@ func (m *Manager) GenerateChunkDownloadURLs(ctx context.Context, chunkHashes []s
 	return results, nil
 }
 
-// StartChunkValidationWorker spins up a background worker that drains chunkValidationCh
-// in batches of 100 chunks or every 250ms and marks them as PRESENT in the chunk metadata store.
+// DeleteChunks deletes copies of chunks from their backends. It goes on after a
+// failure and returns all of them.
+func (m *Manager) DeleteChunks(ctx context.Context, copies []fsops.ChunkCopy) error {
+	groups := make(map[string][]fsops.ChunkCopy)
+	for _, c := range copies {
+		groups[c.BackendID] = append(groups[c.BackendID], c)
+	}
+	var failed []error
+	for backendId, group := range groups {
+		backend, ok := m.activeBackends.Load(backendId)
+		if !ok {
+			failed = append(failed, fmt.Errorf("storage backend %q is not active", backendId))
+			continue
+		}
+		if err := backend.DeleteChunks(ctx, group); err != nil {
+			failed = append(failed, fmt.Errorf("storage backend %q: %w", backendId, err))
+		}
+	}
+	return errors.Join(failed...)
+}
+
+const (
+	validationBatch    = 100
+	validationInterval = 250 * time.Millisecond
+	validationRetry    = 2 * time.Second
+)
+
+// StartChunkValidationWorker records the chunks that storage reports, in batches
+// of 100 or every 250ms.
+//
+// Chunks that could not be recorded stay in the batch and are tried again at the
+// next tick. Losing one would leave a file that can't be downloaded. Meanwhile no
+// more are taken from the channel, so uploads slow down instead of piling up.
 func (m *Manager) StartChunkValidationWorker(ctx context.Context) {
 	go func() {
-		const batchSize = 100
-		batch := make([]fsops.ValidatedChunk, 0, batchSize)
-		ticker := time.NewTicker(250 * time.Millisecond)
+		batch := make([]fsops.ChunkCopy, 0, validationBatch)
+		ticker := time.NewTicker(validationInterval)
 		defer ticker.Stop()
 
-		// Pass the target context explicitly so we can swap it out during shutdown
-		flush := func(flushCtx context.Context) {
+		flush := func(ctx context.Context) {
 			if len(batch) == 0 {
 				return
 			}
-
-			_ = m.chunkStore.AddValidatedChunks(flushCtx, batch)
+			if err := m.recordChunks(ctx, batch); err != nil {
+				log.Printf("storage: %d uploaded chunks could not be recorded yet: %v", len(batch), err)
+				ticker.Reset(validationRetry)
+				return
+			}
 			batch = batch[:0]
+			ticker.Reset(validationInterval)
+		}
+		// The worker's own context may be over, and the last batch still has to be written.
+		finish := func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			defer cancel()
+			flush(ctx)
 		}
 
 		for {
+			incoming := m.chunkValidationCh
+			if len(batch) >= validationBatch {
+				incoming = nil // still full after a failure: wait for the tick
+			}
 			select {
 			case <-ctx.Done():
-				// Create a fresh, independent context to guarantee the final database write completes
-				shutdownCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-				flush(shutdownCtx)
-				cancel()
+				finish()
 				return
-
-			case hash, ok := <-m.chunkValidationCh:
+			case c, ok := <-incoming:
 				if !ok {
-					// Channel closed by the app; flush remaining items using a fresh timeout context
-					shutdownCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-					flush(shutdownCtx)
-					cancel()
+					finish()
 					return
 				}
-
-				batch = append(batch, hash)
-				if len(batch) >= batchSize {
+				if batch = append(batch, c); len(batch) >= validationBatch {
 					flush(ctx)
-					ticker.Reset(250 * time.Millisecond) // Reset timer since we just cleared the queue
 				}
-
 			case <-ticker.C:
 				flush(ctx)
 			}
 		}
 	}()
+}
+
+// recordChunks makes copies that arrived usable, and deletes those that turned out
+// not to be needed because the chunk was already there.
+func (m *Manager) recordChunks(ctx context.Context, copies []fsops.ChunkCopy) error {
+	unused, err := m.chunkStore.AddValidatedChunks(ctx, copies)
+	if err != nil {
+		return err
+	}
+	if err := m.DeleteChunks(ctx, unused); err != nil {
+		// Only wasted space: nothing points at these.
+		log.Printf("storage: some duplicate chunks could not be deleted: %v", err)
+	}
+	return nil
 }
