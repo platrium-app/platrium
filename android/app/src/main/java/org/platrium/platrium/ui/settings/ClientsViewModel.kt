@@ -74,3 +74,11 @@ class ClientsViewModel(
         _state.update { it.copy(loading = false, refreshing = false, error = userMessage(e)) }
     }
 }
+
+/** The server names platforms in capitals. One this app doesn't know is shown as it is. */
+fun platformName(platform: String): String = when (platform) {
+    "ANDROID" -> "Android"
+    "IOS" -> "iOS"
+    "MACOS" -> "macOS"
+    else -> platform
+}

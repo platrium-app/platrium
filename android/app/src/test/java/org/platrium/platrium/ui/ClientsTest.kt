@@ -4,6 +4,7 @@ import java.time.Instant
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.platrium.platrium.ui.settings.clientsOf
+import org.platrium.platrium.ui.settings.platformName
 import uniffi.platrium_sdk.AuthKind
 import uniffi.platrium_sdk.SignedInClient
 
@@ -20,5 +21,10 @@ class ClientsTest {
         )
         assertEquals(listOf("this", "new", "old"), clientsOf(AuthKind.DEVICE, all).map { it.id })
         assertEquals(listOf("token"), clientsOf(AuthKind.APP, all).map { it.id })
+    }
+
+    @Test
+    fun platformsAreWrittenTheWayTheirMakersDo() {
+        assertEquals(listOf("Android", "iOS", "macOS", "TOASTER"), listOf("ANDROID", "IOS", "MACOS", "TOASTER").map(::platformName))
     }
 }

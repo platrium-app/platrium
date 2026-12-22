@@ -244,6 +244,7 @@
     <string name="client_last_used">Last used %1$s</string>
     <string name="client_expires">Expires %1$s</string>
     <string name="client_revoke">Revoke access</string>
+    <string name="client_revoke_name">Revoke access for %1$s</string>
     <string name="client_revoke_title">Revoke access for “%1$s”?</string>
     <string name="client_revoke_body">It is signed out right away.</string>
     <string name="client_revoke_this_body">This is the device you are using. You will have to sign in again.</string>
