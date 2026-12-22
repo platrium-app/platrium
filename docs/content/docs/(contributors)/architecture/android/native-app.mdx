@@ -3,7 +3,7 @@ title: Platrium App
 description: The Android client, built with Jetpack Compose and Material 3, on top of the Rust SDK and the GraphQL API.
 ---
 
-The Android app is a Jetpack Compose app that signs in with the [browser grant](/architecture/authn/native-clients), browses files over GraphQL, and downloads them through the Rust SDK. It follows the same model as the [iOS and macOS app](/architecture/darwin/native-app) (servers, accounts, one token per account), with Android's own pieces where the platforms differ. It lives in `android/`.
+The Android app is a Jetpack Compose app that signs in with the [browser grant](/architecture/authn/native-clients), manages files over GraphQL, and moves their contents through the Rust SDK. It also shows the user's drives in Android's own file picker, so other apps can open and save files there. It follows the same model as the [iOS and macOS app](/architecture/darwin/native-app) (servers, accounts, one token per account), with Android's own pieces where the platforms differ. It lives in `android/`.
 
 ## The Dependency Chain
 
@@ -11,6 +11,7 @@ The Android app is a Jetpack Compose app that signs in with the [browser grant](
 2. **Apollo Kotlin:** executes GraphQL and generates typed models. Its schema is the engine's own `api/graphql/core/*.graphql`, the same files the web and Darwin clients use. Gradle copies them to `build/graphql-schema` with a `.graphqls` extension because Apollo only picks up that extension. `DateTime` maps to `String` and `Int64` to `Long`. The operations live in `app/src/main/graphql/`.
 3. **Jetpack Compose and Material 3:** all UI uses Material 3 components with dynamic color. The navigation bar becomes a rail on wide screens.
 4. **Room:** the account database.
+5. **Media3 ExoPlayer:** plays video and audio in the preview.
 
 Dependency versions are pinned to what the project's Android Gradle Plugin and `compileSdk` accept. Newer AndroidX releases need a higher `compileSdk` and a newer AGP, so bump those together.
 
@@ -24,17 +25,19 @@ org.platrium.platrium
 │   ├── account/             Room entities and DAO, AccountRepository, AccountStore, ServerUrl
 │   ├── auth/                Pkce, TokenVault, SignInService, CustomTabAuthenticator
 │   ├── network/             ClientFactory (Apollo + SDK per account), ServerProbe
-│   └── transfer/            DownloadManager, DownloadService
+│   └── transfer/            TransferManager, TransferService, uploads, saving, copies on the device
 ├── data/
-│   ├── files/               FilesRepository (drives, folders, shared with me)
+│   ├── UserMessage.kt       what to tell the user about an error
+│   ├── files/               FilesRepository, models, names and sorting, FileChanges
 │   └── sharing/             SharingRepository (access, roles, general access)
+├── documents/               PlatriumDocumentsProvider: the drives in the system's file picker
 └── ui/
-    ├── setup/  accounts/  files/  share/  transfers/  settings/
+    ├── setup/  accounts/  files/  preview/  trash/  share/  transfers/  settings/
     ├── navigation/          destinations, the signed-in shell, AppChrome
     └── common/              shared components, formatting, icons
 ```
 
-Dependencies are wired by hand in `AppContainer`, not with a DI framework. `AccountStore` is the single owner of "who am I signed in as", and the UI reads its flows. ViewModels get what they need from the container and are keyed by account, so switching account never shows another account's data.
+Dependencies are wired by hand in `AppContainer`, not with a DI framework. `AccountStore` is the single owner of "who am I signed in as", and the UI reads its flows. ViewModels get what they need from the container and are keyed by account, so switching account never shows another account's data. The container is built on first use, because the system can ask the documents provider for files before the application's `onCreate` has run.
 
 ## Servers and Accounts
 
@@ -49,6 +52,8 @@ State lives in a Room database (`platrium.db`):
 | `setting` | The active account and server. |
 
 The active selection repairs itself when what was stored no longer exists: the stored account, else the first account of the stored server, else the first account anywhere, else the first server.
+
+**Removing an account**, from the account switcher, deletes its row and token, the files kept on the device and the preview cache. The server goes too when it was the last account there. The app then asks the server to revoke the credential, and carries on if it can't be reached.
 
 ### Tokens
 
@@ -89,21 +94,98 @@ sequenceDiagram
 
 Servers are `https`. Release builds allow cleartext only to `localhost`, `127.0.0.1`, `10.0.2.2` and `.local` hosts. Android cannot allow a private address range by pattern, so a development server on a LAN address (`http://192.168.x.x:3000`) is blocked there, even though a browser opens it. **Debug builds** override the config (`src/debug/res/xml/network_security_config.xml`) to allow cleartext everywhere, so a phone on the same network can reach a dev engine. The server address field adds `http://` for local and LAN addresses and `https://` for everything else. A blocked request shows up as a generic network error from GraphQL, and logcat names the cleartext policy.
 
-## Browsing and Sharing
+## Files
 
-- **Files** lists the user's drives, split into private and shared. **Shared with me** pages through `sharedWithMe`.
-- A folder pages `folderContents` 50 at a time as the list scrolls, with pull-to-refresh and list or grid view.
-- Actions come from each item's `myCapabilities`: Download and Open need `DOWNLOAD`, Share needs `SHARE`, Rename needs `EDIT`, Delete needs `TRASH` or `DELETE`, and New folder needs `CREATE` on the folder. The client never decides on its own what a user may do.
-- The **share sheet** mirrors the web dialog. The server decides which roles and general-access levels to offer and what they are called. It shows the people with access, inherited access, the people picker (directory search), the role and expiry for new people, general access with its download and expiry settings, and the inheritance toggle. Roles and levels are plain strings, so values this client does not know are shown by name and never fail.
+- **Files** lists the user's drives, split into private and shared, with the trash and the files kept on this device below them. People who may create shared drives get a button for it.
+- **Shared with me** and every folder use the same screen, `ItemListScreen`. It reads all pages of the list, so that sorting by name, date or size covers everything. Folders come first, and numbers in names sort by value. The sort order and the choice of list or grid are remembered.
+- `FileChanges` counts the changes this app made. A list compares the count with the one it was read at when it is on screen, and reads again if they differ. Pulling down reads it again at any time.
+- Without a connection, a list that was already read stays readable.
 
-## Downloads
+### Actions
 
-Downloading uses the SDK's download session, which streams chunks straight into a **file descriptor** the app opens.
+`actionsFor` decides what to offer for one or several items, from each item's `myCapabilities`. The client never decides on its own what a user may do.
 
-- **Download** inserts a pending row into `MediaStore.Downloads` (`Download/Platrium`), writes into it, and clears the pending flag when the file is complete. A failed or cancelled download deletes the row.
-- **Open** and **Share** download into the app's cache and hand a `FileProvider` URI to another app. The cache is cleared at the next launch.
-- `DownloadManager` owns the work and the list of transfers. Progress comes from the SDK's transfer events. `DownloadService` is a foreground service of type `dataSync` that only keeps the process alive and shows the progress notification. The downloads sheet can cancel a running download. Cancelling cancels the coroutine, which stops the SDK call.
+| Action | Offered for |
+|---|---|
+| Open | Folders, and files with `DOWNLOAD`. |
+| Open with another app, Send a copy | One file with `DOWNLOAD`. |
+| Share | One item with `SHARE`. For a drive it is called Manage access. |
+| Get info | One item. |
+| Rename | One item with `EDIT`. |
+| Keep on this device | Files with `DOWNLOAD`. |
+| Download, Save to… | Files and folders with `DOWNLOAD`. |
+| Move | Items with `MOVE`, in a folder. |
+| Make a copy | Files with `DOWNLOAD`. |
+| Delete | Items with `TRASH`, except drives. |
+
+A row's menu opens a bottom sheet with its actions. A long press starts selecting, and the app bar then shows the number of items, Select all and what can be done to all of them. Back ends the selection. The dialogs belong to one `itemActionHost` in the signed-in shell, so every screen offers the same ones.
+
+Move and Make a copy open a full-screen folder picker. Moving stays within the drive, and a folder can't be moved into itself. Copies can go to any drive, and a copy whose name is taken gets a new one ("Report copy.pdf"). A new folder can be made on the way.
+
+Deleting, restoring and deleting forever use the bulk mutations, at most 200 items at a time. If some items fail, the others are still done and the first reason is shown.
+
+### Trash
+
+Each drive has its own trash. A row shows how many days are left before the server deletes the item for good. Items can be restored (`TRASH`) or deleted forever after a confirmation (`DELETE`), one at a time or several together.
+
+### Previews
+
+Tapping a file shows it in the app when it can:
+
+| Kind | How |
+|---|---|
+| Images | `ImageDecoder`, with pinch and double tap to zoom. Animated images play. |
+| PDF | `PdfRenderer`, one page at a time as the list scrolls. |
+| Text and code | The first megabyte, as UTF-8. |
+| Video and audio | ExoPlayer, reading through `RangeReader`. |
+
+Any other file is downloaded into the cache and opened in another app through a `FileProvider` address.
+
+`RangeReader` fetches parts of a file with the SDK's `readRange`, 512 KiB first and up to 4 MiB when reading on in order. Playing starts right away, seeking fetches only what it needs, and nothing is stored.
+
+`PreviewCache` keeps downloaded files per version in the app's cache, so a new version is never shown as the old one. Files nobody opened for a week are deleted at launch.
+
+## Sharing
+
+The **share sheet** mirrors the web dialog. The server decides which roles and general-access levels to offer and what they are called. It shows the people with access, inherited access, the people picker (directory search, from two letters), the role and expiry for new people, general access with its download and expiry settings, and the inheritance toggle. An expiry lasts until the end of the picked day in the user's time zone. Roles and levels are plain strings, so values this client does not know are shown by name and never fail.
+
+## Transfers
+
+All contents move through the Rust SDK. `TransferManager` owns every transfer and the list of them for the life of the process. A transfer keeps the clients of the account it was started with, so switching account doesn't stop it. `TransferService` is a foreground service of type `dataSync` that keeps the process alive and shows the progress notification.
+
+The transfers sheet shows progress, cancels a running transfer, and lists what failed and why. Cancelling cancels the coroutine and the SDK's transfer.
+
+### Uploads
+
+The add button of a folder uploads files, a whole folder, or photos and videos, each picked with the system's picker. `UriAccess` keeps the app's access to what was picked until the upload no longer needs it. `LocalTree` walks the picked folders and hands the SDK one batch with relative paths.
+
+The SDK reads files from any position and needs to know their size. A file from an app that offers neither is copied into the cache first.
+
+Trying again after a failure uploads only what is left, into the folders the first attempt already made.
+
+### Downloads
+
+- **Download** writes to `Download/Platrium` through `MediaStore`. A file stays marked as pending until it is complete.
+- **Save to…** writes into a folder the user picks, on the device or in another app's storage.
+- **Keep on this device** stores files inside the app, as `<account>/<item>/<version>/<name>`. They open without a connection. Opening one after it changed on the server replaces the kept version.
+
+Several items and whole folders are one SDK batch. `TreeSink` creates the folders and files it asks for. It refuses paths that would leave the folder, never replaces a file that is already there, and deletes files that were not finished.
+
+## Files in Other Apps
+
+`PlatriumDocumentsProvider` is a storage access framework provider, the counterpart of the File Provider extension on iOS. Each account is a location in the system's file picker and Files app. A document's id is the account's id and the item's id, and its flags come from `myCapabilities`.
+
+- **Reading** gives the other app a descriptor whose reads go through `RangeReader`, so a large file opens without being downloaded first. A file kept on the device is read from there.
+- **Writing** gives it a file in the cache. When the app closes it, the contents are uploaded as a new version through `TransferManager`, where a failed upload can be tried again.
+- Creating, renaming, moving, copying and deleting call the same repository as the app. Deleting puts the item in the trash.
+- A signed-out account asks the user to open the app and sign in.
+
+## Settings
+
+Settings shows the account, server and device, and lists the **devices** signed in to the account and its **app tokens**, read with `auth().listClients()`. Each can be revoked. Revoking this device signs the app out.
 
 ## Tests
 
-`./gradlew :app:testDebugUnitTest` runs on the JVM, with no emulator. It covers the PKCE vector from RFC 7636, server URL normalization, the repository's constraints and selection repair, and the whole sign-in flow with the browser and the SDK calls stubbed (the happy path, a state mismatch, an error redirect, a failed exchange, and signing in again).
+`./gradlew :app:testDebugUnitTest` runs on the JVM, with no emulator. It covers the PKCE vector from RFC 7636, server URL normalization, the repository's constraints and selection repair, and the whole sign-in flow with the browser and the SDK calls stubbed (the happy path, a state mismatch, an error redirect, a failed exchange, and signing in again). It also covers sorting and naming, what actions are offered, uploads and what is left of them after a failure, the files kept on the device, reading ranges, and the view models of the lists, the folder picker and the trash.
+
+`LiveServerTest` runs the repositories against a real engine and is skipped when there is none. `KEEP=1 sdk/e2e/run.sh` starts a throwaway engine and prints the variables to export. Stop that engine yourself afterwards.
