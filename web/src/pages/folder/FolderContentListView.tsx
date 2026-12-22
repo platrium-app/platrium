@@ -15,14 +15,7 @@ import type { FolderViewProps, SortField } from "./FolderViewTypes"
 import { ItemContextMenu } from "./ItemContextMenu"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
-
-function formatBytes(bytes?: number | null): string {
-    if (bytes == null || bytes === 0) return "--"
-    const k = 1024
-    const sizes = ["B", "KB", "MB", "GB", "TB"]
-    const i = Math.floor(Math.log(bytes) / Math.log(k))
-    return `${parseFloat((bytes / Math.pow(k, i)).toFixed(1))} ${sizes[i]}`
-}
+import { formatBytes } from "@/lib/format"
 
 function formatDate(dateStr?: string): string {
     if (!dateStr) return "--"
@@ -180,7 +173,7 @@ export function FolderContentListView({
 
                                     {/* Size Column */}
                                     <div className="col-span-5 sm:col-span-2 md:col-span-2 text-right text-xs text-muted-foreground font-mono">
-                                        {formatBytes(item.size)}
+                                        {item.size ? formatBytes(item.size) : "--"}
                                     </div>
 
                                     {/* Item Options Dropdown Button */}

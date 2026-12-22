@@ -21,7 +21,7 @@ const FallbackPluginComponent: React.FC<FilePreviewPluginProps> = ({
   }, [registerFeatures, onLoaded]);
 
   const handleDownload = () => {
-    triggerFileDownload(info.fileId, info.fileName);
+    triggerFileDownload(info.fileId);
   };
 
   const displayTitle = title || "No Preview Available";

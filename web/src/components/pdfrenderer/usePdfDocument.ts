@@ -1,7 +1,8 @@
 import { useState, useEffect } from 'react';
-import * as pdfjsLib from 'pdfjs-dist';
+// The legacy build brings what older browsers lack, such as Safari before 18.4.
+import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs';
 // Vite standard way to load the worker file cleanly
-import pdfWorker from 'pdfjs-dist/build/pdf.worker.mjs?url';
+import pdfWorker from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url';
 import { startPdfLoadTrace } from './pdfPerf';
 
 // Initialize the worker globally once

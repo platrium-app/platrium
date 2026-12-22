@@ -14,9 +14,12 @@ import { triggerFileDownload } from "@/lib/utils";
 import { getFileIcon } from "@/lib/fileIcons";
 import { hasCapability } from "@/lib/capabilities";
 import { ShareItemModal } from "@/components/modals/ShareItemModal";
+import { ItemInfoModal } from "@/components/modals/ItemInfoModal";
 import type { FilePreviewInfo, PluginMenuItem, PreviewFeatures } from "./PluginDefinition";
 
 import { useFilePreviewMenuContext, useRegisterMenu } from "./FilePreviewMenuContext";
+
+const QrCodeModal = React.lazy(() => import("@/components/modals/QrCodeModal"));
 
 interface FilePreviewMenuBarProps {
     info?: FilePreviewInfo | null;
@@ -39,6 +42,8 @@ export const FilePreviewMenuBar: React.FC<FilePreviewMenuBarProps> = ({
 }) => {
     const menuContext = useFilePreviewMenuContext();
     const [shareOpen, setShareOpen] = React.useState(false);
+    const [infoOpen, setInfoOpen] = React.useState(false);
+    const [qrOpen, setQrOpen] = React.useState(false);
     // Only offered when the server says this user may share the file; it would refuse otherwise.
     const canShare = !!info && hasCapability(info.capabilities, "SHARE");
 
@@ -50,7 +55,7 @@ export const FilePreviewMenuBar: React.FC<FilePreviewMenuBarProps> = ({
             category: "File",
             icon: Download,
             isDefault: true,
-            onClick: (f) => f && triggerFileDownload(f.fileId, f.fileName),
+            onClick: (f) => f && triggerFileDownload(f.fileId),
         },
         ...(canShare
             ? [{
@@ -68,9 +73,7 @@ export const FilePreviewMenuBar: React.FC<FilePreviewMenuBarProps> = ({
             category: "File",
             icon: Info,
             isDefault: true,
-            onClick: () => {
-                /* info action */
-            },
+            onClick: () => setInfoOpen(true),
         },
     ]);
 
@@ -89,9 +92,7 @@ export const FilePreviewMenuBar: React.FC<FilePreviewMenuBarProps> = ({
             category: "Tools",
             icon: QrCode,
             isDefault: true,
-            onClick: () => {
-                /* QR code action */
-            },
+            onClick: () => setQrOpen(true),
         },
     ]);
 
@@ -184,6 +185,20 @@ export const FilePreviewMenuBar: React.FC<FilePreviewMenuBarProps> = ({
                     onClose={() => setShareOpen(false)}
                     item={{ id: info.fileId, name: info.fileName, type: "FILE", parentId: info.parentId }}
                 />
+            )}
+
+            <ItemInfoModal
+                item={infoOpen && info ? { id: info.fileId, name: info.fileName } : null}
+                onClose={() => setInfoOpen(false)}
+            />
+
+            {qrOpen && info && (
+                <React.Suspense fallback={null}>
+                    <QrCodeModal
+                        item={{ id: info.fileId, name: info.fileName, type: "FILE" }}
+                        onClose={() => setQrOpen(false)}
+                    />
+                </React.Suspense>
             )}
 
             {/* Right side controls: Modal Close button only */}

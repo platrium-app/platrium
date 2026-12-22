@@ -71,7 +71,7 @@ export function ItemContextMenu({ children, item, selectedItems = [item], onOper
 
         <ContextMenuSeparator />
         {!isMulti && (
-          <ContextMenuItem>
+          <ContextMenuItem onClick={() => onOperation?.("INFO", selectedItems)}>
             <Info className="size-4 text-muted-foreground" />
             <span>{isFolder ? "Folder Information" : "Information"}</span>
           </ContextMenuItem>

@@ -98,6 +98,7 @@ export default function SharedWithMeView() {
           updatedAt: item.updatedAt as string,
           // The API does not say who shared an item yet, so the column shows how.
           owner: roleLabel(node.role),
+          sharedAs: roleLabel(node.role),
           capabilities: item.myCapabilities ?? [],
         }
       }),
