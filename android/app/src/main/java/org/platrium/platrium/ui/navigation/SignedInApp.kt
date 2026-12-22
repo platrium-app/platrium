@@ -37,12 +37,14 @@ import org.platrium.platrium.ui.files.KeptFilesScreen
 import org.platrium.platrium.ui.files.OperationsViewModel
 import org.platrium.platrium.ui.files.itemActionHost
 import org.platrium.platrium.ui.preview.PreviewScreen
+import org.platrium.platrium.ui.settings.ClientsScreen
 import org.platrium.platrium.ui.settings.SettingsScreen
 import org.platrium.platrium.ui.transfers.TransferNotices
 import org.platrium.platrium.ui.transfers.TransfersSheet
 import org.platrium.platrium.ui.transfers.notificationRequest
 import org.platrium.platrium.ui.transfers.openSaved
 import org.platrium.platrium.ui.trash.TrashScreen
+import uniffi.platrium_sdk.AuthKind
 
 /** The app once an account is selected and signed in: bottom/side navigation over files, shared items and settings. */
 @Composable
@@ -112,7 +114,14 @@ fun SignedInApp(session: AccountSession, openAccounts: () -> Unit) {
                     composable(Routes.PREVIEW) { PreviewScreen(session, it.itemId, back) }
                     composable(Routes.TRASH) { TrashScreen(session, back) }
                     composable(Routes.KEPT) { KeptFilesScreen(session, back) }
-                    composable(Routes.SETTINGS) { SettingsScreen(session, container.device) }
+                    composable(Routes.SETTINGS) {
+                        SettingsScreen(
+                            session, container.device, onSwitchAccount = openAccounts,
+                            onOpenDevices = { nav.navigate(Routes.DEVICES) }, onOpenTokens = { nav.navigate(Routes.TOKENS) },
+                        )
+                    }
+                    composable(Routes.DEVICES) { ClientsScreen(session, AuthKind.DEVICE, back) }
+                    composable(Routes.TOKENS) { ClientsScreen(session, AuthKind.APP, back) }
                 }
             }
         }

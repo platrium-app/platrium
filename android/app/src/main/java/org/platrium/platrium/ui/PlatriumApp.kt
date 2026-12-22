@@ -25,7 +25,8 @@ private const val ADD_SERVER = ""
 
 @Composable
 fun PlatriumApp() {
-    val store = rememberContainer().accounts
+    val container = rememberContainer()
+    val store = container.accounts
     val scope = rememberCoroutineScope()
 
     val servers by store.servers.collectAsStateWithLifecycle()
@@ -72,6 +73,8 @@ fun PlatriumApp() {
                 accounts = accounts,
                 selection = selection,
                 onSelect = { scope.launch { store.select(it.id) }; showSwitcher = false },
+                // In the store's own scope, so leaving the screen doesn't leave it half done.
+                onRemove = { container.scope.launch { store.remove(it) } },
                 onAddAccount = { adding = it.id },
                 onAddServer = { adding = ADD_SERVER },
                 onDismiss = { showSwitcher = false },

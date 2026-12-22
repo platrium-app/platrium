@@ -1,5 +1,6 @@
 package org.platrium.platrium.ui.accounts
 
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -8,15 +9,25 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Dns
+import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.PersonRemove
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -27,6 +38,7 @@ import org.platrium.platrium.core.account.AccountStatus
 import org.platrium.platrium.core.account.Selection
 import org.platrium.platrium.core.account.Server
 import org.platrium.platrium.ui.common.Avatar
+import org.platrium.platrium.ui.files.ConfirmDialog
 
 /** Switch between accounts, grouped by server, or add an account or a server. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -36,10 +48,13 @@ fun AccountSwitcherSheet(
     accounts: List<Account>,
     selection: Selection?,
     onSelect: (Account) -> Unit,
+    onRemove: (Account) -> Unit,
     onAddAccount: (Server) -> Unit,
     onAddServer: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    var removing by remember { mutableStateOf<Account?>(null) }
+
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState()) {
         LazyColumn(Modifier.navigationBarsPadding()) {
             item {
@@ -68,7 +83,10 @@ fun AccountSwitcherSheet(
                             if (account.status == AccountStatus.NEEDS_REAUTH) Text(stringResource(R.string.sign_in_again))
                         },
                         trailingContent = {
-                            if (active) Icon(Icons.Outlined.Check, contentDescription = stringResource(R.string.account_active))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (active) Icon(Icons.Outlined.Check, contentDescription = stringResource(R.string.account_active))
+                                AccountMenu(account, onRemove = { removing = account })
+                            }
                         },
                     )
                 }
@@ -88,6 +106,31 @@ fun AccountSwitcherSheet(
                     headlineContent = { Text(stringResource(R.string.add_server)) },
                 )
             }
+        }
+    }
+
+    removing?.let { account ->
+        ConfirmDialog(
+            title = stringResource(R.string.remove_account_title, account.email),
+            body = stringResource(R.string.remove_account_body),
+            confirmLabel = stringResource(R.string.remove_account),
+            onConfirm = { removing = null; onRemove(account) },
+            onDismiss = { removing = null },
+        )
+    }
+}
+
+@Composable
+private fun AccountMenu(account: Account, onRemove: () -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    IconButton(onClick = { open = true }) {
+        Icon(Icons.Outlined.MoreVert, stringResource(R.string.account_options, account.email))
+        DropdownMenu(open, { open = false }) {
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.remove_account)) },
+                leadingIcon = { Icon(Icons.Outlined.PersonRemove, null) },
+                onClick = { open = false; onRemove() },
+            )
         }
     }
 }
