@@ -9,6 +9,21 @@ final class DriveNameTests: XCTestCase {
     }
 }
 
+final class TrashedEntryTests: XCTestCase {
+    func testTimeLeft() {
+        let now = Date(timeIntervalSince1970: 1_000_000)
+        func left(_ seconds: Double) -> String? {
+            TrashedEntry(entry: DriveEntry(id: "a", parentId: "p", name: "a", isFolder: false), purgeAfter: now + seconds).timeLeft(now: now)
+        }
+        let day = 86_400.0
+        XCTAssertEqual(left(30 * day - 5), "30 days left")
+        XCTAssertEqual(left(day + 60), "2 days left")
+        XCTAssertEqual(left(day), "1 day left")
+        XCTAssertEqual(left(60), "Less than a day left")
+        XCTAssertEqual(left(-60), "Less than a day left")
+    }
+}
+
 /// Runs against a live engine; see `LiveConfig`.
 final class DriveLiveTests: XCTestCase {
     func testCreateRenameAndInspect() async throws {
