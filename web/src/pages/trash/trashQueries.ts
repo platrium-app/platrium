@@ -28,19 +28,20 @@ export const GET_TRASH = graphql(`
   }
 `)
 
-export const RESTORE_ITEM = graphql(`
-  mutation RestoreItem($id: ID!) {
-    restoreItem(id: $id) {
+export const RESTORE_ITEMS = graphql(`
+  mutation RestoreItems($ids: [ID!]!) {
+    restoreItems(ids: $ids) {
       id
-      parentId
-      name
-      myCapabilities
+      message
     }
   }
 `)
 
 export const DELETE_FOREVER = graphql(`
-  mutation DeleteForever($id: ID!) {
-    deleteForever(id: $id)
+  mutation DeleteForever($ids: [ID!]!) {
+    deleteForever(ids: $ids) {
+      id
+      message
+    }
   }
 `)

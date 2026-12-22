@@ -139,7 +139,8 @@ type DriveItemEvent struct {
 	EventType DriveItemEventType `json:"eventType"`
 	ItemID    string             `json:"itemId"`
 	Item      DriveItem          `json:"item,omitempty"`
-	DeletedID *string            `json:"deletedId,omitempty"`
+	// What was deleted. One event covers everything deleted at once, and itemId is then the first of them.
+	DeletedIds []string `json:"deletedIds"`
 }
 
 type DriveMetadata struct {
@@ -316,6 +317,14 @@ type ItemAccess struct {
 	Grants []*AccessGrant `json:"grants"`
 	// Access that reaches the item from folders and the drive above, nearest first. Read-only here: each entry says where it comes from. Above a restriction only drive admins appear, since they keep access through it.
 	Inherited []*AccessGrant `json:"inherited"`
+}
+
+// An item that a change to several items left as it was.
+type ItemFailure struct {
+	ID string `json:"id"`
+	// What an error's code extension would be, such as NOT_FOUND or FORBIDDEN.
+	Code    string `json:"code"`
+	Message string `json:"message"`
 }
 
 // A reference to an item, for saying where access comes from.

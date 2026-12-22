@@ -64,6 +64,9 @@ mutation RenameItem($id: ID!, $newName: String!) {
   }
 }
 
-mutation DeleteItem($id: ID!) {
-  deleteItem(id: $id)
+mutation DeleteItems($ids: [ID!]!) {
+  deleteItems(ids: $ids) {
+    code
+    message
+  }
 }

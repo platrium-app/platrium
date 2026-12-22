@@ -16,12 +16,16 @@ query GetTrash($driveId: ID!, $first: Int, $after: String) {
   }
 }
 
-mutation RestoreItem($id: ID!) {
-  restoreItem(id: $id) {
-    id
+mutation RestoreItems($ids: [ID!]!) {
+  restoreItems(ids: $ids) {
+    code
+    message
   }
 }
 
-mutation DeleteForever($id: ID!) {
-  deleteForever(id: $id)
+mutation DeleteForever($ids: [ID!]!) {
+  deleteForever(ids: $ids) {
+    code
+    message
+  }
 }

@@ -18,7 +18,10 @@ mutation MoveItem($id: ID!, $newParentId: ID!) {
   }
 }
 
-# Moves it to the trash.
-mutation DeleteItem($id: ID!) {
-  deleteItem(id: $id)
+# Moves them to the trash.
+mutation DeleteItems($ids: [ID!]!) {
+  deleteItems(ids: $ids) {
+    code
+    message
+  }
 }

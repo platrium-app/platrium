@@ -53,8 +53,13 @@ struct TrashView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .navigationTitle("Trash")
+        .navigationTitle(title)
         .toolbar { toolbarContent }
+        #if os(iOS)
+        .navigationBarBackButtonHidden(editMode.isEditing)
+        // The actions take its place.
+        .toolbar(editMode.isEditing ? .hidden : .automatic, for: .tabBar)
+        #endif
         .alert("Something Went Wrong", isPresented: Binding(get: { actionError != nil }, set: { if !$0 { actionError = nil } })) {
         } message: {
             Text(actionError ?? "")
@@ -64,7 +69,7 @@ struct TrashView: View {
             isPresented: Binding(get: { !deleting.isEmpty }, set: { if !$0 { deleting = [] } }),
             titleVisibility: .visible, presenting: deleting
         ) { chosen in
-            Button("Delete Forever", role: .destructive) { perform(on: chosen) { try await $0.deleteForever(id: $1) } }
+            Button("Delete Forever", role: .destructive) { perform(on: chosen) { try await $0.deleteForever(ids: $1) } }
         } message: { _ in
             Text("This can't be undone. Everything inside a folder is deleted with it.")
         }
@@ -84,38 +89,12 @@ struct TrashView: View {
 
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
-        if places.count > 1 {
-            ToolbarItem(placement: .primaryAction) {
-                Picker("Drive", selection: Binding(get: { driveId }, set: { chosenDrive = $0 })) {
-                    ForEach(places, id: \.id) { Text($0.name).tag(Optional($0.id)) }
-                }
-                .pickerStyle(.menu)
-            }
-        }
-        if !items.isEmpty {
-            ToolbarItem(placement: .primaryAction) {
-                Menu {
-                    #if os(iOS)
-                    if !editMode.isEditing {
-                        Button("Select", systemImage: "checkmark.circle") { withAnimation { editMode = .active } }
-                    }
-                    #endif
-                    if selection.count < items.count {
-                        Button("Select All", systemImage: "checklist") { selectAll() }
-                    }
-                    if !selection.isEmpty {
-                        Button("Deselect All", systemImage: "circle") { selection = [] }
-                        Section("\(selection.count) Selected") { actions(for: selected) }
-                    }
-                } label: {
-                    Label("More", systemImage: "ellipsis")
-                }
-                .menuIndicator(.hidden)
-                .disabled(isWorking)
-            }
-        }
         #if os(iOS)
         if editMode.isEditing {
+            ToolbarItem(placement: .topBarLeading) {
+                let all = selection.count == items.count
+                Button(all ? "Deselect All" : "Select All") { selection = all ? [] : Set(items.map(\.id)) }
+            }
             ToolbarItem(placement: .confirmationAction) {
                 Button("Done") { withAnimation { stopSelecting() } }
             }
@@ -127,18 +106,42 @@ struct TrashView: View {
                         deleteButton(selected, role: .destructive).tint(.red)
                     }
                 }
-                .labelStyle(.titleAndIcon)
+                .labelStyle(.titleOnly)
                 .disabled(selection.isEmpty || isWorking)
             }
+        } else {
+            drivePicker
+            if !items.isEmpty {
+                ToolbarItem(placement: .primaryAction) {
+                    Button("Select") { withAnimation { editMode = .active } }.disabled(isWorking)
+                }
+            }
+        }
+        #else
+        drivePicker
+        ToolbarItemGroup(placement: .primaryAction) {
+            actions(for: selected).disabled(selection.isEmpty || isWorking)
         }
         #endif
     }
 
-    private func selectAll() {
+    @ToolbarContentBuilder
+    private var drivePicker: some ToolbarContent {
+        if places.count > 1 {
+            ToolbarItem(placement: .primaryAction) {
+                Picker("Drive", selection: Binding(get: { driveId }, set: { chosenDrive = $0 })) {
+                    ForEach(places, id: \.id) { Text($0.name).tag(Optional($0.id)) }
+                }
+                .pickerStyle(.menu)
+            }
+        }
+    }
+
+    private var title: String {
         #if os(iOS)
-        withAnimation { editMode = .active }
+        if editMode.isEditing { return selection.isEmpty ? "Select Items" : "\(selection.count) Selected" }
         #endif
-        selection = Set(items.map(\.id))
+        return "Trash"
     }
 
     private func stopSelecting() {
@@ -183,7 +186,7 @@ struct TrashView: View {
 
     private func restoreButton(_ chosen: [TrashedEntry]) -> some View {
         Button("Restore", systemImage: "arrow.uturn.backward") {
-            perform(on: chosen) { try await $0.restore(id: $1) }
+            perform(on: chosen) { try await $0.restore(ids: $1) }
         }
     }
 
@@ -219,15 +222,13 @@ struct TrashView: View {
         isLoading = false
     }
 
-    private func perform(on chosen: [TrashedEntry], _ action: @escaping (DriveService, String) async throws -> Void) {
+    private func perform(on chosen: [TrashedEntry], _ action: @escaping (DriveService, [String]) async throws -> Void) {
         guard let service, !isWorking else { return }
         isWorking = true
         Task {
             defer { isWorking = false }
             var failed: Error?
-            for item in chosen {
-                do { try await action(service, item.id) } catch { failed = failed ?? error }
-            }
+            do { try await action(service, chosen.map(\.id)) } catch { failed = error }
             actionError = failed?.localizedDescription
             store.filesChanged()
             stopSelecting()

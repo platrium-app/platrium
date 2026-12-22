@@ -1,7 +1,7 @@
 import { useMutation } from "@apollo/client/react"
 import { graphql } from "@/graphql"
 import type { DriveItemNode, DriveOperation } from "@/pages/folder/FolderViewTypes"
-import { settleAll } from "@/lib/utils"
+import { inBulk } from "@/lib/utils"
 import { ConfirmModal } from "./ConfirmModal"
 import { NamePromptModal } from "./NamePromptModal"
 import { TargetPickerModal } from "./TargetPickerModal"
@@ -45,9 +45,12 @@ const COPY_FILE = graphql(`
   }
 `)
 
-const TRASH_ITEM = graphql(`
-  mutation TrashItem($id: ID!) {
-    deleteItem(id: $id)
+const TRASH_ITEMS = graphql(`
+  mutation TrashItems($ids: [ID!]!) {
+    deleteItems(ids: $ids) {
+      id
+      message
+    }
   }
 `)
 
@@ -73,7 +76,7 @@ export function DriveOperationManager({
   const [renameItem] = useMutation(RENAME_ITEM)
   const [moveItem] = useMutation(MOVE_ITEM)
   const [copyFile] = useMutation(COPY_FILE)
-  const [trashItem] = useMutation(TRASH_ITEM, {
+  const [trashItems] = useMutation(TRASH_ITEMS, {
     // The trash was listed before this went into it.
     update: (cache) => void cache.evict({ fieldName: "trash" }),
   })
@@ -118,7 +121,7 @@ export function DriveOperationManager({
   // 5. Trash Handler
   const handleTrash = async () => {
     try {
-      await settleAll(items, (i) => trashItem({ variables: { id: i.id } }))
+      await inBulk(items, async (ids) => (await trashItems({ variables: { ids } })).data?.deleteItems)
     } finally {
       onSuccess?.() // some may be gone even if one failed
     }

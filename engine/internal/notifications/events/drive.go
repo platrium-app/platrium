@@ -17,6 +17,7 @@ type DriveEvent struct {
 	EventType DriveEventType
 	ItemID    string
 	ParentID  *string
-	DeletedID *string
-	Timestamp time.Time
+	// DeletedIDs is everything a DELETED event covers. ItemID is the first of them.
+	DeletedIDs []string
+	Timestamp  time.Time
 }
