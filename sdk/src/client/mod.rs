@@ -27,6 +27,17 @@ impl PlatriumClient {
     }
 }
 
+/// Android's own certificate check has to be set up through Java before it can be
+/// used, and panics otherwise. The API client uses Mozilla's root certificates
+/// there instead, as the chunk transfers do everywhere.
+#[cfg(target_os = "android")]
+fn root_certificates() -> Vec<api_reqwest::Certificate> {
+    webpki_root_certs::TLS_SERVER_ROOT_CERTS
+        .iter()
+        .filter_map(|der| api_reqwest::Certificate::from_der(der).ok())
+        .collect()
+}
+
 fn initialize_client_core(
     base_url: &str,
     bearer_token: Option<&str>,
@@ -34,19 +45,21 @@ fn initialize_client_core(
     let mut api_config = Configuration::new();
     api_config.base_path = base_url.to_string();
 
+    let mut headers = reqwest::header::HeaderMap::new();
     if let Some(token) = bearer_token {
         // Sent on every request, including the raw chunk transfers that do not
         // go through the generated API functions.
         let mut value = reqwest::header::HeaderValue::from_str(&format!("Bearer {token}"))
             .map_err(|e| crate::errors::PlatriumError::InternalError(e.to_string()))?;
         value.set_sensitive(true);
-        let mut headers = reqwest::header::HeaderMap::new();
         headers.insert(reqwest::header::AUTHORIZATION, value);
-        api_config.client = platrium_restapi::apis::configuration::Client::builder()
-            .default_headers(headers)
-            .build()
-            .map_err(|e| crate::errors::PlatriumError::InternalError(e.to_string()))?;
     }
+    let builder = platrium_restapi::apis::configuration::Client::builder().default_headers(headers);
+    #[cfg(target_os = "android")]
+    let builder = builder.tls_certs_only(root_certificates());
+    api_config.client = builder
+        .build()
+        .map_err(|e| crate::errors::PlatriumError::InternalError(e.to_string()))?;
     
     static MANAGER: std::sync::OnceLock<Arc<NetworkTransferManager>> = std::sync::OnceLock::new();
     let transfer_manager = MANAGER.get_or_init(|| Arc::new(NetworkTransferManager::new(5))).clone();
