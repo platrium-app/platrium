@@ -4,6 +4,10 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"fmt"
+	"log"
+	"maps"
+	"math"
 	"time"
 
 	"platrium/internal/infra/kvstore"
@@ -27,42 +31,64 @@ func (c ChunkState) String() string {
 	}
 }
 
-// ChunkMetadata represents the lifecycle and location of a chunk.
-// Packed Binary Format (Zero-Reflection Wire Protocol):
-// [0]     : ChunkState (1 byte: 'G' or 'V')
-// [1:9]   : LastReferencedDay (8 bytes: Big-Endian int64)
-// [9:]    : StorageBackend (Remaining bytes: raw string)
+// ChunkMetadata is what the server knows about a chunk: whether it may be used,
+// and which of its copies in storage is the one that counts.
+//
+// Packed binary format:
+//
+//	[0]      State
+//	[1:9]    LastReferencedDay, big-endian int64
+//	[9]      length of WriteID
+//	[10:..]  WriteID, then StorageBackend
 type ChunkMetadata struct {
 	State             ChunkState
+	WriteID           string
 	StorageBackend    string
 	LastReferencedDay int64
 }
 
-// Represents a Validated Chunk from the Storage Backend
-// Struct is used to Add a new validated chunk to the store.
-type ValidatedChunk struct {
+const chunkHeaderLen = 1 + 8 + 1
+
+// ChunkCopy is one copy of a chunk in storage.
+//
+// Every upload of a chunk writes a new object, named by the chunk's hash and the
+// WriteID of that upload, so no two uploads ever write the same object. A copy
+// can be deleted without any risk of deleting one that was just uploaded.
+type ChunkCopy struct {
 	Hash      string
-	BackendId string
+	WriteID   string
+	BackendID string
 }
 
-// Marshal serializes the struct into a packed byte array without using reflection.
-func (m *ChunkMetadata) Marshal() []byte {
-	b := make([]byte, 1+8+len(m.StorageBackend))
+// Copy returns the copy of the chunk that the record points at.
+func (m *ChunkMetadata) Copy(hash string) ChunkCopy {
+	return ChunkCopy{Hash: hash, WriteID: m.WriteID, BackendID: m.StorageBackend}
+}
+
+// Marshal packs the record.
+func (m *ChunkMetadata) Marshal() ([]byte, error) {
+	if m.WriteID == "" || len(m.WriteID) > math.MaxUint8 {
+		return nil, fmt.Errorf("chunk write ID must be 1 to %d bytes, got %d", math.MaxUint8, len(m.WriteID))
+	}
+	b := make([]byte, chunkHeaderLen, chunkHeaderLen+len(m.WriteID)+len(m.StorageBackend))
 	b[0] = byte(m.State)
 	binary.BigEndian.PutUint64(b[1:9], uint64(m.LastReferencedDay))
-	copy(b[9:], m.StorageBackend)
-	return b
+	b[9] = byte(len(m.WriteID))
+	b = append(b, m.WriteID...)
+	return append(b, m.StorageBackend...), nil
 }
 
-// UnmarshalDeserializes the packed byte array directly into the struct.
+// UnmarshalChunkMetadata unpacks a record.
 func UnmarshalChunkMetadata(b []byte) (*ChunkMetadata, error) {
-	if len(b) < 9 {
+	if len(b) < chunkHeaderLen || b[9] == 0 || len(b) < chunkHeaderLen+int(b[9]) {
 		return nil, errors.New("malformed chunk metadata payload")
 	}
+	id := b[chunkHeaderLen : chunkHeaderLen+int(b[9])]
 	return &ChunkMetadata{
 		State:             ChunkState(b[0]),
 		LastReferencedDay: int64(binary.BigEndian.Uint64(b[1:9])),
-		StorageBackend:    string(b[9:]),
+		WriteID:           string(id),
+		StorageBackend:    string(b[chunkHeaderLen+len(id):]),
 	}, nil
 }
 
@@ -80,82 +106,147 @@ func todayTimestamp() int64 {
 	return today.Unix()
 }
 
-// GetChunks retrieves the metadata for the requested chunks via optimized point lookups.
-func (r *ChunkStore) GetChunks(ctx context.Context, hashes []string) (map[string]*ChunkMetadata, error) {
+func chunkKeys(hashes []string) []kvstore.Key {
 	keys := make([]kvstore.Key, len(hashes))
 	for i, hash := range hashes {
-		keys[i] = kvstore.Key{Namespace: kvstore.NSChunkMetadata, ID: hash}
+		keys[i] = chunkKey(hash)
 	}
+	return keys
+}
 
-	var results map[string][]byte
-	err := r.store.ReadTx(ctx, func(tx kvstore.Tx) error {
-		res, err := tx.MultiGet(keys)
-		results = res
+func chunkKey(hash string) kvstore.Key {
+	return kvstore.Key{Namespace: kvstore.NSChunkMetadata, ID: hash}
+}
+
+// readChunks looks chunks up. Those that aren't known are left out, and so are
+// records that can't be read: the chunk is then uploaded and recorded again.
+func readChunks(tx kvstore.Tx, hashes []string) (map[string]*ChunkMetadata, error) {
+	raw, err := tx.MultiGet(chunkKeys(hashes))
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]*ChunkMetadata, len(raw))
+	for hash, data := range raw {
+		meta, err := UnmarshalChunkMetadata(data)
+		if err != nil {
+			log.Printf("chunk store: ignoring the record of chunk %s: %v", hash, err)
+			continue
+		}
+		out[hash] = meta
+	}
+	return out, nil
+}
+
+func writeChunks(tx kvstore.Tx, chunks map[string]*ChunkMetadata) error {
+	if len(chunks) == 0 {
+		return nil
+	}
+	updates := make(map[kvstore.Key][]byte, len(chunks))
+	for hash, meta := range chunks {
+		b, err := meta.Marshal()
+		if err != nil {
+			return fmt.Errorf("chunk %s: %w", hash, err)
+		}
+		updates[chunkKey(hash)] = b
+	}
+	return tx.MultiSet(updates)
+}
+
+// GetChunks looks up what is known about chunks. Those that aren't known are left out.
+func (r *ChunkStore) GetChunks(ctx context.Context, hashes []string) (map[string]*ChunkMetadata, error) {
+	var out map[string]*ChunkMetadata
+	err := r.store.ReadTx(ctx, func(tx kvstore.Tx) (err error) {
+		out, err = readChunks(tx, hashes)
 		return err
 	})
-	if err != nil {
-		return nil, err
-	}
-
-	metaMap := make(map[string]*ChunkMetadata, len(results))
-	for hash, data := range results {
-		if meta, err := UnmarshalChunkMetadata(data); err == nil {
-			metaMap[hash] = meta
-		}
-	}
-
-	return metaMap, nil
+	return out, err
 }
 
-// Checks existence of chunks and updates the last referenced timestamp for existing PRESENT chunks.
-// Missing chunks are NOT written to the KV store (Stateless Presign). They are only written when storage confirms upload via MarkPresent.
+// ReferenceExistingChunks looks chunks up for somebody about to use them, and
+// records that those that are VALIDATED were used today. Chunks that aren't known
+// are left out, and nothing is written about them: that happens when storage
+// reports that they arrived.
 func (r *ChunkStore) ReferenceExistingChunks(ctx context.Context, hashes []string) (map[string]*ChunkMetadata, error) {
 	today := todayTimestamp()
-
-	current, err := r.GetChunks(ctx, hashes)
+	out, err := r.GetChunks(ctx, hashes)
 	if err != nil {
 		return nil, err
 	}
-
-	updates := make(map[kvstore.Key][]byte)
-
-	for hash, meta := range current {
+	var stale []string
+	for hash, meta := range out {
 		if meta.State == ChunkStateValidated && meta.LastReferencedDay < today {
-			meta.LastReferencedDay = today
-			updates[kvstore.Key{Namespace: kvstore.NSChunkMetadata, ID: hash}] = meta.Marshal()
+			stale = append(stale, hash)
 		}
 	}
-
-	if len(updates) > 0 {
-		err = r.store.WriteTx(ctx, func(tx kvstore.Tx) error {
-			return tx.MultiSet(updates)
-		})
-		if err != nil {
-			return nil, err
-		}
+	if len(stale) == 0 {
+		return out, nil
 	}
 
-	return current, nil
+	// Read them again in the transaction that writes them. A record that changed
+	// since then must be neither overwritten nor reported as it was.
+	var fresh map[string]*ChunkMetadata
+	err = r.store.WriteTx(ctx, func(tx kvstore.Tx) (err error) {
+		if fresh, err = readChunks(tx, stale); err != nil {
+			return err
+		}
+		touched := make(map[string]*ChunkMetadata, len(fresh))
+		for hash, meta := range fresh {
+			if meta.State == ChunkStateValidated {
+				meta.LastReferencedDay = max(meta.LastReferencedDay, today)
+				touched[hash] = meta
+			}
+		}
+		return writeChunks(tx, touched)
+	})
+	if err != nil {
+		return nil, err
+	}
+	for _, hash := range stale {
+		delete(out, hash)
+	}
+	maps.Copy(out, fresh)
+	return out, nil
 }
 
-// Creates a new chunk and marks it as VALIDATED.
-func (r *ChunkStore) AddValidatedChunks(ctx context.Context, chunks []ValidatedChunk) error {
-	today := todayTimestamp()
-	updates := make(map[kvstore.Key][]byte, len(chunks))
-
-	// Synthesize metadata states directly in memory from the cryptographic storage receipt
-	for _, chunk := range chunks {
-		meta := &ChunkMetadata{
-			State:             ChunkStateValidated,
-			StorageBackend:    chunk.BackendId,
-			LastReferencedDay: today,
-		}
-		key := kvstore.Key{Namespace: kvstore.NSChunkMetadata, ID: chunk.Hash}
-		updates[key] = meta.Marshal()
+// AddValidatedChunks records copies that storage confirmed. The first copy of a
+// chunk is the one that counts, and stays so until the chunk is marked for
+// deletion: then the new copy takes its place, and the chunk is VALIDATED again.
+//
+// It returns the copies that nothing points at, which the caller must delete from
+// storage. Reporting the same copy twice is harmless.
+func (r *ChunkStore) AddValidatedChunks(ctx context.Context, copies []ChunkCopy) (unused []ChunkCopy, err error) {
+	if len(copies) == 0 {
+		return nil, nil
 	}
-
-	// Blast directly to the engine driver in a single forward write operation
-	return r.store.WriteTx(ctx, func(tx kvstore.Tx) error {
-		return tx.MultiSet(updates)
+	today := todayTimestamp()
+	hashes := make([]string, len(copies))
+	for i, c := range copies {
+		hashes[i] = c.Hash
+	}
+	err = r.store.WriteTx(ctx, func(tx kvstore.Tx) error {
+		unused = nil
+		known, err := readChunks(tx, hashes)
+		if err != nil {
+			return err
+		}
+		for _, c := range copies {
+			current := known[c.Hash]
+			if current != nil && current.Copy(c.Hash) != c {
+				if current.State == ChunkStateValidated {
+					unused = append(unused, c)
+					continue
+				}
+				unused = append(unused, current.Copy(c.Hash))
+			}
+			known[c.Hash] = &ChunkMetadata{State: ChunkStateValidated, WriteID: c.WriteID, StorageBackend: c.BackendID}
+		}
+		for _, meta := range known {
+			meta.LastReferencedDay = today
+		}
+		return writeChunks(tx, known)
 	})
+	if err != nil {
+		return nil, err
+	}
+	return unused, nil
 }

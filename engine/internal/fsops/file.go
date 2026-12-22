@@ -417,9 +417,9 @@ func (f *FSOps) RestoreFileVersion(ctx context.Context, p authz.Principal, fileI
 // Requires DELETE. The current version cannot be deleted: make another
 // version current first.
 //
-// Chunk data and manifest pages are not freed here. Manifests are shared
-// between versions and files with identical content, so reclaiming them
-// safely needs the garbage collector's grace period. A PurgedVersion row says
+// Chunk data and manifest pages are not freed here. Copies and restored
+// versions share a manifest, and any file may share a chunk, so reclaiming
+// them takes the garbage collector. A PurgedVersion row says
 // what there is to reclaim.
 func (f *FSOps) DeleteFileVersion(ctx context.Context, p authz.Principal, fileID, versionID string) error {
 	if err := f.Require(ctx, p, fileID, authz.CapDelete); err != nil {

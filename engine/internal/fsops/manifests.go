@@ -17,8 +17,9 @@ import (
 //
 // Small manifests (up to inlineMaxChunks) travel inside the ref itself, so a
 // file of a few chunks needs no KV access at all. Larger ones are written to
-// the KV store in fixed-size pages under a content-addressed ID, so identical
-// chunk lists share storage and a repeated Put rewrites identical bytes.
+// the KV store in fixed-size pages under an ID that belongs to one upload. Two
+// uploads never share pages, even of the same file, so pages can be deleted once
+// no version refers to them, without racing an upload that is about to.
 //
 // The KV store is pluggable (Badger, TiKV, DynamoDB), so this file asks little
 // of it: point reads, multi-reads and multi-writes of small values, with no
@@ -64,8 +65,8 @@ func (r ManifestRef) Chunks() int {
 func (r ManifestRef) Bytes() []byte { return append([]byte(nil), r.raw...) }
 
 // StoreID is the key of the KV pages backing a paged manifest, and empty for
-// an inline one. Versions that share content share a StoreID, which is how a
-// manifest is reference-counted.
+// an inline one. Copies and restored versions share the StoreID of the version
+// they came from.
 func (r ManifestRef) StoreID() string {
 	if len(r.raw) > 0 && r.raw[0] == refPaged {
 		_, id, _ := r.parse()
@@ -130,10 +131,11 @@ func decodeHashes(hexHashes []string) ([][]byte, error) {
 	return out, nil
 }
 
-// Put records the ordered chunk hashes (lowercase hex SHA-256) and returns the
-// ref that reads them back. It is idempotent: the same list always yields the
-// same ref and rewrites the same bytes, so a retried commit is harmless.
-func (m *ManifestStore) Put(ctx context.Context, hexHashes []string) (ManifestRef, error) {
+// Put records the ordered chunk hashes (lowercase hex SHA-256) of the version
+// being committed and returns the ref that reads them back. It is idempotent: the
+// same version and list always yield the same ref and rewrite the same bytes, so a
+// retried commit is harmless.
+func (m *ManifestStore) Put(ctx context.Context, versionID string, hexHashes []string) (ManifestRef, error) {
 	hashes, err := decodeHashes(hexHashes)
 	if err != nil {
 		return ManifestRef{}, err
@@ -148,6 +150,8 @@ func (m *ManifestStore) Put(ctx context.Context, hexHashes []string) (ManifestRe
 	}
 
 	sum := sha256.New()
+	sum.Write([]byte(versionID))
+	sum.Write([]byte{0}) // ends the ID, which has no fixed length
 	for _, h := range hashes {
 		sum.Write(h)
 	}

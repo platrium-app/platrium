@@ -33,15 +33,17 @@ func (fakeBackend) GenerateChunkUploadURLs(_ context.Context, chunks map[string]
 	return out, nil
 }
 
-func (fakeBackend) GenerateChunkDownloadURLs(_ context.Context, hashes []string) (map[string]storage.DownloadURL, error) {
-	out := make(map[string]storage.DownloadURL, len(hashes))
-	for _, h := range hashes {
-		out[h] = storage.DownloadURL{URL: "http://fake/dl/" + h, ExpiresAt: time.Unix(4_000_000_000, 0)}
+func (fakeBackend) GenerateChunkDownloadURLs(_ context.Context, copies []fsops.ChunkCopy) (map[string]storage.DownloadURL, error) {
+	out := make(map[string]storage.DownloadURL, len(copies))
+	for _, c := range copies {
+		out[c.Hash] = storage.DownloadURL{URL: "http://fake/dl/" + c.Hash, ExpiresAt: time.Unix(4_000_000_000, 0)}
 	}
 	return out, nil
 }
 
-func (fakeBackend) SubscribeUploadEvents(context.Context, chan<- fsops.ValidatedChunk) {}
+func (fakeBackend) DeleteChunks(context.Context, []fsops.ChunkCopy) error { return nil }
+
+func (fakeBackend) SubscribeUploadEvents(context.Context, chan<- fsops.ChunkCopy) {}
 
 type filesEnv struct {
 	api    *restapi.RestAPI
@@ -166,14 +168,14 @@ type content struct {
 func (e *filesEnv) upload(t *testing.T, files []content) []restapi.FilesUploadCommitResult {
 	t.Helper()
 	// Pretend the bytes arrived so the chunks are known to the store.
-	var validated []fsops.ValidatedChunk
+	var validated []fsops.ChunkCopy
 	for _, f := range files {
 		for _, h := range f.hashes {
-			validated = append(validated, fsops.ValidatedChunk{Hash: h, BackendId: "fake"})
+			validated = append(validated, fsops.ChunkCopy{Hash: h, WriteID: "w1", BackendID: "fake"})
 		}
 	}
 	if len(validated) > 0 {
-		if err := e.chunks.AddValidatedChunks(e.ctx, validated); err != nil {
+		if _, err := e.chunks.AddValidatedChunks(e.ctx, validated); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -577,7 +579,7 @@ func TestTicketsAndReceiptsAreEnforced(t *testing.T) {
 	e := newFilesEnv(t)
 	plan := e.plan(t, e.file("a", e.drive, "a.bin", 2), e.file("b", e.drive, "b.bin", 1))
 	hashes := chunkHashes(0, 2)
-	if err := e.chunks.AddValidatedChunks(e.ctx, []fsops.ValidatedChunk{{Hash: hashes[0], BackendId: "fake"}, {Hash: hashes[1], BackendId: "fake"}}); err != nil {
+	if _, err := e.chunks.AddValidatedChunks(e.ctx, []fsops.ChunkCopy{{Hash: hashes[0], WriteID: "w1", BackendID: "fake"}, {Hash: hashes[1], WriteID: "w1", BackendID: "fake"}}); err != nil {
 		t.Fatal(err)
 	}
 

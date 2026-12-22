@@ -16,7 +16,7 @@ This page is about the first one. The key-value store is covered by what [manife
 
 ## The Backend Contract
 
-A backend does three things, and none of them move bytes through the engine:
+A backend does four things, and none of them move bytes through the engine:
 
 ```go
 type Backend interface {
@@ -24,10 +24,18 @@ type Backend interface {
 	GenerateChunkUploadURLs(ctx, chunks map[string]ChunkUploadInfo) (map[string]string, error)
 
 	// Where a client can GET each chunk, and until when.
-	GenerateChunkDownloadURLs(ctx, hashes []string) (map[string]DownloadURL, error)
+	GenerateChunkDownloadURLs(ctx, copies []fsops.ChunkCopy) (map[string]DownloadURL, error)
 
-	// Report every chunk that really arrived, so it can be marked VALIDATED.
-	SubscribeUploadEvents(ctx, ch chan<- fsops.ValidatedChunk)
+	// Delete exactly these copies. One that isn't there is not an error.
+	DeleteChunks(ctx, copies []fsops.ChunkCopy) error
+
+	// Report every copy that really arrived, so its chunk can be marked VALIDATED.
+	SubscribeUploadEvents(ctx, ch chan<- fsops.ChunkCopy)
+}
+
+// One copy of a chunk: its hash, the upload that wrote it, and where it is.
+type ChunkCopy struct {
+	Hash, WriteID, BackendID string
 }
 
 type DownloadURL struct {
@@ -35,6 +43,8 @@ type DownloadURL struct {
 	ExpiresAt time.Time // the client may reuse the URL until then
 }
 ```
+
+Each `ChunkUploadInfo` says where the object must go, which includes its [write ID](./chunks#every-upload-writes-its-own-object). The manager makes that ID, so a new backend gets it for free and only has to report it back.
 
 The engine hands clients **presigned URLs** and then stays out of the way: the bytes go straight between the client and storage.
 
@@ -50,8 +60,9 @@ The upload path never trusts the client about whether a chunk arrived. `Subscrib
 
 AttachedFS stores chunks as files on a disk or mount the engine can reach. It is the default and the simplest to run.
 
-- **Layout.** Chunks are sharded by hash prefix: `chunk/ab/cd/ef/<hash>`. Three levels of sharding keep any one directory small.
-- **URLs.** Presigned with an HMAC over the backend, hash and expiry, served by the engine itself at `/api/attachedfs/<backend>/<hash>?expires=…&sig=…`. Verifying one is a hash comparison, so reads need no session.
+- **Layout.** Chunks are sharded by hash prefix: `chunk/ab/cd/ef/<hash>.<writeId>`. Three levels of sharding keep any one directory small.
+- **URLs.** Presigned with an HMAC over the backend, name and expiry, served by the engine itself at `/api/attachedfs/<backend>/<hash>.<writeId>?expires=…&sig=…`. Verifying one is a hash comparison, so reads need no session.
+- **Staging.** An upload URL carries a **staging ID**, which only this backend knows about. The bytes go to `writecache/<stagingId>.<random>` first, are checked against their hash on the way, and only then get their final name. The upload session in the key-value store says which chunk, write ID and path a staging ID is for.
 - **Range requests.** Downloads are served with Go's `http.ServeContent` over a seekable file, so any byte range is honored natively: a 64 KiB read of a chunk reads 64 KiB from disk. (`attachedfs_test.go` checks closed, open-ended and suffix ranges, clamping, and 416 past the end.)
 - **Speed.** Measured on a laptop, a whole 4 MiB chunk is served in about 1 ms and a 64 KiB range in about 0.1 ms. If a download feels slow, the cause is almost certainly not here.
 
