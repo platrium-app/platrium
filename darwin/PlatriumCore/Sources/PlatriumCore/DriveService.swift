@@ -48,6 +48,14 @@ public struct DriveService: Sendable {
         return all
     }
 
+    /// Deletes items in the trash, and everything in them, for good.
+    public func deleteForever(ids: [String]) async throws {
+        try await inBulk(ids) {
+            try SharingService.data(from: try await apollo.perform(mutation: DeleteForeverMutation(ids: $0)))
+                .deleteForever.first.map { SharingError(code: $0.code, serverMessage: $0.message) }
+        }
+    }
+
     /// Everything in a drive's trash that the user may restore, last deleted first.
     public func trash(inDrive id: String) async throws -> [TrashedEntry] {
         var all: [TrashedEntry] = []

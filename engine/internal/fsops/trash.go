@@ -199,11 +199,16 @@ func (f *FSOps) requireTrashed(ctx context.Context, p authz.Principal, itemID st
 	if err != nil {
 		return err
 	}
+	return denyUnlessTrashed(caps[itemID], need)
+}
+
+// denyUnlessTrashed is DenyUnless for what TrashCapsMany returned.
+func denyUnlessTrashed(caps, need authz.Capability) error {
 	// Without TRASH the item isn't in their trash at all, so don't confirm it exists.
-	if !caps[itemID].Has(authz.CapTrash) {
+	if !caps.Has(authz.CapTrash) {
 		return fmt.Errorf("%w: item is not in the trash", ErrNotFound)
 	}
-	return DenyUnless(caps[itemID], need, "item")
+	return DenyUnless(caps, need, "item")
 }
 
 // restoreTarget is where a trashed item goes back to.
@@ -239,6 +244,10 @@ func (f *FSOps) restoreTarget(ctx context.Context, q rawQuerier, items *ent.Driv
 	first := 0
 	for i, id := range above {
 		if r := byID[id]; r != nil && r.TrashedAt != nil {
+			// The purge may have begun on what is in there.
+			if !r.PurgeAfter.After(time.Now()) {
+				return restoreTarget{}, fmt.Errorf("%w: the folder this was in was deleted for good", ErrConflict)
+			}
 			first = i + 1
 		}
 	}

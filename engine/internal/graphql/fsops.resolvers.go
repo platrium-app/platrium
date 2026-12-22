@@ -203,6 +203,21 @@ func (r *mutationResolver) RestoreItems(ctx context.Context, ids []string) ([]*I
 	return itemFailures(ids, failed), nil
 }
 
+// DeleteForever is the resolver for the deleteForever field.
+func (r *mutationResolver) DeleteForever(ctx context.Context, ids []string) ([]*ItemFailure, error) {
+	p, err := r.Actors.Principal(ctx)
+	if err != nil {
+		return nil, err
+	}
+	failed, err := r.FSOps.DeleteForever(ctx, p, ids)
+	if err != nil {
+		return nil, err
+	}
+	// Other open pages may be showing them in the trash.
+	r.publishBulk(ctx, p, events.EventDeleted, ids, failed)
+	return itemFailures(ids, failed), nil
+}
+
 // Item is the resolver for the item field.
 func (r *queryResolver) Item(ctx context.Context, id string) (DriveItem, error) {
 	p, err := r.Actors.PrincipalOrAnonymous(ctx)

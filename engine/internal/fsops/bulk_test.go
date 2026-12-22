@@ -76,3 +76,26 @@ func TestBulkLimits(t *testing.T) {
 		t.Errorf("trash: %d items", len(got))
 	}
 }
+
+func TestDeleteSeveralItemsForever(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t)
+	w := e.newWorld(t, "acme")
+	a := e.file(t, w, w.drive.ID, "a.txt", hashA)
+	b := e.folder(t, w, w.drive.ID, "b").ID
+	kept := e.file(t, w, w.drive.ID, "kept.txt", hashA)
+	e.trash(t, w.p, a)
+	e.trash(t, w.p, b)
+
+	failed, err := e.fs.DeleteForever(ctx, w.p, []string{a, kept, b, a})
+	if err != nil || len(failed) != 1 {
+		t.Fatalf("delete forever: %v, %v", failed, err)
+	}
+	wantErr(t, "not in the trash", failed[kept], fsops.ErrNotFound)
+	if ids := e.trashIDs(t, w.p, w.drive.ID); len(ids) != 0 {
+		t.Errorf("trash: %v", ids)
+	}
+	if _, err := e.fs.GetItem(ctx, w.p, kept); err != nil {
+		t.Errorf("what wasn't in the trash: %v", err)
+	}
+}

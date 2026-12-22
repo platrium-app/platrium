@@ -35,6 +35,30 @@ Moving, deleting and restoring take the same lock on the item, so two of them at
 
 Deleting publishes a `DELETED` event and restoring an `UPDATED` one, so open pages update by themselves. `getChanges` reports an item that went to the trash as deleted.
 
+## Deleting For Good
+
+*Delete Forever* needs `DELETE`: the owner of a private drive has it on everything in it, whoever uploaded it, and in a shared drive the Drive Admin does. It checks the capability and not a role, so a new role may delete for good by listing `DELETE`.
+
+It only sets `purge_after` to now. The item is gone from the trash at once and can't be restored, and neither can anything that was deleted out of that folder earlier.
+
+### The Purge
+
+`PurgeTrash` deletes the rows of everything whose `purge_after` has passed, whether somebody deleted it for good or its 30 days are over.
+
+:::warning
+**Nothing runs it yet.** It is meant for a background worker that isn't built. Until then these items stay hidden and can't be restored, but their rows stay in the database.
+:::
+
+How it works:
+
+1. Rows can't go while others point at them, so it works from the deepest folder up.
+2. It works in transactions of at most 200 rows per table, each under the drive's lock, so nobody waits long.
+3. It can stop anywhere. The next run finds what is left, and several processes can run it at the same time.
+4. An item that fails is reported and left for the next run, without holding up the others.
+5. It should be given a time a few minutes back, so that an engine whose clock is a little slow can't restore an item that is already being purged.
+
+Each deleted version leaves a row in `purged_versions` with its manifest, written in the same transaction. Deleting a single version from a file's history does the same.
+
 :::note
-Nothing empties the trash yet. After `purge_after` an item can no longer be restored, but its rows and its data stay.
+The **disk space isn't freed** by this either. Chunks are shared between files, so that needs the garbage collector, which will start from `purged_versions`.
 :::

@@ -22,3 +22,10 @@ mutation RestoreItems($ids: [ID!]!) {
     message
   }
 }
+
+mutation DeleteForever($ids: [ID!]!) {
+  deleteForever(ids: $ids) {
+    code
+    message
+  }
+}

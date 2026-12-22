@@ -140,6 +140,8 @@ type Mutation {
   deleteItems(ids: [ID!]!): [ItemFailure!]!
   "Take items out of the trash, at most 200 at a time. One whose folder is in the trash too, and isn't restored with it, goes to the nearest folder above that isn't. Returns the ones that could not be; the others were."
   restoreItems(ids: [ID!]!): [ItemFailure!]!
+  "Delete items in the trash, and everything in them, for good, at most 200 at a time. Requires DELETE on each. Returns the ones that could not be; the others were."
+  deleteForever(ids: [ID!]!): [ItemFailure!]!
 }
 
 enum DriveItemEventType {

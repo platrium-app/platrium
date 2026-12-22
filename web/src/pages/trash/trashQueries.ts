@@ -36,3 +36,12 @@ export const RESTORE_ITEMS = graphql(`
     }
   }
 `)
+
+export const DELETE_FOREVER = graphql(`
+  mutation DeleteForever($ids: [ID!]!) {
+    deleteForever(ids: $ids) {
+      id
+      message
+    }
+  }
+`)

@@ -2,6 +2,7 @@ package fsops
 
 import (
 	"context"
+	stdsql "database/sql"
 	"fmt"
 	"strings"
 	"time"
@@ -418,34 +419,30 @@ func (f *FSOps) RestoreFileVersion(ctx context.Context, p authz.Principal, fileI
 //
 // Chunk data and manifest pages are not freed here. Manifests are shared
 // between versions and files with identical content, so reclaiming them
-// safely needs the garbage collector's grace period.
+// safely needs the garbage collector's grace period. A PurgedVersion row says
+// what there is to reclaim.
 func (f *FSOps) DeleteFileVersion(ctx context.Context, p authz.Principal, fileID, versionID string) error {
 	if err := f.Require(ctx, p, fileID, authz.CapDelete); err != nil {
 		return err
 	}
-	return f.db.WithTx(ctx, func(tx *ent.Tx) error {
-		item, err := tx.DriveItem.Query().
-			Where(driveitem.ID(fileID), driveitem.TenantID(p.TenantID), driveitem.KindEQ(driveitem.KindFILE)).
-			Only(ctx)
+	return f.db.WithTxOpts(ctx, &stdsql.TxOptions{Isolation: stdsql.LevelReadCommitted}, func(tx *ent.Tx) error {
+		item, err := f.lockItem(ctx, tx, p.TenantID, fileID)
 		if err != nil {
-			if ent.IsNotFound(err) {
-				return fmt.Errorf("%w: file not found or access denied", ErrNotFound)
-			}
 			return err
 		}
 		if item.CurrentVersionID != nil && *item.CurrentVersionID == versionID {
 			return fmt.Errorf("%w: the current version cannot be deleted", ErrInvalid)
 		}
-		n, err := tx.FileVersion.Delete().
+		version, err := tx.FileVersion.Query().
 			Where(fileversion.ID(versionID), fileversion.FileID(fileID), fileversion.TenantID(p.TenantID)).
-			Exec(ctx)
+			Only(ctx)
 		if err != nil {
+			if ent.IsNotFound(err) {
+				return fmt.Errorf("%w: version not found", ErrNotFound)
+			}
 			return err
 		}
-		if n == 0 {
-			return fmt.Errorf("%w: version not found", ErrNotFound)
-		}
-		return nil
+		return purgeVersions(ctx, tx, []*ent.FileVersion{version})
 	})
 }
 

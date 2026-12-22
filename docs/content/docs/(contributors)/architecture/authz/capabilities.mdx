@@ -25,7 +25,7 @@ A **capability** is one thing you may do to an item. Each one is a single bit in
 | `COMMENT` | 3 | 8 | Comment (once comments exist) |
 | `CREATE` | 8 | 256 | Upload or create inside a folder |
 | `EDIT` | 9 | 512 | Rename, replace content |
-| `DELETE` | 10 | 1024 | Delete permanently |
+| `DELETE` | 10 | 1024 | Delete for good, from the [trash](../storage-engine/trash) or a file's history |
 | `MOVE` | 11 | 2048 | Move within the drive |
 | `TRASH` | 12 | 4096 | Send to the [trash](../storage-engine/trash), and restore from it |
 | `MOVE_OUT` | 13 | 8192 | Move or copy out of the drive |
@@ -126,6 +126,7 @@ Every `fsops` operation requires a capability on the item(s) involved:
 | Rename | `EDIT` |
 | Move | `MOVE` on the item and `CREATE` on the destination (same drive only) |
 | Delete (move to the trash), see it there, restore | `TRASH` |
+| Delete forever, from the trash | `DELETE` |
 | Copy | `DOWNLOAD` on the source and `CREATE` on the destination |
 
 Listings, counts, change feeds and breadcrumbs also **hide what you can't see**. A breadcrumb starts at the topmost folder you can open, so someone shared a deep folder never learns the names above it.

@@ -346,6 +346,24 @@ final class FileProviderLiveTests: XCTestCase {
         XCTAssertFalse(after.contains { $0.id == folder })
     }
 
+    func testDeletingForeverCannotBeUndone() async throws {
+        let session = try await LiveSession.signIn(try LiveConfig.load())
+        let drives = DriveService(apollo: session.apollo)
+        let root = try await drives.driveRoots()[0]
+        let folder = try await drives.createFolder(parentId: root.id, name: "Gone")
+        try await drives.trash(ids: [folder])
+        let trashed = try await drives.trash(inDrive: root.id).first { $0.id == folder }
+        XCTAssertEqual(trashed?.entry.capabilities.can(Capability.delete), true, "the owner may")
+
+        try await drives.deleteForever(ids: [folder])
+        let after = try await drives.trash(inDrive: root.id)
+        XCTAssertFalse(after.contains { $0.id == folder })
+        do {
+            try await drives.restore(ids: [folder])
+            XCTFail("it must not come back")
+        } catch { XCTAssertTrue(FileProviderErrors.isMissing(error), "\(error)") }
+    }
+
     func testAMissingItem() async throws {
         let drives = DriveService(apollo: try await LiveSession.signIn(try LiveConfig.load()).apollo)
         do {

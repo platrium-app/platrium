@@ -16,6 +16,8 @@ struct TrashView: View {
     @State private var isLoading = true
     @State private var loadError: String?
     @State private var actionError: String?
+    /// What to delete for good once the user confirmed it.
+    @State private var deleting: [TrashedEntry] = []
     /// Restoring or deleting, which takes a while for many items.
     @State private var isWorking = false
     /// The drive `items` belongs to, so an answer for another one is dropped.
@@ -62,6 +64,15 @@ struct TrashView: View {
         } message: {
             Text(actionError ?? "")
         }
+        .confirmationDialog(
+            deleting.count == 1 ? "Delete “\(deleting[0].entry.name)” forever?" : "Delete \(deleting.count) items forever?",
+            isPresented: Binding(get: { !deleting.isEmpty }, set: { if !$0 { deleting = [] } }),
+            titleVisibility: .visible, presenting: deleting
+        ) { chosen in
+            Button("Delete Forever", role: .destructive) { perform(on: chosen) { try await $0.deleteForever(ids: $1) } }
+        } message: { _ in
+            Text("This can't be undone. Everything inside a folder is deleted with it.")
+        }
         .task(id: [driveId ?? "", store.activeAccount?.id ?? "", String(drives.isLoading)]) {
             if shownDrive != driveId {
                 items = []
@@ -88,9 +99,15 @@ struct TrashView: View {
                 Button("Done") { withAnimation { stopSelecting() } }
             }
             ToolbarItemGroup(placement: .bottomBar) {
-                Group { actions(for: selected) }
-                    .labelStyle(.titleOnly)
-                    .disabled(selection.isEmpty || isWorking)
+                Group {
+                    restoreButton(selected)
+                    Spacer()
+                    if canDelete(selected) {
+                        deleteButton(selected, role: .destructive).tint(.red)
+                    }
+                }
+                .labelStyle(.titleOnly)
+                .disabled(selection.isEmpty || isWorking)
             }
         } else {
             drivePicker
@@ -138,6 +155,9 @@ struct TrashView: View {
     @ViewBuilder
     private func actions(for chosen: [TrashedEntry]) -> some View {
         restoreButton(chosen)
+        if canDelete(chosen) {
+            deleteButton(chosen, role: .destructive)
+        }
     }
 
     // MARK: - Content
@@ -147,6 +167,10 @@ struct TrashView: View {
             ForEach(items) { item in
                 TrashRow(item: item)
                 .swipeActions(edge: .leading) { restoreButton([item]).tint(.blue) }
+                .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                    // Not a destructive role: that removes the row before the user confirmed.
+                    if canDelete([item]) { deleteButton([item]).tint(.red) }
+                }
             }
         }
         .contextMenu(forSelectionType: String.self) { ids in
@@ -161,7 +185,18 @@ struct TrashView: View {
     }
 
     private func restoreButton(_ chosen: [TrashedEntry]) -> some View {
-        Button("Restore", systemImage: "arrow.uturn.backward") { restore(chosen) }
+        Button("Restore", systemImage: "arrow.uturn.backward") {
+            perform(on: chosen) { try await $0.restore(ids: $1) }
+        }
+    }
+
+    private func deleteButton(_ chosen: [TrashedEntry], role: ButtonRole? = nil) -> some View {
+        Button("Delete Forever…", systemImage: "trash.slash", role: role) { deleting = chosen }
+    }
+
+    /// Only some roles may delete for good. The rest can still restore.
+    private func canDelete(_ chosen: [TrashedEntry]) -> Bool {
+        chosen.allSatisfy { $0.entry.capabilities.can(Capability.delete) }
     }
 
     // MARK: - Actions
@@ -187,13 +222,13 @@ struct TrashView: View {
         isLoading = false
     }
 
-    private func restore(_ chosen: [TrashedEntry]) {
+    private func perform(on chosen: [TrashedEntry], _ action: @escaping (DriveService, [String]) async throws -> Void) {
         guard let service, !isWorking else { return }
         isWorking = true
         Task {
             defer { isWorking = false }
             var failed: Error?
-            do { try await service.restore(ids: chosen.map(\.id)) } catch { failed = error }
+            do { try await action(service, chosen.map(\.id)) } catch { failed = error }
             actionError = failed?.localizedDescription
             store.filesChanged()
             stopSelecting()
