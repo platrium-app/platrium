@@ -91,12 +91,17 @@ func (f *FSOps) StartTrashPurger(ctx context.Context) {
 func (f *FSOps) PurgeTrash(ctx context.Context, due time.Time) (int, error) {
 	purged := 0
 	var failed []error
-	for cursor := ""; ; {
+	// Read in the index's order. In the order of IDs, a database may look through
+	// every item there is to find the few that are due.
+	for last := (*ent.DriveItem)(nil); ; {
 		q := f.db.DriveItem.Query().Where(driveitem.TrashedAtNotNil(), driveitem.PurgeAfterLTE(due.UTC()))
-		if cursor != "" {
-			q = q.Where(driveitem.IDGT(cursor))
+		if last != nil {
+			q = q.Where(
+				driveitem.PurgeAfterGTE(*last.PurgeAfter),
+				driveitem.Or(driveitem.PurgeAfterGT(*last.PurgeAfter), driveitem.IDGT(last.ID)),
+			)
 		}
-		rows, err := q.Order(driveitem.ByID()).Limit(purgeBatch).All(ctx)
+		rows, err := q.Order(driveitem.ByPurgeAfter(), driveitem.ByID()).Limit(purgeBatch).All(ctx)
 		if err != nil {
 			return purged, errors.Join(append(failed, fmt.Errorf("failed to list what is due: %w", err))...)
 		}
@@ -113,7 +118,7 @@ func (f *FSOps) PurgeTrash(ctx context.Context, due time.Time) (int, error) {
 		if len(rows) < purgeBatch {
 			return purged, errors.Join(failed...)
 		}
-		cursor = rows[len(rows)-1].ID
+		last = rows[len(rows)-1]
 	}
 }
 
