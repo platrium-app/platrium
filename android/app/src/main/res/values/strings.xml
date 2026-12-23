@@ -136,6 +136,13 @@
     <string name="can_share">Share</string>
     <string name="can_trash">Delete</string>
 
+    <!-- Versions -->
+    <string name="version_history">Version history</string>
+    <string name="version_current">Current</string>
+    <string name="version_rename">Rename version</string>
+    <string name="version_delete_title">Delete this version?</string>
+    <string name="version_delete_body">“%1$s” is deleted for good. The file and its other versions stay.</string>
+
     <!-- Trash -->
     <string name="trash">Trash</string>
     <string name="trash_empty">The trash is empty</string>

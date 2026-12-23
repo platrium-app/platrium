@@ -110,6 +110,20 @@ public struct DriveService: Sendable {
         )
     }
 
+    /// Every saved version of a file, newest first.
+    public func versions(ofFile id: String) async throws -> [FileVersion] {
+        let response = try await apollo.fetch(query: GetFileVersionsQuery(id: id), cachePolicy: .networkOnly)
+        guard let file = try SharingService.data(from: response).item?.asFile else {
+            throw SharingError(code: "NOT_FOUND", serverMessage: nil)
+        }
+        return file.versions.map {
+            FileVersion(
+                id: $0.id, name: $0.name, size: Swift.Int64($0.size) ?? 0,
+                createdAt: SharingFormat.parseDate($0.createdAt), isCurrent: $0.isCurrent
+            )
+        }
+    }
+
     public func canCreateSharedDrive() async throws -> Bool {
         try SharingService.data(
             from: try await apollo.fetch(query: CanCreateSharedDriveQuery(), cachePolicy: .networkOnly)
@@ -131,6 +145,24 @@ public struct DriveService: Sendable {
 
     public func move(id: String, to parentId: String) async throws {
         _ = try SharingService.data(from: try await apollo.perform(mutation: MoveItemMutation(id: id, newParentId: parentId)))
+    }
+
+    /// Makes an old version's contents current again, by adding a new version with them.
+    public func restoreVersion(_ versionId: String, ofFile id: String) async throws {
+        let mutation = RestoreFileVersionMutation(fileId: id, versionId: versionId)
+        _ = try SharingService.data(from: try await apollo.perform(mutation: mutation))
+    }
+
+    /// Labels a version. An empty name takes the label away.
+    public func renameVersion(_ versionId: String, ofFile id: String, to name: String) async throws {
+        let mutation = RenameFileVersionMutation(fileId: id, versionId: versionId, name: .some(name))
+        _ = try SharingService.data(from: try await apollo.perform(mutation: mutation))
+    }
+
+    /// Deletes a version for good. The current one can't be deleted.
+    public func deleteVersion(_ versionId: String, ofFile id: String) async throws {
+        let mutation = DeleteFileVersionMutation(fileId: id, versionId: versionId)
+        _ = try SharingService.data(from: try await apollo.perform(mutation: mutation))
     }
 
     /// Copies a file. Folders can't be copied.

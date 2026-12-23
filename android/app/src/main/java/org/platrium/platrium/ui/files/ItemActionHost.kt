@@ -39,6 +39,7 @@ import org.platrium.platrium.ui.share.ShareSheet
 sealed interface Prompt {
     data class Share(val item: DriveItem) : Prompt
     data class Info(val item: DriveItem) : Prompt
+    data class Versions(val file: DriveItem) : Prompt
     data class Rename(val item: DriveItem) : Prompt
     data class Delete(val items: List<DriveItem>) : Prompt
     data class Place(val items: List<DriveItem>, val purpose: PickerPurpose, val id: String = UUID.randomUUID().toString()) : Prompt
@@ -81,6 +82,7 @@ fun itemActionHost(
             container.changes.changed(session.account.id)
         })
         is Prompt.Info -> InfoSheet(session, p.item, onDismiss = { prompt = null })
+        is Prompt.Versions -> VersionsSheet(session, p.file, onDismiss = { prompt = null })
         is Prompt.Rename -> NameDialog(
             title = stringResource(R.string.rename), initial = p.item.name, confirmLabel = stringResource(R.string.rename),
             onConfirm = { operations.rename(p.item, it); prompt = null }, onDismiss = { prompt = null },
@@ -123,6 +125,7 @@ fun itemActionHost(
             ItemAction.SEND -> prompt = Prompt.HandOver(first, send = true)
             ItemAction.SHARE -> prompt = Prompt.Share(first)
             ItemAction.INFO -> prompt = Prompt.Info(first)
+            ItemAction.VERSIONS -> prompt = Prompt.Versions(first)
             ItemAction.RENAME -> prompt = Prompt.Rename(first)
             ItemAction.KEEP -> {
                 askForNotifications()

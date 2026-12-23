@@ -10,15 +10,19 @@ import com.apollographql.apollo.exception.ApolloNetworkException
 import org.platrium.platrium.graphql.CopyFileMutation
 import org.platrium.platrium.graphql.CreateFolderMutation
 import org.platrium.platrium.graphql.CreateSharedDriveMutation
+import org.platrium.platrium.graphql.DeleteFileVersionMutation
 import org.platrium.platrium.graphql.DeleteForeverMutation
 import org.platrium.platrium.graphql.DeleteItemsMutation
 import org.platrium.platrium.graphql.GetDrivesQuery
+import org.platrium.platrium.graphql.GetFileVersionsQuery
 import org.platrium.platrium.graphql.GetFolderContentsQuery
 import org.platrium.platrium.graphql.GetItemDetailsQuery
 import org.platrium.platrium.graphql.GetItemQuery
 import org.platrium.platrium.graphql.GetTrashQuery
 import org.platrium.platrium.graphql.MoveItemMutation
+import org.platrium.platrium.graphql.RenameFileVersionMutation
 import org.platrium.platrium.graphql.RenameItemMutation
+import org.platrium.platrium.graphql.RestoreFileVersionMutation
 import org.platrium.platrium.graphql.RestoreItemsMutation
 import org.platrium.platrium.graphql.SharedWithMeQuery
 import org.platrium.platrium.graphql.fragment.ItemFields
@@ -43,6 +47,18 @@ interface FilesRepository {
 
     /** Copies a file and returns the copy's id. Folders can't be copied. */
     suspend fun copyFile(id: String, parentId: String, name: String): String
+
+    /** Every saved version of a file, newest first. */
+    suspend fun versions(fileId: String): List<FileVersion>
+
+    /** Makes an old version's contents current again, by adding a new version with them. */
+    suspend fun restoreVersion(fileId: String, versionId: String)
+
+    /** Labels a version. An empty name takes the label away. */
+    suspend fun renameVersion(fileId: String, versionId: String, name: String)
+
+    /** Deletes a version for good. The current one can't be deleted. */
+    suspend fun deleteVersion(fileId: String, versionId: String)
 
     // These three change every item they can. If some couldn't be changed, they
     // throw the reason for the first one after doing the others.
@@ -200,6 +216,22 @@ class GraphQLFilesRepository(private val apollo: ApolloClient) : FilesRepository
 
     override suspend fun copyFile(id: String, parentId: String, name: String): String =
         change(CopyFileMutation(id, parentId, name)).copyFile.id
+
+    override suspend fun versions(fileId: String): List<FileVersion> =
+        read(GetFileVersionsQuery(fileId)).item?.onFile?.versions?.map { FileVersion(it.id, it.name, it.size, it.createdAt, it.isCurrent) }
+            ?: throw missing()
+
+    override suspend fun restoreVersion(fileId: String, versionId: String) {
+        change(RestoreFileVersionMutation(fileId, versionId))
+    }
+
+    override suspend fun renameVersion(fileId: String, versionId: String, name: String) {
+        change(RenameFileVersionMutation(fileId, versionId, Optional.present(name)))
+    }
+
+    override suspend fun deleteVersion(fileId: String, versionId: String) {
+        change(DeleteFileVersionMutation(fileId, versionId))
+    }
 
     override suspend fun moveToTrash(ids: List<String>) = inBulk(ids) { batch ->
         change(DeleteItemsMutation(batch)).deleteItems.firstOrNull()?.let { GraphQLException(it.message, it.code) }

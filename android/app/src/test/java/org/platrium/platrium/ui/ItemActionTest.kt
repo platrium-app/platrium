@@ -20,6 +20,7 @@ import org.platrium.platrium.ui.files.ItemAction.OPEN
 import org.platrium.platrium.ui.files.ItemAction.REMOVE_KEPT
 import org.platrium.platrium.ui.files.ItemAction.RENAME
 import org.platrium.platrium.ui.files.ItemAction.SHARE
+import org.platrium.platrium.ui.files.ItemAction.VERSIONS
 import org.platrium.platrium.ui.files.actionsFor
 import org.platrium.platrium.ui.preview.PreviewKind
 
@@ -39,8 +40,8 @@ class ItemActionTest {
     }
 
     @Test
-    fun withoutCapabilitiesOnlyTheInfoIsLeft() {
-        assertEquals(listOf(INFO), actions(file("a", can = emptySet())))
+    fun withoutCapabilitiesThereIsOnlySomethingToRead() {
+        assertEquals(listOf(VERSIONS, INFO), actions(file("a", can = emptySet())))
         assertEquals(listOf(OPEN, INFO), actions(folder("a", can = emptySet())))
     }
 

@@ -86,7 +86,7 @@ fun PreviewScreen(session: AccountSession, itemId: String, onBack: () -> Unit) {
     if (menuOpen && item != null) {
         val keptIds = kept[session.account.id].orEmpty().map { it.itemId }.toSet()
         // What would take the file away, or change it, belongs in the list it is in.
-        val here = actionsFor(listOf(item), keptIds, canMove = false) - setOf(ItemAction.OPEN, ItemAction.RENAME, ItemAction.DELETE)
+        val here = actionsFor(listOf(item), keptIds, canMove = false) - setOf(ItemAction.OPEN, ItemAction.RENAME, ItemAction.VERSIONS, ItemAction.DELETE)
         ItemActionsSheet(listOf(item), here, onAction = { menuOpen = false; chrome.act(it, listOf(item)) }, onDismiss = { menuOpen = false })
     }
 }

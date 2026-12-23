@@ -18,6 +18,8 @@ export interface NamePromptModalProps {
   initialValue?: string
   fieldLabel?: string
   submitLabel?: string
+  /** Whether submitting nothing is fine, which clears the name. */
+  allowEmpty?: boolean
 }
 
 export function NamePromptModal({
@@ -28,6 +30,7 @@ export function NamePromptModal({
   initialValue = "",
   fieldLabel = "Name",
   submitLabel = "Save",
+  allowEmpty,
 }: NamePromptModalProps) {
   const [value, setValue] = React.useState(initialValue)
   const [loading, setLoading] = React.useState(false)
@@ -42,7 +45,7 @@ export function NamePromptModal({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!value.trim()) {
+    if (!allowEmpty && !value.trim()) {
       setError(`A name is required`)
       return
     }

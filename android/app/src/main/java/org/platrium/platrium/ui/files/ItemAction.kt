@@ -10,6 +10,7 @@ import androidx.compose.material.icons.outlined.DownloadForOffline
 import androidx.compose.material.icons.outlined.DriveFileRenameOutline
 import androidx.compose.material.icons.outlined.FileCopy
 import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material.icons.outlined.RemoveCircleOutline
@@ -30,6 +31,7 @@ enum class ItemAction(val label: Int, val icon: ImageVector) {
     DOWNLOAD(R.string.download, Icons.Outlined.Download),
     MOVE(R.string.move, Icons.AutoMirrored.Outlined.DriveFileMove),
     COPY(R.string.make_copy, Icons.Outlined.FileCopy),
+    VERSIONS(R.string.version_history, Icons.Outlined.History),
     DELETE(R.string.delete, Icons.Outlined.Delete),
     INFO(R.string.get_info, Icons.Outlined.Info),
 }
@@ -59,6 +61,7 @@ fun actionsFor(items: List<DriveItem>, keptIds: Set<String>, canMove: Boolean): 
             ItemAction.DOWNLOAD -> canDownload
             ItemAction.MOVE -> canMove && items.all { !it.isDriveRoot && it.can(Capability.MOVE) }
             ItemAction.COPY -> allFiles && canDownload
+            ItemAction.VERSIONS -> file != null
             ItemAction.DELETE -> items.all { it.canTrash }
             ItemAction.INFO -> only != null
         }

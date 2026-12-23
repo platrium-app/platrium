@@ -9,6 +9,7 @@ struct FolderDetailView: View {
         case newFolder
         case rename(DriveEntry)
         case info(DriveEntry)
+        case versions(DriveEntry)
         case share(ShareTarget)
         case move([DriveEntry])
         case copy([DriveEntry])
@@ -18,6 +19,7 @@ struct FolderDetailView: View {
             case .newFolder: "new-folder"
             case .rename(let entry): "rename-\(entry.id)"
             case .info(let entry): "info-\(entry.id)"
+            case .versions(let entry): "versions-\(entry.id)"
             case .share(let target): "share-\(target.id)"
             case .move: "move"
             case .copy: "copy"
@@ -182,6 +184,8 @@ struct FolderDetailView: View {
             }
         case .info(let entry):
             ItemInfoSheet(entry: entry, service: service)
+        case .versions(let entry):
+            VersionHistorySheet(file: entry, service: service, onChange: refresh)
         case .share(let target):
             if let apollo = store.apollo, let server = store.activeServer {
                 ShareItemSheet(target: target, service: SharingService(apollo: apollo), serverURL: server.url)
@@ -541,6 +545,9 @@ struct FolderDetailView: View {
                 sheet = .info(item)
             } label: {
                 Label("Get Info", systemImage: "info.circle")
+            }
+            if !item.isFolder {
+                Button("Version History", systemImage: "clock.arrow.circlepath") { sheet = .versions(item) }
             }
             if item.capabilities.can(Capability.edit) {
                 Button {

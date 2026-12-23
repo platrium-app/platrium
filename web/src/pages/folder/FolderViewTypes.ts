@@ -18,7 +18,7 @@ export interface DriveItemNode {
   capabilities?: string[]
 }
 
-export type DriveOperation = "CREATE_FOLDER" | "RENAME" | "MOVE" | "COPY" | "SHARE" | "TRASH" | "INFO"
+export type DriveOperation = "CREATE_FOLDER" | "RENAME" | "MOVE" | "COPY" | "SHARE" | "TRASH" | "INFO" | "VERSIONS"
 
 export type SortField = "name" | "updatedAt" | "size" | "type" | "owner"
 export type SortDirection = "asc" | "desc"

@@ -7,6 +7,7 @@ import { NamePromptModal } from "./NamePromptModal"
 import { TargetPickerModal } from "./TargetPickerModal"
 import { ShareItemModal } from "./ShareItemModal"
 import { ItemInfoModal } from "./ItemInfoModal"
+import { VersionHistoryModal } from "./VersionHistoryModal"
 
 const CREATE_FOLDER = graphql(`
   mutation CreateFolder($parentId: ID!, $name: String!) {
@@ -180,6 +181,12 @@ export function DriveOperationManager({
       <ItemInfoModal
         item={mode === "INFO" ? (items[0] ?? null) : null}
         onClose={onClose}
+      />
+
+      <VersionHistoryModal
+        file={mode === "VERSIONS" ? (items[0] ?? null) : null}
+        onClose={onClose}
+        onChange={onSuccess}
       />
 
       <ShareItemModal

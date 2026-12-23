@@ -1,5 +1,5 @@
 import React from "react"
-import { Download, Share2, UserCog, Pencil, Trash2, Info, ArrowUpDown, FileUp } from "lucide-react"
+import { Download, Share2, UserCog, Pencil, Trash2, Info, ArrowUpDown, FileUp, History } from "lucide-react"
 import {
   ContextMenu,
   ContextMenuContent,
@@ -74,6 +74,12 @@ export function ItemContextMenu({ children, item, selectedItems = [item], onOper
           <ContextMenuItem onClick={() => onOperation?.("INFO", selectedItems)}>
             <Info className="size-4 text-muted-foreground" />
             <span>{isFolder ? "Folder Information" : "Information"}</span>
+          </ContextMenuItem>
+        )}
+        {!isMulti && !isFolder && (
+          <ContextMenuItem onClick={() => onOperation?.("VERSIONS", selectedItems)}>
+            <History className="size-4 text-muted-foreground" />
+            <span>Version history</span>
           </ContextMenuItem>
         )}
         {canTrash(selectedItems) && (

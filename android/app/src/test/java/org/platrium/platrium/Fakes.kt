@@ -20,6 +20,7 @@ import org.platrium.platrium.data.files.Capability
 import org.platrium.platrium.data.files.Drive
 import org.platrium.platrium.data.files.DriveItem
 import org.platrium.platrium.data.files.DriveList
+import org.platrium.platrium.data.files.FileVersion
 import org.platrium.platrium.data.files.FilesRepository
 import org.platrium.platrium.data.files.GraphQLException
 import org.platrium.platrium.data.files.ItemDetails
@@ -51,6 +52,9 @@ class FakeFiles(vararg items: DriveItem) : FilesRepository {
     val items = items.associateBy { it.id }.toMutableMap()
     val trash = mutableMapOf<String, TrashedItem>()
     val shared = mutableListOf<DriveItem>()
+
+    /** The versions of every file, newest first. */
+    var versions = listOf<FileVersion>()
 
     /** Thrown by the next call of any kind, and by every one after it until cleared. */
     var failure: GraphQLException? = null
@@ -118,6 +122,27 @@ class FakeFiles(vararg items: DriveItem) : FilesRepository {
     override suspend fun copyFile(id: String, parentId: String, name: String): String {
         check()
         return "copy-${++made}".also { items[it] = get(id).copy(id = it, parentId = parentId, name = name) }
+    }
+
+    override suspend fun versions(fileId: String): List<FileVersion> {
+        check()
+        return versions
+    }
+
+    override suspend fun restoreVersion(fileId: String, versionId: String) {
+        check()
+        val old = versions.first { it.id == versionId }
+        versions = listOf(old.copy(id = "restored-${++made}", name = null, isCurrent = true)) + versions.map { it.copy(isCurrent = false) }
+    }
+
+    override suspend fun renameVersion(fileId: String, versionId: String, name: String) {
+        check()
+        versions = versions.map { if (it.id == versionId) it.copy(name = name.ifEmpty { null }) else it }
+    }
+
+    override suspend fun deleteVersion(fileId: String, versionId: String) {
+        check()
+        versions = versions.filter { it.id != versionId }
     }
 
     override suspend fun moveToTrash(ids: List<String>) {
