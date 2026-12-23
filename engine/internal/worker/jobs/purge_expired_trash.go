@@ -3,14 +3,9 @@ package jobs
 import (
 	"context"
 	"fmt"
-	"time"
 
 	"platrium/internal/fsops"
 )
-
-// purgeDelay is how long after its time an item is purged. An engine whose clock
-// is that much slow could still be restoring it.
-const purgeDelay = 5 * time.Minute
 
 type PurgeExpiredTrashArgs struct{}
 
@@ -25,6 +20,6 @@ func (*PurgeExpiredTrash) Description() string {
 }
 
 func (j *PurgeExpiredTrash) Run(ctx context.Context, _ PurgeExpiredTrashArgs) (string, error) {
-	n, err := j.FSOps.PurgeTrash(ctx, time.Now().Add(-purgeDelay))
+	n, err := j.FSOps.PurgeTrash(ctx)
 	return fmt.Sprintf("Items deleted from the trash, with everything in them: %d.", n), err
 }

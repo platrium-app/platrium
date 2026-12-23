@@ -9,9 +9,11 @@ description: Deleting moves an item to its drive's trash, where it can be restor
 |---|---|
 | `trashed_at` | When it was put in the trash. `NULL` for everything else. |
 | `trashed_by` | Who did it. |
-| `purge_after` | When it stops being restorable. 30 days after `trashed_at`, or what `TRASH_RETENTION_DAYS` says. |
+| `delete_initiated_at` | When deleting it for good began. From then on nobody can see or restore it. |
 
-A `CHECK` keeps `trashed_at` and `purge_after` together, and only on items with a parent: a drive's root can't go to the trash.
+A `CHECK` allows `delete_initiated_at` only with `trashed_at`, and `trashed_at` only on items with a parent: a drive's root can't go to the trash.
+
+An item expires 30 days after `trashed_at`, or what `TRASH_RETENTION_DAYS` says. The date isn't stored, so a new setting also applies to what is in the trash already.
 
 ## Who Can See It
 
@@ -23,11 +25,11 @@ Each drive has its own trash. It lists what was deleted, not what was inside it:
 
 ## Restoring
 
-Restoring clears the three columns, so shares work again as they were.
+Restoring clears `trashed_at` and `trashed_by`, so shares work again as they were.
 
 - The item goes back to the folder it was in. If that folder is in the trash as well, it goes to the **nearest folder above that isn't**, which needs `CREATE` there.
 - If that takes it out of a restricted folder, the item becomes restricted itself. Restoring must never show something to more people than could see it before.
-- After `purge_after` it can't be restored.
+- Once `delete_initiated_at` is set, it can't be restored. An expired item still can, until the next purge takes it.
 
 Moving, deleting and restoring take the same lock on the item, so two of them at once can't leave it half in the trash.
 
@@ -39,11 +41,11 @@ Deleting publishes a `DELETED` event and restoring an `UPDATED` one, so open pag
 
 *Delete Forever* needs `DELETE`: the owner of a private drive has it on everything in it, whoever uploaded it, and in a shared drive the Drive Admin does. It checks the capability and not a role, so a new role may delete for good by listing `DELETE`.
 
-It only sets `purge_after` to now. The item is gone from the trash at once and can't be restored, and neither can anything that was deleted out of that folder earlier.
+It only sets `delete_initiated_at`, and the next purge removes the rows. The item is gone from the trash at once and can't be restored, and neither can anything that was deleted out of that folder earlier.
 
 ### The Purge
 
-The `purge_expired_trash` [job](../background-jobs) runs every hour. It deletes the rows of everything whose `purge_after` has passed, whether somebody deleted it for good or its 30 days are over.
+The `purge_expired_trash` [job](../background-jobs) runs every hour. It sets `delete_initiated_at` on what has expired, and then deletes the rows of everything that has one.
 
 How it works:
 
@@ -51,7 +53,7 @@ How it works:
 2. It works in transactions of at most 200 rows per table, each under the drive's lock, so nobody waits long.
 3. It can stop anywhere. The next run finds what is left, and several processes can run it at the same time.
 4. An item that fails is reported and left for the next run, without holding up the others.
-5. It leaves alone what became due in the last 5 minutes, so that an engine whose clock is a little slow can't restore an item that is already being purged.
+5. `delete_initiated_at` is set under the same lock that restoring takes. So an item is either restored whole or deleted whole, whatever the clocks of the servers say.
 
 Each deleted version leaves a row in `purged_versions` with its manifest, written in the same transaction. Deleting a single version from a file's history does the same.
 

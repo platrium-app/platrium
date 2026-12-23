@@ -57,7 +57,7 @@ type TrashedItem struct {
 	TrashedAt time.Time
 	// TrashedBy is the ID of the user who deleted it.
 	TrashedBy string
-	// PurgeAfter is when it is deleted for good.
+	// PurgeAfter is when its time in the trash is up.
 	PurgeAfter time.Time
 }
 
@@ -118,8 +118,7 @@ func (f *FSOps) TrashItems(ctx context.Context, p authz.Principal, itemIDs []str
 			return nil
 		},
 		func(upd *ent.DriveItemUpdate) {
-			now := time.Now().UTC()
-			upd.SetTrashedAt(now).SetTrashedBy(p.UserID).SetPurgeAfter(now.Add(f.TrashRetention))
+			upd.SetTrashedAt(time.Now().UTC()).SetTrashedBy(p.UserID)
 		})
 	return parents, failed, err
 }
@@ -150,7 +149,7 @@ func (f *FSOps) ListTrash(ctx context.Context, p authz.Principal, driveID string
 	for cursor := after; len(out) < limit; {
 		q := f.db.DriveItem.Query().Where(
 			driveitem.TenantID(p.TenantID), driveitem.DriveID(driveID),
-			driveitem.TrashedAtNotNil(), driveitem.PurgeAfterGT(time.Now().UTC()),
+			driveitem.TrashedAtNotNil(), driveitem.DeleteInitiatedAtIsNil(),
 		)
 		if cursor != "" {
 			q = q.Where(driveitem.IDGT(cursor))
@@ -172,7 +171,7 @@ func (f *FSOps) ListTrash(ctx context.Context, p authz.Principal, driveID string
 		}
 		for _, r := range rows {
 			if len(out) < limit && caps[r.ID].Has(authz.CapTrash) {
-				out = append(out, trashedFromEnt(r, caps[r.ID]))
+				out = append(out, f.trashedFromEnt(r, caps[r.ID]))
 			}
 		}
 		cursor = rows[len(rows)-1].ID
@@ -183,8 +182,8 @@ func (f *FSOps) ListTrash(ctx context.Context, p authz.Principal, driveID string
 	return out, nil
 }
 
-func trashedFromEnt(r *ent.DriveItem, caps authz.Capability) *TrashedItem {
-	out := &TrashedItem{Item: recordFromEnt(r, caps&trashVisible), TrashedAt: *r.TrashedAt, PurgeAfter: *r.PurgeAfter}
+func (f *FSOps) trashedFromEnt(r *ent.DriveItem, caps authz.Capability) *TrashedItem {
+	out := &TrashedItem{Item: recordFromEnt(r, caps&trashVisible), TrashedAt: *r.TrashedAt, PurgeAfter: r.TrashedAt.Add(f.TrashRetention)}
 	if r.TrashedBy != nil {
 		out.TrashedBy = *r.TrashedBy
 	}
@@ -246,7 +245,7 @@ func (f *FSOps) restoreTarget(ctx context.Context, q rawQuerier, items *ent.Driv
 	for i, id := range above {
 		if r := byID[id]; r != nil && r.TrashedAt != nil {
 			// The purge may have begun on what is in there.
-			if !r.PurgeAfter.After(time.Now()) {
+			if r.DeleteInitiatedAt != nil {
 				return restoreTarget{}, fmt.Errorf("%w: the folder this was in was deleted for good", ErrConflict)
 			}
 			first = i + 1
@@ -268,8 +267,8 @@ func (f *FSOps) restoreTarget(ctx context.Context, q rawQuerier, items *ent.Driv
 // Requires TRASH. If that folder is in the trash too, the item goes to the
 // nearest one above that isn't, which also requires CREATE there.
 //
-// It is not found once its time in the trash is up, even if it has not been
-// deleted yet, so a purge and a restore never race.
+// It is not found once its deletion for good was initiated. That happens under
+// the same lock, so an item is either restored whole or deleted whole.
 func (f *FSOps) RestoreItem(ctx context.Context, p authz.Principal, itemID string) (*DriveItemRecord, error) {
 	if err := f.requireTrashed(ctx, p, itemID, authz.CapTrash); err != nil {
 		return nil, err
@@ -300,7 +299,7 @@ func (f *FSOps) RestoreItem(ctx context.Context, p authz.Principal, itemID strin
 		if err != nil {
 			return err
 		}
-		if item.TrashedAt == nil || !item.PurgeAfter.After(time.Now()) {
+		if item.TrashedAt == nil || item.DeleteInitiatedAt != nil {
 			return fmt.Errorf("%w: item is not in the trash", ErrNotFound)
 		}
 		target, err := f.restoreTarget(ctx, tx, tx.DriveItem, p.TenantID, item)
@@ -310,7 +309,7 @@ func (f *FSOps) RestoreItem(ctx context.Context, p authz.Principal, itemID strin
 		if target != planned {
 			return fmt.Errorf("%w: the folder this was in just changed, try again", ErrConflict)
 		}
-		upd := tx.DriveItem.UpdateOne(item).ClearTrashedAt().ClearTrashedBy().ClearPurgeAfter()
+		upd := tx.DriveItem.UpdateOne(item).ClearTrashedAt().ClearTrashedBy()
 		if target.moved {
 			upd.SetParentID(target.parentID)
 		}

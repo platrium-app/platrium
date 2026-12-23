@@ -135,7 +135,7 @@ func (e *env) trash(t *testing.T, id string, ago time.Duration) {
 	if _, err := e.FSOps.TrashItem(t.Context(), e.user, id); err != nil {
 		t.Fatal(err)
 	}
-	if err := e.DB.DriveItem.UpdateOneID(id).SetPurgeAfter(time.Now().UTC().Add(-ago)).Exec(t.Context()); err != nil {
+	if err := e.DB.DriveItem.UpdateOneID(id).SetTrashedAt(time.Now().UTC().Add(-e.FSOps.TrashRetention - ago)).Exec(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -162,7 +162,7 @@ func TestPurgeExpiredTrash(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for id, want := range map[string]bool{kept: true, waiting: true, justDue: true, due: false} {
+	for id, want := range map[string]bool{kept: true, waiting: true, justDue: false, due: false} {
 		if got := e.exists(t, id); got != want {
 			t.Errorf("%s: exists %v, want %v", id, got, want)
 		}

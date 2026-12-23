@@ -488,7 +488,7 @@ type TrashedItem struct {
 	TrashedAt time.Time `json:"trashedAt"`
 	// The ID of the user who deleted it, if they still exist.
 	TrashedBy *string `json:"trashedBy,omitempty"`
-	// When it is deleted for good.
+	// When its time in the trash is up. It is deleted for good soon after.
 	PurgeAfter time.Time `json:"purgeAfter"`
 }
 

@@ -58,7 +58,7 @@ Files and folders share one table, `drive_items`, with a `kind` of `FOLDER` or `
 | `name` | The name as shown, in Unicode NFC. Names are **not** unique within a folder: items are addressed by `id`. |
 | `size`, `mime_type` | File-only. The **current** version's size and type, kept here so listing a folder never touches versions. `NULL` for folders. |
 | `current_version_id` | File-only. Which version is current. `NULL` for folders (all file-only columns are enforced by a `CHECK`). |
-| `trashed_at`, `trashed_by`, `purge_after` | Set only on an item that was deleted itself, not on what is inside it. See [Trash](../storage-engine/trash). |
+| `trashed_at`, `trashed_by`, `delete_initiated_at` | Set only on an item that was deleted itself, not on what is inside it. See [Trash](../storage-engine/trash). |
 
 ```mermaid
 flowchart LR
