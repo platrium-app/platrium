@@ -138,7 +138,7 @@ export default function SetupView() {
                   <Input
                     id="organization"
                     autoComplete="organization"
-                    placeholder="Acme Corp"
+                    placeholder="Ex. Platrium Foundation"
                     maxLength={100}
                     // More than spaces
                     pattern=".*\S.*"
