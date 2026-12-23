@@ -1,0 +1,62 @@
+---
+title: Background Jobs
+description: Work that nobody waits for, and how exactly one worker does it.
+---
+
+Some work has no user waiting for it, like deleting what has been in the trash for too long. A **job** does such work, and the **worker** runs jobs. In a `standalone` installation the worker is part of the engine process, so there's nothing extra to start.
+
+| Job | When (UTC) | What it does |
+|---|---|---|
+| `purge_expired_trash` | Every hour | Deletes everything whose time in the [trash](./storage-engine/trash#the-purge) is up. |
+| `chunkgc` | Every day at midnight | Logs how many stored [chunks](./storage-engine/chunks) no file uses, and how much space they take. It changes nothing. |
+
+## One Run per Planned Time
+
+Several workers may share a database, and each of them knows the whole schedule. For every planned time, one of them runs the job.
+
+The `scheduled_jobs` table has one row per job. When a job is due, each worker sends one `UPDATE` that moves `planned_at` forward to the new planned time, but only if it is still earlier than that. The database lets one of them through, and that worker runs the job.
+
+```mermaid
+sequenceDiagram
+    participant A as Worker A
+    participant DB as scheduled_jobs
+    participant B as Worker B
+    A->>DB: planned_at = 14:00, if it is earlier
+    DB-->>A: changed
+    B->>DB: planned_at = 14:00, if it is earlier
+    DB-->>B: nothing changed
+    Note over A: runs the job
+    A->>DB: running_until = in 2 minutes (repeated while it runs)
+    A->>DB: finished
+```
+
+- **Clocks may differ a little.** The planned time is the same for everybody, whenever a worker gets to it.
+- **After downtime, a job runs once.** A worker looks at the schedule as soon as it starts. If the latest planned time was missed, the job runs right away, once, however many times were missed.
+- **A job never overlaps itself.** While `running_until` is in the future, nobody starts the job again. Planned times that come up meanwhile are skipped.
+- **After a crash, the next planned run does the rest.** A crashed worker stops renewing `running_until`, so two minutes later the job is free again.
+- **A stop is clean.** On `Ctrl+C` or `SIGTERM` the engine asks its jobs to stop and waits for them.
+
+The row describes only the latest run: when it started and ended, and its error if it failed. The log has the earlier ones.
+
+## Adding a Job
+
+A job has **args**, which carry its name, and a **`Run`** method:
+
+```go title="internal/worker/jobs/purge_expired_trash.go"
+type PurgeExpiredTrashArgs struct{}
+
+func (PurgeExpiredTrashArgs) JobName() string { return "purge_expired_trash" }
+
+type PurgeExpiredTrash struct{ FSOps *fsops.FSOps }
+
+func (j *PurgeExpiredTrash) Run(ctx context.Context, args PurgeExpiredTrashArgs) error
+```
+
+1. Add a file to `internal/worker/jobs`, named after the job.
+2. List the job in `All` in `jobs.go`, with its interval.
+
+A test fails if two jobs share a name, if a name isn't lowercase letters, digits and underscores, or if a file has no job in `All`.
+
+:::warning
+Every job must be safe to **stop halfway**, to **run again**, and to **run twice at once**. A worker that was only cut off from the database for a while may still be working when another one takes over.
+:::

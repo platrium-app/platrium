@@ -19,8 +19,8 @@ import (
 //
 // Nothing is deleted while somebody waits. DeleteForever only ends an item's time
 // in the trash, which hides it at once, and PurgeTrash removes the rows of
-// everything whose time is up, a batch at a time. Nothing calls PurgeTrash yet: it
-// is for a background worker, and until there is one the rows stay.
+// everything whose time is up, a batch at a time. A job of the background worker
+// calls it every hour.
 //
 // The data itself is not freed here. Each deleted version leaves a PurgedVersion
 // row that says which chunks it used.

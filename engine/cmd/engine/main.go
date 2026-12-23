@@ -6,10 +6,14 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"os"
+	"os/signal"
 	"slices"
 	"strings"
+	"sync"
+	"syscall"
 	"time"
 
 	"platrium/internal/api"
@@ -35,6 +39,8 @@ import (
 	"platrium/internal/restapi"
 	"platrium/internal/secrets"
 	"platrium/internal/setup"
+	"platrium/internal/worker"
+	"platrium/internal/worker/jobs"
 	"platrium/ui"
 
 	gqlgraphql "github.com/99designs/gqlgen/graphql"
@@ -268,10 +274,38 @@ func main() {
 	router.Handle("/*", ui.Handler(cfg.DevUIProxy))
 
 	address := fmt.Sprintf(":%d", cfg.Port)
-	log.Printf("Server listening on %s", address)
-	if err := http.ListenAndServe(address, router); err != nil {
+	listener, err := net.Listen("tcp", address)
+	if err != nil {
 		log.Fatalf("Server failed to start: %v", err)
 	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	// A standalone engine has the worker in it. In a cluster it is separate.
+	var working sync.WaitGroup
+	if cfg.Deployment == config.Standalone {
+		background, err := worker.New(database, jobs.All(jobs.Deps{
+			DB: database, FSOps: fsOps, Manifests: manifests, Chunks: chunkStore, Storage: storageManager,
+		}))
+		if err != nil {
+			log.Fatalf("failed to set up the background worker: %v", err)
+		}
+		working.Go(func() { background.Run(ctx) })
+	}
+
+	server := &http.Server{Handler: router}
+	go func() {
+		<-ctx.Done()
+		stop() // a second Ctrl+C doesn't wait
+		log.Println("stopping")
+		server.Close()
+	}()
+	log.Printf("Server listening on %s", address)
+	if err := server.Serve(listener); !errors.Is(err, http.ErrServerClosed) {
+		log.Fatalf("Server failed: %v", err)
+	}
+	// The jobs write how far they came, so the stores close after them.
+	working.Wait()
 }
 
 // HealthHandler godoc

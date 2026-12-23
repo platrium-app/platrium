@@ -80,6 +80,10 @@ type Backend interface {
 	// DeleteChunks deletes copies of chunks. One that isn't there is not an error.
 	DeleteChunks(ctx context.Context, copies []fsops.ChunkCopy) error
 
+	// ChunkSizes returns how many bytes each copy takes up. One that isn't there is
+	// left out.
+	ChunkSizes(ctx context.Context, copies []fsops.ChunkCopy) (map[fsops.ChunkCopy]int64, error)
+
 	// SubscribeUploadEvents reports every copy that arrived and was checked against
 	// its hash, so that the chunk becomes VALIDATED. The same copy may be reported twice.
 	SubscribeUploadEvents(ctx context.Context, chunkValidationCh chan<- fsops.ChunkCopy)

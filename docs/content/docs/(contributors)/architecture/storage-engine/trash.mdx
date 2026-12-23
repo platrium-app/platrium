@@ -43,7 +43,7 @@ It only sets `purge_after` to now. The item is gone from the trash at once and c
 
 ### The Purge
 
-`PurgeTrash` deletes the rows of everything whose `purge_after` has passed, whether somebody deleted it for good or its 30 days are over.
+The `purge_expired_trash` [job](../background-jobs) runs every hour. It deletes the rows of everything whose `purge_after` has passed, whether somebody deleted it for good or its 30 days are over.
 
 How it works:
 
@@ -51,7 +51,7 @@ How it works:
 2. It works in transactions of at most 200 rows per table, each under the drive's lock, so nobody waits long.
 3. It can stop anywhere. The next run finds what is left, and several processes can run it at the same time.
 4. An item that fails is reported and left for the next run, without holding up the others.
-5. It should be given a time a few minutes back, so that an engine whose clock is a little slow can't restore an item that is already being purged.
+5. It leaves alone what became due in the last 5 minutes, so that an engine whose clock is a little slow can't restore an item that is already being purged.
 
 Each deleted version leaves a row in `purged_versions` with its manifest, written in the same transaction. Deleting a single version from a file's history does the same.
 

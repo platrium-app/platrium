@@ -162,6 +162,27 @@ func (r *ChunkStore) GetChunks(ctx context.Context, hashes []string) (map[string
 	return out, err
 }
 
+// ListChunks goes through all chunks there are, up to limit at a time, starting
+// after the hash in cursor (empty for the first page). next is empty on the last
+// page. A page can hold fewer than limit, because records that can't be read are
+// left out.
+func (r *ChunkStore) ListChunks(ctx context.Context, cursor string, limit int) (chunks map[string]*ChunkMetadata, next string, err error) {
+	entries, next, err := r.store.Scan(ctx, kvstore.NSChunkMetadata, cursor, limit)
+	if err != nil {
+		return nil, "", err
+	}
+	chunks = make(map[string]*ChunkMetadata, len(entries))
+	for _, e := range entries {
+		meta, err := UnmarshalChunkMetadata(e.Value)
+		if err != nil {
+			log.Printf("chunk store: ignoring the record of chunk %s: %v", e.ID, err)
+			continue
+		}
+		chunks[e.ID] = meta
+	}
+	return chunks, next, nil
+}
+
 // ReferenceExistingChunks looks chunks up for somebody about to use them, and
 // records that those that are VALIDATED were used today. Chunks that aren't known
 // are left out, and nothing is written about them: that happens when storage

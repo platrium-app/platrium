@@ -1,0 +1,32 @@
+package schema
+
+import (
+	"entgo.io/ent"
+	"entgo.io/ent/schema/field"
+)
+
+// ScheduledJob is a job that runs at set times. It has one row per job, which
+// every run changes, and is what lets only one worker take each planned time. It
+// is no history: it knows the latest run, and the log knows the earlier ones.
+//
+// Its ID is the name of the job.
+type ScheduledJob struct{ ent.Schema }
+
+func (ScheduledJob) Mixin() []ent.Mixin { return []ent.Mixin{IDMixin{}} }
+
+func (ScheduledJob) Fields() []ent.Field {
+	return []ent.Field{
+		// The latest planned time that a worker took. It only moves forward.
+		field.Time("planned_at").SchemaType(timestampType),
+		// Identifies the latest run, so that an older one can't write about it.
+		field.String("run_id").MaxLen(idLen).SchemaType(idType),
+		// Set while the job runs, and moved on by the worker that runs it. Once it
+		// has passed, that worker counts as crashed.
+		field.Time("running_until").Optional().Nillable().SchemaType(timestampType),
+		field.Time("started_at").SchemaType(timestampType),
+		// These two are about the latest run that ended. One that crashed never did,
+		// which leaves finished_at before started_at, or empty.
+		field.Time("finished_at").Optional().Nillable().SchemaType(timestampType),
+		field.Text("error").Optional().Nillable(),
+	}
+}

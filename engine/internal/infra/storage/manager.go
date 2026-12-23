@@ -138,12 +138,8 @@ func (m *Manager) GenerateChunkDownloadURLs(ctx context.Context, chunkHashes []s
 // DeleteChunks deletes copies of chunks from their backends. It goes on after a
 // failure and returns all of them.
 func (m *Manager) DeleteChunks(ctx context.Context, copies []fsops.ChunkCopy) error {
-	groups := make(map[string][]fsops.ChunkCopy)
-	for _, c := range copies {
-		groups[c.BackendID] = append(groups[c.BackendID], c)
-	}
 	var failed []error
-	for backendId, group := range groups {
+	for backendId, group := range byBackend(copies) {
 		backend, ok := m.activeBackends.Load(backendId)
 		if !ok {
 			failed = append(failed, fmt.Errorf("storage backend %q is not active", backendId))
@@ -154,6 +150,32 @@ func (m *Manager) DeleteChunks(ctx context.Context, copies []fsops.ChunkCopy) er
 		}
 	}
 	return errors.Join(failed...)
+}
+
+// ChunkSizes asks the backends how many bytes copies of chunks take up. Those that
+// aren't there are left out.
+func (m *Manager) ChunkSizes(ctx context.Context, copies []fsops.ChunkCopy) (map[fsops.ChunkCopy]int64, error) {
+	out := make(map[fsops.ChunkCopy]int64, len(copies))
+	for backendId, group := range byBackend(copies) {
+		backend, ok := m.activeBackends.Load(backendId)
+		if !ok {
+			return nil, fmt.Errorf("storage backend %q is not active", backendId)
+		}
+		sizes, err := backend.ChunkSizes(ctx, group)
+		if err != nil {
+			return nil, fmt.Errorf("storage backend %q: %w", backendId, err)
+		}
+		maps.Copy(out, sizes)
+	}
+	return out, nil
+}
+
+func byBackend(copies []fsops.ChunkCopy) map[string][]fsops.ChunkCopy {
+	groups := make(map[string][]fsops.ChunkCopy)
+	for _, c := range copies {
+		groups[c.BackendID] = append(groups[c.BackendID], c)
+	}
+	return groups
 }
 
 const (

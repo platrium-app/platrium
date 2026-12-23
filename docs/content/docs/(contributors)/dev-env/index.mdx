@@ -20,7 +20,7 @@ These are optional:
 |---|---|---|
 | `PORT` | `3000` | The port the engine listens on. |
 | `TRASH_RETENTION_DAYS` | `30` | How many days something stays restorable in the [trash](../architecture/storage-engine/trash). |
-| `PLATRIUM_DEPLOYMENT_TYPE` | `standalone` | How Platrium runs. `standalone` is one engine process. |
+| `PLATRIUM_DEPLOYMENT_TYPE` | `standalone` | How Platrium runs. `standalone` is one engine process, which also runs the [background jobs](../architecture/background-jobs). |
 | `KV_BACKEND` | `badger` | The key-value store. |
 | `DEV_UI_PROXY` | `http://localhost:5173` | Where Vite runs. Only development builds use it. |
 
