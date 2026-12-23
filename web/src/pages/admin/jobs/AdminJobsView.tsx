@@ -4,9 +4,10 @@ import { CircleAlertIcon, ListChecks, ShieldCheck } from "lucide-react"
 import { PlaceholderView } from "@/components/custom/PlaceholderView"
 import { Spinner } from "@/components/ui/spinner"
 import { useSetBreadcrumbs } from "@/contexts/BreadcrumbContext"
-import { errorMessage } from "@/lib/errors"
 import { BACKGROUND_JOBS, REQUEST_JOB } from "./jobQueries"
 import { JobsTable } from "./JobsTable"
+import { RunJobDialog } from "./RunJobDialog"
+import type { JobNode } from "./types"
 
 const POLL_BUSY_MS = 2_000
 const POLL_IDLE_MS = 15_000
@@ -23,7 +24,7 @@ export default function AdminJobsView() {
     { fetchPolicy: "cache-and-network" }
   )
   const [requestJob] = useMutation(REQUEST_JOB)
-  const [actionError, setActionError] = useState<string | null>(null)
+  const [running, setRunning] = useState<JobNode | null>(null)
 
   const jobs = data?.backgroundJobs ?? []
   const busy = jobs.some((j) => j.requested || j.state === "RUNNING")
@@ -32,27 +33,12 @@ export default function AdminJobsView() {
     return stopPolling
   }, [busy, startPolling, stopPolling])
 
-  const handleRun = async (id: string) => {
-    setActionError(null)
-    try {
-      await requestJob({ variables: { id } })
-    } catch (err) {
-      setActionError(errorMessage(err))
-    }
-  }
-
   return (
     <div className="flex h-full w-full flex-1 flex-col overflow-hidden">
       <p className="max-w-xl shrink-0 pb-3 text-sm text-muted-foreground">
         Work the server does by itself. Each job runs on its schedule, and you
         can run it now. If it is already running, it runs once more after that.
       </p>
-
-      {actionError && (
-        <p className="shrink-0 pb-2 text-sm font-medium text-destructive">
-          {actionError}
-        </p>
-      )}
 
       {loading && !data ? (
         <div className="flex flex-1 items-center justify-center">
@@ -66,7 +52,15 @@ export default function AdminJobsView() {
           description={error.message}
         />
       ) : (
-        <JobsTable jobs={jobs} onRun={handleRun} />
+        <JobsTable jobs={jobs} onRun={setRunning} />
+      )}
+
+      {running && (
+        <RunJobDialog
+          job={running}
+          onRun={(id, args) => requestJob({ variables: { id, args } })}
+          onClose={() => setRunning(null)}
+        />
       )}
     </div>
   )

@@ -2,13 +2,21 @@ package graphql
 
 import (
 	"context"
+	"fmt"
 	"testing"
+
+	"github.com/99designs/gqlgen/client"
 
 	"platrium/internal/identity"
 	"platrium/internal/worker"
 )
 
-type jobArgs struct{}
+type jobArgs struct {
+	Name string  `json:"name" help:"A name."`
+	Days int     `json:"days,omitempty" help:"Some days."`
+	Rate float64 `json:"rate,omitempty" help:"A rate."`
+	Dry  bool    `json:"dry,omitempty" help:"Change nothing."`
+}
 
 func (jobArgs) JobName() string { return "test" }
 
@@ -24,12 +32,12 @@ func TestJobsAreForTheNativeTenant(t *testing.T) {
 	ctx := context.Background()
 	h := newHarness(t)
 	var err error
-	if h.r.Jobs, err = worker.NewJobController(h.db, []worker.Schedule{worker.Every(3600e9, job{}, jobArgs{})}); err != nil {
+	if h.r.Jobs, err = worker.NewJobController(h.db, []worker.Schedule{worker.Every(3600e9, job{}, jobArgs{Name: "planned"})}); err != nil {
 		t.Fatal(err)
 	}
 	do := h.adminClient(t)
 	const list = `query { backgroundJobs { id description intervalSeconds state requested startedAt } }`
-	const request = `mutation { requestJob(id: "test") { id state requested } }`
+	const request = `mutation { requestJob(id: "test", args: {name: "x"}) { id state requested } }`
 
 	refused := func(who, user string) {
 		t.Helper()
@@ -64,6 +72,47 @@ func TestJobsAreForTheNativeTenant(t *testing.T) {
 	if got := resp["requestJob"].(map[string]any); got["requested"] != true {
 		t.Errorf("requested: %v", got)
 	}
-	_, err = do(h.bob, `mutation { requestJob(id: "other") { id } }`)
+	_, err = do(h.bob, `mutation { requestJob(id: "other", args: {}) { id } }`)
 	mustFail(t, "an unknown job", err, "NOT_FOUND")
+}
+
+func TestJobArgs(t *testing.T) {
+	ctx := context.Background()
+	h := newHarness(t)
+	var err error
+	if h.r.Jobs, err = worker.NewJobController(h.db, []worker.Schedule{worker.Every(3600e9, job{}, jobArgs{Name: "planned"})}); err != nil {
+		t.Fatal(err)
+	}
+	h.db.Tenant.UpdateOneID(h.tenant).SetNativeSlot(1).ExecX(ctx)
+	h.db.User.UpdateOneID(h.bob).SetRole(identity.RoleSuperAdmin).ExecX(ctx)
+	do := h.adminClient(t)
+
+	resp, err := do(h.bob, `query { backgroundJobs { args { name type required help } } }`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := fmt.Sprint(resp["backgroundJobs"].([]any)[0].(map[string]any)["args"])
+	want := "[map[help:A name. name:name required:true type:STRING] map[help:Some days. name:days required:false type:NUMBER] " +
+		"map[help:A rate. name:rate required:false type:NUMBER] map[help:Change nothing. name:dry required:false type:BOOLEAN]]"
+	if got != want {
+		t.Errorf("args:\n%s, want\n%s", got, want)
+	}
+
+	const request = `mutation($args: Map) { requestJob(id: "test", args: $args) { requested } }`
+	for _, bad := range []map[string]any{nil, {}, {"name": nil}, {"name": 5}, {"name": "x", "days": 1.5}, {"name": "x", "days": "1"}, {"name": "x", "dry": "yes"}, {"name": "x", "other": 1}} {
+		_, err := do(h.bob, request, client.Var("args", bad))
+		mustFail(t, fmt.Sprint("args ", bad), err, "BAD_REQUEST")
+	}
+	if h.db.ScheduledJob.Query().CountX(ctx) != 0 {
+		t.Error("a refused request was saved")
+	}
+	good := map[string]any{"name": "x", "days": 3, "rate": 0.5, "dry": true}
+	if _, err := do(h.bob, request, client.Var("args", good)); err != nil {
+		t.Fatal(err)
+	}
+	if raw := h.db.ScheduledJob.GetX(ctx, "test").RequestedArgs; raw == nil || string(*raw) != `{"name":"x","days":3,"rate":0.5,"dry":true}` {
+		t.Errorf("saved args: %v", raw)
+	}
+	_, err = do(h.bob, request, client.Var("args", map[string]any{"name": "y"}))
+	mustFail(t, "other args while one waits", err, "CONFLICT")
 }

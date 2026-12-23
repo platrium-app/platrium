@@ -7,13 +7,21 @@ package graphql
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"platrium/internal/authz"
 )
 
 // RequestJob is the resolver for the requestJob field.
-func (r *mutationResolver) RequestJob(ctx context.Context, id string) (*BackgroundJob, error) {
-	if err := r.Jobs.RequestScheduled(ctx, id); err != nil {
+func (r *mutationResolver) RequestJob(ctx context.Context, id string, args map[string]any) (*BackgroundJob, error) {
+	if args == nil {
+		args = map[string]any{}
+	}
+	raw, err := json.Marshal(args)
+	if err != nil {
+		return nil, err
+	}
+	if err := r.Jobs.RequestJSON(ctx, id, raw); err != nil {
 		return nil, err
 	}
 	jobs, err := r.Jobs.Jobs(ctx)

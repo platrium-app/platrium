@@ -21,6 +21,9 @@ func (ScheduledJob) Fields() []ent.Field {
 		field.Time("planned_at").Optional().Nillable().SchemaType(timestampType),
 		// When a run was requested that hasn't started yet.
 		field.Time("requested_at").Optional().Nillable().SchemaType(timestampType),
+		// The args of that run, as JSON. Bytes, because MySQL ignores case when it
+		// compares text.
+		field.Bytes("requested_args").Optional().Nillable(),
 		// Identifies the latest run, so that an older one can't write about it.
 		field.String("run_id").MaxLen(idLen).Optional().Nillable().SchemaType(idType),
 		// Set while the job runs, and moved on by the worker that runs it. Once it

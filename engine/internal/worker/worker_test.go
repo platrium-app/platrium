@@ -15,9 +15,9 @@ import (
 	"platrium/internal/infra/db/ent"
 )
 
-type testArgs struct{ name string }
+type testArgs struct{}
 
-func (a testArgs) JobName() string { return a.name }
+func (testArgs) JobName() string { return "test" }
 
 type testJob func(ctx context.Context) error
 
@@ -25,7 +25,7 @@ func (testJob) Description() string { return "A test." }
 
 func (j testJob) Run(ctx context.Context, _ testArgs) (string, error) { return "It ran.", j(ctx) }
 
-func hourly(run testJob) Schedule { return Every(time.Hour, run, testArgs{"test"}) }
+func hourly(run testJob) Schedule { return Every(time.Hour, run, testArgs{}) }
 
 // clock is a time that only moves when a test says so.
 type clock struct{ t atomic.Pointer[time.Time] }
@@ -80,7 +80,7 @@ func start(t *testing.T, w *Worker) (stop func()) {
 
 func (w *Worker) mustClaim(t *testing.T, planned time.Time) bool {
 	t.Helper()
-	id, err := w.claimPlanned(context.Background(), "test", planned)
+	id, err := w.claimPlanned(context.Background(), hourly(nil), planned)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,8 +113,8 @@ func TestJobControllerRefuses(t *testing.T) {
 	nop := testJob(func(context.Context) error { return nil })
 	for want, schedules := range map[string][]Schedule{
 		"two jobs":    {hourly(nop), hourly(nop)},
-		"can't be":    {Every(time.Hour, nop, testArgs{"Not a name"})},
-		"no interval": {Every(0, nop, testArgs{"test"})},
+		"can't be":    {Every(time.Hour, argJob[badName](nil), badName{})},
+		"no interval": {Every(0, nop, testArgs{})},
 	} {
 		if _, err := NewJobController(nil, schedules); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("got %v, want %q", err, want)
@@ -137,7 +137,7 @@ func TestOneWorkerPerPlannedTime(t *testing.T) {
 			wg.Go(func() {
 				// A deadlock or a busy database is an error, after which a worker tries again.
 				for range 100 {
-					id, err := w.claimPlanned(context.Background(), "test", planned)
+					id, err := w.claimPlanned(context.Background(), hourly(nil), planned)
 					if err == nil {
 						if id != "" {
 							won.Add(1)
@@ -324,7 +324,7 @@ func (w *Worker) status(t *testing.T) JobStatus {
 
 func (w *Worker) request(t *testing.T) {
 	t.Helper()
-	if err := w.jobs.Request(context.Background(), testArgs{"test"}); err != nil {
+	if err := w.jobs.Request(context.Background(), testArgs{}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -404,19 +404,138 @@ func TestRequestReachesOtherWorkers(t *testing.T) {
 	}
 }
 
-func TestRequestRefuses(t *testing.T) {
-	w := newWorker(t, dbtest.New(t), newClock(noon), hourly(nil))
-	if err := w.jobs.RequestScheduled(context.Background(), "other"); !errors.Is(err, apperr.ErrNotFound) {
-		t.Errorf("an unknown job: %v", err)
+type badName struct{}
+
+func (badName) JobName() string { return "Not a name" }
+
+// argJob is a job with args of any kind.
+type argJob[A Args] func(A)
+
+func (argJob[A]) Description() string { return "A test." }
+
+func (j argJob[A]) Run(_ context.Context, args A) (string, error) { j(args); return "", nil }
+
+type realArgs struct {
+	Name string  `json:"name" help:"A name."`
+	Days int64   `json:"days,omitempty" help:"Some days."`
+	Rate float64 `json:"rate,omitempty" help:"A rate."`
+	Dry  bool    `json:"dry" help:"Change nothing."`
+}
+
+func (realArgs) JobName() string { return "test" }
+
+type (
+	noHelp struct {
+		A string `json:"a"`
 	}
-	if err := w.jobs.Request(context.Background(), otherArgs{testArgs{"test"}, 5}); !errors.Is(err, apperr.ErrInvalid) {
-		t.Errorf("args that would be ignored: %v", err)
+	noName struct {
+		A string `help:"x"`
+	}
+	listArg struct {
+		A []string `json:"a" help:"x"`
+	}
+	embedded struct{ testArgs }
+)
+
+func (noHelp) JobName() string  { return "test" }
+func (noName) JobName() string  { return "test" }
+func (listArg) JobName() string { return "test" }
+
+func TestArgsThatCantBeAskedFor(t *testing.T) {
+	for want, s := range map[string]Schedule{
+		"no help":       Every(time.Hour, argJob[noHelp](nil), noHelp{}),
+		"no name":       Every(time.Hour, argJob[noName](nil), noName{}),
+		"is a []string": Every(time.Hour, argJob[listArg](nil), listArg{}),
+		"testArgs":      Every(time.Hour, argJob[embedded](nil), embedded{}),
+	} {
+		if _, err := NewJobController(nil, []Schedule{s}); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("got %v, want %q", err, want)
+		}
 	}
 }
 
-type otherArgs struct {
-	testArgs
-	n int
+func TestRequestRefuses(t *testing.T) {
+	d := dbtest.New(t)
+	w := newWorker(t, d, newClock(noon), Every(time.Hour, argJob[realArgs](nil), realArgs{}))
+	for raw, want := range map[string]string{
+		`{"dry":true}`:                           "the arg name is missing",
+		`{"name":null,"dry":true}`:               "the arg name is missing",
+		`{"name":"x"}`:                           "the arg dry is missing",
+		`{"name":1,"dry":true}`:                  "the arg name must be text",
+		`{"name":"x","dry":"true"}`:              "the arg dry must be true or false",
+		`{"name":"x","dry":true,"days":1.5}`:     "the arg days must be a whole number",
+		`{"name":"x","dry":true,"rate":"1"}`:     "the arg rate must be a number",
+		`{"name":"x","dry":true,"Name":"other"}`: `there is no arg "Name"`,
+		`[]`:                                     "JSON object",
+	} {
+		err := w.jobs.RequestJSON(context.Background(), "test", []byte(raw))
+		if !errors.Is(err, apperr.ErrInvalid) || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: got %v, want %q", raw, err, want)
+		}
+	}
+	if err := w.jobs.RequestJSON(context.Background(), "other", []byte(`{}`)); !errors.Is(err, apperr.ErrNotFound) {
+		t.Errorf("an unknown job: %v", err)
+	}
+	if n := d.ScheduledJob.Query().CountX(context.Background()); n != 0 {
+		t.Error("a refused request was saved")
+	}
+}
+
+// A request brings its own args, and a planned run keeps those of the schedule.
+func TestRequestWithArgs(t *testing.T) {
+	ctx := context.Background()
+	d := dbtest.New(t)
+	c := newClock(noon)
+	planned, asked := realArgs{Name: "planned"}, realArgs{Name: "Ä \" <b>", Days: 1 << 60, Rate: 0.1, Dry: true}
+	got := make(chan realArgs, 10)
+	w := newWorker(t, d, c, Every(time.Hour, argJob[realArgs](func(a realArgs) { got <- a }), planned))
+	next := func(want realArgs) {
+		t.Helper()
+		select {
+		case a := <-got:
+			if a != want {
+				t.Fatalf("ran with %+v, want %+v", a, want)
+			}
+		case <-time.After(10 * time.Second):
+			t.Fatal("no run")
+		}
+	}
+
+	for range 2 { // the same request again is no other
+		if err := w.jobs.Request(ctx, asked); err != nil {
+			t.Fatal(err)
+		}
+	}
+	other := asked
+	other.Name = "ä \" <B>" // only the case differs
+	if err := w.jobs.Request(ctx, other); !errors.Is(err, apperr.ErrConflict) {
+		t.Errorf("a request with other args: %v", err)
+	}
+	// The run that is due anyway doesn't do for a request with other args.
+	start(t, w)
+	next(planned)
+	next(asked)
+	eventually(t, "the end", func() bool { s := w.status(t); return s.State == JobSucceeded && !s.Requested })
+
+	c.add(time.Hour)
+	next(planned)
+	time.Sleep(50 * time.Millisecond)
+	if len(got) != 0 {
+		t.Errorf("an extra run with %+v", <-got)
+	}
+}
+
+// Args that an engine of another version saved may not fit any more.
+func TestSavedArgsThatDontFit(t *testing.T) {
+	ctx := context.Background()
+	d := dbtest.New(t)
+	w := newWorker(t, d, newClock(noon), Every(time.Hour, argJob[realArgs](func(realArgs) {}), realArgs{}))
+	d.ScheduledJob.Create().SetID("test").SetPlannedAt(noon).SetRequestedAt(noon).SetRequestedArgs([]byte(`{"old":1}`)).ExecX(ctx)
+	start(t, w)
+	eventually(t, "the failure", func() bool { return w.status(t).State == JobFailed })
+	if got := w.status(t); got.Requested || got.Error == nil || !strings.Contains(*got.Error, "missing") {
+		t.Errorf("%+v", got)
+	}
 }
 
 func TestCrashedState(t *testing.T) {
@@ -424,14 +543,14 @@ func TestCrashedState(t *testing.T) {
 	w := newWorker(t, dbtest.New(t), c, hourly(nil))
 	w.mustClaim(t, noon)
 	w.request(t)
-	if id, err := w.claimRequested(context.Background(), "test"); err != nil || id != "" {
+	if id, _, err := w.claimRequested(context.Background(), "test"); err != nil || id != "" {
 		t.Errorf("a request started a second run: %q %v", id, err)
 	}
 	c.add(w.lease)
 	if got := w.status(t); got.State != JobCrashed || !got.Requested {
 		t.Errorf("%+v", got)
 	}
-	if id, err := w.claimRequested(context.Background(), "test"); err != nil || id == "" {
+	if id, _, err := w.claimRequested(context.Background(), "test"); err != nil || id == "" {
 		t.Errorf("a request after a crash: %q %v", id, err)
 	}
 }

@@ -6,6 +6,7 @@ package worker
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -73,20 +74,30 @@ func (w *Worker) keep(ctx context.Context, s Schedule) {
 	var done time.Time // the latest planned time that needs nothing more from this worker
 	for {
 		planned := s.planned(w.now())
-		runID, err := "", error(nil)
+		args, runID, err := s.args, "", error(nil)
 		if planned.After(done) {
-			if runID, err = w.claimPlanned(ctx, s.Name(), planned); err == nil {
+			if runID, err = w.claimPlanned(ctx, s, planned); err == nil {
 				done = planned
 			}
 		}
+		var requested []byte
 		if err == nil && runID == "" {
-			runID, err = w.claimRequested(ctx, s.Name())
+			runID, requested, err = w.claimRequested(ctx, s.Name())
 		}
 		if err != nil && ctx.Err() == nil {
 			log.Printf("worker: could not check whether %s has to run, trying again soon: %v", s.Name(), err)
 		}
 		if runID != "" {
-			w.run(ctx, s, runID)
+			w.run(ctx, s, runID, func(ctx context.Context) (string, error) {
+				if requested != nil {
+					// Checked before, but maybe by an engine of another version.
+					var err error
+					if args, err = s.parse(requested); err != nil {
+						return "", err
+					}
+				}
+				return s.run(ctx, args)
+			})
 			// Times that came up meanwhile are skipped, as other workers did.
 			done = s.planned(w.now())
 		}
@@ -110,7 +121,8 @@ func idle(now time.Time) predicate.ScheduledJob {
 // It is a single statement that only succeeds for the first worker, and the
 // planned time is the same for all of them, so clocks that differ a little don't
 // matter.
-func (w *Worker) claimPlanned(ctx context.Context, job string, planned time.Time) (string, error) {
+func (w *Worker) claimPlanned(ctx context.Context, s Schedule, planned time.Time) (string, error) {
+	job := s.Name()
 	runID, now := nanoid.Must(), w.now().UTC()
 	n, err := w.db.ScheduledJob.Update().
 		Where(
@@ -118,7 +130,6 @@ func (w *Worker) claimPlanned(ctx context.Context, job string, planned time.Time
 			scheduledjob.Or(scheduledjob.PlannedAtIsNil(), scheduledjob.PlannedAtLT(planned)),
 		).
 		SetPlannedAt(planned).
-		ClearRequestedAt(). // one run does for both
 		SetRunID(runID).
 		SetStartedAt(now).
 		SetRunningUntil(now.Add(w.lease)).
@@ -127,6 +138,7 @@ func (w *Worker) claimPlanned(ctx context.Context, job string, planned time.Time
 		return "", err
 	}
 	if n > 0 {
+		w.dropServed(ctx, s, runID)
 		return runID, nil
 	}
 	if known, err := w.db.ScheduledJob.Query().Where(scheduledjob.ID(job)).Exist(ctx); err != nil || known {
@@ -149,37 +161,62 @@ func (w *Worker) claimPlanned(ctx context.Context, job string, planned time.Time
 	return runID, nil
 }
 
+// dropServed removes a waiting request that asks for just what a planned run is
+// about to do. If that fails, the job runs once more than it had to.
+func (w *Worker) dropServed(ctx context.Context, s Schedule, runID string) {
+	args, err := json.Marshal(s.args)
+	if err == nil {
+		err = w.db.ScheduledJob.Update().
+			Where(scheduledjob.ID(s.Name()), scheduledjob.RunID(runID), scheduledjob.RequestedArgs(args)).
+			ClearRequestedAt().ClearRequestedArgs().
+			Exec(ctx)
+	}
+	if err != nil && ctx.Err() == nil {
+		log.Printf("worker: could not clear the request for %s: %v", s.Name(), err)
+	}
+}
+
 // claimRequested takes a job request for this worker. It returns the ID of the
-// run, or nothing if there is no request or the job is still running. In that case
+// run and its args, or nothing if there is no request or the job is still running. In that case
 // the request stays, and a later look finds it.
-func (w *Worker) claimRequested(ctx context.Context, job string) (string, error) {
+func (w *Worker) claimRequested(ctx context.Context, job string) (id string, args []byte, err error) {
 	runID, now := nanoid.Must(), w.now().UTC()
 	waiting := []predicate.ScheduledJob{scheduledjob.ID(job), scheduledjob.RequestedAtNotNil(), idle(now)}
 	// Nearly always there is none, and looking costs less than an update.
-	if any, err := w.db.ScheduledJob.Query().Where(waiting...).Exist(ctx); err != nil || !any {
-		return "", err
+	row, err := w.db.ScheduledJob.Query().Where(waiting...).Only(ctx)
+	if ent.IsNotFound(err) {
+		return "", nil, nil
 	}
+	if err != nil {
+		return "", nil, err
+	}
+	if row.RequestedArgs == nil {
+		return "", nil, errors.New("a request has no args")
+	}
+	// Only this very request: another could have taken its place by now.
 	n, err := w.db.ScheduledJob.Update().Where(waiting...).
+		Where(scheduledjob.RequestedArgs(*row.RequestedArgs)).
 		ClearRequestedAt().
+		ClearRequestedArgs().
 		SetRunID(runID).
 		SetStartedAt(now).
 		SetRunningUntil(now.Add(w.lease)).
 		Save(ctx)
 	if err != nil || n == 0 {
-		return "", err
+		return "", nil, err
 	}
-	return runID, nil
+	return runID, *row.RequestedArgs, nil
 }
 
-// run runs a job that this worker claimed, and saves how it ended.
-func (w *Worker) run(ctx context.Context, s Schedule, runID string) {
+// run does the work of a run that this worker claimed, and saves how it ended.
+func (w *Worker) run(ctx context.Context, s Schedule, runID string, work func(context.Context) (string, error)) {
 	jobCtx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	var renewing sync.WaitGroup
 	renewing.Go(func() { w.renew(jobCtx, cancel, s.Name(), runID) })
 
 	start := time.Now()
-	result, err := protect(jobCtx, s)
+	result, err := protect(jobCtx, s.Name(), work)
 	if err != nil && ctx.Err() != nil {
 		err = errors.New("stopped before it was done, because the worker was shut down")
 	} else if cause := context.Cause(jobCtx); err != nil && errors.Is(cause, errTakenOver) {
@@ -247,14 +284,14 @@ func (w *Worker) renew(ctx context.Context, cancel context.CancelCauseFunc, job,
 
 // protect turns a panic into an error. A broken job must not take down the engine
 // it runs in.
-func protect(ctx context.Context, s Schedule) (result string, err error) {
+func protect(ctx context.Context, job string, work func(context.Context) (string, error)) (result string, err error) {
 	defer func() {
 		if r := recover(); r != nil {
-			log.Printf("worker: %s panicked: %v\n%s", s.Name(), r, debug.Stack())
+			log.Printf("worker: %s panicked: %v\n%s", job, r, debug.Stack())
 			err = fmt.Errorf("panic: %v", r)
 		}
 	}()
-	return s.run(ctx)
+	return work(ctx)
 }
 
 // clip shortens a text to what is worth keeping in the database.

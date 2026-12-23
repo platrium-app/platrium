@@ -101,6 +101,8 @@ type BackgroundJob struct {
 	// The name of the job, which is unique.
 	ID          string `json:"id"`
 	Description string `json:"description"`
+	// What it can be given when it is run. Empty if it needs nothing.
+	Args []*worker.Arg `json:"args"`
 	// How often it runs, counted from midnight UTC.
 	IntervalSeconds int `json:"intervalSeconds"`
 	// The next time it runs by itself.

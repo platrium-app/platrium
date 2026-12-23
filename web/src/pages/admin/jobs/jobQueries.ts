@@ -5,6 +5,12 @@ export const BACKGROUND_JOBS = graphql(`
     backgroundJobs {
       id
       description
+      args {
+        name
+        type
+        required
+        help
+      }
       intervalSeconds
       nextRunAt
       state
@@ -18,8 +24,8 @@ export const BACKGROUND_JOBS = graphql(`
 `)
 
 export const REQUEST_JOB = graphql(`
-  mutation RequestJob($id: ID!) {
-    requestJob(id: $id) {
+  mutation RequestJob($id: ID!, $args: Map) {
+    requestJob(id: $id, args: $args) {
       id
       state
       requested

@@ -95,6 +95,7 @@ type ComplexityRoot struct {
 	}
 
 	BackgroundJob struct {
+		Args            func(childComplexity int) int
 		Description     func(childComplexity int) int
 		Error           func(childComplexity int) int
 		FinishedAt      func(childComplexity int) int
@@ -229,6 +230,13 @@ type ComplexityRoot struct {
 		Name func(childComplexity int) int
 	}
 
+	JobArg struct {
+		Help     func(childComplexity int) int
+		Name     func(childComplexity int) int
+		Required func(childComplexity int) int
+		Type     func(childComplexity int) int
+	}
+
 	Me struct {
 		AssignableRoles func(childComplexity int) int
 		DisplayName     func(childComplexity int) int
@@ -252,7 +260,7 @@ type ComplexityRoot struct {
 		MoveItem                   func(childComplexity int, id string, newParentID string) int
 		RenameFileVersion          func(childComplexity int, fileID string, versionID string, name *string) int
 		RenameItem                 func(childComplexity int, id string, newName string) int
-		RequestJob                 func(childComplexity int, id string) int
+		RequestJob                 func(childComplexity int, id string, args map[string]any) int
 		ResetLocalUserPassword     func(childComplexity int, id string, password string) int
 		RestoreFileVersion         func(childComplexity int, fileID string, versionID string, name *string) int
 		RestoreItems               func(childComplexity int, ids []string) int
@@ -415,7 +423,7 @@ type MutationResolver interface {
 	SetIdentityProviderEnabled(ctx context.Context, id string, enabled bool) (*graphql1.IdentityProvider, error)
 	DeleteIdentityProvider(ctx context.Context, id string) (bool, error)
 	TestOidcDiscovery(ctx context.Context, issuer string) (*graphql1.OidcDiscoveryResult, error)
-	RequestJob(ctx context.Context, id string) (*graphql1.BackgroundJob, error)
+	RequestJob(ctx context.Context, id string, args map[string]any) (*graphql1.BackgroundJob, error)
 	ShareItem(ctx context.Context, input graphql1.ShareInput) (*graphql1.AccessGrant, error)
 	RevokeAccess(ctx context.Context, grantID string) (bool, error)
 	SetGeneralAccess(ctx context.Context, input graphql1.GeneralAccessInput) (*graphql1.GeneralAccess, error)
@@ -670,6 +678,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.AuthParam.Value(childComplexity), true
 
+	case "BackgroundJob.args":
+		if e.ComplexityRoot.BackgroundJob.Args == nil {
+			break
+		}
+
+		return e.ComplexityRoot.BackgroundJob.Args(childComplexity), true
 	case "BackgroundJob.description":
 		if e.ComplexityRoot.BackgroundJob.Description == nil {
 			break
@@ -1208,6 +1222,31 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.ItemRef.Name(childComplexity), true
 
+	case "JobArg.help":
+		if e.ComplexityRoot.JobArg.Help == nil {
+			break
+		}
+
+		return e.ComplexityRoot.JobArg.Help(childComplexity), true
+	case "JobArg.name":
+		if e.ComplexityRoot.JobArg.Name == nil {
+			break
+		}
+
+		return e.ComplexityRoot.JobArg.Name(childComplexity), true
+	case "JobArg.required":
+		if e.ComplexityRoot.JobArg.Required == nil {
+			break
+		}
+
+		return e.ComplexityRoot.JobArg.Required(childComplexity), true
+	case "JobArg.type":
+		if e.ComplexityRoot.JobArg.Type == nil {
+			break
+		}
+
+		return e.ComplexityRoot.JobArg.Type(childComplexity), true
+
 	case "Me.assignableRoles":
 		if e.ComplexityRoot.Me.AssignableRoles == nil {
 			break
@@ -1393,7 +1432,7 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 			return 0, false
 		}
 
-		return e.ComplexityRoot.Mutation.RequestJob(childComplexity, args["id"].(string)), true
+		return e.ComplexityRoot.Mutation.RequestJob(childComplexity, args["id"].(string), args["args"].(map[string]any)), true
 	case "Mutation.resetLocalUserPassword":
 		if e.ComplexityRoot.Mutation.ResetLocalUserPassword == nil {
 			break
@@ -2576,6 +2615,24 @@ extend type Mutation {
 	{Name: "../../../../api/graphql/core/jobs.graphql", Input: `# The background jobs of the installation. They belong to no organization, so only
 # administrators of the native tenant hold JOBS_MANAGE.
 
+"A JSON object."
+scalar Map
+
+enum JobArgType {
+  STRING
+  NUMBER
+  BOOLEAN
+}
+
+"One of the args that a job takes."
+type JobArg {
+  name: String!
+  type: JobArgType!
+  required: Boolean!
+  "What it does, for the person who fills it in."
+  help: String!
+}
+
 enum JobState {
   NEVER_RAN
   RUNNING
@@ -2590,6 +2647,8 @@ type BackgroundJob {
   "The name of the job, which is unique."
   id: ID!
   description: String!
+  "What it can be given when it is run. Empty if it needs nothing."
+  args: [JobArg!]!
   "How often it runs, counted from midnight UTC."
   intervalSeconds: Int!
   "The next time it runs by itself."
@@ -2611,10 +2670,12 @@ extend type Query {
 
 extend type Mutation {
   """
-  Runs a job as soon as possible. If it is running, it runs once more after that, however often it is requested meanwhile.
+  Runs a job as soon as possible, with these args. If it is running, it runs once more after that, however often the same is requested meanwhile.
+  A request with other args is a CONFLICT while one waits. Args that the job doesn't take, that are missing or that have the wrong type are a
+  BAD_REQUEST, and nothing is started.
   Returns the job as it is right after the request, so the run may not have started yet.
   """
-  requestJob(id: ID!): BackgroundJob! @requires(permission: JOBS_MANAGE)
+  requestJob(id: ID!, args: Map): BackgroundJob! @requires(permission: JOBS_MANAGE)
 }
 `, BuiltIn: false},
 	{Name: "../../../../api/graphql/core/me.graphql", Input: `# The signed-in user and what they may do. Clients show or hide features from
@@ -2945,6 +3006,8 @@ func (ec *executionContext) childFields_BackgroundJob(ctx context.Context, field
 		return ec.fieldContext_BackgroundJob_id(ctx, field)
 	case "description":
 		return ec.fieldContext_BackgroundJob_description(ctx, field)
+	case "args":
+		return ec.fieldContext_BackgroundJob_args(ctx, field)
 	case "intervalSeconds":
 		return ec.fieldContext_BackgroundJob_intervalSeconds(ctx, field)
 	case "nextRunAt":
@@ -3207,6 +3270,20 @@ func (ec *executionContext) childFields_ItemRef(ctx context.Context, field graph
 		return ec.fieldContext_ItemRef_name(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type ItemRef", field.Name)
+}
+
+func (ec *executionContext) childFields_JobArg(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "name":
+		return ec.fieldContext_JobArg_name(ctx, field)
+	case "type":
+		return ec.fieldContext_JobArg_type(ctx, field)
+	case "required":
+		return ec.fieldContext_JobArg_required(ctx, field)
+	case "help":
+		return ec.fieldContext_JobArg_help(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type JobArg", field.Name)
 }
 
 func (ec *executionContext) childFields_Me(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
@@ -3752,6 +3829,14 @@ func (ec *executionContext) field_Mutation_requestJob_args(ctx context.Context, 
 		return nil, err
 	}
 	args["id"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "args",
+		func(ctx context.Context, v any) (map[string]any, error) {
+			return ec.unmarshalOMap2map(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["args"] = arg1
 	return args, nil
 }
 
@@ -5209,6 +5294,38 @@ func (ec *executionContext) _BackgroundJob_description(ctx context.Context, fiel
 }
 func (ec *executionContext) fieldContext_BackgroundJob_description(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("BackgroundJob", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _BackgroundJob_args(ctx context.Context, field graphql.CollectedField, obj *graphql1.BackgroundJob) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_BackgroundJob_args(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Args, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*worker.Arg) graphql.Marshaler {
+			return ec.marshalNJobArg2ᚕᚖplatriumᚋinternalᚋworkerᚐArgᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_BackgroundJob_args(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "BackgroundJob",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_JobArg(ctx, field)
+		},
+	}
+	return fc, nil
 }
 
 func (ec *executionContext) _BackgroundJob_intervalSeconds(ctx context.Context, field graphql.CollectedField, obj *graphql1.BackgroundJob) (ret graphql.Marshaler) {
@@ -7274,6 +7391,98 @@ func (ec *executionContext) fieldContext_ItemRef_name(_ context.Context, field g
 	return graphql.NewScalarFieldContext("ItemRef", field, false, false, errors.New("field of type String does not have child fields"))
 }
 
+func (ec *executionContext) _JobArg_name(ctx context.Context, field graphql.CollectedField, obj *worker.Arg) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_JobArg_name(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Name, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_JobArg_name(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("JobArg", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _JobArg_type(ctx context.Context, field graphql.CollectedField, obj *worker.Arg) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_JobArg_type(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Type, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v worker.ArgType) graphql.Marshaler {
+			return ec.marshalNJobArgType2platriumᚋinternalᚋworkerᚐArgType(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_JobArg_type(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("JobArg", field, false, false, errors.New("field of type JobArgType does not have child fields"))
+}
+
+func (ec *executionContext) _JobArg_required(ctx context.Context, field graphql.CollectedField, obj *worker.Arg) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_JobArg_required(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Required, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_JobArg_required(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("JobArg", field, false, false, errors.New("field of type Boolean does not have child fields"))
+}
+
+func (ec *executionContext) _JobArg_help(ctx context.Context, field graphql.CollectedField, obj *worker.Arg) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_JobArg_help(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Help, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_JobArg_help(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("JobArg", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
 func (ec *executionContext) _Me_userId(ctx context.Context, field graphql.CollectedField, obj *graphql1.Me) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -8611,7 +8820,7 @@ func (ec *executionContext) _Mutation_requestJob(ctx context.Context, field grap
 		},
 		func(ctx context.Context) (any, error) {
 			fc := graphql.GetFieldContext(ctx)
-			return ec.Resolvers.Mutation().RequestJob(ctx, fc.Args["id"].(string))
+			return ec.Resolvers.Mutation().RequestJob(ctx, fc.Args["id"].(string), fc.Args["args"].(map[string]any))
 		},
 		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
 			directive0 := next
@@ -13088,6 +13297,11 @@ func (ec *executionContext) _BackgroundJob(ctx context.Context, sel ast.Selectio
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
+		case "args":
+			out.Values[i] = ec._BackgroundJob_args(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
 		case "intervalSeconds":
 			out.Values[i] = ec._BackgroundJob_intervalSeconds(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
@@ -14104,6 +14318,59 @@ func (ec *executionContext) _ItemRef(ctx context.Context, sel ast.SelectionSet, 
 			}
 		case "name":
 			out.Values[i] = ec._ItemRef_name(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferLabelToView), math.MaxInt32)))
+
+	ec.ProcessDeferredGroup(graphql.DeferredGroup{
+		Defers:   deferLabelToView,
+		Path:     graphql.GetPath(ctx),
+		FieldSet: deferredFieldSet,
+		Context:  ctx,
+	})
+
+	return out
+}
+
+var jobArgImplementors = []string{"JobArg"}
+
+func (ec *executionContext) _JobArg(ctx context.Context, sel ast.SelectionSet, obj *worker.Arg) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, jobArgImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferredFieldSet := graphql.NewFieldSet(nil)
+	deferLabelToView := make(map[string]*graphql.FieldSetView)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("JobArg")
+		case "name":
+			out.Values[i] = ec._JobArg_name(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "type":
+			out.Values[i] = ec._JobArg_type(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "required":
+			out.Values[i] = ec._JobArg_required(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "help":
+			out.Values[i] = ec._JobArg_help(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
@@ -16579,6 +16846,62 @@ func (ec *executionContext) marshalNItemFailure2ᚖplatriumᚋinternalᚋgraphql
 	return ec._ItemFailure(ctx, sel, v)
 }
 
+func (ec *executionContext) marshalNJobArg2ᚕᚖplatriumᚋinternalᚋworkerᚐArgᚄ(ctx context.Context, sel ast.SelectionSet, v []*worker.Arg) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNJobArg2ᚖplatriumᚋinternalᚋworkerᚐArg(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNJobArg2ᚖplatriumᚋinternalᚋworkerᚐArg(ctx context.Context, sel ast.SelectionSet, v *worker.Arg) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._JobArg(ctx, sel, v)
+}
+
+func (ec *executionContext) unmarshalNJobArgType2platriumᚋinternalᚋworkerᚐArgType(ctx context.Context, v any) (worker.ArgType, error) {
+	tmp, err := graphql.UnmarshalString(v)
+	res := unmarshalNJobArgType2platriumᚋinternalᚋworkerᚐArgType[tmp]
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNJobArgType2platriumᚋinternalᚋworkerᚐArgType(ctx context.Context, sel ast.SelectionSet, v worker.ArgType) graphql.Marshaler {
+	_ = sel
+	res := graphql.MarshalString(marshalNJobArgType2platriumᚋinternalᚋworkerᚐArgType[v])
+	if res == graphql.Null {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+	}
+	return res
+}
+
+var (
+	unmarshalNJobArgType2platriumᚋinternalᚋworkerᚐArgType = map[string]worker.ArgType{
+		"STRING":  worker.ArgString,
+		"NUMBER":  worker.ArgNumber,
+		"BOOLEAN": worker.ArgBoolean,
+	}
+	marshalNJobArgType2platriumᚋinternalᚋworkerᚐArgType = map[worker.ArgType]string{
+		worker.ArgString:  "STRING",
+		worker.ArgNumber:  "NUMBER",
+		worker.ArgBoolean: "BOOLEAN",
+	}
+)
+
 func (ec *executionContext) unmarshalNJobState2platriumᚋinternalᚋworkerᚐJobState(ctx context.Context, v any) (worker.JobState, error) {
 	tmp, err := graphql.UnmarshalString(v)
 	res := unmarshalNJobState2platriumᚋinternalᚋworkerᚐJobState[tmp]
@@ -17257,6 +17580,24 @@ func (ec *executionContext) marshalOItemRef2ᚖplatriumᚋinternalᚋgraphqlᚐI
 		return graphql.Null
 	}
 	return ec._ItemRef(ctx, sel, v)
+}
+
+func (ec *executionContext) unmarshalOMap2map(ctx context.Context, v any) (map[string]any, error) {
+	if v == nil {
+		return nil, nil
+	}
+	res, err := graphql.UnmarshalMap(v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalOMap2map(ctx context.Context, sel ast.SelectionSet, v map[string]any) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	_ = sel
+	_ = ctx
+	res := graphql.MarshalMap(v)
+	return res
 }
 
 func (ec *executionContext) unmarshalOOidcConfigInput2ᚖplatriumᚋinternalᚋgraphqlᚐOidcConfigInput(ctx context.Context, v any) (*graphql1.OidcConfigInput, error) {

@@ -46,15 +46,20 @@ The **job controller** is how the rest of the server starts a job. It publishes 
 err := jobController.Request(ctx, jobs.PurgeExpiredTrashArgs{})
 ```
 
-The request is saved as `requested_at` on the job's row, so it survives a restart and reaches the workers of every engine. The worker in the same process hears of it at once. The others look every 30 seconds.
+The request is saved on the job's row, as `requested_at` and `requested_args`, so it survives a restart and reaches the workers of every engine. The worker in the same process hears of it at once. The others look every 30 seconds.
 
-- **A request during a run waits**, and the job runs once more afterwards. Requests that wait at the same time become one run.
-- **A request doesn't change the schedule.** The next planned run still happens.
+- **A request during a run waits**, and the job runs once more afterwards. The same request made again while it waits is still one run.
+- **Only one request waits at a time.** One with other args is refused until the waiting one has started.
+- **A request doesn't change the schedule.** The next planned run still happens, with the args of the schedule. If a planned run is due while a request with the same args waits, one run does for both.
 - **A request is used up when its run starts.** If that run crashes, it isn't repeated before the next planned time.
 
 ### The Jobs Page
 
-Administrators see every job in the admin console under **Background Jobs**, with its schedule and its latest run, and can start one with **Run now**. Jobs belong to the installation and not to an organization, so this takes the `jobs.manage` [permission](./authz/permissions), which only the native tenant's super admins hold.
+Administrators see every job in the admin console under **Background Jobs**, with its schedule and its latest run, and can start one with **Run now**. That opens a dialog with a field for each arg the job takes.
+
+The page knows no job by name. The API lists each job's args with their type, their help and whether they are required, all read from the args struct. When a job is requested, the server checks the args against the same struct. It refuses args that are unknown, missing or of the wrong type, and then nothing is started.
+
+Jobs belong to the installation and not to an organization, so this takes the `jobs.manage` [permission](./authz/permissions), which only the native tenant's super admins hold.
 
 ## Adding a Job
 
@@ -72,10 +77,23 @@ func (*PurgeExpiredTrash) Description() string
 func (j *PurgeExpiredTrash) Run(ctx context.Context, args PurgeExpiredTrashArgs) (result string, err error)
 ```
 
+Each field of the args struct is one arg:
+
+```go
+type ExampleArgs struct {
+	Folder string `json:"folder" help:"The ID of the folder to look in."`
+	Days   int    `json:"days,omitempty" help:"How many days back to look."`
+}
+```
+
+- **Type:** `string`, `bool`, `int`, `int64` or `float64`.
+- **`json`** gives the name. With `omitempty` the arg is optional, and the job gets the zero value if it is left out.
+- **`help`** is the text next to its field on the jobs page.
+
 1. Add a file to `internal/worker/jobs`, named after the job.
 2. List the job in `All` in `jobs.go`, with its interval.
 
-A test fails if two jobs share a name, if a name isn't lowercase letters, digits and underscores, or if a file has no job in `All`.
+A test fails if two jobs share a name, if a name isn't lowercase letters, digits and underscores, if an arg has no help or another type, or if a file has no job in `All`.
 
 :::warning
 Every job must be safe to **stop halfway**, to **run again**, and to **run twice at once**. A worker that was only cut off from the database for a while may still be working when another one takes over.

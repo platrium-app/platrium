@@ -20,6 +20,14 @@ models:
   Int64: { model: github.com/99designs/gqlgen/graphql.Int64 }
   File: { fields: { path: { resolver: true }, versions: { resolver: true } } }
   Folder: { fields: { path: { resolver: true } } }
+  Map: { model: github.com/99designs/gqlgen/graphql.Map }
+  JobArg: { model: platrium/internal/worker.Arg }
+  JobArgType:
+    model: platrium/internal/worker.ArgType
+    enum_values:
+      STRING: { value: platrium/internal/worker.ArgString }
+      NUMBER: { value: platrium/internal/worker.ArgNumber }
+      BOOLEAN: { value: platrium/internal/worker.ArgBoolean }
   JobState:
     model: platrium/internal/worker.JobState
     enum_values:

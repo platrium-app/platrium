@@ -1,7 +1,10 @@
 package worker
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"reflect"
 	"regexp"
@@ -41,36 +44,44 @@ func NewJobController(d *db.DB, schedules []Schedule) (*JobController, error) {
 		case s.every <= 0:
 			return nil, fmt.Errorf("the job %s has no interval", name)
 		}
+		if _, err := describeArgs(reflect.TypeOf(s.args)); err != nil {
+			return nil, fmt.Errorf("the job %s can't be used: %w", name, err)
+		}
 		c.requested[name] = make(chan struct{}, 1)
 	}
 	return c, nil
 }
 
-// Request publishes a job request. It returns once the request is saved, and a
-// worker runs the job soon after.
+// Request publishes a job request: one run of a job with these args. It returns
+// once the request is saved, and a worker runs the job soon after.
 //
-// If the job is running, it runs once more after that. Requests that wait at the
-// same time become one run.
+// If the job is running, it runs once more after that. The same request made again
+// while it waits is still one run. A request with other args is refused meanwhile,
+// with apperr.ErrConflict.
 func (c *JobController) Request(ctx context.Context, args Args) error {
-	s, err := c.schedule(args.JobName())
+	raw, err := json.Marshal(args)
 	if err != nil {
-		return err
+		return fmt.Errorf("failed to save the args: %w", err)
 	}
-	if !reflect.DeepEqual(args, s.args) {
-		// The request would run with the args of the schedule.
-		return fmt.Errorf("%w: the job %s can't be requested with args of its own", apperr.ErrInvalid, s.Name())
-	}
-	return c.save(ctx, s.Name())
+	return c.RequestJSON(ctx, args.JobName(), raw)
 }
 
-// RequestScheduled publishes a job request with the args that the job's schedule
-// has.
-func (c *JobController) RequestScheduled(ctx context.Context, job string) error {
+// RequestJSON is Request for args that come from outside, as a JSON object. If
+// they don't fit the job, it returns apperr.ErrInvalid and nothing is started.
+func (c *JobController) RequestJSON(ctx context.Context, job string, raw []byte) error {
 	s, err := c.schedule(job)
 	if err != nil {
 		return err
 	}
-	return c.Request(ctx, s.args)
+	args, err := s.parse(raw)
+	if err != nil {
+		return err
+	}
+	// Written again, so that the same args are always the same bytes.
+	if raw, err = json.Marshal(args); err != nil {
+		return fmt.Errorf("failed to save the args: %w", err)
+	}
+	return c.save(ctx, job, raw)
 }
 
 func (c *JobController) schedule(job string) (Schedule, error) {
@@ -83,17 +94,10 @@ func (c *JobController) schedule(job string) (Schedule, error) {
 }
 
 // save writes a request to the row of its job, where every worker looks.
-func (c *JobController) save(ctx context.Context, job string) error {
-	request := func() (int, error) {
-		return c.db.ScheduledJob.Update().Where(scheduledjob.ID(job)).SetRequestedAt(c.now().UTC()).Save(ctx)
-	}
-	n, err := request()
-	if err == nil && n == 0 {
-		// It never ran, or MySQL found the same time there already.
-		err = c.db.ScheduledJob.Create().SetID(job).SetRequestedAt(c.now().UTC()).Exec(ctx)
-		if ent.IsConstraintError(err) {
-			_, err = request()
-		}
+func (c *JobController) save(ctx context.Context, job string, args []byte) error {
+	err := c.write(ctx, job, args)
+	if errors.Is(err, apperr.ErrConflict) {
+		return err // for the person who asked
 	}
 	if err != nil {
 		return fmt.Errorf("failed to request the job %s: %w", job, err)
@@ -103,6 +107,35 @@ func (c *JobController) save(ctx context.Context, job string) error {
 	default: // the worker has been told already
 	}
 	return nil
+}
+
+func (c *JobController) write(ctx context.Context, job string, args []byte) error {
+	for range 5 {
+		now := c.now().UTC()
+		n, err := c.db.ScheduledJob.Update().
+			Where(scheduledjob.ID(job), scheduledjob.RequestedAtIsNil()).
+			SetRequestedAt(now).SetRequestedArgs(args).
+			Save(ctx)
+		if err != nil || n > 0 {
+			return err
+		}
+		row, err := c.db.ScheduledJob.Get(ctx, job)
+		switch {
+		case ent.IsNotFound(err):
+			err = c.db.ScheduledJob.Create().SetID(job).SetRequestedAt(now).SetRequestedArgs(args).Exec(ctx)
+			if !ent.IsConstraintError(err) {
+				return err
+			}
+		case err != nil:
+			return err
+		case row.RequestedAt == nil: // a worker just took it
+		case row.RequestedArgs != nil && bytes.Equal(*row.RequestedArgs, args):
+			return nil
+		default:
+			return fmt.Errorf("%w: a run with other args is waiting to start, try again once it has", apperr.ErrConflict)
+		}
+	}
+	return errors.New("the job kept changing")
 }
 
 // JobState is how the latest run of a job went.
@@ -121,6 +154,7 @@ const (
 type JobStatus struct {
 	Name        string
 	Description string
+	Args        []Arg
 	Every       time.Duration
 	NextAt      time.Time // the next planned time
 	State       JobState
@@ -146,8 +180,12 @@ func (c *JobController) Jobs(ctx context.Context) ([]JobStatus, error) {
 	now := c.now()
 	out := make([]JobStatus, len(c.schedules))
 	for i, s := range c.schedules {
+		args, err := describeArgs(reflect.TypeOf(s.args))
+		if err != nil {
+			return nil, err
+		}
 		out[i] = JobStatus{
-			Name: s.Name(), Description: s.description, Every: s.every,
+			Name: s.Name(), Description: s.description, Args: args, Every: s.every,
 			NextAt: s.planned(now).Add(s.every), State: JobNeverRan,
 		}
 		if r := byName[s.Name()]; r != nil {

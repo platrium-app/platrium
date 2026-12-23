@@ -2,9 +2,7 @@ import { CircleAlertIcon, Clock, PlayIcon } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
-import type { BackgroundJobsQuery } from "@/graphql/graphql"
-
-type JobNode = BackgroundJobsQuery["backgroundJobs"][number]
+import type { JobNode } from "./types"
 
 const COL = {
   job: "col-span-8 md:col-span-5",
@@ -62,7 +60,7 @@ export function JobsTable({
   onRun,
 }: {
   jobs: JobNode[]
-  onRun: (id: string) => void
+  onRun: (job: JobNode) => void
 }) {
   return (
     <div className="flex min-h-0 w-full flex-1 flex-col overflow-hidden">
@@ -103,7 +101,7 @@ export function JobsTable({
                 variant="outline"
                 size="sm"
                 disabled={job.requested}
-                onClick={() => onRun(job.id)}
+                onClick={() => onRun(job)}
                 aria-label={`Run ${job.id} now`}
               >
                 {job.requested ? <Clock /> : <PlayIcon />}
@@ -137,7 +135,9 @@ function JobMessage({
 }) {
   return (
     <div className="col-span-12 flex gap-2 rounded-lg bg-muted/50 px-3 py-2 text-xs">
-      {error && <CircleAlertIcon className="size-4 shrink-0 text-destructive" />}
+      {error && (
+        <CircleAlertIcon className="size-4 shrink-0 text-destructive" />
+      )}
       <span className="min-w-0 break-words whitespace-pre-wrap">
         {children}
       </span>

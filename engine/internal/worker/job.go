@@ -9,8 +9,10 @@ import (
 // whoever wants to start a job needs only its args, and not the code that does the
 // work with everything that code imports.
 //
-// Args are plain data that survives being turned into JSON and back. They hold
-// IDs, never the text of a message or the name of a file.
+// Args are a struct of strings, numbers and booleans that is stored as JSON. Its
+// fields have a json tag for their name and a help tag, which is all the jobs page
+// needs to ask for them. They hold IDs, never the text of a message or the name of
+// a file.
 type Args interface {
 	// JobName is the name of the job, the same for all of its args. It is stored
 	// and names a queue: lowercase letters, digits and underscores.
@@ -34,7 +36,9 @@ type Schedule struct {
 	args        Args
 	description string
 	every       time.Duration
-	run         func(context.Context) (string, error)
+	run         func(context.Context, Args) (string, error)
+	// parse reads args from JSON and refuses those that don't fit the job.
+	parse func([]byte) (Args, error)
 }
 
 // Every plans a job at every multiple of an interval, counted in UTC: with an
@@ -44,7 +48,8 @@ func Every[A Args](interval time.Duration, job Job[A], args A) Schedule {
 		args:        args,
 		description: job.Description(),
 		every:       interval,
-		run:         func(ctx context.Context) (string, error) { return job.Run(ctx, args) },
+		run:         func(ctx context.Context, args Args) (string, error) { return job.Run(ctx, args.(A)) },
+		parse:       parseArgs[A],
 	}
 }
 
