@@ -89,6 +89,8 @@ An upload to an existing file names it explicitly (`file_id` + `base_version_id`
 
 Anonymous visitors on a public link only ever see the current version.
 
+The web, Apple and Android apps offer **Version History** in a file's menu. It lists the versions by name, or by date if they have none, and offers Restore, Rename and Delete where the user may do that. Deleting asks first. Restoring doesn't, because what was current stays in the list.
+
 :::note
 **Deleting a version removes its row, not its data.** Chunks and manifests are shared with other versions and files. See [Chunks](./chunks) and [Manifests](./manifests).
 :::

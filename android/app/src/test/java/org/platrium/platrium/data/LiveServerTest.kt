@@ -78,6 +78,32 @@ class LiveServerTest {
         assertEquals(0, files.allItems(ItemSource.Folder(top)).size)
     }
 
+    /** Files are only made by uploading, so this one has to be there: its id is in `PLATRIUM_E2E_FILE`. */
+    @Test
+    fun versionsAreRestoredNamedAndDeleted() = runBlocking {
+        val file = System.getenv("PLATRIUM_E2E_FILE")
+        assumeNotNull(file)
+        val before = files.versions(file)
+        val old = before.last()
+        files.restoreVersion(file, old.id)
+
+        val after = files.versions(file)
+        assertEquals(before.map { it.id }, after.drop(1).map { it.id })
+        assertTrue(after.first().isCurrent && after.drop(1).none { it.isCurrent })
+        assertEquals(old.size, after.first().size)
+        assertEquals(after.first().id, files.item(file).versionId)
+
+        val replaced = after[1]
+        files.renameVersion(file, replaced.id, "Live")
+        assertEquals("Live", files.versions(file)[1].name)
+        files.renameVersion(file, replaced.id, "")
+        assertEquals(null, files.versions(file)[1].name)
+
+        assertTrue(runCatching { files.deleteVersion(file, after.first().id) }.exceptionOrNull() is GraphQLException)
+        files.deleteVersion(file, replaced.id)
+        assertTrue(files.versions(file).none { it.id == replaced.id })
+    }
+
     @Test
     fun aSharedDriveHasNoOwner() = runBlocking {
         assertTrue(files.drives().canCreateSharedDrive)

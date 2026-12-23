@@ -24,6 +24,10 @@ type Documents = {
     "\n  query GetDriveStorage {\n    drives {\n      id\n      driveMetadata {\n        driveType\n        storageUsed\n        storageQuota\n      }\n    }\n  }\n": typeof types.GetDriveStorageDocument,
     "\n  query GetDrivesForPicker {\n    drives {\n      id\n      name\n    }\n  }\n": typeof types.GetDrivesForPickerDocument,
     "\n  query GetSubfoldersPicker($folderId: ID!) {\n    folderContents(folderId: $folderId, first: 100) {\n      edges {\n        node {\n          id\n          name\n          type\n        }\n      }\n    }\n  }\n": typeof types.GetSubfoldersPickerDocument,
+    "\n  query GetFileVersions($id: ID!) {\n    item(id: $id) {\n      id\n      name\n      myCapabilities\n      updatedAt\n      ... on File {\n        size\n        mimeType\n        versionId\n        versions {\n          id\n          name\n          size\n          createdAt\n          isCurrent\n        }\n      }\n    }\n  }\n": typeof types.GetFileVersionsDocument,
+    "\n  mutation RestoreFileVersion($fileId: ID!, $versionId: ID!) {\n    restoreFileVersion(fileId: $fileId, versionId: $versionId) {\n      id\n    }\n  }\n": typeof types.RestoreFileVersionDocument,
+    "\n  mutation RenameFileVersion($fileId: ID!, $versionId: ID!, $name: String) {\n    renameFileVersion(fileId: $fileId, versionId: $versionId, name: $name) {\n      id\n      name\n    }\n  }\n": typeof types.RenameFileVersionDocument,
+    "\n  mutation DeleteFileVersion($fileId: ID!, $versionId: ID!) {\n    deleteFileVersion(fileId: $fileId, versionId: $versionId)\n  }\n": typeof types.DeleteFileVersionDocument,
     "\n  query ItemAccess($itemId: ID!) {\n    itemAccess(itemId: $itemId) {\n      itemId\n      inheritsPermissions\n      owner {\n        type\n        id\n        name\n        email\n        isYou\n      }\n      generalAccess {\n        level\n        role\n        noDownload\n        expiresAt\n      }\n      grants {\n        id\n        subjectType\n        subjectId\n        subjectName\n        role\n        noDownload\n        capabilities\n        expiresAt\n        isYou\n      }\n      inherited {\n        id\n        subjectType\n        subjectId\n        subjectName\n        role\n        noDownload\n        capabilities\n        expiresAt\n        isYou\n        inheritedFrom {\n          id\n          name\n        }\n      }\n    }\n  }\n": typeof types.ItemAccessDocument,
     "\n  query ShareRoles($itemId: ID!) {\n    shareRoles(itemId: $itemId) {\n      role\n      label\n      description\n      capabilities\n      downloadOptional\n    }\n  }\n": typeof types.ShareRolesDocument,
     "\n  query GeneralAccessOptions($itemId: ID!) {\n    generalAccessOptions(itemId: $itemId) {\n      level\n      label\n      blurb\n      roles\n      supportsExpiry\n    }\n  }\n": typeof types.GeneralAccessOptionsDocument,
@@ -73,6 +77,10 @@ const documents: Documents = {
     "\n  query GetDriveStorage {\n    drives {\n      id\n      driveMetadata {\n        driveType\n        storageUsed\n        storageQuota\n      }\n    }\n  }\n": types.GetDriveStorageDocument,
     "\n  query GetDrivesForPicker {\n    drives {\n      id\n      name\n    }\n  }\n": types.GetDrivesForPickerDocument,
     "\n  query GetSubfoldersPicker($folderId: ID!) {\n    folderContents(folderId: $folderId, first: 100) {\n      edges {\n        node {\n          id\n          name\n          type\n        }\n      }\n    }\n  }\n": types.GetSubfoldersPickerDocument,
+    "\n  query GetFileVersions($id: ID!) {\n    item(id: $id) {\n      id\n      name\n      myCapabilities\n      updatedAt\n      ... on File {\n        size\n        mimeType\n        versionId\n        versions {\n          id\n          name\n          size\n          createdAt\n          isCurrent\n        }\n      }\n    }\n  }\n": types.GetFileVersionsDocument,
+    "\n  mutation RestoreFileVersion($fileId: ID!, $versionId: ID!) {\n    restoreFileVersion(fileId: $fileId, versionId: $versionId) {\n      id\n    }\n  }\n": types.RestoreFileVersionDocument,
+    "\n  mutation RenameFileVersion($fileId: ID!, $versionId: ID!, $name: String) {\n    renameFileVersion(fileId: $fileId, versionId: $versionId, name: $name) {\n      id\n      name\n    }\n  }\n": types.RenameFileVersionDocument,
+    "\n  mutation DeleteFileVersion($fileId: ID!, $versionId: ID!) {\n    deleteFileVersion(fileId: $fileId, versionId: $versionId)\n  }\n": types.DeleteFileVersionDocument,
     "\n  query ItemAccess($itemId: ID!) {\n    itemAccess(itemId: $itemId) {\n      itemId\n      inheritsPermissions\n      owner {\n        type\n        id\n        name\n        email\n        isYou\n      }\n      generalAccess {\n        level\n        role\n        noDownload\n        expiresAt\n      }\n      grants {\n        id\n        subjectType\n        subjectId\n        subjectName\n        role\n        noDownload\n        capabilities\n        expiresAt\n        isYou\n      }\n      inherited {\n        id\n        subjectType\n        subjectId\n        subjectName\n        role\n        noDownload\n        capabilities\n        expiresAt\n        isYou\n        inheritedFrom {\n          id\n          name\n        }\n      }\n    }\n  }\n": types.ItemAccessDocument,
     "\n  query ShareRoles($itemId: ID!) {\n    shareRoles(itemId: $itemId) {\n      role\n      label\n      description\n      capabilities\n      downloadOptional\n    }\n  }\n": types.ShareRolesDocument,
     "\n  query GeneralAccessOptions($itemId: ID!) {\n    generalAccessOptions(itemId: $itemId) {\n      level\n      label\n      blurb\n      roles\n      supportsExpiry\n    }\n  }\n": types.GeneralAccessOptionsDocument,
@@ -166,6 +174,22 @@ export function graphql(source: "\n  query GetDrivesForPicker {\n    drives {\n 
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
 export function graphql(source: "\n  query GetSubfoldersPicker($folderId: ID!) {\n    folderContents(folderId: $folderId, first: 100) {\n      edges {\n        node {\n          id\n          name\n          type\n        }\n      }\n    }\n  }\n"): (typeof documents)["\n  query GetSubfoldersPicker($folderId: ID!) {\n    folderContents(folderId: $folderId, first: 100) {\n      edges {\n        node {\n          id\n          name\n          type\n        }\n      }\n    }\n  }\n"];
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query GetFileVersions($id: ID!) {\n    item(id: $id) {\n      id\n      name\n      myCapabilities\n      updatedAt\n      ... on File {\n        size\n        mimeType\n        versionId\n        versions {\n          id\n          name\n          size\n          createdAt\n          isCurrent\n        }\n      }\n    }\n  }\n"): (typeof documents)["\n  query GetFileVersions($id: ID!) {\n    item(id: $id) {\n      id\n      name\n      myCapabilities\n      updatedAt\n      ... on File {\n        size\n        mimeType\n        versionId\n        versions {\n          id\n          name\n          size\n          createdAt\n          isCurrent\n        }\n      }\n    }\n  }\n"];
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation RestoreFileVersion($fileId: ID!, $versionId: ID!) {\n    restoreFileVersion(fileId: $fileId, versionId: $versionId) {\n      id\n    }\n  }\n"): (typeof documents)["\n  mutation RestoreFileVersion($fileId: ID!, $versionId: ID!) {\n    restoreFileVersion(fileId: $fileId, versionId: $versionId) {\n      id\n    }\n  }\n"];
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation RenameFileVersion($fileId: ID!, $versionId: ID!, $name: String) {\n    renameFileVersion(fileId: $fileId, versionId: $versionId, name: $name) {\n      id\n      name\n    }\n  }\n"): (typeof documents)["\n  mutation RenameFileVersion($fileId: ID!, $versionId: ID!, $name: String) {\n    renameFileVersion(fileId: $fileId, versionId: $versionId, name: $name) {\n      id\n      name\n    }\n  }\n"];
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation DeleteFileVersion($fileId: ID!, $versionId: ID!) {\n    deleteFileVersion(fileId: $fileId, versionId: $versionId)\n  }\n"): (typeof documents)["\n  mutation DeleteFileVersion($fileId: ID!, $versionId: ID!) {\n    deleteFileVersion(fileId: $fileId, versionId: $versionId)\n  }\n"];
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */

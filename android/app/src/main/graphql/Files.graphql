@@ -71,6 +71,21 @@ query GetItemDetails($id: ID!) {
   }
 }
 
+query GetFileVersions($id: ID!) {
+  item(id: $id) {
+    id
+    ... on File {
+      versions {
+        id
+        name
+        size
+        createdAt
+        isCurrent
+      }
+    }
+  }
+}
+
 query GetTrash($driveId: ID!, $first: Int, $after: String) {
   trash(driveId: $driveId, first: $first, after: $after) {
     pageInfo {
@@ -117,6 +132,22 @@ mutation CopyFile($fileId: ID!, $newParentId: ID!, $newName: String!) {
   copyFile(fileId: $fileId, newParentId: $newParentId, newName: $newName) {
     id
   }
+}
+
+mutation RestoreFileVersion($fileId: ID!, $versionId: ID!) {
+  restoreFileVersion(fileId: $fileId, versionId: $versionId) {
+    id
+  }
+}
+
+mutation RenameFileVersion($fileId: ID!, $versionId: ID!, $name: String) {
+  renameFileVersion(fileId: $fileId, versionId: $versionId, name: $name) {
+    id
+  }
+}
+
+mutation DeleteFileVersion($fileId: ID!, $versionId: ID!) {
+  deleteFileVersion(fileId: $fileId, versionId: $versionId)
 }
 
 # Moves them to the trash.

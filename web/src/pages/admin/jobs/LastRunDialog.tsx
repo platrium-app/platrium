@@ -8,7 +8,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { cn } from "@/lib/utils"
-import { dateText, durationText } from "./format"
+import { formatDateTime } from "@/lib/format"
+import { durationText } from "./format"
 import { StateBadge } from "./StateBadge"
 import type { JobNode } from "./types"
 
@@ -40,11 +41,13 @@ export function LastRunDialog({
               <StateBadge job={job} />
             </Detail>
             {job.startedAt != null && (
-              <Detail label="Started">{dateText(job.startedAt)}</Detail>
+              <Detail label="Started">{formatDateTime(job.startedAt)}</Detail>
             )}
             {job.finishedAt != null && (
               <>
-                <Detail label="Finished">{dateText(job.finishedAt)}</Detail>
+                <Detail label="Finished">
+                  {formatDateTime(job.finishedAt)}
+                </Detail>
                 <Detail label="Took">
                   {durationText(job.startedAt, job.finishedAt)}
                 </Detail>

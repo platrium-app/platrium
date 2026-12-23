@@ -1,12 +1,5 @@
 // Dates arrive as ISO strings; the generated types don't say so.
 
-export function dateText(value: unknown): string {
-  return new Date(String(value)).toLocaleString(undefined, {
-    dateStyle: "medium",
-    timeStyle: "short",
-  })
-}
-
 /** Without the year, for a table. */
 export function shortDateText(value: unknown): string {
   return new Date(String(value)).toLocaleString(undefined, {

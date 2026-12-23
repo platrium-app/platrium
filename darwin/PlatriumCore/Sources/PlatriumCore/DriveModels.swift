@@ -75,6 +75,25 @@ public struct TrashedEntry: Identifiable, Hashable, Sendable {
     }
 }
 
+/// One saved upload of a file. Its contents never change.
+public struct FileVersion: Identifiable, Hashable, Sendable {
+    public var id: String
+    /// A label somebody gave it.
+    public var name: String?
+    public var size: Int64
+    public var createdAt: Date?
+    /// Whether it is what the file shows now.
+    public var isCurrent: Bool
+
+    public init(id: String, name: String? = nil, size: Int64, createdAt: Date? = nil, isCurrent: Bool = false) {
+        self.id = id
+        self.name = name
+        self.size = size
+        self.createdAt = createdAt
+        self.isCurrent = isCurrent
+    }
+}
+
 /// Where a list of entries comes from.
 public enum DriveEntrySource: Hashable, Sendable {
     case folder(id: String)

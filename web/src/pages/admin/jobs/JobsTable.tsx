@@ -1,6 +1,7 @@
 import { Clock, PlayIcon } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import { dateText, intervalText, shortDateText } from "./format"
+import { formatDateTime } from "@/lib/format"
+import { intervalText, shortDateText } from "./format"
 import { StateBadge } from "./StateBadge"
 import type { JobNode } from "./types"
 
@@ -51,7 +52,7 @@ export function JobsTable({
               <div>{intervalText(job.intervalSeconds)}</div>
               <div
                 className="truncate text-xs text-muted-foreground"
-                title={dateText(job.nextRunAt)}
+                title={formatDateTime(job.nextRunAt)}
               >
                 Next: {shortDateText(job.nextRunAt)}
               </div>
@@ -61,7 +62,7 @@ export function JobsTable({
               {job.startedAt != null && (
                 <div
                   className="truncate pt-0.5 text-xs text-muted-foreground"
-                  title={dateText(job.startedAt)}
+                  title={formatDateTime(job.startedAt)}
                 >
                   {shortDateText(job.startedAt)}
                 </div>

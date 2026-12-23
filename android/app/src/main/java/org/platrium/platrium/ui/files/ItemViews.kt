@@ -232,12 +232,16 @@ fun SheetRow(label: String, icon: ImageVector, onClick: () -> Unit) {
 
 /** A one-field dialog for naming a new folder or renaming an item. */
 @Composable
-fun NameDialog(title: String, initial: String, confirmLabel: String, onConfirm: (String) -> Unit, onDismiss: () -> Unit) {
+fun NameDialog(
+    title: String, initial: String, confirmLabel: String, onConfirm: (String) -> Unit, onDismiss: () -> Unit,
+    /** Whether nothing is an answer too, which takes the name away. */
+    isOptional: Boolean = false,
+) {
     // Typing replaces the name but keeps the extension.
-    val stem = initial.lastIndexOf('.').takeIf { it > 0 } ?: initial.length
+    val stem = initial.lastIndexOf('.').takeIf { it > 0 && !isOptional } ?: initial.length
     var name by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue(initial, TextRange(0, stem))) }
     val text = name.text.trim()
-    val valid = text.isNotEmpty() && text != initial
+    val valid = (isOptional || text.isNotEmpty()) && text != initial
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
     AlertDialog(

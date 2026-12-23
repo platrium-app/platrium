@@ -8,3 +8,13 @@ export function formatBytes(bytes: number): string {
   )
   return `${parseFloat((bytes / Math.pow(1024, i)).toFixed(1))} ${sizes[i]}`
 }
+
+/** A date from the server as a local date and time, such as "Dec 22, 2026, 4:05 PM". */
+export function formatDateTime(value: unknown): string {
+  const date = new Date(typeof value === "string" ? value : NaN)
+  if (isNaN(date.getTime())) return "Unknown"
+  return date.toLocaleString(undefined, {
+    dateStyle: "medium",
+    timeStyle: "short",
+  })
+}

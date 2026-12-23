@@ -11,6 +11,8 @@ struct NamePromptSheet: View {
     var placeholder = "Name"
     var message: String?
     var initialName = ""
+    /// Whether nothing is an answer too, which takes the name away.
+    var allowsEmpty = false
     let action: (String) async throws -> Void
 
     @State private var name = ""
@@ -18,7 +20,10 @@ struct NamePromptSheet: View {
     @State private var errorMessage: String?
     @FocusState private var isFocused: Bool
 
-    private var newName: String? { DriveName.normalized(name, replacing: initialName) }
+    private var newName: String? {
+        if allowsEmpty, !initialName.isEmpty, name.allSatisfy(\.isWhitespace) { return "" }
+        return DriveName.normalized(name, replacing: initialName)
+    }
 
     var body: some View {
         NavigationStack {

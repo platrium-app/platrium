@@ -11,8 +11,8 @@ import {
 import { Spinner } from "@/components/ui/spinner"
 import { dialogLayout } from "@/components/custom/dialogLayout"
 import { errorMessage } from "@/lib/errors"
-import { formatBytes } from "@/lib/format"
-import { asIso, humanizeRole } from "./share/shareUtils"
+import { formatBytes, formatDateTime } from "@/lib/format"
+import { humanizeRole } from "./share/shareUtils"
 
 const GET_ITEM_INFO = graphql(`
   query GetItemInfo($id: ID!) {
@@ -121,8 +121,8 @@ function ItemInfo({ item }: { item: InfoItem }) {
               {item.sharedAs && <Row label="Shared as">{item.sharedAs}</Row>}
             </Section>
             <Section title="Dates">
-              <Row label="Created">{dateText(info.createdAt)}</Row>
-              <Row label="Modified">{dateText(info.updatedAt)}</Row>
+              <Row label="Created">{formatDateTime(info.createdAt)}</Row>
+              <Row label="Modified">{formatDateTime(info.updatedAt)}</Row>
             </Section>
             {file && (
               <Section title="Versions">
@@ -200,13 +200,4 @@ function Row({ label, children }: { label?: string; children: ReactNode }) {
 function sizeText(bytes: number): string {
   const short = formatBytes(bytes)
   return bytes < 1024 ? short : `${short} (${bytes.toLocaleString()} bytes)`
-}
-
-function dateText(value: unknown): string {
-  const iso = asIso(value)
-  if (!iso) return "Unknown"
-  return new Date(iso).toLocaleString(undefined, {
-    dateStyle: "medium",
-    timeStyle: "short",
-  })
 }

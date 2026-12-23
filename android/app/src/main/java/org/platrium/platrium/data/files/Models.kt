@@ -100,6 +100,17 @@ data class TrashedItem(val item: DriveItem, val trashedAt: String, val purgeAfte
     }
 }
 
+/** One saved upload of a file. Its contents never change. */
+data class FileVersion(
+    val id: String,
+    /** A label somebody gave it. */
+    val name: String? = null,
+    val size: Long,
+    val createdAt: String,
+    /** Whether it is what the file shows now. */
+    val isCurrent: Boolean = false,
+)
+
 /** Where a list of items comes from. */
 sealed interface ItemSource {
     data class Folder(val id: String) : ItemSource

@@ -15,6 +15,7 @@ import org.platrium.platrium.R
 import org.platrium.platrium.data.files.Capability
 import org.platrium.platrium.data.files.DriveItem
 import org.platrium.platrium.data.files.FileChanges
+import org.platrium.platrium.data.files.FileVersion
 import org.platrium.platrium.data.files.GraphQLException
 import org.platrium.platrium.data.files.ItemSource
 import org.platrium.platrium.data.files.TrashedItem
@@ -24,6 +25,7 @@ import org.platrium.platrium.ui.files.FolderPickerViewModel
 import org.platrium.platrium.ui.files.ItemListViewModel
 import org.platrium.platrium.ui.files.Notice
 import org.platrium.platrium.ui.files.PickerPurpose
+import org.platrium.platrium.ui.files.VersionsViewModel
 import org.platrium.platrium.ui.trash.TrashViewModel
 import org.platrium.platrium.ui.trash.canDeleteForever
 import org.platrium.platrium.ui.trash.canRestore
@@ -175,5 +177,46 @@ class ViewModelsTest {
         assertTrue(listOf(own, fixed).canRestore())
         assertFalse(listOf(own, fixed).canDeleteForever())
         assertFalse(emptyList<TrashedItem>().canRestore())
+    }
+
+    // ---- Versions ------------------------------------------------------
+
+    @Test
+    fun changingAVersionShowsTheNewListAndTellsTheOthers() = runTest {
+        val files = FakeFiles(file("a"))
+        files.versions = listOf(FileVersion("new", size = 2, createdAt = "", isCurrent = true), FileVersion("old", size = 1, createdAt = ""))
+        val vm = VersionsViewModel(files, "me", changes, "a")
+        vm.load()
+        val before = changes.version.value
+
+        vm.restore(files.versions.last())
+        assertEquals(listOf(1L, 2L, 1L), vm.state.value.versions?.map { it.size })
+        assertEquals(listOf(true, false, false), vm.state.value.versions?.map { it.isCurrent })
+        assertEquals(before + 1, changes.version.value)
+
+        vm.rename(files.versions.last(), "First")
+        assertEquals("First", vm.state.value.versions?.last()?.name)
+        vm.rename(files.versions.last(), "")
+        assertNull(vm.state.value.versions?.last()?.name)
+
+        vm.delete(files.versions.last())
+        assertEquals(2, vm.state.value.versions?.size)
+        assertFalse(vm.state.value.busy)
+    }
+
+    @Test
+    fun aRefusedVersionChangeKeepsTheListAndSaysWhy() = runTest {
+        val files = FakeFiles(file("a"))
+        files.versions = listOf(FileVersion("only", size = 1, createdAt = "", isCurrent = true))
+        val vm = VersionsViewModel(files, "me", changes, "a")
+        vm.load()
+        files.failure = offline
+        vm.delete(files.versions.single())
+        assertEquals(1, vm.state.value.versions?.size)
+        assertTrue(vm.state.value.error != null)
+        assertFalse(vm.state.value.busy)
+        files.failure = null
+        vm.load()
+        assertNull(vm.state.value.error)
     }
 }

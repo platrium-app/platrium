@@ -183,6 +183,49 @@ final class TransferLiveTests: ScratchTestCase {
 }
 
 /// Runs against a live engine; see `LiveConfig`.
+final class FileVersionLiveTests: ScratchTestCase {
+    func testVersionsAreRestoredNamedAndDeleted() async throws {
+        let session = try await LiveSession.signIn(try LiveConfig.load())
+        let drives = DriveService(apollo: session.apollo)
+        let transfers = FileTransfers(client: session.sdk)
+        let root = try await drives.driveRoots()[0]
+        let url = scratch.appending(path: "notes.txt")
+        try Data("one".utf8).write(to: url)
+        let id = try await transfers.upload(url, named: "notes.txt", to: root.id, progress: Progress(totalUnitCount: -1))
+        try Data("second".utf8).write(to: url)
+        let second = try await transfers.replaceContents(of: id, with: url, named: "notes.txt", progress: Progress(totalUnitCount: -1))
+
+        var versions = try await drives.versions(ofFile: id)
+        XCTAssertEqual(versions.map(\.size), [6, 3])
+        XCTAssertEqual(versions.map(\.isCurrent), [true, false])
+        XCTAssertNotNil(versions[0].createdAt)
+
+        try await drives.restoreVersion(versions[1].id, ofFile: id)
+        versions = try await drives.versions(ofFile: id)
+        XCTAssertEqual(versions.map(\.size), [3, 6, 3])
+        XCTAssertEqual(versions.map(\.isCurrent), [true, false, false])
+        let entry = try await drives.entry(id: id)
+        XCTAssertEqual(entry.versionId, versions[0].id)
+        XCTAssertEqual(entry.size, 3)
+
+        try await drives.renameVersion(second, ofFile: id, to: "Second")
+        versions = try await drives.versions(ofFile: id)
+        XCTAssertEqual(versions[1].name, "Second")
+        try await drives.renameVersion(second, ofFile: id, to: "")
+        versions = try await drives.versions(ofFile: id)
+        XCTAssertNil(versions[1].name)
+
+        do {
+            try await drives.deleteVersion(versions[0].id, ofFile: id)
+            XCTFail("the current version was deleted")
+        } catch is SharingError {}
+        try await drives.deleteVersion(second, ofFile: id)
+        versions = try await drives.versions(ofFile: id)
+        XCTAssertEqual(versions.map(\.size), [3, 3])
+    }
+}
+
+/// Runs against a live engine; see `LiveConfig`.
 final class MediaStreamLiveTests: ScratchTestCase {
     func testASoundPlaysWithoutBeingDownloaded() async throws {
         let session = try await LiveSession.signIn(try LiveConfig.load())
