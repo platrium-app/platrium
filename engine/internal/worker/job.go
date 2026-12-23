@@ -2,6 +2,8 @@ package worker
 
 import (
 	"context"
+	"fmt"
+	"reflect"
 	"time"
 )
 
@@ -26,35 +28,133 @@ type Job[A Args] interface {
 	// Description says what the job does, for administrators.
 	Description() string
 	// Run does the work, and returns what it did in a sentence or two, or nothing if
-	// that isn't worth telling. It must be safe to stop halfway, to run again, and to run
+	// that isn't worth telling. After an error, a request is tried again later. It must be safe to stop halfway, to run again, and to run
 	// twice at once. It should return soon after ctx is done.
 	Run(ctx context.Context, args A) (result string, err error)
 }
 
-// Schedule is a job that runs at set times.
-type Schedule struct {
-	args        Args
-	description string
-	every       time.Duration
-	run         func(context.Context, Args) (string, error)
+// BatchJob is a Job that is faster when it does several runs together.
+type BatchJob[A Args] interface {
+	Job[A]
+	// RunBatch does what Run would do for each of these. They succeed or fail
+	// together, so after an error all of them are done again.
+	RunBatch(ctx context.Context, args []A) error
+}
+
+// Handler is a job with everything the worker has to know about it.
+type Handler struct {
+	name, description string
+
+	args reflect.Type
 	// parse reads args from JSON and refuses those that don't fit the job.
-	parse func([]byte) (Args, error)
+	parse    func([]byte) (Args, error)
+	run      func(context.Context, Args) (string, error)
+	runBatch func(context.Context, []Args) error // nil if the job isn't a BatchJob
+
+	timed   bool
+	every   time.Duration
+	planned Args // what a planned run is given
+
+	limit, batch int
+	formats      map[string]format
+}
+
+// format turns the message of somebody else into args.
+type format struct {
+	args reflect.Type
+	read func(ctx context.Context, sourceID string, message []byte) ([]Args, error)
+}
+
+// Option says when and how a job runs.
+type Option func(*Handler)
+
+// Handle registers a job. It runs whenever it is requested, once for each request,
+// and requests wait in a queue with its name. With Every it runs at set times too.
+func Handle[A Args](job Job[A], options ...Option) Handler {
+	var none A
+	h := Handler{
+		name: none.JobName(), description: job.Description(),
+		args: reflect.TypeOf(none), parse: parseArgs[A],
+		run:   func(ctx context.Context, args Args) (string, error) { return job.Run(ctx, args.(A)) },
+		limit: 1, batch: 1, formats: map[string]format{},
+	}
+	if b, ok := job.(BatchJob[A]); ok {
+		h.runBatch = func(ctx context.Context, args []Args) error {
+			typed := make([]A, len(args))
+			for i, a := range args {
+				typed[i] = a.(A)
+			}
+			return b.RunBatch(ctx, typed)
+		}
+	}
+	for _, o := range options {
+		o(&h)
+	}
+	return h
 }
 
 // Every plans a job at every multiple of an interval, counted in UTC: with an
 // hour that is on the hour, and with 24 hours at midnight.
-func Every[A Args](interval time.Duration, job Job[A], args A) Schedule {
-	return Schedule{
-		args:        args,
-		description: job.Description(),
-		every:       interval,
-		run:         func(ctx context.Context, args Args) (string, error) { return job.Run(ctx, args.(A)) },
-		parse:       parseArgs[A],
+//
+// Such a job never overlaps itself, and only one request for it waits at a time.
+func Every(interval time.Duration, args Args) Option {
+	return func(h *Handler) { h.timed, h.every, h.planned = true, interval, args }
+}
+
+// Limit is how many runs, or batches, one worker works on at once for each queue of
+// the job. Without it that is one.
+func Limit(n int) Option { return func(h *Handler) { h.limit = n } }
+
+// Batch gives a BatchJob up to n requests at once: those that are there, without
+// waiting for more.
+func Batch(n int) Option { return func(h *Handler) { h.batch = n } }
+
+// From lets a job handle messages that were not made by a request, from queues that
+// were registered with this format. read is given who sent the message, as in the
+// registration. It returns the args of every run that the message asks for, or
+// apperr.ErrInvalid if nobody could ever read it.
+func From[A Args](name string, read func(ctx context.Context, sourceID string, message []byte) ([]A, error)) Option {
+	return func(h *Handler) {
+		h.formats[name] = format{args: reflect.TypeFor[A](), read: func(ctx context.Context, sourceID string, message []byte) ([]Args, error) {
+			typed, err := read(ctx, sourceID, message)
+			out := make([]Args, len(typed))
+			for i, a := range typed {
+				out[i] = a
+			}
+			return out, err
+		}}
 	}
 }
 
 // Name is the name of the job.
-func (s Schedule) Name() string { return s.args.JobName() }
+func (h Handler) Name() string { return h.name }
 
-// planned is the latest planned time at now.
-func (s Schedule) planned(now time.Time) time.Time { return now.UTC().Truncate(s.every) }
+// check returns why a job can't be used like this.
+func (h Handler) check() error {
+	switch {
+	case !validName.MatchString(h.name):
+		return fmt.Errorf("%q can't be the name of a job: use up to 40 lowercase letters, digits and underscores", h.name)
+	case h.timed && h.every <= 0:
+		return fmt.Errorf("the job %s has no interval", h.name)
+	case h.timed && reflect.TypeOf(h.planned) != h.args:
+		return fmt.Errorf("the job %s is planned with the args of another job", h.name)
+	case h.timed && (h.limit != 1 || h.batch != 1 || len(h.formats) > 0):
+		return fmt.Errorf("the job %s runs at set times and has no queue, so Limit, Batch and From don't work with it", h.name)
+	case h.limit < 1 || h.batch < 1:
+		return fmt.Errorf("the limit and the batch of the job %s must be at least 1", h.name)
+	case h.batch > 1 && h.runBatch == nil:
+		return fmt.Errorf("the job %s has a batch, but no RunBatch", h.name)
+	}
+	for name, f := range h.formats {
+		if f.args != h.args {
+			return fmt.Errorf("the job %s reads %s as the args of another job", h.name, name)
+		}
+	}
+	if _, err := describeArgs(h.args); err != nil {
+		return fmt.Errorf("the job %s can't be used: %w", h.name, err)
+	}
+	return nil
+}
+
+// latest is the latest planned time at now.
+func (h Handler) latest(now time.Time) time.Time { return now.UTC().Truncate(h.every) }

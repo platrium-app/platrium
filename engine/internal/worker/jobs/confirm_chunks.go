@@ -6,40 +6,33 @@ import (
 	"log"
 
 	"platrium/internal/fsops"
-	"platrium/internal/infra/queue"
 	"platrium/internal/infra/storage"
 )
 
-// ConfirmChunks makes chunks usable once storage says that they arrived. Until
-// then nobody can download them, and an upload of the same bytes sends them again.
+// ConfirmChunks makes chunks usable once storage has them. Until then nobody can
+// download them, and an upload of the same bytes sends them again.
 type ConfirmChunks struct {
 	Chunks  *fsops.ChunkStore
 	Storage *storage.Manager
-	// BackendID is the storage backend whose events these are, and Parse reads one.
-	BackendID string
-	Parse     func(message []byte) (paths []string, err error)
 }
 
-func (*ConfirmChunks) JobName() string { return "confirm_chunks" }
+func (*ConfirmChunks) Description() string { return "Records the chunks that storage has received." }
 
-// Handle records everything that the messages report. It goes in one transaction for
-// each fsops.MaxChunksPerCall chunks, which is what makes big uploads fast.
-func (j *ConfirmChunks) Handle(ctx context.Context, msgs []queue.Message) error {
+func (j *ConfirmChunks) Run(ctx context.Context, args storage.ConfirmChunksArgs) (string, error) {
+	return "", j.RunBatch(ctx, []storage.ConfirmChunksArgs{args})
+}
+
+// RunBatch records all of them. It goes in one transaction for each
+// fsops.MaxChunksPerCall chunks, which is what makes big uploads fast.
+func (j *ConfirmChunks) RunBatch(ctx context.Context, args []storage.ConfirmChunksArgs) error {
 	var copies []fsops.ChunkCopy
-	for _, m := range msgs {
-		paths, err := j.Parse(m.Body)
-		if err != nil {
-			log.Printf("confirm_chunks: skipping an event of storage backend %s that can't be read: %v", j.BackendID, err)
+	for _, a := range args {
+		c, ok := storage.ParseChunkPath(a.Backend, a.Path)
+		if !ok {
+			log.Printf("confirm_chunks: storage backend %s has an object that is no chunk: %q", a.Backend, a.Path)
 			continue
 		}
-		for _, p := range paths {
-			c, ok := storage.ParseChunkPath(j.BackendID, p)
-			if !ok {
-				log.Printf("confirm_chunks: storage backend %s has an object that is no chunk: %q", j.BackendID, p)
-				continue
-			}
-			copies = append(copies, c)
-		}
+		copies = append(copies, c)
 	}
 	for len(copies) > 0 {
 		n := min(len(copies), fsops.MaxChunksPerCall)

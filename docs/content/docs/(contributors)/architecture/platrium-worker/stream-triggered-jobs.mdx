@@ -3,80 +3,77 @@ title: Stream-Triggered Jobs
 description: Jobs that messages in a queue start, and how no message gets lost.
 ---
 
-A stream-triggered job runs whenever messages arrive in a queue. There is one: `confirm_chunks`, which records the [chunks](../storage-engine/chunks) that storage has received.
+A stream-triggered job runs whenever messages arrive in its [queue](./queues.mdx). There is one: `confirm_chunks`, which records the [chunks](../storage-engine/chunks) that storage has received.
+
+To the worker, every message is the same: it asks for runs of a job, with these args. It doesn't matter whether the engine requested the job or a storage service reported something.
 
 ## How a Message Is Handled
 
 Taking a message out of a queue right away would lose it if the worker crashed a moment later. So a message that is handed out is only **hidden**, and it is removed once the work is done:
 
 ```mermaid
-sequenceDiagram
-    participant Q as Queue
-    participant W as Worker
-    participant J as Job
-    W->>Q: receive up to 100 messages, hidden for 30 seconds
-    W->>J: handle them
-    loop every 10 seconds while the job works
-        W->>Q: hide them for 30 more seconds
-    end
-    alt it worked
-        W->>Q: done, remove them
-    else it failed
-        W->>Q: show them again in 1, 2, 4 … 60 seconds
-    end
+flowchart TD
+    classDef core fill:#10b981,stroke:#059669,stroke-width:2px,color:#fff,rx:6px,ry:6px;
+    classDef store fill:#f59e0b,stroke:#d97706,stroke-width:2px,color:#fff,rx:6px,ry:6px;
+    classDef worker fill:#8b5cf6,stroke:#7c3aed,stroke-width:2px,color:#fff,rx:6px,ry:6px;
+    classDef failed fill:#ed1a38,stroke:#b91c1c,stroke-width:2px,color:#fff,rx:6px,ry:6px;
+
+    Q["Queue"]:::store
+    W["Platrium Worker"]:::worker
+    J["Job"]:::worker
+    D["Remove the Messages"]:::core
+    R["Show Them Again Later"]:::failed
+
+    Q -->|"Up to 100 messages,\n hidden for 30 seconds"| W
+    W -.->|"Every 10 seconds:\n hide for 30 more"| Q
+    W -->|"Run with args"| J
+    J -->|"It worked"| D
+    J -->|"It failed"| R
 ```
 
+- **Work that fails is tried again** after 1 second, then 2, 4, 8 and so on, up to a minute.
 - **After a crash, the messages come back.** Nobody extends the 30 seconds any more, so the next worker gets them.
 - **A message may be handled twice**, for example when a worker finished the work but crashed before saying so. Every job has to cope with that.
-- **Messages are handled in batches.** The worker takes what is there and doesn't wait for more. While it works on one batch, the next one collects, so batches grow by themselves when there is a lot to do.
-- **A batch succeeds or fails as a whole.** A message that can never be handled is logged by the job and counts as done, so it doesn't hold up the others.
-- **On `Ctrl+C` or `SIGTERM`** the worker takes no new messages and has 5 seconds to finish the batch it is on.
+- **On `Ctrl+C` or `SIGTERM`** the worker takes no new messages and has 5 seconds to finish what it is on.
+- **A message of ours whose args don't fit** goes back into the queue. A newer engine may have sent it, and a newer worker can read it.
 
-## Queues
+## Batches and Limits
 
-`QUEUE_BACKEND` chooses where queues are kept. Like the database and the key-value store, a kind of queue is a driver:
+Two options say how a job runs:
 
-| `QUEUE_BACKEND` | Where messages are | Shared between processes |
-|---|---|---|
-| `memory` (default) | In the engine's memory | No |
-
-Code that puts messages in a queue has two ways to do it. `Send` returns once the queue has the message. **`SendAndWait` returns once a crash can't lose it any more.** The in-memory queue ends with its process, so there `SendAndWait` returns when the message has been handled.
-
-The in-memory queue gives up on a message after 20 attempts and logs that. `SendAndWait` then returns an error.
+- **`Limit`** is how many runs of it one worker does at once for each of its queues. Without it, that is one.
+- **`Batch`** hands a job several requests together. The worker takes what is there and doesn't wait for more. While it works on one batch, the next one collects, so batches grow by themselves when there is a lot to do. A batch succeeds or fails as a whole.
 
 ## Recording Uploads: `confirm_chunks`
 
-A chunk can be used once storage itself says that it has the bytes. Each [storage backend](../storage-engine/supported-backends) has a queue for these reports, and `confirm_chunks` reads it. It records up to 100 chunks in one transaction, and deletes the copies that turn out to be duplicates.
+A chunk can be used once storage itself says that it has the bytes. `confirm_chunks` records up to 100 chunks in one transaction, and deletes the copies that turn out to be duplicates.
 
-On an attached disk, the engine receives the bytes itself:
+On an attached disk, the engine receives the bytes itself and requests the job for each chunk:
 
 ```mermaid
-sequenceDiagram
-    participant C as Client
-    participant E as Engine
-    participant Q as Queue
-    participant W as Worker (confirm_chunks)
-    C->>E: PUT chunk
-    E->>E: check the hash, write the file
-    E->>Q: SendAndWait(path)
-    Q->>W: path
-    W->>W: record the chunk
-    W->>Q: done
-    Q-->>E: handled
-    E-->>C: 200
+flowchart TD
+    classDef source fill:#3b82f6,stroke:#2563eb,stroke-width:2px,color:#fff,rx:6px,ry:6px;
+    classDef core fill:#10b981,stroke:#059669,stroke-width:2px,color:#fff,rx:6px,ry:6px;
+    classDef store fill:#f59e0b,stroke:#d97706,stroke-width:2px,color:#fff,rx:6px,ry:6px;
+    classDef worker fill:#8b5cf6,stroke:#7c3aed,stroke-width:2px,color:#fff,rx:6px,ry:6px;
+
+    C["Client"]:::source
+    E["Engine"]:::core
+    F["Attached Disk"]:::store
+    Q["Queue"]:::store
+    W["Worker (confirm_chunks)"]:::worker
+    S["Chunk Store"]:::store
+
+    C -->|"1. PUT chunk"| E
+    E -.->|"8. 200 OK"| C
+    E -->|"2. Check the hash,\n write the file"| F
+    E -->|"3. Request\n and wait"| Q
+    Q -.->|"7. Handled"| E
+    Q -->|"4. Backend\n and path"| W
+    W -.->|"6. Done"| Q
+    W -->|"5. Record\n the chunk"| S
 ```
 
-**The client gets its 200 after the chunk is recorded.** From then on it counts on the chunk and won't send it again. If the engine stops before that, the client gets no answer, and the same upload URL still works. If recording takes longer than 30 seconds, the answer is `503`.
+**The client gets its 200 after a crash can't lose the chunk any more.** From then on it counts on the chunk and won't send it again. With queues in memory, that is once the chunk is recorded. If the engine stops before that, the client gets no answer, and the same upload URL still works. If it takes longer than 30 seconds, the answer is `503`.
 
-## Adding One
-
-1. Add a file to `internal/worker/jobs`, named after the job, with a `Handle` method that takes a batch of messages:
-
-    ```go
-    type StreamJob interface {
-    	JobName() string
-    	Handle(ctx context.Context, msgs []queue.Message) error
-    }
-    ```
-
-2. List it in `Streams` in `jobs.go`, with the queue it reads and the size of a batch.
+Storage that receives the bytes without the engine reports them in [a queue of its own](./queues.mdx#queues-of-somebody-else).

@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"platrium/internal/fsops"
-	"platrium/internal/infra/queue"
 )
 
 // ObjectType defines the root classification for storage paths.
@@ -96,18 +95,10 @@ type Backend interface {
 	// left out.
 	ChunkSizes(ctx context.Context, copies []fsops.ChunkCopy) (map[fsops.ChunkCopy]int64, error)
 
-	// OpenUploadEvents connects to where this storage says which objects arrived. Only
-	// the worker calls it, and makes their chunks VALIDATED.
+	// UploadEvents says how the server learns which objects arrived, so that it can
+	// make their chunks VALIDATED.
 	//
 	// Storage must refuse bytes that don't match the hash in the object's name, so an
 	// object that arrived is known to be right. It may be reported more than once.
-	OpenUploadEvents(ctx context.Context) (UploadEvents, error)
-}
-
-// UploadEvents is how a backend reports what arrived. A backend has no loop of its
-// own: the worker reads the messages, retries, and says when they are done.
-type UploadEvents struct {
-	Source queue.Source
-	// Parse returns the paths of the objects that a message says were stored.
-	Parse func(message []byte) (paths []string, err error)
+	UploadEvents() UploadEvents
 }

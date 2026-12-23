@@ -30,11 +30,11 @@ type Memory struct {
 	queues map[string]*memoryQueue
 }
 
-// NewMemory returns a Memory without any queues. Each is made when it is first opened.
+// NewMemory returns a Memory without any queues.
 func NewMemory() *Memory { return &Memory{queues: map[string]*memoryQueue{}} }
 
-// Open implements Broker.
-func (m *Memory) Open(_ context.Context, name string) (Queue, error) {
+// Queue implements Broker. A queue is made by its first use.
+func (m *Memory) Queue(name string) Queue {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	q := m.queues[name]
@@ -42,7 +42,7 @@ func (m *Memory) Open(_ context.Context, name string) (Queue, error) {
 		q = &memoryQueue{name: name, byID: map[string]*memoryItem{}, changed: make(chan struct{})}
 		m.queues[name] = q
 	}
-	return q, nil
+	return q
 }
 
 type memoryQueue struct {
@@ -66,12 +66,14 @@ type memoryItem struct {
 	ended    chan error
 }
 
-func (q *memoryQueue) Send(_ context.Context, body []byte) error {
+func (q *memoryQueue) Create(context.Context) error { return nil }
+
+func (q *memoryQueue) Publish(_ context.Context, body []byte) error {
 	q.push(body)
 	return nil
 }
 
-func (q *memoryQueue) SendAndWait(ctx context.Context, body []byte) error {
+func (q *memoryQueue) PublishAndWait(ctx context.Context, body []byte) error {
 	item := q.push(body)
 	select {
 	case err := <-item.ended:

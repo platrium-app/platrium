@@ -8,6 +8,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"io"
 	"net/http"
 	"testing"
@@ -18,23 +19,25 @@ import (
 	"platrium/internal/fsops"
 	"platrium/internal/infra/queue"
 	"platrium/internal/infra/storage"
+	"platrium/internal/worker"
 )
 
 const patience = 20 * time.Second
 
 // Run tests a kind of backend. open returns a new and empty one, whose ID is
-// backendID and whose URLs can be reached.
-func Run(t *testing.T, backendID string, open func(t *testing.T) storage.Backend) {
+// backendID and whose URLs can be reached. One whose bytes go through the engine
+// makes its requests to jobs. One that reports to a queue returns what has the queue.
+func Run(t *testing.T, backendID string, open func(t *testing.T, jobs storage.JobRequester) (storage.Backend, queue.Broker)) {
 	start := func(t *testing.T) *rig {
-		b := open(t)
-		events, err := b.OpenUploadEvents(t.Context())
-		if err != nil {
-			t.Fatal(err)
+		r := &rig{id: backendID, requests: make(chan request, 10)}
+		var queues queue.Broker
+		r.b, queues = open(t, r)
+		r.events = r.b.UploadEvents()
+		// The Manager checks the rest when it starts a backend.
+		if !r.events.ThroughEngine {
+			r.queue = queues.Queue(r.events.Address)
 		}
-		if events.Source == nil || events.Parse == nil {
-			t.Fatal("the upload events can't be read")
-		}
-		return &rig{id: backendID, b: b, events: events}
+		return r
 	}
 
 	t.Run("a chunk arrives, is read and is deleted", func(t *testing.T) {
@@ -42,10 +45,7 @@ func Run(t *testing.T, backendID string, open func(t *testing.T) storage.Backend
 		data := randomBytes(t, 100_000)
 		c, url := r.presign(t, data)
 		put := r.put(url, data)
-		msgs := r.arrival(t, c, time.Minute)
-		if err := r.events.Source.Done(t.Context(), msgs); err != nil {
-			t.Fatal(err)
-		}
+		r.arrival(t, c).done(nil)
 		if code := <-put; code/100 != 2 {
 			t.Fatalf("the upload was answered with %d", code)
 		}
@@ -83,9 +83,7 @@ func Run(t *testing.T, backendID string, open func(t *testing.T) storage.Backend
 		for range 2 {
 			c, url := r.presign(t, data)
 			put := r.put(url, data)
-			if err := r.events.Source.Done(t.Context(), r.arrival(t, c, time.Minute)); err != nil {
-				t.Fatal(err)
-			}
+			r.arrival(t, c).done(nil)
 			<-put
 			copies = append(copies, c)
 		}
@@ -110,22 +108,26 @@ func Run(t *testing.T, backendID string, open func(t *testing.T) storage.Backend
 		if _, ok := r.size(t, c); ok {
 			t.Error("the bytes were stored")
 		}
-		ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
-		defer cancel()
-		if msgs, err := r.events.Source.Receive(ctx, 1, time.Minute); err == nil {
-			t.Errorf("an arrival was reported: %q", msgs[0].Body)
+		if a := r.next(t, 100*time.Millisecond); a != nil {
+			t.Errorf("an arrival was reported: %q", a.paths)
 		}
 	})
 
-	t.Run("an arrival is reported until it is done", func(t *testing.T) {
+	// Whoever got the first report crashed.
+	t.Run("an arrival is reported until it is recorded", func(t *testing.T) {
 		r := start(t)
 		data := randomBytes(t, 1000)
 		c, url := r.presign(t, data)
 		put := r.put(url, data)
-		r.arrival(t, c, 50*time.Millisecond) // whoever got this one crashed
-		if err := r.events.Source.Done(t.Context(), r.arrival(t, c, time.Minute)); err != nil {
-			t.Fatal(err)
+		r.arrival(t, c).done(errors.New("it could not be recorded"))
+		if r.events.ThroughEngine {
+			// Nothing else would report it, so the client has to know.
+			if code := <-put; code/100 == 2 {
+				t.Errorf("the upload was answered with %d, but its chunk isn't recorded", code)
+			}
+			put = r.put(url, data)
 		}
+		r.arrival(t, c).done(nil)
 		if code := <-put; code/100 != 2 {
 			t.Errorf("the upload was answered with %d", code)
 		}
@@ -136,6 +138,69 @@ type rig struct {
 	id     string
 	b      storage.Backend
 	events storage.UploadEvents
+	// Arrivals come from one of these.
+	requests chan request
+	queue    queue.Queue
+}
+
+type request struct {
+	args  worker.Args
+	ended chan error
+}
+
+// RequestAndWait implements storage.JobRequester.
+func (r *rig) RequestAndWait(ctx context.Context, args worker.Args) error {
+	req := request{args, make(chan error, 1)}
+	r.requests <- req
+	select {
+	case err := <-req.ended:
+		return err
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// arrival is a report of what was stored. done says whether it could be recorded.
+type arrival struct {
+	paths []string
+	done  func(error)
+}
+
+// next returns the next report, or nil if there is none for a while.
+func (r *rig) next(t *testing.T, wait time.Duration) *arrival {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), wait)
+	defer cancel()
+	if r.events.ThroughEngine {
+		select {
+		case req := <-r.requests:
+			args, ok := req.args.(storage.ConfirmChunksArgs)
+			if !ok || args.Backend != r.id {
+				t.Fatalf("%+v was requested", req.args)
+			}
+			return &arrival{[]string{args.Path}, func(err error) { req.ended <- err }}
+		case <-ctx.Done():
+			return nil
+		}
+	}
+	msgs, err := r.queue.Receive(ctx, 1, time.Minute)
+	if err != nil {
+		return nil
+	}
+	paths, err := r.events.Parse(msgs[0].Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &arrival{paths, func(failed error) {
+		if failed != nil {
+			err = r.queue.Hide(t.Context(), msgs, 0)
+		} else {
+			err = r.queue.Done(t.Context(), msgs)
+		}
+		if err != nil {
+			t.Error(err)
+		}
+	}}
 }
 
 func (r *rig) presign(t *testing.T, data []byte) (fsops.ChunkCopy, string) {
@@ -173,22 +238,19 @@ func (r *rig) put(url string, data []byte) <-chan int {
 }
 
 // arrival waits for the report of a copy.
-func (r *rig) arrival(t *testing.T, c fsops.ChunkCopy, hide time.Duration) []queue.Message {
+func (r *rig) arrival(t *testing.T, c fsops.ChunkCopy) *arrival {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), patience)
-	defer cancel()
-	msgs, err := r.events.Source.Receive(ctx, 1, hide)
-	if err != nil {
-		t.Fatalf("no arrival was reported: %v", err)
+	a := r.next(t, patience)
+	if a == nil {
+		t.Fatal("no arrival was reported")
 	}
-	paths, err := r.events.Parse(msgs[0].Body)
-	if err != nil || len(paths) != 1 {
-		t.Fatalf("paths %q, %v", paths, err)
+	if len(a.paths) != 1 {
+		t.Fatalf("paths %q", a.paths)
 	}
-	if got, ok := storage.ParseChunkPath(r.id, paths[0]); !ok || got != c {
-		t.Errorf("%q was reported, want %+v", paths[0], c)
+	if got, ok := storage.ParseChunkPath(r.id, a.paths[0]); !ok || got != c {
+		t.Errorf("%q was reported, want %+v", a.paths[0], c)
 	}
-	return msgs
+	return a
 }
 
 func (r *rig) size(t *testing.T, c fsops.ChunkCopy) (int64, bool) {

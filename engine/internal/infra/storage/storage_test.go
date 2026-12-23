@@ -21,6 +21,7 @@ import (
 
 	"platrium/internal/api"
 	"platrium/internal/fsops"
+	"platrium/internal/infra/db/dbtest"
 	"platrium/internal/infra/kvstore"
 	"platrium/internal/infra/queue"
 	"platrium/internal/infra/storage"
@@ -48,7 +49,10 @@ type rig struct {
 	afs     *storage.AttachedFSBackend
 	chunks  *fsops.ChunkStore
 	chunkKV *flakyKV
+	jobs    *worker.JobController
 	dir     string
+	kv      kvstore.KVStore
+	url     string
 }
 
 // newRig opens an attached disk that is served over HTTP. Nothing records what
@@ -62,45 +66,96 @@ func newRig(t *testing.T) *rig {
 	t.Cleanup(func() { kv.Close() })
 	r := &rig{chunkKV: &flakyKV{KVStore: kv}, dir: t.TempDir()}
 	r.chunks = fsops.NewChunkStore(r.chunkKV)
-	r.m = storage.NewManager(r.chunks)
+	queues, err := queue.NewController(t.Context(), dbtest.New(t), "c1", queue.Config{Broker: "memory"}.Backends(false))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.m = storage.NewManager(r.chunks, queues)
+	r.jobs, err = worker.NewJobController(nil, queues, []worker.Handler{
+		worker.Handle(&jobs.ConfirmChunks{Chunks: r.chunks, Storage: r.m}, worker.Batch(100)),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	router := chi.NewRouter()
 	router.Mount("/api/attachedfs", api.NewAttachedFSHandler(r.m).Routes())
 	srv := httptest.NewServer(router)
 	t.Cleanup(srv.Close)
 
-	r.m.RegisterBackendType("attachedfs", storage.AttachedFSBackendFactory(storage.NewAttachedFSStore(kv), queue.NewMemory(), srv.URL, secrets.New("test-secret-key")))
+	r.kv, r.url = kv, srv.URL
+	r.open(t, r.jobs)
+	return r
+}
+
+// open starts the attached disk with something that takes its requests.
+func (r *rig) open(t *testing.T, requester storage.JobRequester) {
+	t.Helper()
+	r.m.RegisterBackendType("attachedfs", storage.AttachedFSBackendFactory(storage.NewAttachedFSStore(r.kv), requester, r.url, secrets.New("test-secret-key")))
 	cfg, _ := json.Marshal(storage.AttachedFSConfig{MountPath: r.dir})
 	if err := r.m.StartBackend(t.Context(), "default", storage.BackendConfig{Type: "attachedfs", Config: cfg}); err != nil {
 		t.Fatal(err)
 	}
 	b, _ := r.m.GetActiveBackend("default")
 	r.afs = b.(*storage.AttachedFSBackend)
-	return r
 }
 
 // work starts a worker that records what arrives, until the test ends.
 func (r *rig) work(t *testing.T) {
 	t.Helper()
-	events, err := r.m.OpenUploadEvents(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	none, err := worker.NewJobController(nil, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		worker.New(none, jobs.Streams(jobs.Deps{Chunks: r.chunks, Storage: r.m}, events)...).Run(ctx)
+		worker.New(r.jobs).Run(ctx)
 	}()
 	t.Cleanup(func() { cancel(); <-done })
 }
 
 func TestAttachedFSContract(t *testing.T) {
-	storagetest.Run(t, "default", func(t *testing.T) storage.Backend { return newRig(t).afs })
+	storagetest.Run(t, "default", func(t *testing.T, requester storage.JobRequester) (storage.Backend, queue.Broker) {
+		r := newRig(t)
+		r.open(t, requester)
+		return r.afs, nil
+	})
+}
+
+// The bucket is only a test, but shows that the contract fits storage that reports to
+// a queue.
+func TestBucketContract(t *testing.T) {
+	storagetest.Run(t, "b1", func(t *testing.T, _ storage.JobRequester) (storage.Backend, queue.Broker) {
+		queues := storagetest.NewEventQueues()
+		return storagetest.NewBucket(t, "b1", queues), queues
+	})
+}
+
+type silent struct {
+	storage.Backend
+	events storage.UploadEvents
+}
+
+func (s silent) UploadEvents() storage.UploadEvents { return s.events }
+
+// Otherwise its chunks would be stored but never usable, and nobody would know why.
+func TestABackendMustSayWhatArrives(t *testing.T) {
+	m := storage.NewManager(nil, nil)
+	parse := func([]byte) ([]string, error) { return nil, nil }
+	for what, e := range map[string]storage.UploadEvents{
+		"nothing":    {},
+		"no parser":  {Driver: "sqs", Address: "a"},
+		"no address": {Driver: "sqs", Parse: parse},
+		"both ways":  {ThroughEngine: true, Driver: "sqs", Address: "a", Parse: parse},
+	} {
+		m.RegisterBackendType("silent", func(context.Context, string, json.RawMessage) (storage.Backend, error) {
+			return silent{events: e}, nil
+		})
+		if err := m.StartBackend(t.Context(), "b", storage.BackendConfig{Type: "silent"}); err == nil {
+			t.Errorf("%s: it was started", what)
+		}
+		if _, active := m.GetActiveBackend("b"); active {
+			t.Errorf("%s: it is active", what)
+		}
+	}
 }
 
 func hashOf(data []byte) string {

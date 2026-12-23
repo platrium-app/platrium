@@ -48,8 +48,8 @@ func (fakeBackend) ChunkSizes(context.Context, []fsops.ChunkCopy) (map[fsops.Chu
 	return nil, nil
 }
 
-func (fakeBackend) OpenUploadEvents(context.Context) (storage.UploadEvents, error) {
-	return storage.UploadEvents{}, nil
+func (fakeBackend) UploadEvents() storage.UploadEvents {
+	return storage.UploadEvents{ThroughEngine: true}
 }
 
 type filesEnv struct {
@@ -73,7 +73,7 @@ func newFilesEnv(t *testing.T) *filesEnv {
 	ms := fsops.NewManifestStore(kv)
 	fs := fsops.NewFSOps(d, ms, az)
 	chunkStore := fsops.NewChunkStore(kv)
-	sm := storage.NewManager(chunkStore)
+	sm := storage.NewManager(chunkStore, nil)
 	sm.RegisterBackendType("fake", func(context.Context, string, json.RawMessage) (storage.Backend, error) { return fakeBackend{}, nil })
 	if err := sm.StartBackend(bg, "fake", storage.BackendConfig{Type: "fake"}); err != nil {
 		t.Fatal(err)

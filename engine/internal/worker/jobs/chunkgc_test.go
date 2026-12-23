@@ -105,19 +105,11 @@ func (e *env) stored(t *testing.T, hash string) bool {
 // work records what is uploaded, until the test ends.
 func (e *env) work(t *testing.T) {
 	t.Helper()
-	events, err := e.Storage.OpenUploadEvents(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	none, err := worker.NewJobController(nil, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		worker.New(none, Streams(e.Deps, events)...).Run(ctx)
+		worker.New(e.jobs).Run(ctx)
 	}()
 	t.Cleanup(func() { cancel(); <-done })
 }
