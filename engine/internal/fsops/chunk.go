@@ -8,6 +8,7 @@ import (
 	"log"
 	"maps"
 	"math"
+	"slices"
 	"time"
 
 	"platrium/internal/infra/kvstore"
@@ -234,7 +235,8 @@ func (r *ChunkStore) ReferenceExistingChunks(ctx context.Context, hashes []strin
 // deletion: then the new copy takes its place, and the chunk is VALIDATED again.
 //
 // It returns the copies that nothing points at, which the caller must delete from
-// storage. Reporting the same copy twice is harmless.
+// storage. Reporting the same copy twice is harmless. A late report of the very copy
+// that is marked is ignored, because its bytes may be gone already.
 func (r *ChunkStore) AddValidatedChunks(ctx context.Context, copies []ChunkCopy) (unused []ChunkCopy, err error) {
 	if len(copies) == 0 {
 		return nil, nil
@@ -252,17 +254,22 @@ func (r *ChunkStore) AddValidatedChunks(ctx context.Context, copies []ChunkCopy)
 		}
 		for _, c := range copies {
 			current := known[c.Hash]
-			if current != nil && current.Copy(c.Hash) != c {
-				if current.State == ChunkStateValidated {
+			switch {
+			case current == nil:
+			case current.State == ChunkStateValidated:
+				if current.Copy(c.Hash) != c {
 					unused = append(unused, c)
-					continue
 				}
+				current.LastReferencedDay = today
+				continue
+			case current.Copy(c.Hash) == c:
+				continue
+			default:
 				unused = append(unused, current.Copy(c.Hash))
 			}
-			known[c.Hash] = &ChunkMetadata{State: ChunkStateValidated, WriteID: c.WriteID, StorageBackend: c.BackendID}
-		}
-		for _, meta := range known {
-			meta.LastReferencedDay = today
+			known[c.Hash] = &ChunkMetadata{
+				State: ChunkStateValidated, WriteID: c.WriteID, StorageBackend: c.BackendID, LastReferencedDay: today,
+			}
 		}
 		return writeChunks(tx, known)
 	})
@@ -270,4 +277,71 @@ func (r *ChunkStore) AddValidatedChunks(ctx context.Context, copies []ChunkCopy)
 		return nil, err
 	}
 	return unused, nil
+}
+
+// MaxChunksPerCall is how many chunks MarkUnusedChunks and RemoveMarkedChunks take.
+// It keeps a transaction within what a key-value store such as DynamoDB allows.
+const MaxChunksPerCall = 100
+
+// MarkUnusedChunks is the first step of deleting chunks. It marks those whose
+// record is still what the caller has seen and returns their copies, including those
+// that were marked before. From then on nobody can start to use them: somebody who
+// needs one uploads it again, as another copy.
+//
+// Any use of a chunk since it was seen changes its record, and it is left alone.
+func (r *ChunkStore) MarkUnusedChunks(ctx context.Context, seen map[string]*ChunkMetadata) (marked []ChunkCopy, err error) {
+	err = r.updateChunks(ctx, slices.Collect(maps.Keys(seen)), func(tx kvstore.Tx, known map[string]*ChunkMetadata) error {
+		marked = nil
+		changed := map[string]*ChunkMetadata{}
+		for hash, meta := range known {
+			if *meta != *seen[hash] {
+				continue
+			}
+			marked = append(marked, meta.Copy(hash))
+			if meta.State != ChunkStateGCMarked {
+				meta.State = ChunkStateGCMarked
+				changed[hash] = meta
+			}
+		}
+		return writeChunks(tx, changed)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return marked, nil
+}
+
+// RemoveMarkedChunks is the last step of deleting chunks, once storage has deleted
+// these copies. It forgets the chunks, except those that have a new copy by now.
+func (r *ChunkStore) RemoveMarkedChunks(ctx context.Context, copies []ChunkCopy) error {
+	hashes := make([]string, len(copies))
+	for i, c := range copies {
+		hashes[i] = c.Hash
+	}
+	return r.updateChunks(ctx, hashes, func(tx kvstore.Tx, known map[string]*ChunkMetadata) error {
+		var gone []string
+		for _, c := range copies {
+			if meta := known[c.Hash]; meta != nil && meta.State == ChunkStateGCMarked && meta.Copy(c.Hash) == c {
+				gone = append(gone, c.Hash)
+			}
+		}
+		return tx.MultiDelete(chunkKeys(gone))
+	})
+}
+
+// updateChunks reads chunks and changes them in one transaction.
+func (r *ChunkStore) updateChunks(ctx context.Context, hashes []string, change func(kvstore.Tx, map[string]*ChunkMetadata) error) error {
+	if len(hashes) == 0 {
+		return nil
+	}
+	if len(hashes) > MaxChunksPerCall {
+		return fmt.Errorf("%w: at most %d chunks per call, got %d", ErrInvalid, MaxChunksPerCall, len(hashes))
+	}
+	return r.store.WriteTx(ctx, func(tx kvstore.Tx) error {
+		known, err := readChunks(tx, hashes)
+		if err != nil {
+			return err
+		}
+		return change(tx, known)
+	})
 }

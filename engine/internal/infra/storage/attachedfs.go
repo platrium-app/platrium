@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -17,6 +18,7 @@ import (
 	nanoid "github.com/matoous/go-nanoid/v2"
 
 	"platrium/internal/fsops"
+	"platrium/internal/infra/queue"
 	"platrium/internal/pipelines"
 	"platrium/internal/secrets"
 )
@@ -28,17 +30,25 @@ type AttachedFSConfig struct {
 
 const WriteCacheDir = "writecache"
 
-// downloadURLLifetime is how long a presigned read URL works.
-const downloadURLLifetime = 15 * time.Minute
+const (
+	// downloadURLLifetime is how long a presigned read URL works.
+	downloadURLLifetime = 15 * time.Minute
+	// recordTimeout is how long an upload waits for its chunk to be recorded.
+	recordTimeout = 30 * time.Second
+)
+
+// ErrNotRecorded says that a chunk was stored, but that the server doesn't know
+// about it yet. The same upload can be sent again.
+var ErrNotRecorded = errors.New("the chunk could not be recorded")
 
 // AttachedFSBackend implements StorageBackend for any OS-attached file system.
 type AttachedFSBackend struct {
-	store        AttachedFSStore
-	backendId    string
-	mountPath    string
-	apiBaseURL   string
-	hmacSecret   string
-	validationCh chan<- fsops.ChunkCopy // Pure, raw Go channel. Completely thread-safe because it's immutable.
+	store      AttachedFSStore
+	backendId  string
+	mountPath  string
+	apiBaseURL string
+	hmacSecret string
+	arrived    queue.Queue // the paths of stored chunks, relative to the mount
 }
 
 // Ensure the driver perfectly satisfies the core storage data contract
@@ -46,7 +56,7 @@ var _ Backend = (*AttachedFSBackend)(nil)
 
 // AttachedFSBackendFactory handles the initial closure generation.
 // appURL is the public address of the engine, which serves these chunks itself.
-func AttachedFSBackendFactory(store AttachedFSStore, appURL string, keys *secrets.Keyring) BackendFactory {
+func AttachedFSBackendFactory(store AttachedFSStore, queues queue.Broker, appURL string, keys *secrets.Keyring) BackendFactory {
 	signingSecret := keys.SigningSecret()
 
 	return func(ctx context.Context, backendId string, rawConfig json.RawMessage) (Backend, error) {
@@ -59,8 +69,14 @@ func AttachedFSBackendFactory(store AttachedFSStore, appURL string, keys *secret
 			return nil, fmt.Errorf("mount_path is required for independent AFS instances")
 		}
 
+		arrived, err := queues.Open(ctx, "storage_events_"+backendId)
+		if err != nil {
+			return nil, fmt.Errorf("failed to open the queue for upload events: %w", err)
+		}
+
 		return &AttachedFSBackend{
 			store:      store,
+			arrived:    arrived,
 			backendId:  backendId,
 			mountPath:  instanceCfg.MountPath,
 			apiBaseURL: appURL,
@@ -69,10 +85,12 @@ func AttachedFSBackendFactory(store AttachedFSStore, appURL string, keys *secret
 	}
 }
 
-// SubscribeUploadEvents wires up the validation pipeline channel synchronously.
-// Because the manager executes this BEFORE publishing the instance, it is 100% thread-safe.
-func (l *AttachedFSBackend) SubscribeUploadEvents(ctx context.Context, chunkValidationCh chan<- fsops.ChunkCopy) {
-	l.validationCh = chunkValidationCh
+// OpenUploadEvents implements Backend. CommitLocalWrite sends the events.
+func (l *AttachedFSBackend) OpenUploadEvents(context.Context) (UploadEvents, error) {
+	return UploadEvents{
+		Source: l.arrived,
+		Parse:  func(message []byte) ([]string, error) { return []string{string(message)}, nil },
+	}, nil
 }
 
 // GenerateChunkUploadURLs registers temporary write sessions in KV and targets the local instance route with HMAC.
@@ -111,6 +129,8 @@ func (l *AttachedFSBackend) GenerateChunkDownloadURLs(ctx context.Context, copie
 }
 
 // CommitLocalWrite safely streams the HTTP request body directly to disk, performing real-time cryptographic hash validation.
+// It returns once the chunk is recorded: a client that is told that its chunk
+// arrived commits a file that uses it, and doesn't send it again.
 func (l *AttachedFSBackend) CommitLocalWrite(ctx context.Context, stagingId string, signature string, stream io.Reader) error {
 	// 0. Validate HMAC Signature
 	if !l.VerifyWriteURL(stagingId, signature) {
@@ -166,8 +186,9 @@ func (l *AttachedFSBackend) CommitLocalWrite(ctx context.Context, stagingId stri
 	}
 
 	// Flush writes to hardware platters before closing handles
-	tmpFile.Sync()
-	tmpFile.Close()
+	if err := errors.Join(tmpFile.Sync(), tmpFile.Close()); err != nil {
+		return fmt.Errorf("failed to write chunk: %w", err)
+	}
 
 	// 6. Ensure target sharded chunk directories exist
 	if err := os.MkdirAll(filepath.Dir(finalPath), 0755); err != nil {
@@ -192,25 +213,18 @@ func (l *AttachedFSBackend) CommitLocalWrite(ctx context.Context, stagingId stri
 
 	streamSuccess = true
 
-	// 8. Delete the temporary upload session metadata from the store
-	if deleteErr := l.store.DeleteUpload(ctx, stagingId); deleteErr != nil {
-		return fmt.Errorf("failed to clear upload session keys: %w", deleteErr)
+	// 8. Report the chunk and wait until the worker recorded it
+	recordCtx, cancel := context.WithTimeout(ctx, recordTimeout)
+	defer cancel()
+	if err := l.arrived.SendAndWait(recordCtx, []byte(upload.Path)); err != nil {
+		return fmt.Errorf("%w: %w", ErrNotRecorded, err)
 	}
 
-	// 9. Hand off hash to the manager's validation queue. Blocks if the buffer is full.
-	if l.validationCh != nil {
-		select {
-		case l.validationCh <- fsops.ChunkCopy{
-			Hash:      upload.Hash,
-			WriteID:   upload.WriteID,
-			BackendID: l.backendId,
-		}:
-
-		case <-ctx.Done():
-			return ctx.Err()
-		}
+	// 9. The upload session comes last, so that the URL works again after any failure.
+	// One that is left behind expires.
+	if err := l.store.DeleteUpload(ctx, stagingId); err != nil {
+		log.Printf("storage: could not delete an upload session: %v", err)
 	}
-
 	return nil
 }
 

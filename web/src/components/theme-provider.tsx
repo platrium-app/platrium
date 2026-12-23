@@ -1,7 +1,7 @@
 /* eslint-disable react-refresh/only-export-components */
 import * as React from "react"
 
-type Theme = "dark" | "light" | "system"
+export type Theme = "dark" | "light" | "system"
 type ResolvedTheme = "dark" | "light"
 
 type ThemeProviderProps = {
@@ -29,6 +29,16 @@ function isTheme(value: string | null): value is Theme {
   }
 
   return THEME_VALUES.includes(value as Theme)
+}
+
+/** The theme chosen in this browser before. Storage can be blocked. */
+function savedTheme(storageKey: string): Theme | null {
+  try {
+    const value = localStorage.getItem(storageKey)
+    return isTheme(value) ? value : null
+  } catch {
+    return null
+  }
 }
 
 function getSystemTheme(): ResolvedTheme {
@@ -65,14 +75,32 @@ export function ThemeProvider({
   disableTransitionOnChange = true,
   ...props
 }: ThemeProviderProps) {
-  const [theme, setThemeState] = React.useState<Theme>(defaultTheme)
+  const [theme, setThemeState] = React.useState<Theme>(
+    () => savedTheme(storageKey) ?? defaultTheme
+  )
 
   const setTheme = React.useCallback(
     (nextTheme: Theme) => {
       setThemeState(nextTheme)
+      try {
+        localStorage.setItem(storageKey, nextTheme)
+      } catch {
+        // It still applies until the page is closed.
+      }
     },
-    []
+    [storageKey]
   )
+
+  // Follow a change made in another tab.
+  React.useEffect(() => {
+    const handleStorage = (e: StorageEvent) => {
+      if (e.key === storageKey || e.key === null) {
+        setThemeState(savedTheme(storageKey) ?? defaultTheme)
+      }
+    }
+    window.addEventListener("storage", handleStorage)
+    return () => window.removeEventListener("storage", handleStorage)
+  }, [storageKey, defaultTheme])
 
   const applyTheme = React.useCallback(
     (nextTheme: Theme) => {
@@ -111,8 +139,6 @@ export function ThemeProvider({
       mediaQuery.removeEventListener("change", handleChange)
     }
   }, [theme, applyTheme])
-
-
 
   const value = React.useMemo(
     () => ({

@@ -4,7 +4,7 @@
         "build-system",
         "storage-engine",
         "database",
-        "background-jobs",
+        "platrium-worker",
         "identity",
         "authn",
         "authz",

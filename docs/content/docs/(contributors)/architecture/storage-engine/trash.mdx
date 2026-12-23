@@ -45,7 +45,7 @@ It only sets `delete_initiated_at`, and the next purge removes the rows. The ite
 
 ### The Purge
 
-The `purge_expired_trash` [job](../background-jobs) runs every hour. It sets `delete_initiated_at` on what has expired, and then deletes the rows of everything that has one.
+The `purge_expired_trash` [job](../platrium-worker/scheduled-jobs) runs every hour. It sets `delete_initiated_at` on what has expired, and then deletes the rows of everything that has one.
 
 How it works:
 

@@ -1,0 +1,8 @@
+{
+    "title": "Platrium Worker",
+    "pages": [
+        "index",
+        "scheduled-jobs",
+        "stream-triggered-jobs"
+    ]
+}

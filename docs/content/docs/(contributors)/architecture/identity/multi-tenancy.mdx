@@ -29,7 +29,7 @@ A `Tenant` represents an isolated workspace, an organization, or a billing unit.
 
 ## How Isolation Is Enforced
 
-Every tenant-owned row carries a `tenant_id`, every index that serves tenant traffic starts with it, and every store query filters on it. Stores also verify relationships across rows: a user's IdP must belong to the user's tenant, and a drive's owner must belong to the drive's tenant. See [Relational Database](../database/integrity) for the details.
+Every tenant-owned row carries a `tenant_id`, every index that serves tenant traffic starts with it, and every store query filters on it. Stores also verify relationships across rows: a user's IdP must belong to the user's tenant, and a drive's owner must belong to the drive's tenant. See [Relational Database](../database/schema#integrity-and-tenant-isolation) for the details.
 
 ## Identity Providers (IdPs) and Multi-SSO
 

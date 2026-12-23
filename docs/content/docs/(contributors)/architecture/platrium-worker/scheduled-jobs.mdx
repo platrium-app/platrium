@@ -1,0 +1,88 @@
+---
+title: Scheduled Jobs
+description: Jobs that run at set times, and how exactly one worker does each run.
+---
+
+A scheduled job runs at fixed times, and once more whenever somebody requests it.
+
+| Job | When (UTC) | What it does |
+|---|---|---|
+| `purge_expired_trash` | Every hour | Deletes everything that somebody deleted forever, or whose time in the [trash](../storage-engine/trash#the-purge) is up. |
+| `chunkgc` | Every day at midnight | Deletes the [chunks](../storage-engine/chunks) that no file uses. See [below](#freeing-disk-space-chunkgc). |
+
+## One Run per Planned Time
+
+Several workers may share a database, and each of them knows the whole schedule. For every planned time, one of them runs the job.
+
+The `scheduled_jobs` table has one row per job. When a job is due, each worker sends one `UPDATE` that moves `planned_at` forward to the new planned time, but only if it is still earlier than that. The database lets one of them through, and that worker runs the job.
+
+```mermaid
+sequenceDiagram
+    participant A as Worker A
+    participant DB as scheduled_jobs
+    participant B as Worker B
+    A->>DB: planned_at = 14:00, if it is earlier
+    DB-->>A: changed
+    B->>DB: planned_at = 14:00, if it is earlier
+    DB-->>B: nothing changed
+    Note over A: runs the job
+    A->>DB: running_until = in 2 minutes (repeated while it runs)
+    A->>DB: finished
+```
+
+- **Clocks may differ a little.** The planned time is the same for everybody, whenever a worker gets to it.
+- **After downtime, a job runs once.** A worker looks at the schedule as soon as it starts. If the latest planned time was missed, the job runs right away, once, however many times were missed.
+- **A job never overlaps itself.** While `running_until` is in the future, nobody starts the job again. Planned times that come up meanwhile are skipped.
+- **After a crash, the next planned run does the rest.** A crashed worker stops renewing `running_until`, so two minutes later the job is free again.
+- **A stop is clean.** On `Ctrl+C` or `SIGTERM` the engine asks its jobs to stop and waits for them.
+
+The row describes only the latest run: when it started and ended, what it did, and its error if it failed. The log has the earlier ones.
+
+## Requesting a Job
+
+The **job controller** is how the rest of the server starts a job. It publishes a **job request**, which is just the job's args, and a worker picks it up:
+
+```go
+err := jobController.Request(ctx, jobs.PurgeExpiredTrashArgs{})
+```
+
+The request is saved on the job's row, as `requested_at` and `requested_args`, so it survives a restart and reaches the workers of every engine. The worker in the same process hears of it at once. The others look every 30 seconds.
+
+- **A request during a run waits**, and the job runs once more afterwards. The same request made again while it waits is still one run.
+- **Only one request waits at a time.** One with other args is refused until the waiting one has started.
+- **A request doesn't change the schedule.** The next planned run still happens, with the args of the schedule. If a planned run is due while a request with the same args waits, one run does for both.
+- **A request is used up when its run starts.** If that run crashes, it isn't repeated before the next planned time.
+
+## Freeing Disk Space: `chunkgc`
+
+Any number of files may share a chunk, so deleting a file can't delete its chunks. `chunkgc` finds the ones that nobody needs any more. It keeps no counters, which could drift away from the truth. It looks at everything instead:
+
+1. **Collect.** Read the manifests of all file versions, including those in the trash, and put their chunks in a [Bloom filter](https://en.wikipedia.org/wiki/Bloom_filter). A second filter gets the chunks of versions that were deleted in the last 3 days.
+2. **Sweep.** Go through the chunk store. A chunk that is in neither filter and that nobody asked about in the last 3 days is deleted.
+
+**A filter can only err on the safe side.** It may take an unused chunk for a used one, about once in 1,000, and that chunk stays. It never takes a used chunk for an unused one. In return it needs about 2 bytes per chunk, where a list would need 32.
+
+**If any manifest can't be read, the run ends before anything is deleted**, because its chunks would look unused.
+
+**Three days is longer than any transfer can take.** An upload has 24 hours to finish, and its chunks count as used from the moment the client asks about them. A download may go on for a while after its file is deleted.
+
+### Deleting While People Upload
+
+Each chunk goes in three steps, 100 chunks at a time:
+
+```mermaid
+sequenceDiagram
+    participant GC as chunkgc
+    participant CS as Chunk store
+    participant S as Storage
+    GC->>CS: mark GC_MARKED, if the record is unchanged
+    GC->>S: delete exactly this copy
+    GC->>CS: remove the record, if it still names this copy
+```
+
+- **Somebody uses the chunk before it is marked.** That changes its record, so it isn't marked.
+- **Somebody needs the chunk after it is marked.** It counts as missing, so they upload it again as [another copy](../storage-engine/chunks#every-upload-writes-its-own-object). The run deletes only the old copy and leaves the new record alone.
+- **The server stops halfway.** A chunk is marked before its bytes go, so no chunk counts as there without its bytes. The next run finishes the ones that are marked.
+- **A chunk can't be deleted.** The run goes on with the others and fails at the end, so that the jobs page shows it. The next run tries again.
+
+The result says how many chunks were deleted and how much space that freed, and how many are unused but still too recent. To only see what would be deleted, start the job from the [jobs page](./index.mdx#the-jobs-page) with **report_only**.

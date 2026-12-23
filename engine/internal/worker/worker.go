@@ -39,19 +39,25 @@ const (
 // errTakenOver stops a run whose job another worker has started since.
 var errTakenOver = errors.New("another worker took this job over")
 
-// Worker runs jobs at their planned times, and when somebody requests one.
+// Worker runs jobs at their planned times, when somebody requests one, and when
+// messages arrive.
 type Worker struct {
-	db   *db.DB
-	jobs *JobController
+	db      *db.DB
+	jobs    *JobController
+	streams []Stream
 
-	lease, check time.Duration
-	now          func() time.Time
+	lease, check           time.Duration
+	messageLease, minRetry time.Duration
+	now                    func() time.Time
 }
 
-// New returns a worker for the jobs that a job controller knows. It does nothing
-// before Run.
-func New(jobs *JobController) *Worker {
-	return &Worker{db: jobs.db, jobs: jobs, lease: runLease, check: checkEvery, now: time.Now}
+// New returns a worker for the jobs that a job controller knows, and for those that
+// messages start. It does nothing before Run.
+func New(jobs *JobController, streams ...Stream) *Worker {
+	return &Worker{
+		db: jobs.db, jobs: jobs, streams: streams, now: time.Now,
+		lease: runLease, check: checkEvery, messageLease: messageLease, minRetry: minRetry,
+	}
 }
 
 // Run works until ctx is done, then stops the jobs that are running and returns
@@ -60,6 +66,9 @@ func (w *Worker) Run(ctx context.Context) {
 	var wg sync.WaitGroup
 	for _, s := range w.jobs.schedules {
 		wg.Go(func() { w.keep(ctx, s) })
+	}
+	for _, s := range w.streams {
+		wg.Go(func() { w.read(ctx, s) })
 	}
 	wg.Wait()
 }

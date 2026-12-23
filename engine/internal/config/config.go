@@ -20,6 +20,7 @@ import (
 	"platrium/internal/fsops"
 	"platrium/internal/infra/db"
 	"platrium/internal/infra/kvstore"
+	"platrium/internal/infra/queue"
 	"platrium/internal/restapi"
 	"platrium/internal/secrets"
 	"platrium/internal/setup"
@@ -45,6 +46,7 @@ type Config struct {
 	Secrets secrets.Config
 	DB      db.Config
 	KV      kvstore.Config
+	Queue   queue.Config
 	Trash   fsops.TrashConfig
 	Auth    restapi.AuthConfig
 	Setup   setup.Config
@@ -76,6 +78,9 @@ func load(environment map[string]string) (Config, error) {
 	if c.Deployment == Standalone && c.KV.Backend == "" {
 		c.KV.Backend = "badger"
 	}
+	if c.Deployment == Standalone && c.Queue.Broker == "" {
+		c.Queue.Broker = "memory"
+	}
 	if c.AppURL != "" {
 		if _, err := oidc.NewEndpoints(c.AppURL); err != nil {
 			problems = append(problems, err.Error()+".")
@@ -86,6 +91,7 @@ func load(environment map[string]string) (Config, error) {
 	}
 	problems = append(problems, c.DB.Check()...)
 	problems = append(problems, c.KV.Check()...)
+	problems = append(problems, c.Queue.Check()...)
 	problems = append(problems, c.Trash.Check()...)
 	problems = append(problems, c.checkDeployment(parts(c))...)
 	if c.Deployment == Cluster {

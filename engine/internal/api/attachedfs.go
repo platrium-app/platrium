@@ -1,6 +1,7 @@
 package api
 
 import (
+	"errors"
 	"log"
 	"net/http"
 	"strconv"
@@ -46,6 +47,7 @@ func (h *AttachedFSHandler) Routes() chi.Router {
 // @Failure      400  {string}  string "Bad Request - Invalid Hash or Stream"
 // @Failure      401  {string}  string "Unauthorized - Expired or Invalid stagingId"
 // @Failure      500  {string}  string "Internal Server Error"
+// @Failure      503  {string}  string "Service Unavailable - Stored but not recorded, send it again"
 // @Router       /api/attachedfs/{stagingId} [put]
 func (h *AttachedFSHandler) AttachedFSUploadHandler(w http.ResponseWriter, r *http.Request) {
 	backendId := chi.URLParam(r, "backendId")
@@ -71,7 +73,11 @@ func (h *AttachedFSHandler) AttachedFSUploadHandler(w http.ResponseWriter, r *ht
 
 	if err := afsBackend.CommitLocalWrite(r.Context(), stagingId, writeSig, r.Body); err != nil {
 		log.Printf("upload failed for stagingId %s: %v", stagingId, err)
-		http.Error(w, err.Error(), http.StatusBadRequest)
+		status := http.StatusBadRequest
+		if errors.Is(err, storage.ErrNotRecorded) {
+			status = http.StatusServiceUnavailable // nothing is wrong with the request
+		}
+		http.Error(w, err.Error(), status)
 		return
 	}
 

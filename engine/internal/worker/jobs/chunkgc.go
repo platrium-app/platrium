@@ -14,7 +14,6 @@ import (
 	"platrium/internal/infra/db"
 	"platrium/internal/infra/db/ent"
 	"platrium/internal/infra/db/ent/fileversion"
-	"platrium/internal/infra/db/ent/predicate"
 	"platrium/internal/infra/db/ent/purgedversion"
 	"platrium/internal/infra/storage"
 )
@@ -25,25 +24,33 @@ const (
 	// and only the day of the last use is known.
 	chunkGrace = 3 * 24 * time.Hour
 
-	// Out of 1000 unused chunks, about one is taken for a used one.
+	// Out of 1000 unused chunks, about one is taken for a used one and kept.
 	chunkFilterError = 0.001
+	// minFilterChunks makes that rarer still for a small installation, where the same
+	// chunk could be kept run after run. It costs 18 KB.
+	minFilterChunks = 10_000
 
 	versionPage  = 500
-	chunkPage    = 1000
 	manifestStep = 16 * 1024 // chunks of a manifest, 512 KiB of hashes
 )
 
-type ChunkGCArgs struct{}
+type ChunkGCArgs struct {
+	ReportOnly bool `json:"report_only,omitempty" help:"Only report what would be deleted."`
+}
 
 func (ChunkGCArgs) JobName() string { return "chunkgc" }
 
-// ChunkGC looks for chunks that no file uses, and reports how many there are and
-// how much space they take. It changes nothing.
+// ChunkGC deletes the chunks that no file uses.
 //
 // First it reads the manifests of all versions and puts their chunks in a Bloom
 // filter, and those of versions that were just deleted in another. Then it goes
-// through all chunks and counts those that aren't in the first. A filter may take an unused chunk for a used one, never the other way round, and
+// through all chunks and deletes those that are in neither and weren't used lately.
+// A filter may take an unused chunk for a used one, never the other way round, and
 // needs about 2 bytes per chunk where a list would take 32.
+//
+// A chunk goes in three steps: its record is marked, its bytes are deleted, its
+// record is removed. A run that stops in between leaves a marked chunk, which counts
+// as missing, and the next run finishes it.
 type ChunkGC struct {
 	DB        *db.DB
 	Manifests *fsops.ManifestStore
@@ -51,11 +58,12 @@ type ChunkGC struct {
 	Storage   *storage.Manager
 }
 
-// chunkReport is what ChunkGC finds out.
+// chunkReport is what a run of ChunkGC found and did.
 type chunkReport struct {
-	Chunks int        // all there are
-	Unused chunkTotal // those that no file uses
-	Recent chunkTotal // those that no file uses either, but that were in use lately
+	Chunks int        // all there were
+	Unused chunkTotal // no file uses these, so they were deleted, or would be
+	Recent chunkTotal // no file uses these either, but they were in use lately
+	Failed int        // unused, but could not be deleted
 }
 
 type chunkTotal struct {
@@ -68,64 +76,112 @@ func (t chunkTotal) String() string {
 }
 
 func (*ChunkGC) Description() string {
-	return "Reports how much of the stored data no file uses any more. Deletes nothing."
+	return "Deletes stored data that no file has used for at least 3 days, and reports how much space that freed."
 }
 
-func (j *ChunkGC) Run(ctx context.Context, _ ChunkGCArgs) (string, error) {
-	r, err := j.report(ctx, time.Now())
-	if err != nil {
-		return "", err
+func (j *ChunkGC) Run(ctx context.Context, args ChunkGCArgs) (string, error) {
+	r, err := j.collect(ctx, time.Now(), args.ReportOnly)
+	return r.text(args.ReportOnly), err
+}
+
+func (r chunkReport) text(reportOnly bool) string {
+	deleted := "Deleted"
+	if reportOnly {
+		deleted = "Nothing was deleted. Would be deleted"
 	}
-	return r.String(), nil
+	out := fmt.Sprintf("%s: %s. Unused but recent, so kept for now: %s. Chunks looked at: %d.", deleted, r.Unused, r.Recent, r.Chunks)
+	if r.Failed > 0 {
+		out += fmt.Sprintf(" Could not be deleted: %d.", r.Failed)
+	}
+	return out
 }
 
-func (r chunkReport) String() string {
-	return fmt.Sprintf("Stored chunks: %d. Not used by any file: %s. Unused but recent: %s, which would be deleted "+
-		"if still unused after %d days. Nothing was deleted.", r.Chunks, r.Unused, r.Recent, chunkGrace/(24*time.Hour))
-}
-
-func (j *ChunkGC) report(ctx context.Context, now time.Time) (chunkReport, error) {
+// collect does the work. After an error, the report says how far it came.
+func (j *ChunkGC) collect(ctx context.Context, now time.Time, reportOnly bool) (r chunkReport, err error) {
 	since := now.Add(-chunkGrace).UTC()
-	// Any manifest that can't be read ends the run: its chunks would look unused.
+	// Any manifest that can't be read ends the run before anything is deleted: its
+	// chunks would look unused.
 	used, purged, err := j.usedChunks(ctx, since)
 	if err != nil {
-		return chunkReport{}, err
+		return r, err
 	}
 
-	var r chunkReport
+	var firstFailure error
 	for cursor := ""; ; {
-		page, next, err := j.Chunks.ListChunks(ctx, cursor, chunkPage)
+		page, next, err := j.Chunks.ListChunks(ctx, cursor, fsops.MaxChunksPerCall)
 		if err != nil {
-			return chunkReport{}, fmt.Errorf("failed to list the chunks: %w", err)
+			return r, fmt.Errorf("failed to list the chunks: %w", err)
 		}
-		var unused, recent []fsops.ChunkCopy
+		r.Chunks += len(page)
+		unused, recent := map[string]*fsops.ChunkMetadata{}, map[string]*fsops.ChunkMetadata{}
 		for hash, meta := range page {
 			key, err := chunkHash(hash)
 			if err != nil {
-				return chunkReport{}, err
+				return r, err
 			}
 			// The day of the last use counts to its end.
 			lastUsed := time.Unix(meta.LastReferencedDay, 0).Add(24 * time.Hour)
 			switch {
 			case used.Test(key):
 			case !lastUsed.Before(since) || purged.Test(key):
-				recent = append(recent, meta.Copy(hash))
+				recent[hash] = meta
 			default:
-				unused = append(unused, meta.Copy(hash))
+				unused[hash] = meta
 			}
 		}
-		r.Chunks += len(page)
-		if err := j.add(ctx, &r.Unused, unused); err != nil {
-			return chunkReport{}, err
+		if err := j.add(ctx, &r.Recent, copiesOf(recent)); err != nil {
+			return r, err
 		}
-		if err := j.add(ctx, &r.Recent, recent); err != nil {
-			return chunkReport{}, err
+		if reportOnly {
+			err = j.add(ctx, &r.Unused, copiesOf(unused))
+		} else {
+			err = j.delete(ctx, &r.Unused, unused)
+		}
+		if ctx.Err() != nil {
+			return r, ctx.Err()
+		}
+		if err != nil {
+			// The rest can still go. The next run tries these again.
+			r.Failed += len(unused)
+			if firstFailure == nil {
+				firstFailure = err
+			}
 		}
 		if next == "" {
-			return r, nil
+			return r, firstFailure
 		}
 		cursor = next
 	}
+}
+
+// delete deletes chunks that are unused, except those that somebody started to use
+// since they were listed. The records go last, and only if all bytes are gone.
+func (j *ChunkGC) delete(ctx context.Context, deleted *chunkTotal, unused map[string]*fsops.ChunkMetadata) error {
+	marked, err := j.Chunks.MarkUnusedChunks(ctx, unused)
+	if err != nil {
+		return fmt.Errorf("failed to mark chunks: %w", err)
+	}
+	var total chunkTotal
+	if err := j.add(ctx, &total, marked); err != nil { // sizes can't be looked up later
+		return err
+	}
+	if err := j.Storage.DeleteChunks(ctx, marked); err != nil {
+		return fmt.Errorf("failed to delete chunks: %w", err)
+	}
+	deleted.Chunks += total.Chunks
+	deleted.Bytes += total.Bytes
+	if err := j.Chunks.RemoveMarkedChunks(ctx, marked); err != nil {
+		return fmt.Errorf("failed to remove the records of deleted chunks: %w", err)
+	}
+	return nil
+}
+
+func copiesOf(chunks map[string]*fsops.ChunkMetadata) []fsops.ChunkCopy {
+	out := make([]fsops.ChunkCopy, 0, len(chunks))
+	for hash, meta := range chunks {
+		out = append(out, meta.Copy(hash))
+	}
+	return out
 }
 
 // add counts chunks and looks up their size.
@@ -143,8 +199,12 @@ func (j *ChunkGC) add(ctx context.Context, t *chunkTotal, chunks []fsops.ChunkCo
 
 // usedChunks returns two filters: one with the chunks of every version, and one
 // with those of versions that were deleted after since.
+//
+// Versions are read in the order of their random IDs, so some that are added
+// meanwhile are missed. Their chunks are safe all the same. An upload used them
+// within the last 24 hours, or they belong to an older version that was copied, and
+// that one is found here, deleted or not.
 func (j *ChunkGC) usedChunks(ctx context.Context, since time.Time) (used, purged *bloom.BloomFilter, err error) {
-	started := time.Now().UTC()
 	var sums []int
 	if err := j.DB.FileVersion.Query().Aggregate(sum(fileversion.FieldChunkCount)).Scan(ctx, &sums); err != nil {
 		return nil, nil, fmt.Errorf("failed to count the chunks of versions: %w", err)
@@ -180,20 +240,13 @@ func (j *ChunkGC) usedChunks(ctx context.Context, since time.Time) (used, purged
 		}
 		last = rows[len(rows)-1].ID
 	}
-
-	// Versions are read in the order of their random IDs, so the first pass misses
-	// some that are added while it runs. Their chunks would be reported as unused but
-	// recent. The minutes allow for engines whose clocks differ.
-	if err := j.addVersions(ctx, used, fileversion.CreatedAtGTE(started.Add(-5*time.Minute))); err != nil {
-		return nil, nil, err
-	}
 	return used, purged, nil
 }
 
-// addVersions puts the chunks of the versions that match in the filter.
-func (j *ChunkGC) addVersions(ctx context.Context, filter *bloom.BloomFilter, match ...predicate.FileVersion) error {
+// addVersions puts the chunks of all versions in the filter.
+func (j *ChunkGC) addVersions(ctx context.Context, filter *bloom.BloomFilter) error {
 	for last := ""; ; {
-		rows, err := j.DB.FileVersion.Query().Where(match...).Where(fileversion.IDGT(last)).
+		rows, err := j.DB.FileVersion.Query().Where(fileversion.IDGT(last)).
 			Order(fileversion.ByID()).Limit(versionPage).
 			Select(fileversion.FieldID, fileversion.FieldManifest).All(ctx)
 		if err != nil {
@@ -213,11 +266,11 @@ func (j *ChunkGC) addVersions(ctx context.Context, filter *bloom.BloomFilter, ma
 
 // newFilter returns a filter for as many chunks as a query added up.
 func newFilter(sums []int) *bloom.BloomFilter {
-	n := 1 // the library divides by it, so it must not be 0
+	n := 0
 	for _, s := range sums {
 		n += s
 	}
-	return bloom.NewWithEstimates(uint(n), chunkFilterError)
+	return bloom.NewWithEstimates(uint(max(n, minFilterChunks)), chunkFilterError)
 }
 
 // addManifest puts the chunks of a version in the filter.

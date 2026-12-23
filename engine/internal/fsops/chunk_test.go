@@ -94,6 +94,75 @@ func TestTheFirstCopyOfAChunkCounts(t *testing.T) {
 	expect("uploaded after it was marked", add(copyOf("four")), []ChunkCopy{copyOf("one")}, "four")
 }
 
+// Storage may repeat a report after the garbage collector marked that very copy.
+// Its bytes may be gone, so the chunk must not come back.
+func TestALateReportDoesNotReviveAMarkedCopy(t *testing.T) {
+	r := newChunkStore(t)
+	marked := ChunkMetadata{State: ChunkStateGCMarked, WriteID: "one", StorageBackend: "b", LastReferencedDay: 5}
+	r.put(t, "h", marked)
+	one, two := ChunkCopy{Hash: "h", WriteID: "one", BackendID: "b"}, ChunkCopy{Hash: "h", WriteID: "two", BackendID: "b"}
+	if unused, err := r.AddValidatedChunks(t.Context(), []ChunkCopy{one}); err != nil || len(unused) != 0 {
+		t.Errorf("unused %v, %v", unused, err)
+	}
+	if m := r.get(t, "h"); m != marked {
+		t.Errorf("record %+v", m)
+	}
+	if unused, err := r.AddValidatedChunks(t.Context(), []ChunkCopy{one, two, one}); err != nil || !slices.Equal(unused, []ChunkCopy{one, one}) {
+		t.Errorf("unused %v, %v", unused, err)
+	}
+	if m := r.get(t, "h"); m.State != ChunkStateValidated || m.WriteID != "two" {
+		t.Errorf("record %+v", m)
+	}
+}
+
+func TestDeletingChunksInSteps(t *testing.T) {
+	ctx := t.Context()
+	r := newChunkStore(t)
+	old := func(id string) ChunkMetadata {
+		return ChunkMetadata{State: ChunkStateValidated, WriteID: id, StorageBackend: "b", LastReferencedDay: 5}
+	}
+	for _, h := range []string{"unused", "used-again", "uploaded-again", "marked-before"} {
+		r.put(t, h, old("w"))
+	}
+	before := old("w")
+	before.State = ChunkStateGCMarked
+	r.put(t, "marked-before", before)
+
+	seen, _, err := r.ListChunks(ctx, "", 10)
+	if err != nil || len(seen) != 4 {
+		t.Fatalf("%v, %v", seen, err)
+	}
+	if _, err := r.ReferenceExistingChunks(ctx, []string{"used-again"}); err != nil {
+		t.Fatal(err)
+	}
+	marked, err := r.MarkUnusedChunks(ctx, seen)
+	if err != nil || len(marked) != 3 {
+		t.Fatalf("marked %v, %v", marked, err)
+	}
+	if m := r.get(t, "used-again"); m.State != ChunkStateValidated {
+		t.Error("a chunk that was used since must not be marked")
+	}
+
+	again := ChunkCopy{Hash: "uploaded-again", WriteID: "new", BackendID: "b"}
+	if _, err := r.AddValidatedChunks(ctx, []ChunkCopy{again}); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 { // a second time is harmless
+		if err := r.RemoveMarkedChunks(ctx, marked); err != nil {
+			t.Fatal(err)
+		}
+	}
+	left, _, err := r.ListChunks(ctx, "", 10)
+	if err != nil || len(left) != 2 || left["used-again"] == nil || left["uploaded-again"] == nil || left["uploaded-again"].WriteID != "new" {
+		t.Errorf("left %v, %v", left, err)
+	}
+
+	many := make([]ChunkCopy, MaxChunksPerCall+1)
+	if err := r.RemoveMarkedChunks(ctx, many); err == nil {
+		t.Error("too many at once must be refused")
+	}
+}
+
 func TestReferencingChunks(t *testing.T) {
 	r := newChunkStore(t)
 	today := todayTimestamp()
