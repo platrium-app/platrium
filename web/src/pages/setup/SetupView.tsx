@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react"
-import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react"
+import { ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon } from "lucide-react"
 import { AuthLayout } from "@/layouts/AuthLayout"
 import { Button } from "@/components/ui/button"
 import {
@@ -9,6 +9,11 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card"
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible"
 import {
   Field,
   FieldDescription,
@@ -238,19 +243,7 @@ export default function SetupView() {
                       {email}
                     </ReviewRow>
                   </Review>
-                  {system && (
-                    <div className="flex flex-col gap-2">
-                      <dl className="divide-y rounded-2xl border">
-                        <ReviewRow label="Deployment">{label(system.deployment_type)}</ReviewRow>
-                        <ReviewRow label="Database">{label(system.database)}</ReviewRow>
-                        <ReviewRow label="Key-value store">{label(system.key_value_store)}</ReviewRow>
-                        <ReviewRow label="File storage">{label(system.file_storage)}</ReviewRow>
-                      </dl>
-                      <FieldDescription>
-                        These come from the settings the server was started with.
-                      </FieldDescription>
-                    </div>
-                  )}
+                  {system && <ServerInfo system={system} />}
                 </>
               )}
 
@@ -288,12 +281,24 @@ function Review({ children }: { children: ReactNode }) {
   )
 }
 
-function ReviewRow({ label, onEdit, children }: { label: string; onEdit?: () => void; children: ReactNode }) {
+function ReviewRow({
+  label,
+  setting,
+  onEdit,
+  children,
+}: {
+  label: string
+  /** The environment variable that decides this. */
+  setting?: string
+  onEdit?: () => void
+  children: ReactNode
+}) {
   return (
     <div className="flex items-center gap-3 px-4 py-3">
       <div className="min-w-0 flex-1">
         <dt className="text-xs text-muted-foreground">{label}</dt>
         <dd className="text-sm font-medium wrap-break-word">{children}</dd>
+        {setting && <dd className="font-mono text-xs wrap-break-word text-muted-foreground">{setting}</dd>}
       </div>
       {onEdit && (
         <Button type="button" variant="ghost" size="sm" aria-label={`Edit ${label.toLowerCase()}`} onClick={onEdit}>
@@ -301,5 +306,36 @@ function ReviewRow({ label, onEdit, children }: { label: string; onEdit?: () => 
         </Button>
       )}
     </div>
+  )
+}
+
+/** What the server runs on. Folded, since most people don't need it here. */
+function ServerInfo({ system }: { system: System }) {
+  // Such as "Standalone, PostgreSQL"
+  const summary = [system.deployment_type, system.database]
+    .map((value) => label(value).split(" (")[0])
+    .join(", ")
+  return (
+    <Collapsible className="rounded-2xl border">
+      <CollapsibleTrigger className="group flex w-full items-center gap-3 rounded-2xl px-4 py-3 text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
+        <span className="min-w-0 flex-1">
+          <span className="block text-xs text-muted-foreground">Server settings</span>
+          <span className="block text-sm font-medium">{summary}</span>
+        </span>
+        <ChevronDownIcon className="size-4 text-muted-foreground transition-transform group-aria-expanded:rotate-180" />
+      </CollapsibleTrigger>
+      <CollapsibleContent>
+        <dl className="divide-y border-y">
+          <ReviewRow label="Deployment" setting="PLATRIUM_DEPLOYMENT_TYPE">{label(system.deployment_type)}</ReviewRow>
+          <ReviewRow label="Database" setting="DB_DRIVER">{label(system.database)}</ReviewRow>
+          <ReviewRow label="Key-value store" setting="KV_BACKEND">{label(system.key_value_store)}</ReviewRow>
+          <ReviewRow label="File storage">{label(system.file_storage)}</ReviewRow>
+        </dl>
+        <FieldDescription className="px-4 py-3 text-xs">
+          The names in capitals are environment variables. To change one, stop the engine and
+          start it with another value. Run it with <code>--help</code> to see them all.
+        </FieldDescription>
+      </CollapsibleContent>
+    </Collapsible>
   )
 }
