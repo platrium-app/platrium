@@ -17,10 +17,11 @@ import (
 
 // Deleting for good.
 //
-// Nothing is deleted while somebody waits. DeleteForever only ends an item's time
-// in the trash, which hides it at once, and PurgeTrash removes the rows of
-// everything whose time is up, a batch at a time. Nothing calls PurgeTrash yet: it
-// is for a background worker, and until there is one the rows stay.
+// It takes two steps, because a big folder can't go at once. First the item gets
+// its delete_initiated_at, which hides it and rules out restoring it. DeleteForever
+// does that, and PurgeTrash for what has been in the trash for too long. Then
+// PurgeTrash removes the rows, a batch at a time, and the item's own row last. A job
+// of the background worker calls it every hour.
 //
 // The data itself is not freed here. Each deleted version leaves a PurgedVersion
 // row that says which chunks it used.
@@ -39,43 +40,42 @@ func (f *FSOps) DeleteForever(ctx context.Context, p authz.Principal, itemIDs []
 	if err != nil {
 		return nil, err
 	}
-	now := time.Now().UTC()
 	return f.updateByDrive(ctx, p, itemIDs,
 		func(id string) error { return denyUnlessTrashed(caps[id], authz.CapDelete) },
 		func(item *ent.DriveItem) error {
-			if item.TrashedAt == nil || !item.PurgeAfter.After(now) {
+			if item.TrashedAt == nil || item.DeleteInitiatedAt != nil {
 				return fmt.Errorf("%w: item is not in the trash", ErrNotFound)
 			}
 			return nil
 		},
-		func(upd *ent.DriveItemUpdate) { upd.SetPurgeAfter(now) })
+		func(upd *ent.DriveItemUpdate) { upd.SetDeleteInitiatedAt(time.Now().UTC()) })
 }
 
-// PurgeTrash deletes the rows of every item whose time in the trash was up at
-// due, and of everything in them. It returns how many items from the trash it
-// purged, not counting what was in them.
-//
-// due should lie a few minutes back. Otherwise an engine whose clock is a little
-// slow could restore an item that is already being purged.
+// PurgeTrash deletes the rows of every item that was deleted for good or has been
+// in the trash for too long, and of everything in them. It returns how many items
+// from the trash it purged, not counting what was in them.
 //
 // It can stop at any point and be run again. An item that fails is left for the
 // next run and doesn't hold up the others; the errors come back joined.
-func (f *FSOps) PurgeTrash(ctx context.Context, due time.Time) (int, error) {
+func (f *FSOps) PurgeTrash(ctx context.Context) (int, error) {
 	purged := 0
 	var failed []error
+	if err := f.initiateExpired(ctx); err != nil {
+		failed = append(failed, err)
+	}
 	// Read in the index's order. In the order of IDs, a database may look through
-	// every item there is to find the few that are due.
+	// every item there is to find the few that are to go.
 	for last := (*ent.DriveItem)(nil); ; {
-		q := f.db.DriveItem.Query().Where(driveitem.TrashedAtNotNil(), driveitem.PurgeAfterLTE(due.UTC()))
+		q := f.db.DriveItem.Query().Where(driveitem.DeleteInitiatedAtNotNil())
 		if last != nil {
 			q = q.Where(
-				driveitem.PurgeAfterGTE(*last.PurgeAfter),
-				driveitem.Or(driveitem.PurgeAfterGT(*last.PurgeAfter), driveitem.IDGT(last.ID)),
+				driveitem.DeleteInitiatedAtGTE(*last.DeleteInitiatedAt),
+				driveitem.Or(driveitem.DeleteInitiatedAtGT(*last.DeleteInitiatedAt), driveitem.IDGT(last.ID)),
 			)
 		}
-		rows, err := q.Order(driveitem.ByPurgeAfter(), driveitem.ByID()).Limit(purgeBatch).All(ctx)
+		rows, err := q.Order(driveitem.ByDeleteInitiatedAt(), driveitem.ByID()).Limit(purgeBatch).All(ctx)
 		if err != nil {
-			return purged, errors.Join(append(failed, fmt.Errorf("failed to list what is due: %w", err))...)
+			return purged, errors.Join(append(failed, fmt.Errorf("failed to list what to purge: %w", err))...)
 		}
 		for _, row := range rows {
 			if err := f.purgeItem(ctx, row); err != nil {
@@ -94,9 +94,34 @@ func (f *FSOps) PurgeTrash(ctx context.Context, due time.Time) (int, error) {
 	}
 }
 
+// initiateExpired marks what has been in the trash for too long as being deleted
+// for good. Under the drive's lock it can't be restored at the same time, and what
+// was restored just before is no longer in the trash.
+func (f *FSOps) initiateExpired(ctx context.Context) error {
+	now := time.Now().UTC()
+	expired := driveitem.And(driveitem.TrashedAtLTE(now.Add(-f.TrashRetention)), driveitem.DeleteInitiatedAtIsNil())
+	drives, err := f.db.DriveItem.Query().Where(expired).GroupBy(driveitem.FieldDriveID).Strings(ctx)
+	if err != nil {
+		return fmt.Errorf("failed to list what expired: %w", err)
+	}
+	var failed []error
+	for _, driveID := range drives {
+		err := f.db.WithTxOpts(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted}, func(tx *ent.Tx) error {
+			if err := f.lockDrive(ctx, tx, driveID); err != nil {
+				return err
+			}
+			return tx.DriveItem.Update().Where(driveitem.DriveID(driveID), expired).SetDeleteInitiatedAt(now).Exec(ctx)
+		})
+		if err != nil {
+			failed = append(failed, fmt.Errorf("drive %s: %w", driveID, err))
+		}
+	}
+	return errors.Join(failed...)
+}
+
 // purgeItem deletes an item after everything in it, because a row can't go while
 // others point at it. Nothing gets out of it meanwhile: it is out of reach, and
-// RestoreItem refuses what is in a folder whose time is up.
+// RestoreItem refuses what is in a folder that is being deleted.
 func (f *FSOps) purgeItem(ctx context.Context, item *ent.DriveItem) error {
 	self := driveitem.ID(item.ID)
 	if item.Kind == driveitem.KindFILE {

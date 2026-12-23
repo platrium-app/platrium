@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"platrium/internal/authz"
+	"platrium/internal/worker"
 	"strconv"
 	"time"
 )
@@ -93,6 +94,28 @@ type AuthParam struct {
 type AuthParamInput struct {
 	Name  string `json:"name"`
 	Value string `json:"value"`
+}
+
+// A background job and its latest run.
+type BackgroundJob struct {
+	// The name of the job, which is unique.
+	ID          string `json:"id"`
+	Description string `json:"description"`
+	// What it can be given when it is run. Empty if it needs nothing.
+	Args []*worker.Arg `json:"args"`
+	// How often it runs, counted from midnight UTC.
+	IntervalSeconds int `json:"intervalSeconds"`
+	// The next time it runs by itself.
+	NextRunAt time.Time       `json:"nextRunAt"`
+	State     worker.JobState `json:"state"`
+	// Whether a requested run is waiting to start.
+	Requested bool       `json:"requested"`
+	StartedAt *time.Time `json:"startedAt,omitempty"`
+	// When the latest run ended. Empty while it runs and after a crash, as are the error and the result.
+	FinishedAt *time.Time `json:"finishedAt,omitempty"`
+	Error      *string    `json:"error,omitempty"`
+	// What the latest run did, in a sentence or two.
+	Result *string `json:"result,omitempty"`
 }
 
 type CreateIdentityProviderInput struct {
@@ -465,7 +488,7 @@ type TrashedItem struct {
 	TrashedAt time.Time `json:"trashedAt"`
 	// The ID of the user who deleted it, if they still exist.
 	TrashedBy *string `json:"trashedBy,omitempty"`
-	// When it is deleted for good.
+	// When its time in the trash is up. It is deleted for good soon after.
 	PurgeAfter time.Time `json:"purgeAfter"`
 }
 

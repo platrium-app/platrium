@@ -91,9 +91,9 @@ func (DriveItem) Fields() []ent.Field {
 		field.Time("trashed_at").SchemaType(timestampType).Optional().Nillable(),
 		// Who put it there. Plain column: it must survive the user.
 		field.String("trashed_by").MaxLen(idLen).SchemaType(idType).Optional().Nillable(),
-		// When a trashed item is gone for good. From then on it can be neither
-		// seen nor restored.
-		field.Time("purge_after").SchemaType(timestampType).Optional().Nillable(),
+		// Set once a trashed item is being deleted for good. From then on it can
+		// be neither seen nor restored, and its row goes after all that is in it.
+		field.Time("delete_initiated_at").SchemaType(timestampType).Optional().Nillable(),
 
 		// File-only columns; NULL for folders (enforced by a CHECK).
 		field.Int64("size").Optional().Nillable(),
@@ -127,8 +127,10 @@ func (DriveItem) Indexes() []ent.Index {
 		index.Fields("drive_id"),
 		// A drive's trash.
 		index.Fields("drive_id", "trashed_at"),
-		// What is due to be deleted for good, and keyset pagination of it.
-		index.Fields("purge_after", "id"),
+		// What has been in the trash for too long.
+		index.Fields("trashed_at"),
+		// What is being deleted for good, and keyset pagination of it.
+		index.Fields("delete_initiated_at", "id"),
 	}
 }
 
@@ -137,8 +139,8 @@ func (DriveItem) Annotations() []schema.Annotation {
 		entsql.Annotation{Checks: map[string]string{
 			// Only a drive's root has no parent, and its ID is the drive's ID.
 			"drive_item_root": "parent_id IS NOT NULL OR id = drive_id",
-			// A drive itself is never in the trash, and what is has an end date.
-			"drive_item_trash": "trashed_at IS NULL AND purge_after IS NULL OR trashed_at IS NOT NULL AND purge_after IS NOT NULL AND parent_id IS NOT NULL",
+			// A drive itself is never in the trash, and only what is gets deleted for good.
+			"drive_item_trash": "trashed_at IS NULL AND delete_initiated_at IS NULL OR trashed_at IS NOT NULL AND parent_id IS NOT NULL",
 			// File metadata exists only on files.
 			"drive_item_file_columns": "kind = 'FILE' OR (size IS NULL AND mime_type IS NULL AND current_version_id IS NULL)",
 			"drive_item_size_nonneg":  "size IS NULL OR size >= 0",

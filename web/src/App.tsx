@@ -28,6 +28,7 @@ const TrashView = lazy(() => import("./pages/trash/TrashView"))
 const AuthorizeView = lazy(() => import("./pages/AuthorizeView"))
 const DevicesAppsView = lazy(() => import("./pages/DevicesAppsView"))
 const AdminUsersView = lazy(() => import("./pages/admin/users/AdminUsersView"))
+const AdminJobsView = lazy(() => import("./pages/admin/jobs/AdminJobsView"))
 const AdminIdentityProvidersView = lazy(() => import("./pages/admin/idp/AdminIdentityProvidersView"))
 const FilePreviewView = lazy(() =>
   import("./pages/filepreview/FilePreviewCore").then((m) => ({ default: m.FilePreviewView }))
@@ -86,6 +87,14 @@ export function App() {
                               element={
                                 <RequirePermission permission="IDP_MANAGE">
                                   <AdminIdentityProvidersView />
+                                </RequirePermission>
+                              }
+                            />
+                            <Route
+                              path="jobs"
+                              element={
+                                <RequirePermission permission="JOBS_MANAGE">
+                                  <AdminJobsView />
                                 </RequirePermission>
                               }
                             />

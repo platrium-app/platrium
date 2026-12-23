@@ -13,6 +13,7 @@ enum Permission {
   POLICIES_MANAGE
   IDP_MANAGE
   TENANTS_MANAGE
+  JOBS_MANAGE
 }
 
 "The signed-in user, with what they may do. Clients show or hide admin features from `permissions`, never from `role`."

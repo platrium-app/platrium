@@ -94,7 +94,7 @@ type TrashedItem {
   trashedAt: DateTime!
   "The ID of the user who deleted it, if they still exist."
   trashedBy: ID
-  "When it is deleted for good."
+  "When its time in the trash is up. It is deleted for good soon after."
   purgeAfter: DateTime!
 }
 

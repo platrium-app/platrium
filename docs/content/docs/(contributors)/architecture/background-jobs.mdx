@@ -1,0 +1,100 @@
+---
+title: Background Jobs
+description: Work that nobody waits for, and how exactly one worker does it.
+---
+
+Some work has no user waiting for it, like deleting what has been in the trash for too long. A **job** does such work, and the **worker** runs jobs. In a `standalone` installation the worker is part of the engine process, so there's nothing extra to start.
+
+| Job | When (UTC) | What it does |
+|---|---|---|
+| `purge_expired_trash` | Every hour | Deletes everything that somebody deleted forever, or whose time in the [trash](./storage-engine/trash#the-purge) is up. |
+| `chunkgc` | Every day at midnight | Reports how many stored [chunks](./storage-engine/chunks) no file uses, and how much space they take. Chunks that were in use in the last 3 days are counted separately. It changes nothing. |
+
+## One Run per Planned Time
+
+Several workers may share a database, and each of them knows the whole schedule. For every planned time, one of them runs the job.
+
+The `scheduled_jobs` table has one row per job. When a job is due, each worker sends one `UPDATE` that moves `planned_at` forward to the new planned time, but only if it is still earlier than that. The database lets one of them through, and that worker runs the job.
+
+```mermaid
+sequenceDiagram
+    participant A as Worker A
+    participant DB as scheduled_jobs
+    participant B as Worker B
+    A->>DB: planned_at = 14:00, if it is earlier
+    DB-->>A: changed
+    B->>DB: planned_at = 14:00, if it is earlier
+    DB-->>B: nothing changed
+    Note over A: runs the job
+    A->>DB: running_until = in 2 minutes (repeated while it runs)
+    A->>DB: finished
+```
+
+- **Clocks may differ a little.** The planned time is the same for everybody, whenever a worker gets to it.
+- **After downtime, a job runs once.** A worker looks at the schedule as soon as it starts. If the latest planned time was missed, the job runs right away, once, however many times were missed.
+- **A job never overlaps itself.** While `running_until` is in the future, nobody starts the job again. Planned times that come up meanwhile are skipped.
+- **After a crash, the next planned run does the rest.** A crashed worker stops renewing `running_until`, so two minutes later the job is free again.
+- **A stop is clean.** On `Ctrl+C` or `SIGTERM` the engine asks its jobs to stop and waits for them.
+
+The row describes only the latest run: when it started and ended, what it did, and its error if it failed. The log has the earlier ones.
+
+## Requesting a Job
+
+The **job controller** is how the rest of the server starts a job. It publishes a **job request**, which is just the job's args, and a worker picks it up:
+
+```go
+err := jobController.Request(ctx, jobs.PurgeExpiredTrashArgs{})
+```
+
+The request is saved on the job's row, as `requested_at` and `requested_args`, so it survives a restart and reaches the workers of every engine. The worker in the same process hears of it at once. The others look every 30 seconds.
+
+- **A request during a run waits**, and the job runs once more afterwards. The same request made again while it waits is still one run.
+- **Only one request waits at a time.** One with other args is refused until the waiting one has started.
+- **A request doesn't change the schedule.** The next planned run still happens, with the args of the schedule. If a planned run is due while a request with the same args waits, one run does for both.
+- **A request is used up when its run starts.** If that run crashes, it isn't repeated before the next planned time.
+
+### The Jobs Page
+
+Administrators see every job in the admin console under **Worker → Jobs**, with its schedule and how its latest run went. **View last run** shows when that run started, how long it took, and its result or error. **Run now** starts a job. It opens a dialog with a field for each arg the job takes.
+
+The page knows no job by name. The API lists each job's args with their type, their help and whether they are required, all read from the args struct. When a job is requested, the server checks the args against the same struct. It refuses args that are unknown, missing or of the wrong type, and then nothing is started.
+
+Jobs belong to the installation and not to an organization, so this takes the `jobs.manage` [permission](./authz/permissions), which only the native tenant's super admins hold.
+
+## Adding a Job
+
+A job has **args**, which carry its name, a **`Description`** for the jobs page, and a **`Run`** method, which returns what it did:
+
+```go title="internal/worker/jobs/purge_expired_trash.go"
+type PurgeExpiredTrashArgs struct{}
+
+func (PurgeExpiredTrashArgs) JobName() string { return "purge_expired_trash" }
+
+type PurgeExpiredTrash struct{ FSOps *fsops.FSOps }
+
+func (*PurgeExpiredTrash) Description() string
+
+func (j *PurgeExpiredTrash) Run(ctx context.Context, args PurgeExpiredTrashArgs) (result string, err error)
+```
+
+Each field of the args struct is one arg:
+
+```go
+type ExampleArgs struct {
+	Folder string `json:"folder" help:"The ID of the folder to look in."`
+	Days   int    `json:"days,omitempty" help:"How many days back to look."`
+}
+```
+
+- **Type:** `string`, `bool`, `int`, `int64` or `float64`.
+- **`json`** gives the name. With `omitempty` the arg is optional, and the job gets the zero value if it is left out.
+- **`help`** is the text next to its field on the jobs page.
+
+1. Add a file to `internal/worker/jobs`, named after the job.
+2. List the job in `All` in `jobs.go`, with its interval.
+
+A test fails if two jobs share a name, if a name isn't lowercase letters, digits and underscores, if an arg has no help or another type, or if a file has no job in `All`.
+
+:::warning
+Every job must be safe to **stop halfway**, to **run again**, and to **run twice at once**. A worker that was only cut off from the database for a while may still be working when another one takes over.
+:::

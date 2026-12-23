@@ -44,6 +44,10 @@ func (fakeBackend) GenerateChunkDownloadURLs(_ context.Context, copies []fsops.C
 
 func (fakeBackend) DeleteChunks(context.Context, []fsops.ChunkCopy) error { return nil }
 
+func (fakeBackend) ChunkSizes(context.Context, []fsops.ChunkCopy) (map[fsops.ChunkCopy]int64, error) {
+	return nil, nil
+}
+
 func (fakeBackend) SubscribeUploadEvents(context.Context, chan<- fsops.ChunkCopy) {}
 
 type filesEnv struct {

@@ -3,13 +3,16 @@ package fsops_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
 	"platrium/internal/authz"
 	"platrium/internal/fsops"
 	"platrium/internal/fstransfer"
+	"platrium/internal/infra/db/ent/driveitem"
 )
 
 func (e *env) trash(t *testing.T, p authz.Principal, id string) {
@@ -240,16 +243,78 @@ func TestRestoreOutOfARestrictedFolderStaysRestricted(t *testing.T) {
 	wantErr(t, "bob reads it", err, fsops.ErrNotFound)
 }
 
-func TestNothingLeavesTheTrashOnceItsTimeIsUp(t *testing.T) {
+// What decides is whether the deletion was initiated, not what time an engine
+// thinks it is.
+func TestNothingLeavesTheTrashOnceItsDeletionIsInitiated(t *testing.T) {
 	ctx := context.Background()
 	e := newEnv(t)
-	e.fs.TrashRetention = -time.Second
 	w := e.newWorld(t, "acme")
-	file := e.file(t, w, w.drive.ID, "f.txt", hashA)
-	e.trash(t, w.p, file)
-	if ids := e.trashIDs(t, w.p, w.drive.ID); len(ids) != 0 {
+	saved, lost := e.file(t, w, w.drive.ID, "saved", hashA), e.folder(t, w, w.drive.ID, "lost").ID
+	inside := e.file(t, w, lost, "inside", hashB)
+	e.trash(t, w.p, saved)
+	e.trash(t, w.p, inside)
+	e.trash(t, w.p, lost)
+
+	// Both expired. Until the purge takes them, they can still be saved.
+	e.fs.TrashRetention = -time.Second
+	if ids := e.trashIDs(t, w.p, w.drive.ID); len(ids) != 3 {
+		t.Errorf("expired, not purged yet: %v", ids)
+	}
+	if _, err := e.fs.RestoreItem(ctx, w.p, saved); err != nil {
+		t.Errorf("restoring what expired: %v", err)
+	}
+
+	// A purge that got no further than initiating it. This engine thinks there is
+	// a lot of time left.
+	e.db.DriveItem.UpdateOneID(lost).SetDeleteInitiatedAt(time.Now().UTC().Add(time.Hour)).ExecX(ctx)
+	e.fs.TrashRetention = 24 * time.Hour
+	if ids := e.trashIDs(t, w.p, w.drive.ID); !slices.Equal(ids, []string{inside}) {
 		t.Errorf("trash: %v", ids)
 	}
-	_, err := e.fs.RestoreItem(ctx, w.p, file)
+	_, err := e.fs.RestoreItem(ctx, w.p, lost)
 	wantErr(t, "restore", err, fsops.ErrNotFound)
+	_, err = e.fs.RestoreItem(ctx, w.p, inside)
+	wantErr(t, "restore from inside", err, fsops.ErrConflict)
+
+	if n := e.purge(t); n != 1 {
+		t.Errorf("purged %d items, want the folder", n)
+	}
+	if _, err := e.fs.GetItem(ctx, w.p, saved); err != nil {
+		t.Errorf("the restored file: %v", err)
+	}
+	if e.db.DriveItem.Query().Where(driveitem.IDIn(lost, inside)).ExistX(ctx) {
+		t.Error("the folder is still there")
+	}
+}
+
+// Restoring while the trash is purged gives back everything or nothing.
+func TestRestoreRacesThePurge(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t)
+	w := e.newWorld(t, "acme")
+	e.fs.TrashRetention = -time.Second
+	for i := range 10 {
+		docs := e.folder(t, w, w.drive.ID, fmt.Sprint(i)).ID
+		for j := range 5 {
+			e.file(t, w, docs, fmt.Sprint(j), hashA)
+		}
+		e.trash(t, w.p, docs)
+		var wg sync.WaitGroup
+		var restored, purged error
+		wg.Go(func() { _, purged = e.fs.PurgeTrash(ctx) })
+		wg.Go(func() { _, restored = e.fs.RestoreItem(ctx, w.p, docs) })
+		wg.Wait()
+		if purged != nil {
+			t.Fatalf("purge: %v", purged)
+		}
+		left := e.db.DriveItem.Query().Where(driveitem.Or(driveitem.ID(docs), driveitem.ParentID(docs))).CountX(ctx)
+		want := 6
+		if restored != nil {
+			wantErr(t, "restore", restored, fsops.ErrNotFound)
+			want = 0
+		}
+		if left != want {
+			t.Fatalf("restore said %v, and %d of 6 rows are left", restored, left)
+		}
+	}
 }

@@ -1,0 +1,65 @@
+# The background jobs of the installation. They belong to no organization, so only
+# administrators of the native tenant hold JOBS_MANAGE.
+
+"A JSON object."
+scalar Map
+
+enum JobArgType {
+  STRING
+  NUMBER
+  BOOLEAN
+}
+
+"One of the args that a job takes."
+type JobArg {
+  name: String!
+  type: JobArgType!
+  required: Boolean!
+  "What it does, for the person who fills it in."
+  help: String!
+}
+
+enum JobState {
+  NEVER_RAN
+  RUNNING
+  SUCCEEDED
+  FAILED
+  "The server stopped unexpectedly during the run."
+  CRASHED
+}
+
+"A background job and its latest run."
+type BackgroundJob {
+  "The name of the job, which is unique."
+  id: ID!
+  description: String!
+  "What it can be given when it is run. Empty if it needs nothing."
+  args: [JobArg!]!
+  "How often it runs, counted from midnight UTC."
+  intervalSeconds: Int!
+  "The next time it runs by itself."
+  nextRunAt: DateTime!
+  state: JobState!
+  "Whether a requested run is waiting to start."
+  requested: Boolean!
+  startedAt: DateTime
+  "When the latest run ended. Empty while it runs and after a crash, as are the error and the result."
+  finishedAt: DateTime
+  error: String
+  "What the latest run did, in a sentence or two."
+  result: String
+}
+
+extend type Query {
+  backgroundJobs: [BackgroundJob!]! @requires(permission: JOBS_MANAGE)
+}
+
+extend type Mutation {
+  """
+  Runs a job as soon as possible, with these args. If it is running, it runs once more after that, however often the same is requested meanwhile.
+  A request with other args is a CONFLICT while one waits. Args that the job doesn't take, that are missing or that have the wrong type are a
+  BAD_REQUEST, and nothing is started.
+  Returns the job as it is right after the request, so the run may not have started yet.
+  """
+  requestJob(id: ID!, args: Map): BackgroundJob! @requires(permission: JOBS_MANAGE)
+}

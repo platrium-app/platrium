@@ -4,6 +4,7 @@
         "build-system",
         "storage-engine",
         "database",
+        "background-jobs",
         "identity",
         "authn",
         "authz",

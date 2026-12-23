@@ -21,6 +21,8 @@ Foreign key relationships enforce the hierarchy (e.g., all identities and storag
 
 The `cluster` table stands apart: it has one row, which describes the installation itself. It holds the cluster ID, how far the [initial setup](../../e2e-flows/initial-setup) is, the deployment type, and a fingerprint of `PLATRIUM_SECRET_KEY`.
 
+So does `scheduled_jobs`, with one row for each [background job](../background-jobs) that runs at set times. Its ID is the job's name.
+
 ### 2. Identity Domain
 
 | Entity | Description | Relationships |
@@ -56,7 +58,7 @@ Files and folders share one table, `drive_items`, with a `kind` of `FOLDER` or `
 | `name` | The name as shown, in Unicode NFC. Names are **not** unique within a folder: items are addressed by `id`. |
 | `size`, `mime_type` | File-only. The **current** version's size and type, kept here so listing a folder never touches versions. `NULL` for folders. |
 | `current_version_id` | File-only. Which version is current. `NULL` for folders (all file-only columns are enforced by a `CHECK`). |
-| `trashed_at`, `trashed_by`, `purge_after` | Set only on an item that was deleted itself, not on what is inside it. See [Trash](../storage-engine/trash). |
+| `trashed_at`, `trashed_by`, `delete_initiated_at` | Set only on an item that was deleted itself, not on what is inside it. See [Trash](../storage-engine/trash). |
 
 ```mermaid
 flowchart LR

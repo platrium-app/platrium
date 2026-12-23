@@ -276,3 +276,26 @@ func (l *AttachedFSBackend) DeleteChunks(ctx context.Context, copies []fsops.Chu
 	}
 	return errors.Join(failed...)
 }
+
+// ChunkSizes implements Backend.
+func (l *AttachedFSBackend) ChunkSizes(ctx context.Context, copies []fsops.ChunkCopy) (map[fsops.ChunkCopy]int64, error) {
+	sizes := make(map[fsops.ChunkCopy]int64, len(copies))
+	for _, c := range copies {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		p, err := l.chunkPath(ChunkName(c))
+		if err != nil {
+			return nil, err
+		}
+		info, err := os.Stat(p)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		sizes[c] = info.Size()
+	}
+	return sizes, nil
+}

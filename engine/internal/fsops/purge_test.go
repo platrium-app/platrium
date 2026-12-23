@@ -16,10 +16,10 @@ import (
 	"platrium/internal/infra/db/ent/fileversion"
 )
 
-// purge purges what is due now, and returns how many items that was.
+// purge purges what is to go now, and returns how many items that was.
 func (e *env) purge(t *testing.T) int {
 	t.Helper()
-	n, err := e.fs.PurgeTrash(context.Background(), time.Now())
+	n, err := e.fs.PurgeTrash(context.Background())
 	if err != nil {
 		t.Fatalf("purge: %v", err)
 	}
@@ -182,7 +182,7 @@ func TestPurgePagesThroughWhatIsDue(t *testing.T) {
 		}
 		e.db.DriveItem.Create().SetTenantID(w.tenantID).SetDriveID(w.drive.ID).SetParentID(w.drive.ID).
 			SetKind(driveitem.KindFILE).SetName(fmt.Sprint(i)).SetSize(0).SetMimeType("text/plain").
-			SetTrashedAt(at.Add(-time.Hour)).SetTrashedBy(w.userID).SetPurgeAfter(due).SaveX(ctx)
+			SetTrashedAt(at.Add(-time.Hour)).SetTrashedBy(w.userID).SetDeleteInitiatedAt(due).SaveX(ctx)
 	}
 
 	broken, tries := true, 0
@@ -195,7 +195,7 @@ func TestPurgePagesThroughWhatIsDue(t *testing.T) {
 			return next.Mutate(ctx, m)
 		})
 	})
-	if got, err := e.fs.PurgeTrash(ctx, time.Now()); err == nil || got != 0 || tries != n {
+	if got, err := e.fs.PurgeTrash(ctx); err == nil || got != 0 || tries != n {
 		t.Fatalf("while deleting fails: %d purged, %d tries, error %v", got, tries, err != nil)
 	}
 	broken = false
