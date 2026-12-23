@@ -101,6 +101,34 @@ func TestANameThatAnotherTenantUses(t *testing.T) {
 	}
 }
 
+func TestTheTestAccount(t *testing.T) {
+	s, d := newService(t)
+	for range 2 { // the first start, and the next one
+		if err := s.CompleteWithTestAccount(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if tn := d.Tenant.Query().OnlyX(t.Context()); tn.Name != "Testing Tenant" || tn.NativeSlot == nil {
+		t.Errorf("%+v", tn)
+	}
+	if u := d.User.Query().OnlyX(t.Context()); u.Email != "testing@platrium.org" {
+		t.Errorf("%+v", u)
+	}
+}
+
+func TestTheTestAccountStaysOffAServerInUse(t *testing.T) {
+	s, d := newService(t)
+	if err := s.Complete(t.Context(), params("Home")); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.CompleteWithTestAccount(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if u := d.User.Query().OnlyX(t.Context()); u.Email != "admin@home.org" {
+		t.Errorf("%+v", u)
+	}
+}
+
 func TestPeopleWhoSubmitAtOnce(t *testing.T) {
 	s, d := newService(t)
 	var wg sync.WaitGroup

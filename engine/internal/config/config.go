@@ -22,6 +22,7 @@ import (
 	"platrium/internal/infra/kvstore"
 	"platrium/internal/restapi"
 	"platrium/internal/secrets"
+	"platrium/internal/setup"
 )
 
 // DeploymentType is how many processes make up an installation.
@@ -46,6 +47,7 @@ type Config struct {
 	KV      kvstore.Config
 	Trash   fsops.TrashConfig
 	Auth    restapi.AuthConfig
+	Setup   setup.Config
 }
 
 // Problems is everything that is wrong with the settings, one message each.

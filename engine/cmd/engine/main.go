@@ -151,6 +151,11 @@ func main() {
 		DeploymentType: string(cfg.Deployment), Database: cfg.DB.DriverName(),
 		KeyValueStore: cfg.KV.Driver(), FileStorage: storageType,
 	})
+	if cfg.Setup.TestAccount {
+		if err := setupService.CompleteWithTestAccount(context.Background()); err != nil {
+			log.Fatalf("failed to create the test account: %v", err)
+		}
+	}
 	if ready, err := setupService.Ready(context.Background()); err != nil {
 		log.Fatalf("failed to read the setup state: %v", err)
 	} else if !ready {

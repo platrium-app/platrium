@@ -28,7 +28,7 @@ func TestDefaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	if c.Deployment != Standalone || c.Port != 3000 || c.KV.Backend != "badger" || c.DB.MaxOpenConns != 25 || !c.DB.AutoMigrate ||
-		c.Trash.Retention() != 30*24*time.Hour || c.DevUIProxy != "http://localhost:5173" {
+		c.Trash.Retention() != 30*24*time.Hour || c.DevUIProxy != "http://localhost:5173" || c.Setup.TestAccount {
 		t.Errorf("wrong defaults: %+v", c)
 	}
 	c, err = load(valid(map[string]string{"PORT": "", "AUTH_NATIVE_HTTPS_REDIRECTS": "https://a.test,https://b.test", "DB_DRIVER": "PostgreSQL"}))
