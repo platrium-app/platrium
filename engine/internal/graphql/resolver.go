@@ -6,6 +6,7 @@ import (
 	"platrium/internal/authz"
 	"platrium/internal/fsops"
 	"platrium/internal/identity"
+	"platrium/internal/infra/queue"
 	"platrium/internal/notifications"
 	"platrium/internal/orchestrator"
 	"platrium/internal/worker"
@@ -34,4 +35,5 @@ type Resolver struct {
 	UserAdmin   *orchestrator.UserAdmin
 	IdpAdmin    *orchestrator.IdpAdmin
 	Jobs        *worker.JobController
+	Queues      *queue.Controller
 }

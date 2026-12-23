@@ -1,0 +1,31 @@
+# The queues that the worker reads. They belong to no organization, so only
+# administrators of the native tenant hold QUEUES_READ.
+
+type QueueAttribute {
+  name: String!
+  value: String!
+}
+
+"A queue of work for the worker."
+type WorkerQueue {
+  id: ID!
+  name: String!
+  "Who has the queue: what kind of thing that is, such as a type of storage or job, and which one."
+  ownerKind: String!
+  ownerId: ID!
+  "Where its messages are kept, as in QUEUE_BACKEND."
+  backend: String!
+  "Whether somebody else made the queue, so that the server only reads it."
+  external: Boolean!
+  "What the backend has to know about this queue, such as a URL, by name. Never credentials."
+  attributes: [QueueAttribute!]!
+  "The job that handles its messages. Empty if none does."
+  job: String
+  "When it was registered first."
+  createdAt: DateTime!
+}
+
+extend type Query {
+  "Every queue that workers read, by name. Only what is registered: how full a queue is isn't part of it."
+  workerQueues: [WorkerQueue!]! @requires(permission: QUEUES_READ)
+}

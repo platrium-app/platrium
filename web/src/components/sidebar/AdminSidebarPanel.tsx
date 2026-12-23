@@ -12,8 +12,8 @@ import {
 import { NavSection } from "./NavSection"
 import { usePermissions } from "@/hooks/usePermissions"
 import {
+  ADMIN_CLUSTER_NAV_ITEMS,
   ADMIN_NAV_ITEMS,
-  ADMIN_WORKER_NAV_ITEMS,
   ADMIN_SIGN_IN_NAV_ITEMS,
 } from "./nav-config"
 import { getLastAppLocation } from "./lastAppLocation"
@@ -52,11 +52,11 @@ export function AdminSidebarPanel() {
         </SidebarGroupContent>
       </SidebarGroup>
 
-      {can("JOBS_MANAGE") && (
+      {ADMIN_CLUSTER_NAV_ITEMS.some((i) => !i.requires || can(i.requires)) && (
         <SidebarGroup>
-          <SidebarGroupLabel>Worker</SidebarGroupLabel>
+          <SidebarGroupLabel>Cluster Administration</SidebarGroupLabel>
           <SidebarGroupContent>
-            <NavSection items={ADMIN_WORKER_NAV_ITEMS} />
+            <NavSection items={ADMIN_CLUSTER_NAV_ITEMS} />
           </SidebarGroupContent>
         </SidebarGroup>
       )}

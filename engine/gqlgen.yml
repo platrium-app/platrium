@@ -49,3 +49,4 @@ models:
       IDP_MANAGE: { value: platrium/internal/authz.PermIdpManage }
       TENANTS_MANAGE: { value: platrium/internal/authz.PermTenantsManage }
       JOBS_MANAGE: { value: platrium/internal/authz.PermJobsManage }
+      QUEUES_READ: { value: platrium/internal/authz.PermQueuesRead }

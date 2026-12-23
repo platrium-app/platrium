@@ -73,6 +73,12 @@ A worker looks at the table every 30 seconds, and at once when its own process r
 - **If the database can't be reached**, the worker goes on with the queues it knows.
 - **A queue for a job that this version doesn't have** is left alone, and the log says so once. During an update, workers of two versions may run side by side.
 
+## The Queues Page
+
+Administrators see every registered queue in the admin console under **Cluster Administration → Queues**: where it is kept, which job handles it, whose it is, and since when it is registered. **More info** also shows its attributes. The page only shows queues and changes nothing.
+
+Queues belong to the installation, so this takes the `queues.read` [permission](../authz/permissions.mdx), which only the native tenant's super admins hold.
+
 ## Publishing
 
 Nobody can publish to a queue that doesn't exist. The caller describes the queue, and the controller creates and registers it before the first message:

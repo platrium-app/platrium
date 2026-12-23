@@ -1,0 +1,28 @@
+package graphql
+
+import (
+	"maps"
+	"slices"
+
+	"platrium/internal/infra/queue"
+)
+
+func mapQueue(q queue.Registered) *WorkerQueue {
+	out := &WorkerQueue{
+		ID:         q.ID,
+		Name:       q.Name(),
+		OwnerKind:  q.Owner.Kind,
+		OwnerID:    q.Owner.ID,
+		Backend:    q.Driver,
+		External:   q.External,
+		Attributes: []*QueueAttribute{},
+		CreatedAt:  q.CreatedAt,
+	}
+	for _, name := range slices.Sorted(maps.Keys(q.Attributes)) {
+		out.Attributes = append(out.Attributes, &QueueAttribute{Name: name, Value: q.Attributes[name]})
+	}
+	if q.Job != "" {
+		out.Job = &q.Job
+	}
+	return out
+}
