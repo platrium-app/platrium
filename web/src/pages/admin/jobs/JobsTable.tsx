@@ -1,89 +1,51 @@
-import { CircleAlertIcon, Clock, PlayIcon } from "lucide-react"
-import { Badge } from "@/components/ui/badge"
+import { Clock, PlayIcon } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import { Spinner } from "@/components/ui/spinner"
+import { dateText, intervalText } from "./format"
+import { StateBadge } from "./StateBadge"
 import type { JobNode } from "./types"
 
 const COL = {
-  job: "col-span-8 md:col-span-5",
-  schedule: "hidden md:col-span-2 md:block",
-  lastRun: "hidden md:col-span-3 md:block",
-  run: "col-span-4 md:col-span-2",
+  job: "col-span-7 md:col-span-4",
+  runs: "hidden md:col-span-2 md:block",
+  lastRun: "hidden md:col-span-2 md:block",
+  actions: "col-span-5 md:col-span-4",
 }
 
-/** Dates arrive as ISO strings; the generated types don't say so. */
-function dateText(value: unknown): string {
-  return new Date(String(value)).toLocaleString(undefined, {
-    dateStyle: "medium",
-    timeStyle: "short",
-  })
-}
-
-function scheduleText(seconds: number): string {
-  const units = [
-    ["day", 86_400],
-    ["hour", 3_600],
-    ["minute", 60],
-  ] as const
-  for (const [unit, size] of units) {
-    if (seconds % size === 0) {
-      const n = seconds / size
-      return n === 1 ? `Every ${unit}` : `Every ${n} ${unit}s`
-    }
-  }
-  return `Every ${seconds} seconds`
-}
-
-function StateBadge({ job }: { job: JobNode }) {
-  switch (job.state) {
-    case "RUNNING":
-      return (
-        <Badge variant="secondary">
-          <Spinner />
-          Running
-        </Badge>
-      )
-    case "SUCCEEDED":
-      return <Badge variant="secondary">Succeeded</Badge>
-    case "FAILED":
-      return <Badge variant="destructive">Failed</Badge>
-    case "CRASHED":
-      return <Badge variant="destructive">Interrupted</Badge>
-    default:
-      return <Badge variant="outline">Never ran</Badge>
-  }
-}
-
-/** Every job with its latest run, and a button to run it now. */
+/** Every job: what starts it, how its latest run went, and a button to run it now. */
 export function JobsTable({
   jobs,
   onRun,
+  onViewLastRun,
 }: {
   jobs: JobNode[]
   onRun: (job: JobNode) => void
+  onViewLastRun: (job: JobNode) => void
 }) {
   return (
     <div className="flex min-h-0 w-full flex-1 flex-col overflow-hidden">
       <div className="grid grid-cols-12 gap-2 border-b px-4 py-3 text-sm font-medium text-muted-foreground select-none">
         <div className={COL.job}>Job</div>
-        <div className={COL.schedule}>Schedule</div>
+        <div className={COL.runs}>Runs</div>
         <div className={COL.lastRun}>Last run</div>
-        <div className={COL.run} />
+        <div className={COL.actions} />
       </div>
       <div className="w-full flex-1 overflow-auto">
         {jobs.map((job) => (
           <div
             key={job.id}
-            className="grid grid-cols-12 items-start gap-x-2 gap-y-3 border-b px-4 py-3 text-sm text-foreground/90"
+            className="grid grid-cols-12 items-start gap-2 border-b px-4 py-3 text-sm text-foreground/90"
           >
             <div className={COL.job}>
               <div className="font-mono font-medium break-all">{job.id}</div>
               <div className="text-xs text-muted-foreground">
                 {job.description}
               </div>
+              <div className="pt-1 md:hidden">
+                <StateBadge job={job} />
+              </div>
             </div>
-            <div className={COL.schedule}>
-              <div>{scheduleText(job.intervalSeconds)}</div>
+            <div className={COL.runs}>
+              <div>{intervalText(job.intervalSeconds)}</div>
               <div className="text-xs text-muted-foreground">
                 Next: {dateText(job.nextRunAt)}
               </div>
@@ -96,7 +58,17 @@ export function JobsTable({
                 </div>
               )}
             </div>
-            <div className={`flex justify-end ${COL.run}`}>
+            <div className={`flex flex-wrap justify-end gap-2 ${COL.actions}`}>
+              {job.startedAt != null && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => onViewLastRun(job)}
+                  aria-label={`View the last run of ${job.id}`}
+                >
+                  View last run
+                </Button>
+              )}
               <Button
                 variant="outline"
                 size="sm"
@@ -112,35 +84,9 @@ export function JobsTable({
                     : "Starting…"}
               </Button>
             </div>
-            {job.state === "CRASHED" && (
-              <JobMessage error>
-                The server stopped during this run. The next run does the rest.
-              </JobMessage>
-            )}
-            {job.error && <JobMessage error>{job.error}</JobMessage>}
-            {job.result && <JobMessage>{job.result}</JobMessage>}
           </div>
         ))}
       </div>
-    </div>
-  )
-}
-
-function JobMessage({
-  error,
-  children,
-}: {
-  error?: boolean
-  children: React.ReactNode
-}) {
-  return (
-    <div className="col-span-12 flex gap-2 rounded-lg bg-muted/50 px-3 py-2 text-xs">
-      {error && (
-        <CircleAlertIcon className="size-4 shrink-0 text-destructive" />
-      )}
-      <span className="min-w-0 break-words whitespace-pre-wrap">
-        {children}
-      </span>
     </div>
   )
 }

@@ -55,7 +55,7 @@ The request is saved on the job's row, as `requested_at` and `requested_args`, s
 
 ### The Jobs Page
 
-Administrators see every job in the admin console under **Background Jobs**, with its schedule and its latest run, and can start one with **Run now**. That opens a dialog with a field for each arg the job takes.
+Administrators see every job in the admin console under **Worker → Jobs**, with its schedule and how its latest run went. **View last run** shows when that run started, how long it took, and its result or error. **Run now** starts a job. It opens a dialog with a field for each arg the job takes.
 
 The page knows no job by name. The API lists each job's args with their type, their help and whether they are required, all read from the args struct. When a job is requested, the server checks the args against the same struct. It refuses args that are unknown, missing or of the wrong type, and then nothing is started.
 

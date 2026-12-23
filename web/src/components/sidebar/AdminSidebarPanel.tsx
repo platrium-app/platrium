@@ -13,7 +13,7 @@ import { NavSection } from "./NavSection"
 import { usePermissions } from "@/hooks/usePermissions"
 import {
   ADMIN_NAV_ITEMS,
-  ADMIN_SERVER_NAV_ITEMS,
+  ADMIN_WORKER_NAV_ITEMS,
   ADMIN_SIGN_IN_NAV_ITEMS,
 } from "./nav-config"
 import { getLastAppLocation } from "./lastAppLocation"
@@ -54,9 +54,9 @@ export function AdminSidebarPanel() {
 
       {can("JOBS_MANAGE") && (
         <SidebarGroup>
-          <SidebarGroupLabel>Server</SidebarGroupLabel>
+          <SidebarGroupLabel>Worker</SidebarGroupLabel>
           <SidebarGroupContent>
-            <NavSection items={ADMIN_SERVER_NAV_ITEMS} />
+            <NavSection items={ADMIN_WORKER_NAV_ITEMS} />
           </SidebarGroupContent>
         </SidebarGroup>
       )}
