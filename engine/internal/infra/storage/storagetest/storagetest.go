@@ -19,23 +19,43 @@ import (
 	"platrium/internal/fsops"
 	"platrium/internal/infra/queue"
 	"platrium/internal/infra/storage"
-	"platrium/internal/worker"
 )
 
 const patience = 20 * time.Second
 
+// Queues keeps the queues of backends in memory. Nothing reads them, unless a test
+// does.
+type Queues struct{ memory *queue.Memory }
+
+var _ storage.Queues = Queues{}
+
+// NewQueues returns a Queues without any.
+func NewQueues() Queues { return Queues{queue.NewMemory()} }
+
+// Register implements storage.Queues.
+func (Queues) Register(context.Context, queue.Registration) error { return nil }
+
+// PublishAndWait implements storage.Queues.
+func (q Queues) PublishAndWait(ctx context.Context, r queue.Registration, body []byte) error {
+	return q.memory.Queue(r.Name()).PublishAndWait(ctx, body)
+}
+
 // Run tests a kind of backend. open returns a new and empty one, whose ID is
-// backendID and whose URLs can be reached. One whose bytes go through the engine
-// makes its requests to jobs. One that reports to a queue returns what has the queue.
-func Run(t *testing.T, backendID string, open func(t *testing.T, jobs storage.JobRequester) (storage.Backend, queue.Broker)) {
+// backendID and whose URLs can be reached. One that reports what arrives itself does
+// that in queues. For any other, open returns what has the queue of the storage.
+func Run(t *testing.T, backendType, backendID string, open func(t *testing.T, queues storage.Queues) (storage.Backend, queue.Broker)) {
 	start := func(t *testing.T) *rig {
-		r := &rig{id: backendID, requests: make(chan request, 10)}
-		var queues queue.Broker
-		r.b, queues = open(t, r)
-		r.events = r.b.UploadEvents()
-		// The Manager checks the rest when it starts a backend.
-		if !r.events.ThroughEngine {
-			r.queue = queues.Queue(r.events.Address)
+		own := NewQueues()
+		b, theirs := open(t, own)
+		r := &rig{id: backendID, b: b, events: b.UploadEvents()}
+		q := storage.EventQueue(backendType, backendID, r.events)
+		if !q.External {
+			r.queue = own.memory.Queue(q.Name())
+			return r
+		}
+		var err error
+		if r.queue, err = theirs.External(q.Attributes); err != nil {
+			t.Fatal(err)
 		}
 		return r
 	}
@@ -120,12 +140,13 @@ func Run(t *testing.T, backendID string, open func(t *testing.T, jobs storage.Jo
 		c, url := r.presign(t, data)
 		put := r.put(url, data)
 		r.arrival(t, c).done(errors.New("it could not be recorded"))
-		if r.events.ThroughEngine {
-			// Nothing else would report it, so the client has to know.
-			if code := <-put; code/100 == 2 {
+		if r.events.Driver == "" {
+			// Nothing else would report it, so the client has to wait.
+			select {
+			case code := <-put:
 				t.Errorf("the upload was answered with %d, but its chunk isn't recorded", code)
+			case <-time.After(100 * time.Millisecond):
 			}
-			put = r.put(url, data)
 		}
 		r.arrival(t, c).done(nil)
 		if code := <-put; code/100 != 2 {
@@ -138,26 +159,7 @@ type rig struct {
 	id     string
 	b      storage.Backend
 	events storage.UploadEvents
-	// Arrivals come from one of these.
-	requests chan request
-	queue    queue.Queue
-}
-
-type request struct {
-	args  worker.Args
-	ended chan error
-}
-
-// RequestAndWait implements storage.JobRequester.
-func (r *rig) RequestAndWait(ctx context.Context, args worker.Args) error {
-	req := request{args, make(chan error, 1)}
-	r.requests <- req
-	select {
-	case err := <-req.ended:
-		return err
-	case <-ctx.Done():
-		return ctx.Err()
-	}
+	queue  queue.Queue // where arrivals are reported
 }
 
 // arrival is a report of what was stored. done says whether it could be recorded.
@@ -171,18 +173,6 @@ func (r *rig) next(t *testing.T, wait time.Duration) *arrival {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), wait)
 	defer cancel()
-	if r.events.ThroughEngine {
-		select {
-		case req := <-r.requests:
-			args, ok := req.args.(storage.ConfirmChunksArgs)
-			if !ok || args.Backend != r.id {
-				t.Fatalf("%+v was requested", req.args)
-			}
-			return &arrival{[]string{args.Path}, func(err error) { req.ended <- err }}
-		case <-ctx.Done():
-			return nil
-		}
-	}
 	msgs, err := r.queue.Receive(ctx, 1, time.Minute)
 	if err != nil {
 		return nil

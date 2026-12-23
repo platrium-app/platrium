@@ -35,17 +35,26 @@ type Message struct {
 // Only the Controller and the worker use one. Everybody else goes through the
 // Controller, so that nobody can publish to a queue that doesn't exist.
 type Broker interface {
-	// Queue returns a handle and contacts nothing. The name is either one that the
-	// Controller made up, of letters, digits, dashes and underscores, or the address
-	// that a queue was registered with.
+	// Queue returns a queue of ours and contacts nothing. The Controller makes up the
+	// name, of up to 80 letters, digits, dashes and underscores.
 	Queue(name string) Queue
+	// External returns a queue that somebody else made, and contacts nothing. The
+	// driver says which attributes it needs, and refuses it if one is missing, wrong or
+	// unknown. A driver whose queues nobody else can reach always refuses.
+	External(a Attributes) (Queue, error)
 }
+
+// Attributes is what a driver has to know about one queue, such as its URL, its
+// region and the account it is in. Administrators see them, so credentials are
+// settings of the driver instead.
+type Attributes map[string]string
 
 // Queue is one queue of a Broker. queuetest checks what is said here.
 type Queue interface {
-	// Create makes the queue, and returns once it can be used. It is fine if the
-	// queue exists, and if several processes do this at once.
-	Create(ctx context.Context) error
+	// Create makes a queue of ours, and returns once it can be used. It is fine if the
+	// queue exists, and if several processes do this at once. What it returns is
+	// registered with the queue, and is the same each time.
+	Create(ctx context.Context) (Attributes, error)
 	// Publish returns once the queue has the message, which is text of at most MaxBody
 	// bytes. Messages may arrive in another order.
 	Publish(ctx context.Context, body []byte) error

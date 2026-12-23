@@ -45,6 +45,11 @@ func (m *Memory) Queue(name string) Queue {
 	return q
 }
 
+// External implements Broker.
+func (m *Memory) External(Attributes) (Queue, error) {
+	return nil, errors.New("a queue in memory can't belong to somebody else")
+}
+
 type memoryQueue struct {
 	name string
 
@@ -66,7 +71,7 @@ type memoryItem struct {
 	ended    chan error
 }
 
-func (q *memoryQueue) Create(context.Context) error { return nil }
+func (q *memoryQueue) Create(context.Context) (Attributes, error) { return nil, nil }
 
 func (q *memoryQueue) Publish(_ context.Context, body []byte) error {
 	q.push(body)

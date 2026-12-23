@@ -16,9 +16,9 @@ import (
 	"platrium/internal/infra/queue"
 )
 
-// validName is what a job may be called. A queue service allows about 80
-// characters, and the names of its queues start with that of the installation.
-var validName = regexp.MustCompile(`^[a-z][a-z0-9_]{0,39}$`)
+// validName is what a job may be called. It is part of the name of its queue, which
+// can't be long.
+var validName = regexp.MustCompile(`^[a-z][a-z0-9_]{0,34}$`)
 
 // JobController is where the rest of the server requests jobs, and learns how they
 // are doing. It runs none itself: a worker does, in this process or another.
@@ -69,6 +69,9 @@ func (c *JobController) request(ctx context.Context, args Args, publish func(con
 	if err != nil {
 		return err
 	}
+	if h.from != nil {
+		return fmt.Errorf("the job %s only handles messages of others, so it can't be requested", h.name)
+	}
 	raw, err := json.Marshal(args)
 	if err != nil {
 		return fmt.Errorf("failed to store the args: %w", err)
@@ -109,8 +112,10 @@ func (c *JobController) handler(job string) (Handler, error) {
 	return Handler{}, fmt.Errorf("%w: job %q", apperr.ErrNotFound, job)
 }
 
-// queue is where the requests for a job wait. Its name is that of the job.
-func (h Handler) queue() queue.Registration { return queue.Registration{Name: h.name, Job: h.name} }
+// queue is where the requests for a job wait.
+func (h Handler) queue() queue.Registration {
+	return queue.Registration{Owner: queue.Owner{Kind: "job", ID: h.name}, Purpose: "requests", Job: h.name}
+}
 
 // save writes a request to the row of its job, where every worker looks.
 func (c *JobController) save(ctx context.Context, job string, args []byte) error {

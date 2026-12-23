@@ -66,7 +66,7 @@ stateDiagram-v2
 
 - **Unknown chunks aren't recorded.** Presigning an upload writes nothing: the server hands out a URL and forgets.
 - **`VALIDATED` comes from storage, not from the client.** The backend reports each arrival (S3 event notifications, or for the attached filesystem the write handler itself after it has checked the bytes against their hash). The client's say-so is never trusted, which is why a commit can be [zero-read](../../e2e-flows/upload-sessions).
-- **Recording an arrival is retried.** A [background job](../platrium-worker/stream-triggered-jobs#recording-uploads-confirm_chunks) records arrivals from a queue, and a report stays in the queue until its chunk is recorded.
+- **Recording an arrival is retried.** A [background job](../platrium-worker/stream-triggered-jobs#recording-uploads-storage_events) records arrivals from a queue, and a report stays in the queue until its chunk is recorded.
 - **`GC_MARKED` can't be undone for the same copy.** Its bytes may be gone already, so a late report about it is ignored. Only a new copy makes the chunk `VALIDATED` again.
 - **Using a chunk again dates it.** Presigning looks chunks up and sets `LastReferencedDay` in one transaction, so it can't overwrite a mark that was made in between.
 - **A chunk is readable once it is `VALIDATED`.** On an attached disk, that is before the upload is answered. A chunk with no URL is reported as unavailable, never skipped.

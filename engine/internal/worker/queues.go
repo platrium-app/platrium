@@ -28,7 +28,7 @@ func (w *Worker) follow(ctx context.Context) {
 	if queues == nil {
 		return
 	}
-	f := follower{w: w, queues: queues, reading: map[queue.Registered]context.CancelFunc{}, ignored: map[queue.Registered]bool{}}
+	f := follower{w: w, queues: queues, reading: map[string]reading{}, ignored: map[string]bool{}}
 	defer f.readers.Wait()
 	ticker := time.NewTicker(w.check)
 	defer ticker.Stop()
@@ -51,10 +51,15 @@ type follower struct {
 	w       *Worker
 	queues  *queue.Controller
 	readers sync.WaitGroup
-	// reading has what stops the readers of each queue.
-	reading map[queue.Registered]context.CancelFunc
+	// reading has the queues that are read, by the ID of their row.
+	reading map[string]reading
 	// ignored has the queues that this worker said it can't read.
-	ignored map[queue.Registered]bool
+	ignored map[string]bool
+}
+
+type reading struct {
+	as   queue.Registration
+	stop context.CancelFunc
 }
 
 // look starts and stops readers, so that they match what is registered.
@@ -63,32 +68,32 @@ func (f *follower) look(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	registered := make(map[queue.Registered]bool, len(list))
+	registered := make(map[string]queue.Registration, len(list))
 	own := map[string]bool{}
 	for _, r := range list {
-		registered[r] = true
-		if r.Address == "" && r.Driver == f.queues.Own() {
-			own[r.Name] = true
+		registered[r.ID] = r.Registration
+		if !r.External && r.Driver == f.queues.Own() {
+			own[r.Name()] = true
 		}
 	}
-	for r, stop := range f.reading {
-		if !registered[r] {
-			log.Printf("worker: the queue %s was removed or changed", r.Name)
-			stop()
-			delete(f.reading, r)
+	for id, r := range f.reading {
+		if now, ok := registered[id]; !ok || !now.Equal(r.as) {
+			log.Printf("worker: the queue %s was removed or changed", r.as.Name())
+			r.stop()
+			delete(f.reading, id)
 		}
 	}
 
 	var failed []error
 	for _, r := range list {
-		if f.reading[r] == nil && r.Job != "" {
+		if _, ok := f.reading[r.ID]; !ok && r.Job != "" {
 			failed = append(failed, f.read(ctx, r))
 		}
 	}
-	// Every job has its queue before the first request, so what is wrong with one
-	// shows now. A new one is read after the look that this causes.
+	// Jobs have their queue before the first request, so that every worker reads it by
+	// then. A new one is read after the look that this causes.
 	for _, h := range f.w.jobs.handlers {
-		if !h.timed && !own[h.name] {
+		if !h.timed && h.from == nil && !own[h.queue().Name()] {
 			failed = append(failed, f.queues.Register(ctx, h.queue()))
 		}
 	}
@@ -100,9 +105,9 @@ func (f *follower) read(ctx context.Context, r queue.Registered) error {
 	h, err := f.w.jobs.handler(r.Job)
 	if err != nil || h.timed {
 		// An engine of another version registered it, and its worker will read it.
-		if !f.ignored[r] {
-			f.ignored[r] = true
-			log.Printf("worker: not reading the queue %s, because no job called %s reads one here", r.Name, r.Job)
+		if !f.ignored[r.ID] {
+			f.ignored[r.ID] = true
+			log.Printf("worker: not reading the queue %s, because no job called %s reads one here", r.Name(), r.Job)
 		}
 		return nil
 	}
@@ -111,9 +116,9 @@ func (f *follower) read(ctx context.Context, r queue.Registered) error {
 		return err
 	}
 	receiving, stop := context.WithCancel(ctx)
-	f.reading[r] = stop
+	f.reading[r.ID] = reading{r.Registration, stop}
 	for range h.limit {
-		f.readers.Go(func() { reader{Worker: f.w, job: h, from: r, queue: q}.read(ctx, receiving) })
+		f.readers.Go(func() { reader{Worker: f.w, job: h, from: r.Registration, queue: q}.read(ctx, receiving) })
 	}
 	return nil
 }
@@ -122,7 +127,7 @@ func (f *follower) read(ctx context.Context, r queue.Registered) error {
 type reader struct {
 	*Worker
 	job   Handler
-	from  queue.Registered
+	from  queue.Registration
 	queue queue.Queue
 }
 
@@ -135,7 +140,7 @@ func (r reader) read(ctx, receiving context.Context) {
 			if receiving.Err() != nil {
 				return
 			}
-			log.Printf("worker: could not read the queue %s, trying again soon: %v", r.from.Name, err)
+			log.Printf("worker: could not read the queue %s, trying again soon: %v", r.from.Name(), err)
 			select {
 			case <-receiving.Done():
 			case <-time.After(r.minRetry):
@@ -211,8 +216,8 @@ func (r reader) sort(ctx context.Context, msgs []queue.Message) (readable []queu
 		switch {
 		case err == nil:
 			readable, args = append(readable, m), append(args, a...)
-		case r.from.Format != "" && errors.Is(err, apperr.ErrInvalid):
-			log.Printf("worker: skipping a message in the queue %s that can't be read: %v", r.from.Name, err)
+		case r.from.External && errors.Is(err, apperr.ErrInvalid):
+			log.Printf("worker: skipping a message in the queue %s that can't be read: %v", r.from.Name(), err)
 			r.done(ctx, one)
 		default:
 			// We wrote it ourselves, or could read it later. Maybe a newer engine did, and
@@ -225,15 +230,11 @@ func (r reader) sort(ctx context.Context, msgs []queue.Message) (readable []queu
 
 // args reads what a message asks for.
 func (r reader) args(ctx context.Context, body []byte) ([]Args, error) {
-	if r.from.Format == "" {
-		a, err := r.job.parse(body)
-		return []Args{a}, err
+	if r.job.from != nil {
+		return r.job.from.read(ctx, r.from.Owner, body)
 	}
-	f, ok := r.job.formats[r.from.Format]
-	if !ok {
-		return nil, errors.New("this version doesn't know the format " + r.from.Format)
-	}
-	return f.read(ctx, r.from.SourceID, body)
+	a, err := r.job.parse(body)
+	return []Args{a}, err
 }
 
 func (r reader) done(ctx context.Context, msgs []queue.Message) {

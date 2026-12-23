@@ -9,27 +9,27 @@ import (
 	"platrium/internal/infra/storage"
 )
 
-// ConfirmChunks makes chunks usable once storage has them. Until then nobody can
-// download them, and an upload of the same bytes sends them again.
-type ConfirmChunks struct {
+// StorageEvents makes chunks usable once storage reports that it has them. Until
+// then nobody can download them, and an upload of the same bytes sends them again.
+type StorageEvents struct {
 	Chunks  *fsops.ChunkStore
 	Storage *storage.Manager
 }
 
-func (*ConfirmChunks) Description() string { return "Records the chunks that storage has received." }
+func (*StorageEvents) Description() string { return "Records the chunks that storage has received." }
 
-func (j *ConfirmChunks) Run(ctx context.Context, args storage.ConfirmChunksArgs) (string, error) {
-	return "", j.RunBatch(ctx, []storage.ConfirmChunksArgs{args})
+func (j *StorageEvents) Run(ctx context.Context, args storage.StorageEventArgs) (string, error) {
+	return "", j.RunBatch(ctx, []storage.StorageEventArgs{args})
 }
 
 // RunBatch records all of them. It goes in one transaction for each
 // fsops.MaxChunksPerCall chunks, which is what makes big uploads fast.
-func (j *ConfirmChunks) RunBatch(ctx context.Context, args []storage.ConfirmChunksArgs) error {
+func (j *StorageEvents) RunBatch(ctx context.Context, args []storage.StorageEventArgs) error {
 	var copies []fsops.ChunkCopy
 	for _, a := range args {
 		c, ok := storage.ParseChunkPath(a.Backend, a.Path)
 		if !ok {
-			log.Printf("confirm_chunks: storage backend %s has an object that is no chunk: %q", a.Backend, a.Path)
+			log.Printf("storage_events: storage backend %s has an object that is no chunk: %q", a.Backend, a.Path)
 			continue
 		}
 		copies = append(copies, c)
@@ -42,7 +42,7 @@ func (j *ConfirmChunks) RunBatch(ctx context.Context, args []storage.ConfirmChun
 		}
 		if err := j.Storage.DeleteChunks(ctx, unused); err != nil {
 			// Only wasted space: nothing points at these.
-			log.Printf("confirm_chunks: some duplicate chunks could not be deleted: %v", err)
+			log.Printf("storage_events: some duplicate chunks could not be deleted: %v", err)
 		}
 		copies = copies[n:]
 	}

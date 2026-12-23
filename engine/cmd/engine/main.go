@@ -60,7 +60,7 @@ import (
 // The one storage backend: an attached disk.
 const (
 	storageID   = "default"
-	storageType = "attachedfs"
+	storageType = storage.AttachedFSType
 	storagePath = "./data"
 )
 
@@ -130,7 +130,7 @@ func main() {
 	fsOps := fsops.NewFSOps(database, manifests, authorizer)
 	fsOps.TrashRetention = cfg.Trash.Retention()
 
-	// Background jobs. The storage below requests one itself.
+	// Background jobs
 	jobController, err := worker.NewJobController(database, queues, jobs.All(jobs.Deps{
 		DB: database, FSOps: fsOps, Manifests: manifests, Chunks: chunkStore, Storage: storageManager,
 	}))
@@ -138,7 +138,7 @@ func main() {
 		log.Fatalf("failed to set up the background jobs: %v", err)
 	}
 
-	storageManager.RegisterBackendType(storageType, storage.AttachedFSBackendFactory(attachedfsStore, jobController, cfg.AppURL, keys))
+	storageManager.RegisterBackendType(storageType, storage.AttachedFSBackendFactory(attachedfsStore, queues, cfg.AppURL, keys))
 	mount, err := json.Marshal(storage.AttachedFSConfig{MountPath: storagePath})
 	if err != nil {
 		log.Fatalf("failed to configure the storage: %v", err)

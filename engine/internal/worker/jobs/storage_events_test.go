@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"slices"
 	"testing"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 
 	"platrium/internal/apperr"
 	"platrium/internal/fsops"
+	"platrium/internal/infra/queue"
 	"platrium/internal/infra/storage"
 	"platrium/internal/infra/storage/storagetest"
 )
@@ -107,7 +109,7 @@ func TestABucketAddedWhileTheWorkerRuns(t *testing.T) {
 	}
 
 	// Removed, nobody reads its events any more, but they are not lost.
-	if err := e.queues.Unregister(t.Context(), "storage_events_b1"); err != nil {
+	if err := e.queues.Unregister(t.Context(), queue.Owner{Kind: "bucket", ID: "b1"}, "storage_events"); err != nil {
 		t.Fatal(err)
 	}
 	time.Sleep(50 * time.Millisecond) // the worker is told at once
@@ -116,10 +118,12 @@ func TestABucketAddedWhileTheWorkerRuns(t *testing.T) {
 	if e.recorded(t, late) {
 		t.Error("the worker still reads the events")
 	}
+	disk, _ := e.Storage.GetActiveBackend("disk")
+	report := storage.EventQueue("attachedfs", "disk", disk.UploadEvents())
 	onDisk := fsops.ChunkCopy{Hash: hashOf([]byte("still")), WriteID: "w", BackendID: "disk"}
 	path := storage.GetShardedPath(storage.ObjectTypeChunk, storage.ChunkName(onDisk))
-	if err := e.jobs.RequestAndWait(t.Context(), storage.ConfirmChunksArgs{Backend: "disk", Path: path}); err != nil || !e.recorded(t, onDisk) {
-		t.Errorf("our own queue isn't read any more: %v", err)
+	if err := e.queues.PublishAndWait(t.Context(), report, []byte(`{"path":"`+path+`"}`)); err != nil || !e.recorded(t, onDisk) {
+		t.Errorf("the queue of the disk isn't read any more: %v", err)
 	}
 	e.addBucket(t, "b1") // which is a new one, with the old queue
 	e.waitRecorded(t, late)
@@ -161,7 +165,25 @@ func TestReportsAreOnlyData(t *testing.T) {
 // An event for a backend that this process hasn't started yet waits.
 func TestEventsOfAnUnknownBackendWait(t *testing.T) {
 	e := newEnv(t)
-	if _, err := e.Storage.ReadUploadEvent(t.Context(), "b1", []byte(`{}`)); err == nil || errors.Is(err, apperr.ErrInvalid) {
+	if _, err := e.Storage.ReadStorageEvent(t.Context(), queue.Owner{Kind: "bucket", ID: "b1"}, []byte(`{}`)); err == nil || errors.Is(err, apperr.ErrInvalid) {
 		t.Errorf("it would be dropped: %v", err)
+	}
+}
+
+// These names are what administrators see.
+func TestEveryBackendHasItsQueue(t *testing.T) {
+	e := newEnv(t)
+	e.addBucket(t, "b1")
+	list, err := e.queues.List(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, r := range list {
+		names = append(names, r.Name()+" in "+r.Driver+" for "+r.Job)
+	}
+	want := []string{"attachedfs_disk_storage_events in memory for storage_events", "bucket_b1_storage_events in bucket for storage_events"}
+	if !slices.Equal(names, want) {
+		t.Errorf("queues %q", names)
 	}
 }

@@ -51,11 +51,11 @@ These are all the jobs:
 |---|---|---|
 | `purge_expired_trash` | Every hour | Deletes for good what was deleted forever or was in the trash for too long. |
 | `chunkgc` | Every day | Deletes stored data that no file uses. |
-| `confirm_chunks` | Uploads | Records the chunks that storage has received. |
+| `storage_events` | Uploads | Records the chunks that storage has received. |
 
 ## Starting a Job
 
-The job controller starts any job, whether it has a schedule or not:
+The job controller starts a job, whether it has a schedule or not:
 
 ```go
 err := jobController.Request(ctx, jobs.PurgeExpiredTrashArgs{})
@@ -107,16 +107,16 @@ type ExampleArgs struct {
 
 ```go title="internal/worker/jobs/jobs.go"
 worker.Handle(&PurgeExpiredTrash{…}, worker.Every(time.Hour, PurgeExpiredTrashArgs{})),
-worker.Handle(&ConfirmChunks{…}, worker.Batch(100), worker.From(storage.EventFormat, …)),
+worker.Handle(&StorageEvents{…}, worker.Batch(100), worker.From(d.Storage.ReadStorageEvent)),
 ```
 
 | Option | Meaning |
 |---|---|
 | `Every` | Runs at set times, with these args. |
 | `Limit`, `Batch` | [How many at once, and how many together](./stream-triggered-jobs.mdx#batches-and-limits). `Batch` needs a `RunBatch` method, which gets several args. |
-| `From` | Reads messages that were not made by a request. It is given a function that turns such a message into args. |
+| `From` | Reads the queues that others registered for this job, such as those of storage backends. It is given a function that turns a message into args. |
 
-A job without `Every` gets a queue with its name and runs for each request.
+A job without `Every` and `From` gets a [queue](./queues.mdx#names) of its own and runs for each request. A job with `From` can't be requested.
 
 A test fails if two jobs share a name, if a name isn't lowercase letters, digits and underscores, if an arg has no help or another type, or if a file has no job in `jobs.go`.
 

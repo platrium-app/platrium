@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"reflect"
 	"time"
+
+	"platrium/internal/infra/queue"
 )
 
 // Args is what a run of a job is given. It also says which job that is, so
@@ -56,27 +58,28 @@ type Handler struct {
 	planned Args // what a planned run is given
 
 	limit, batch int
-	formats      map[string]format
+	// from reads messages that weren't made by a request. It is nil if the messages
+	// are the args.
+	from *format
 }
 
-// format turns the message of somebody else into args.
 type format struct {
 	args reflect.Type
-	read func(ctx context.Context, sourceID string, message []byte) ([]Args, error)
+	read func(ctx context.Context, owner queue.Owner, message []byte) ([]Args, error)
 }
 
 // Option says when and how a job runs.
 type Option func(*Handler)
 
 // Handle registers a job. It runs whenever it is requested, once for each request,
-// and requests wait in a queue with its name. With Every it runs at set times too.
+// and requests wait in a queue of its own. With Every it runs at set times too.
 func Handle[A Args](job Job[A], options ...Option) Handler {
 	var none A
 	h := Handler{
 		name: none.JobName(), description: job.Description(),
 		args: reflect.TypeOf(none), parse: parseArgs[A],
 		run:   func(ctx context.Context, args Args) (string, error) { return job.Run(ctx, args.(A)) },
-		limit: 1, batch: 1, formats: map[string]format{},
+		limit: 1, batch: 1,
 	}
 	if b, ok := job.(BatchJob[A]); ok {
 		h.runBatch = func(ctx context.Context, args []Args) error {
@@ -109,14 +112,14 @@ func Limit(n int) Option { return func(h *Handler) { h.limit = n } }
 // waiting for more.
 func Batch(n int) Option { return func(h *Handler) { h.batch = n } }
 
-// From lets a job handle messages that were not made by a request, from queues that
-// were registered with this format. read is given who sent the message, as in the
-// registration. It returns the args of every run that the message asks for, or
-// apperr.ErrInvalid if nobody could ever read it.
-func From[A Args](name string, read func(ctx context.Context, sourceID string, message []byte) ([]A, error)) Option {
+// From gives a job the messages of queues that others registered for it, such as the
+// events of a storage backend. Nobody can request such a job, and it has no queue of
+// its own. read is given the owner of the queue. It returns the args of every run
+// that the message asks for, or apperr.ErrInvalid if the message makes no sense.
+func From[A Args](read func(ctx context.Context, owner queue.Owner, message []byte) ([]A, error)) Option {
 	return func(h *Handler) {
-		h.formats[name] = format{args: reflect.TypeFor[A](), read: func(ctx context.Context, sourceID string, message []byte) ([]Args, error) {
-			typed, err := read(ctx, sourceID, message)
+		h.from = &format{args: reflect.TypeFor[A](), read: func(ctx context.Context, owner queue.Owner, message []byte) ([]Args, error) {
+			typed, err := read(ctx, owner, message)
 			out := make([]Args, len(typed))
 			for i, a := range typed {
 				out[i] = a
@@ -133,22 +136,20 @@ func (h Handler) Name() string { return h.name }
 func (h Handler) check() error {
 	switch {
 	case !validName.MatchString(h.name):
-		return fmt.Errorf("%q can't be the name of a job: use up to 40 lowercase letters, digits and underscores", h.name)
+		return fmt.Errorf("%q can't be the name of a job: use up to 35 lowercase letters, digits and underscores", h.name)
 	case h.timed && h.every <= 0:
 		return fmt.Errorf("the job %s has no interval", h.name)
 	case h.timed && reflect.TypeOf(h.planned) != h.args:
 		return fmt.Errorf("the job %s is planned with the args of another job", h.name)
-	case h.timed && (h.limit != 1 || h.batch != 1 || len(h.formats) > 0):
+	case h.timed && (h.limit != 1 || h.batch != 1 || h.from != nil):
 		return fmt.Errorf("the job %s runs at set times and has no queue, so Limit, Batch and From don't work with it", h.name)
 	case h.limit < 1 || h.batch < 1:
 		return fmt.Errorf("the limit and the batch of the job %s must be at least 1", h.name)
 	case h.batch > 1 && h.runBatch == nil:
 		return fmt.Errorf("the job %s has a batch, but no RunBatch", h.name)
 	}
-	for name, f := range h.formats {
-		if f.args != h.args {
-			return fmt.Errorf("the job %s reads %s as the args of another job", h.name, name)
-		}
+	if h.from != nil && h.from.args != h.args {
+		return fmt.Errorf("the job %s reads messages as the args of another job", h.name)
 	}
 	if _, err := describeArgs(h.args); err != nil {
 		return fmt.Errorf("the job %s can't be used: %w", h.name, err)

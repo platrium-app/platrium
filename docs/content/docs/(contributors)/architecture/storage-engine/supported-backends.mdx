@@ -37,12 +37,12 @@ type Backend interface {
 }
 
 type UploadEvents struct {
-	// Either the bytes go through the engine, which then knows…
-	ThroughEngine bool
+	// The queue of the storage. Empty if the backend reports in a queue of ours.
+	Driver     string
+	Attributes queue.Attributes
 
-	// …or the storage reports them in a queue of its own.
-	Driver, Address string
-	Parse           func(message []byte) (paths []string, err error) // the objects a report is about
+	// The objects a message is about.
+	Parse func(message []byte) (paths []string, err error)
 }
 
 // One copy of a chunk: its hash, the upload that wrote it, and where it is.
@@ -66,9 +66,9 @@ A client reading a PDF may ask for hundreds of small ranges of one chunk. If eve
 
 ### Validation Comes From Storage
 
-The upload path never trusts the client about whether a chunk arrived. The backend says so, from its own side: the attached disk's write handler, for example, asks for a chunk to be recorded after it has checked the bytes. Until then, a chunk isn't offered for download and isn't offered as a dedupe hit. See [Chunks](./chunks).
+The upload path never trusts the client about whether a chunk arrived. The backend says so, from its own side: the attached disk's write handler, for example, reports a chunk after it has checked the bytes. Until then, a chunk isn't offered for download and isn't offered as a dedupe hit. See [Chunks](./chunks).
 
-**A backend that isn't written through the engine only says where its reports are and how to read one.** It has no loop, no retries and no shutdown to get right. Its queue is [registered](../platrium-worker/queues#queues-of-somebody-else) when the backend starts, and the worker does the rest for every backend, with [`confirm_chunks`](../platrium-worker/stream-triggered-jobs#recording-uploads-confirm_chunks). A backend that says neither is refused. A report names the path of an object, and the server gets the hash and the write ID from that path.
+**A backend only says where its reports are and how to read one.** It has no loop, no retries and no shutdown to get right. Its queue is [registered](../platrium-worker/queues) when the backend starts, and the worker does the rest for every backend, with [`storage_events`](../platrium-worker/stream-triggered-jobs#recording-uploads-storage_events). A report names the path of an object, and the server gets the hash and the write ID from that path.
 
 **A backend must refuse bytes that don't match the hash in the object's name.** That is why an arrival is enough to trust a chunk.
 

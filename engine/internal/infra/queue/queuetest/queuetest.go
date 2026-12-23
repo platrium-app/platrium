@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -28,11 +29,33 @@ func Run(t *testing.T, open func(t *testing.T) queue.Broker) {
 	created := func(t *testing.T) queue.Queue {
 		t.Helper()
 		q := open(t).Queue("platrium-test-queue_1")
-		if err := q.Create(t.Context()); err != nil {
+		if _, err := q.Create(t.Context()); err != nil {
 			t.Fatal(err)
 		}
 		return q
 	}
+
+	// Otherwise each engine would register something else.
+	t.Run("a queue always has the same attributes", func(t *testing.T) {
+		b := open(t)
+		first, err := b.Queue("same").Create(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		again, err := b.Queue("same").Create(t.Context())
+		if err != nil || !maps.Equal(first, again) {
+			t.Errorf("%v, then %v, %v", first, again, err)
+		}
+	})
+
+	t.Run("attributes that nobody knows are refused", func(t *testing.T) {
+		b := open(t)
+		for _, a := range []queue.Attributes{nil, {}, {"no_driver_has_this": "x"}} {
+			if _, err := b.External(a); err == nil {
+				t.Errorf("%v were taken", a)
+			}
+		}
+	})
 
 	t.Run("creating a queue at once and again", func(t *testing.T) {
 		b := open(t)
@@ -40,7 +63,7 @@ func Run(t *testing.T, open func(t *testing.T) queue.Broker) {
 		for range 8 {
 			wg.Go(func() {
 				q := b.Queue("same")
-				if err := q.Create(t.Context()); err != nil {
+				if _, err := q.Create(t.Context()); err != nil {
 					t.Errorf("creating: %v", err)
 				} else if err := q.Publish(t.Context(), []byte("a")); err != nil {
 					t.Errorf("publishing right after creating: %v", err)
@@ -48,7 +71,7 @@ func Run(t *testing.T, open func(t *testing.T) queue.Broker) {
 			})
 		}
 		wg.Wait()
-		if err := b.Queue("same").Create(t.Context()); err != nil {
+		if _, err := b.Queue("same").Create(t.Context()); err != nil {
 			t.Errorf("creating it again: %v", err)
 		}
 		if got := drain(t, b.Queue("same"), 8, 10); len(got) != 8 {
@@ -59,7 +82,7 @@ func Run(t *testing.T, open func(t *testing.T) queue.Broker) {
 	t.Run("queues are apart", func(t *testing.T) {
 		b := open(t)
 		for _, name := range []string{"one", "two"} {
-			if err := b.Queue(name).Create(t.Context()); err != nil {
+			if _, err := b.Queue(name).Create(t.Context()); err != nil {
 				t.Fatal(err)
 			}
 			publish(t, b.Queue(name), "for "+name)

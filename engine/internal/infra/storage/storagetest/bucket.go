@@ -33,15 +33,23 @@ func (EventQueues) Check() []string                              { return nil }
 func (e EventQueues) Open(context.Context) (queue.Broker, error) { return e, nil }
 
 // Queue implements queue.Broker.
-func (e EventQueues) Queue(address string) queue.Queue { return readOnly{e.queues.Queue(address)} }
+func (e EventQueues) Queue(name string) queue.Queue { return readOnly{e.queues.Queue(name)} }
+
+// External implements queue.Broker. A queue is found by its "url".
+func (e EventQueues) External(a queue.Attributes) (queue.Queue, error) {
+	if a["url"] == "" || len(a) != 1 {
+		return nil, errors.New("it needs a url and nothing else")
+	}
+	return e.Queue(a["url"]), nil
+}
 
 type readOnly struct{ queue.Queue }
 
 var errReadOnly = errors.New("only the storage may do that")
 
-func (readOnly) Create(context.Context) error                 { return errReadOnly }
-func (readOnly) Publish(context.Context, []byte) error        { return errReadOnly }
-func (readOnly) PublishAndWait(context.Context, []byte) error { return errReadOnly }
+func (readOnly) Create(context.Context) (queue.Attributes, error) { return nil, errReadOnly }
+func (readOnly) Publish(context.Context, []byte) error            { return errReadOnly }
+func (readOnly) PublishAndWait(context.Context, []byte) error     { return errReadOnly }
 
 // Bucket is storage that clients reach without the engine. It reports what arrived
 // in a queue, in a format of its own.
@@ -62,7 +70,7 @@ func NewBucket(t *testing.T, id string, queues EventQueues) *Bucket {
 	srv := httptest.NewServer(b)
 	t.Cleanup(srv.Close)
 	b.url = srv.URL + "/"
-	b.events = queues.queues.Queue(b.UploadEvents().Address)
+	b.events = queues.queues.Queue(b.UploadEvents().Attributes["url"])
 	return b
 }
 
@@ -82,7 +90,7 @@ type bucketRecord struct {
 
 // UploadEvents implements storage.Backend.
 func (b *Bucket) UploadEvents() storage.UploadEvents {
-	return storage.UploadEvents{Driver: "bucket", Address: "https://queues.test/" + b.id, Parse: func(message []byte) ([]string, error) {
+	return storage.UploadEvents{Driver: "bucket", Attributes: queue.Attributes{"url": "https://queues.test/" + b.id}, Parse: func(message []byte) ([]string, error) {
 		var e bucketEvent
 		if err := json.Unmarshal(message, &e); err != nil {
 			return nil, err

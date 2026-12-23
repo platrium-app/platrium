@@ -3,9 +3,9 @@ title: Stream-Triggered Jobs
 description: Jobs that messages in a queue start, and how no message gets lost.
 ---
 
-A stream-triggered job runs whenever messages arrive in its [queue](./queues.mdx). There is one: `confirm_chunks`, which records the [chunks](../storage-engine/chunks) that storage has received.
+A stream-triggered job runs whenever messages arrive in its [queue](./queues.mdx). There is one: `storage_events`, which records the [chunks](../storage-engine/chunks) that storage has received.
 
-To the worker, every message is the same: it asks for runs of a job, with these args. It doesn't matter whether the engine requested the job or a storage service reported something.
+To the worker, every message is the same: it asks for runs of a job, with these args. It doesn't matter whether the engine requested the job or storage reported something.
 
 ## How a Message Is Handled
 
@@ -35,20 +35,20 @@ flowchart TD
 - **After a crash, the messages come back.** Nobody extends the 30 seconds any more, so the next worker gets them.
 - **A message may be handled twice**, for example when a worker finished the work but crashed before saying so. Every job has to cope with that.
 - **On `Ctrl+C` or `SIGTERM`** the worker takes no new messages and has 5 seconds to finish what it is on.
-- **A message of ours whose args don't fit** goes back into the queue. A newer engine may have sent it, and a newer worker can read it.
+- **A message of ours that can't be read** goes back into the queue. A newer engine may have sent it, and a newer worker can read it.
 
 ## Batches and Limits
 
 Two options say how a job runs:
 
-- **`Limit`** is how many runs of it one worker does at once for each of its queues. Without it, that is one.
+- **`Limit`** is how many runs of it one worker does at once for each queue. Without it, that is one.
 - **`Batch`** hands a job several requests together. The worker takes what is there and doesn't wait for more. While it works on one batch, the next one collects, so batches grow by themselves when there is a lot to do. A batch succeeds or fails as a whole.
 
-## Recording Uploads: `confirm_chunks`
+## Recording Uploads: `storage_events`
 
-A chunk can be used once storage itself says that it has the bytes. `confirm_chunks` records up to 100 chunks in one transaction, and deletes the copies that turn out to be duplicates.
+A chunk can be used once storage itself says that it has the bytes. `storage_events` records up to 100 chunks in one transaction, and deletes the copies that turn out to be duplicates.
 
-On an attached disk, the engine receives the bytes itself and requests the job for each chunk:
+On an attached disk, the engine receives the bytes itself and reports each chunk in the queue of that disk:
 
 ```mermaid
 flowchart TD
@@ -61,15 +61,15 @@ flowchart TD
     E["Engine"]:::core
     F["Attached Disk"]:::store
     Q["Queue"]:::store
-    W["Worker (confirm_chunks)"]:::worker
+    W["Worker (storage_events)"]:::worker
     S["Chunk Store"]:::store
 
     C -->|"1. PUT chunk"| E
     E -.->|"8. 200 OK"| C
     E -->|"2. Check the hash,\n write the file"| F
-    E -->|"3. Request\n and wait"| Q
+    E -->|"3. Report\n and wait"| Q
     Q -.->|"7. Handled"| E
-    Q -->|"4. Backend\n and path"| W
+    Q -->|"4. Path of\n the chunk"| W
     W -.->|"6. Done"| Q
     W -->|"5. Record\n the chunk"| S
 ```

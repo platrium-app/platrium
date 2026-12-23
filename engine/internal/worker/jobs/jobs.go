@@ -22,14 +22,14 @@ type Deps struct {
 	Storage   *storage.Manager
 }
 
-// confirmBatch is how many chunks are recorded together.
-const confirmBatch = fsops.MaxChunksPerCall
+// eventBatch is how many storage events are handled together.
+const eventBatch = fsops.MaxChunksPerCall
 
 // All returns every job.
 func All(d Deps) []worker.Handler {
 	return []worker.Handler{
 		worker.Handle(&PurgeExpiredTrash{FSOps: d.FSOps}, worker.Every(time.Hour, PurgeExpiredTrashArgs{})),
 		worker.Handle(&ChunkGC{DB: d.DB, Manifests: d.Manifests, Chunks: d.Chunks, Storage: d.Storage}, worker.Every(24*time.Hour, ChunkGCArgs{})),
-		worker.Handle(&ConfirmChunks{Chunks: d.Chunks, Storage: d.Storage}, worker.Batch(confirmBatch), worker.From(storage.EventFormat, d.Storage.ReadUploadEvent)),
+		worker.Handle(&StorageEvents{Chunks: d.Chunks, Storage: d.Storage}, worker.Batch(eventBatch), worker.From(d.Storage.ReadStorageEvent)),
 	}
 }

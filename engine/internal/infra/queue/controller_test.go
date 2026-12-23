@@ -9,6 +9,9 @@ import (
 	"testing"
 	"time"
 
+	nanoid "github.com/matoous/go-nanoid/v2"
+
+	"platrium/internal/apperr"
 	"platrium/internal/infra/db"
 	"platrium/internal/infra/db/dbtest"
 	"platrium/internal/infra/driver"
@@ -45,19 +48,27 @@ func (d *testDriver) Queue(name string) Queue {
 	return testQueue{Queue: d.memory.Queue(name), d: d, name: name}
 }
 
+// External has queues with a "url".
+func (d *testDriver) External(a Attributes) (Queue, error) {
+	if a["url"] == "" || len(a) != 1 {
+		return nil, errors.New("it needs a url and nothing else")
+	}
+	return d.memory.Queue(a["url"]), nil
+}
+
 type testQueue struct {
 	Queue
 	d    *testDriver
 	name string
 }
 
-func (q testQueue) Create(context.Context) error {
+func (q testQueue) Create(context.Context) (Attributes, error) {
 	q.d.mu.Lock()
 	defer q.d.mu.Unlock()
 	if q.d.down == nil {
 		q.d.created = append(q.d.created, q.name)
 	}
-	return q.d.down
+	return Attributes{"url": "https://ours/" + q.name}, q.d.down
 }
 
 func (q testQueue) Publish(ctx context.Context, body []byte) error {
@@ -92,11 +103,26 @@ func list(t *testing.T, c *Controller) []Registration {
 	return out
 }
 
+func same(a, b []Registration) bool { return slices.EqualFunc(a, b, Registration.Equal) }
+
+// requests is a queue of ours.
+func requests(job string) Registration {
+	return Registration{Owner: Owner{"job", job}, Purpose: "requests", Job: job}
+}
+
+// events is a queue of somebody else.
+func events(driver, id string) Registration {
+	return Registration{
+		Owner: Owner{"bucket", id}, Purpose: "events", Job: "note",
+		External: true, Driver: driver, Attributes: Attributes{"url": "https://" + id},
+	}
+}
+
 func TestPublishMakesTheQueueFirst(t *testing.T) {
 	d := dbtest.New(t)
 	drv := newTestDriver(true)
 	b := Backends{Own: "own", Clustered: true, Drivers: map[string]driver.Driver[Broker]{"own": drv}}
-	thumbnails := Registration{Name: "thumbnail", Job: "thumbnail"}
+	thumbnails := requests("thumbnail")
 
 	// Several engines, each with many first messages at once.
 	var wg sync.WaitGroup
@@ -111,12 +137,14 @@ func TestPublishMakesTheQueueFirst(t *testing.T) {
 		}
 	}
 	wg.Wait()
-	want := []Registration{{Name: "thumbnail", Driver: "own", Job: "thumbnail"}}
+	registered := requests("thumbnail")
+	registered.Driver, registered.Attributes = "own", Attributes{"url": "https://ours/platrium-c1-job_thumbnail_requests"}
+	want := []Registration{registered}
 	c := newController(t, d, b)
-	if got := list(t, c); !slices.Equal(got, want) {
+	if got := list(t, c); !same(got, want) {
 		t.Errorf("registered %+v", got)
 	}
-	if slices.ContainsFunc(drv.created, func(name string) bool { return name != "platrium-c1-thumbnail" }) {
+	if slices.ContainsFunc(drv.created, func(name string) bool { return name != "platrium-c1-job_thumbnail_requests" }) {
 		t.Errorf("created %q", drv.created)
 	}
 	q, err := c.Open(t.Context(), want[0])
@@ -134,7 +162,7 @@ func TestPublishFailsUntilTheQueueCanBeMade(t *testing.T) {
 	drv := newTestDriver(true)
 	drv.down = errors.New("not allowed")
 	c := newController(t, dbtest.New(t), Backends{Own: "own", Drivers: map[string]driver.Driver[Broker]{"own": drv}})
-	r := Registration{Name: "thumbnail", Job: "thumbnail"}
+	r := requests("thumbnail")
 	if err := c.Publish(t.Context(), r, []byte("a")); !errors.Is(err, drv.down) {
 		t.Errorf("got %v", err)
 	}
@@ -151,7 +179,7 @@ func TestPublishFailsUntilTheQueueCanBeMade(t *testing.T) {
 func TestPublishRemembersTheQueue(t *testing.T) {
 	d, statements := dbtest.NewCounting(t)
 	c := newController(t, d, Config{Broker: "memory"}.Backends(false))
-	r := Registration{Name: "thumbnail", Job: "thumbnail"}
+	r := requests("thumbnail")
 	for i := range 3 {
 		if i == 1 {
 			statements.Reset()
@@ -169,7 +197,7 @@ func TestRegisterAgain(t *testing.T) {
 	c := newController(t, dbtest.New(t), Backends{Own: "memory", Drivers: map[string]driver.Driver[Broker]{
 		"memory": memoryDriver{}, "events": newTestDriver(true),
 	}})
-	r := Registration{Name: "storage_events_b", Driver: "events", Address: "https://one", Job: "confirm", Format: "f", SourceID: "b"}
+	r := events("events", "b1")
 	changes := func(what string, want bool, do func() error) {
 		t.Helper()
 		changed := c.Changed()
@@ -189,12 +217,12 @@ func TestRegisterAgain(t *testing.T) {
 	register := func() error { return c.Register(t.Context(), r) }
 	changes("new", true, register)
 	changes("the same", false, register)
-	r.Address = "https://two"
-	changes("another address", true, register)
-	if got := list(t, c); !slices.Equal(got, []Registration{r}) {
+	r.Attributes = Attributes{"url": "https://two"}
+	changes("another url", true, register)
+	if got := list(t, c); !same(got, []Registration{r}) {
 		t.Errorf("registered %+v", got)
 	}
-	changes("removed", true, func() error { return c.Unregister(t.Context(), r.Name) })
+	changes("removed", true, func() error { return c.Unregister(t.Context(), r.Owner, r.Purpose) })
 	if got := list(t, c); len(got) != 0 {
 		t.Errorf("left %+v", got)
 	}
@@ -207,22 +235,27 @@ func TestControllerRefuses(t *testing.T) {
 	b.Drivers["broken"] = broken
 	d := dbtest.New(t)
 	c := newController(t, d, b)
+	with := func(r Registration, change func(*Registration)) Registration { change(&r); return r }
 	for want, r := range map[string]Registration{
-		"can't be the name":    {Name: "Not-A-Name"},
-		"can't be shared":      {Name: "x", Driver: "alone", Address: "y"},
-		"unknown queue driver": {Name: "x", Driver: "other", Address: "y"},
-		"no address":           {Name: "x", Driver: "alone"},
-		"EVENTS_REGION":        {Name: "x", Driver: "broken", Address: "y"},
+		`"job_a b_requests" can't be the name`: requests("a b"),
+		`"job__requests" can't be the name`:    requests(""),
+		"48 in all":                            requests(strings.Repeat("a", 40)),
+		`"Job_x_requests"`:                     with(requests("x"), func(r *Registration) { r.Owner.Kind = "Job" }),
+		`"job_x_"`:                             with(requests("x"), func(r *Registration) { r.Purpose = "" }),
+		"can't be shared":                      events("alone", "y"),
+		"unknown queue driver":                 events("other", "y"),
+		"can't be chosen":                      with(requests("x"), func(r *Registration) { r.Driver = "alone" }),
+		"attributes can't be chosen":           with(requests("x"), func(r *Registration) { r.Attributes = Attributes{"url": "y"} }),
+		"EVENTS_REGION":                        events("broken", "y"),
+		"it needs a url":                       with(events("own", "y"), func(r *Registration) { r.Attributes = Attributes{"arn": "y"} }),
 	} {
 		if err := c.Register(t.Context(), r); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("got %v, want %q", err, want)
 		}
 	}
-	ours := Registration{Name: "x"}
+	ours := requests("x")
 	for want, publish := range map[string]func() error{
-		"isn't ours": func() error {
-			return c.Publish(t.Context(), Registration{Name: "x", Driver: "own", Address: "y"}, []byte("a"))
-		},
+		"isn't ours":       func() error { return c.Publish(t.Context(), events("own", "y"), []byte("a")) },
 		"has 0 bytes":      func() error { return c.Publish(t.Context(), ours, nil) },
 		"has 262145 bytes": func() error { return c.PublishAndWait(t.Context(), ours, make([]byte, MaxBody+1)) },
 		"not text":         func() error { return c.Publish(t.Context(), ours, []byte{0xff}) },
@@ -247,8 +280,8 @@ func TestChangingTheDriver(t *testing.T) {
 	b := Backends{Own: "alone", Drivers: map[string]driver.Driver[Broker]{
 		"alone": newTestDriver(false), "first": newTestDriver(true), "second": newTestDriver(true),
 	}}
-	events := Registration{Name: "events", Driver: "alone", Address: "somewhere"}
-	r := Registration{Name: "thumbnail", Job: "thumbnail"}
+	theirs := events("alone", "b1")
+	r := requests("thumbnail")
 	var want []Registration
 	for _, own := range []string{"alone", "first", "second"} {
 		b.Own = own
@@ -257,15 +290,59 @@ func TestChangingTheDriver(t *testing.T) {
 			t.Fatal(err)
 		}
 		if own == "alone" {
-			if err := c.Register(t.Context(), events); err != nil {
+			if err := c.Register(t.Context(), theirs); err != nil {
 				t.Fatal(err)
 			}
-			want = append(want, events)
+			want = append(want, theirs)
 			continue
 		}
-		want = append(want, Registration{Name: r.Name, Driver: own, Job: r.Job})
-		if got := list(t, c); !slices.Equal(got, want) {
+		registered := r
+		registered.Driver, registered.Attributes = own, Attributes{"url": "https://ours/platrium-c1-job_thumbnail_requests"}
+		want = append(want, registered)
+		if got := list(t, c); !same(got, want) {
 			t.Errorf("with %s: %+v, want %+v", own, got, want)
 		}
+	}
+}
+
+// Two owners can spell the same name. The first one has it, and nobody's messages go
+// to the wrong job.
+func TestAQueueHasOneOwner(t *testing.T) {
+	c := newController(t, dbtest.New(t), Backends{Own: "own", Drivers: map[string]driver.Driver[Broker]{"own": newTestDriver(true)}})
+	first := Registration{Owner: Owner{"s3", "a"}, Purpose: "b_events", Job: "one"}
+	second := Registration{Owner: Owner{"s3", "a_b"}, Purpose: "events", Job: "two"}
+	if first.Name() != second.Name() {
+		t.Fatal("the test needs the same name twice")
+	}
+	if err := c.Publish(t.Context(), first, []byte("a")); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Register(t.Context(), second); !errors.Is(err, apperr.ErrConflict) {
+		t.Errorf("registering: %v", err)
+	}
+	if err := c.Publish(t.Context(), second, []byte("a")); !errors.Is(err, apperr.ErrConflict) {
+		t.Errorf("publishing: %v", err)
+	}
+	if err := c.Unregister(t.Context(), second.Owner, second.Purpose); err != nil {
+		t.Fatal(err)
+	}
+	if got := list(t, c); len(got) != 1 || got[0].Owner != first.Owner || got[0].Job != "one" {
+		t.Errorf("registered %+v", got)
+	}
+}
+
+// Together with the name of the installation, that is what a queue service allows.
+func TestNamesFit(t *testing.T) {
+	id := nanoid.Must()
+	c, err := NewController(t.Context(), dbtest.New(t), id, Config{Broker: "memory"}.Backends(false))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := len(c.prefix) + maxName; n > 80 {
+		t.Errorf("a name can have %d characters", n)
+	}
+	r := Registration{Owner: Owner{"attachedfs", id}, Purpose: "storage_events"}
+	if err := c.Register(t.Context(), r); err != nil {
+		t.Error(err)
 	}
 }

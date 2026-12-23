@@ -72,7 +72,7 @@ func newRig(t *testing.T) *rig {
 	}
 	r.m = storage.NewManager(r.chunks, queues)
 	r.jobs, err = worker.NewJobController(nil, queues, []worker.Handler{
-		worker.Handle(&jobs.ConfirmChunks{Chunks: r.chunks, Storage: r.m}, worker.Batch(100)),
+		worker.Handle(&jobs.StorageEvents{Chunks: r.chunks, Storage: r.m}, worker.Batch(100), worker.From(r.m.ReadStorageEvent)),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -84,14 +84,14 @@ func newRig(t *testing.T) *rig {
 	t.Cleanup(srv.Close)
 
 	r.kv, r.url = kv, srv.URL
-	r.open(t, r.jobs)
+	r.open(t, queues)
 	return r
 }
 
-// open starts the attached disk with something that takes its requests.
-func (r *rig) open(t *testing.T, requester storage.JobRequester) {
+// open starts the attached disk, which reports what arrives in queues.
+func (r *rig) open(t *testing.T, queues storage.Queues) {
 	t.Helper()
-	r.m.RegisterBackendType("attachedfs", storage.AttachedFSBackendFactory(storage.NewAttachedFSStore(r.kv), requester, r.url, secrets.New("test-secret-key")))
+	r.m.RegisterBackendType("attachedfs", storage.AttachedFSBackendFactory(storage.NewAttachedFSStore(r.kv), queues, r.url, secrets.New("test-secret-key")))
 	cfg, _ := json.Marshal(storage.AttachedFSConfig{MountPath: r.dir})
 	if err := r.m.StartBackend(t.Context(), "default", storage.BackendConfig{Type: "attachedfs", Config: cfg}); err != nil {
 		t.Fatal(err)
@@ -113,9 +113,9 @@ func (r *rig) work(t *testing.T) {
 }
 
 func TestAttachedFSContract(t *testing.T) {
-	storagetest.Run(t, "default", func(t *testing.T, requester storage.JobRequester) (storage.Backend, queue.Broker) {
+	storagetest.Run(t, "attachedfs", "default", func(t *testing.T, queues storage.Queues) (storage.Backend, queue.Broker) {
 		r := newRig(t)
-		r.open(t, requester)
+		r.open(t, queues)
 		return r.afs, nil
 	})
 }
@@ -123,38 +123,25 @@ func TestAttachedFSContract(t *testing.T) {
 // The bucket is only a test, but shows that the contract fits storage that reports to
 // a queue.
 func TestBucketContract(t *testing.T) {
-	storagetest.Run(t, "b1", func(t *testing.T, _ storage.JobRequester) (storage.Backend, queue.Broker) {
+	storagetest.Run(t, "bucket", "b1", func(t *testing.T, _ storage.Queues) (storage.Backend, queue.Broker) {
 		queues := storagetest.NewEventQueues()
 		return storagetest.NewBucket(t, "b1", queues), queues
 	})
 }
 
-type silent struct {
-	storage.Backend
-	events storage.UploadEvents
-}
+type silent struct{ storage.Backend }
 
-func (s silent) UploadEvents() storage.UploadEvents { return s.events }
+func (silent) UploadEvents() storage.UploadEvents { return storage.UploadEvents{} }
 
 // Otherwise its chunks would be stored but never usable, and nobody would know why.
 func TestABackendMustSayWhatArrives(t *testing.T) {
-	m := storage.NewManager(nil, nil)
-	parse := func([]byte) ([]string, error) { return nil, nil }
-	for what, e := range map[string]storage.UploadEvents{
-		"nothing":    {},
-		"no parser":  {Driver: "sqs", Address: "a"},
-		"no address": {Driver: "sqs", Parse: parse},
-		"both ways":  {ThroughEngine: true, Driver: "sqs", Address: "a", Parse: parse},
-	} {
-		m.RegisterBackendType("silent", func(context.Context, string, json.RawMessage) (storage.Backend, error) {
-			return silent{events: e}, nil
-		})
-		if err := m.StartBackend(t.Context(), "b", storage.BackendConfig{Type: "silent"}); err == nil {
-			t.Errorf("%s: it was started", what)
-		}
-		if _, active := m.GetActiveBackend("b"); active {
-			t.Errorf("%s: it is active", what)
-		}
+	m := storage.NewManager(nil, storagetest.NewQueues())
+	m.RegisterBackendType("silent", func(context.Context, string, json.RawMessage) (storage.Backend, error) { return silent{}, nil })
+	if err := m.StartBackend(t.Context(), "b", storage.BackendConfig{Type: "silent"}); err == nil {
+		t.Error("it was started")
+	}
+	if _, active := m.GetActiveBackend("b"); active {
+		t.Error("it is active")
 	}
 }
 

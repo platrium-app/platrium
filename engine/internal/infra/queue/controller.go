@@ -4,20 +4,28 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"regexp"
 	"strings"
 	"sync"
 	"unicode/utf8"
 
+	"platrium/internal/apperr"
 	"platrium/internal/infra/db"
 	"platrium/internal/infra/db/ent"
 	entqueue "platrium/internal/infra/db/ent/queue"
 	"platrium/internal/infra/driver"
 )
 
-// validName is what our own queues may be called. A queue service allows about 80
-// characters, and the name of the installation comes before this one.
-var validName = regexp.MustCompile(`^[a-z][a-z0-9_]{0,39}$`)
+// Names are made of these. A queue service allows about 80 characters, and the name
+// of the installation takes 31 of them.
+var (
+	validKind    = regexp.MustCompile(`^[a-z][a-z0-9]*$`)
+	validID      = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
+	validPurpose = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
+)
+
+const maxName = 48
 
 // Backends is where queues can be.
 type Backends struct {
@@ -29,24 +37,37 @@ type Backends struct {
 	Drivers   map[string]driver.Driver[Broker]
 }
 
-// Registration describes a queue.
+// Owner is whoever has a queue: what kind of thing that is, such as "s3" or "job",
+// and which one.
+type Owner struct{ Kind, ID string }
+
+func (o Owner) String() string { return o.Kind + " " + o.ID }
+
+// Registration describes a queue. Its owner and its purpose say which one it is.
 type Registration struct {
-	// Name is unique within a driver. For a queue of ours it is lowercase letters,
-	// digits and underscores.
-	Name string
-	// Driver and Address say where to find a queue that somebody else made, such as
-	// the events of a bucket. Both are empty for a queue of ours.
-	Driver  string
-	Address string
+	Owner Owner
+	// Purpose is what the queue is for, such as "storage_events". An owner has one
+	// queue for each.
+	Purpose string
+	// External says that somebody else made the queue, such as the events of a bucket,
+	// so this server only reads it. It needs a Driver and Attributes. A queue of ours
+	// gets both from the Controller.
+	External   bool
+	Driver     string
+	Attributes Attributes
 	// Job is the name of the job that handles the messages, or empty if none does.
 	Job string
-	// Format says how the job reads the messages, and SourceID who sends them. Without
-	// a format the messages are the args of the job.
-	Format   string
-	SourceID string
 }
 
-func (r Registration) ours() bool { return r.Address == "" }
+// Name is what the queue is called. Nobody can choose another one, and the
+// Controller refuses one that somebody else has.
+func (r Registration) Name() string { return r.Owner.Kind + "_" + r.Owner.ID + "_" + r.Purpose }
+
+// Equal says whether two registrations are the same in everything.
+func (r Registration) Equal(other Registration) bool {
+	return r.Owner == other.Owner && r.Purpose == other.Purpose && r.External == other.External &&
+		r.Driver == other.Driver && r.Job == other.Job && maps.Equal(r.Attributes, other.Attributes)
+}
 
 // Registered is a queue that exists. Its Driver is always set.
 type Registered struct {
@@ -66,8 +87,9 @@ type Controller struct {
 	brokers  map[string]*lazyBroker
 
 	mu sync.Mutex
-	// known has the queues of ours that this process registered.
-	known map[Registration]bool
+	// known has the queues of ours that this process registered, by name, without what
+	// the driver says about them.
+	known map[string]Registration
 	// changed is closed, and replaced, when this process registers or removes one.
 	changed chan struct{}
 }
@@ -101,7 +123,7 @@ func (l *lazyBroker) open(ctx context.Context) (Broker, error) {
 func NewController(ctx context.Context, d *db.DB, clusterID string, b Backends) (*Controller, error) {
 	c := &Controller{
 		db: d, prefix: "platrium-" + clusterID + "-", backends: b, brokers: map[string]*lazyBroker{},
-		known: map[Registration]bool{}, changed: make(chan struct{}),
+		known: map[string]Registration{}, changed: make(chan struct{}),
 	}
 	for name, drv := range b.Drivers {
 		c.brokers[name] = &lazyBroker{driver: drv}
@@ -117,7 +139,7 @@ func NewController(ctx context.Context, d *db.DB, clusterID string, b Backends) 
 		if name == b.Own || drv.Shareable() {
 			continue
 		}
-		if _, err := d.Queue.Delete().Where(entqueue.Driver(name), entqueue.Address("")).Exec(ctx); err != nil {
+		if _, err := d.Queue.Delete().Where(entqueue.Driver(name), entqueue.External(false)).Exec(ctx); err != nil {
 			return nil, fmt.Errorf("failed to remove the old %s queues: %w", name, err)
 		}
 	}
@@ -150,23 +172,27 @@ func (c *Controller) broker(ctx context.Context, name string) (Broker, error) {
 
 // Register makes sure that a queue exists, and that workers read it. It may be
 // called any number of times. Registered again with other values, a queue gets those.
+// If its name belongs to somebody else, it returns apperr.ErrConflict.
 func (c *Controller) Register(ctx context.Context, r Registration) error {
 	r, err := c.complete(r)
 	if err != nil {
 		return err
 	}
 	// The queue comes first, so that every registered one can be used.
-	if _, err := c.Open(ctx, r); err != nil {
+	_, attributes, err := c.open(ctx, r)
+	if err != nil {
 		return err
 	}
+	asked := r
+	r.Attributes = attributes
 	changed, err := c.save(ctx, r)
 	if err != nil {
-		return fmt.Errorf("failed to register the queue %s: %w", r.Name, err)
+		return fmt.Errorf("failed to register the queue %s: %w", r.Name(), err)
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if r.ours() {
-		c.known[r] = true
+	if !r.External {
+		c.known[r.Name()] = asked
 	}
 	if changed {
 		c.wake()
@@ -176,12 +202,13 @@ func (c *Controller) Register(ctx context.Context, r Registration) error {
 
 // complete checks a registration and fills in our own driver.
 func (c *Controller) complete(r Registration) (Registration, error) {
-	switch {
-	case r.ours() && r.Driver != "" && r.Driver != c.backends.Own:
-		return r, fmt.Errorf("the queue %s has a driver but no address", r.Name)
-	case r.ours() && !validName.MatchString(r.Name):
-		return r, fmt.Errorf("%q can't be the name of a queue: use up to 40 lowercase letters, digits and underscores", r.Name)
-	case r.ours():
+	if !validKind.MatchString(r.Owner.Kind) || !validID.MatchString(r.Owner.ID) || !validPurpose.MatchString(r.Purpose) || len(r.Name()) > maxName {
+		return r, fmt.Errorf("%q can't be the name of a queue: the owner and the purpose may only have letters, digits and underscores, %d in all", r.Name(), maxName)
+	}
+	if !r.External {
+		if r.Driver != "" && r.Driver != c.backends.Own || r.Attributes != nil {
+			return r, fmt.Errorf("the queue %s is ours, so its driver and attributes can't be chosen", r.Name())
+		}
 		r.Driver = c.backends.Own
 	}
 	return r, c.usable(r.Driver)
@@ -190,21 +217,27 @@ func (c *Controller) complete(r Registration) (Registration, error) {
 // save writes the row of a queue, and says whether that changed anything.
 func (c *Controller) save(ctx context.Context, r Registration) (changed bool, err error) {
 	for range 5 {
-		row, err := c.db.Queue.Query().Where(entqueue.Name(r.Name), entqueue.Driver(r.Driver)).Only(ctx)
-		switch {
-		case ent.IsNotFound(err):
-			err = c.db.Queue.Create().SetName(r.Name).SetDriver(r.Driver).SetAddress(r.Address).
-				SetJob(r.Job).SetFormat(r.Format).SetSourceID(r.SourceID).Exec(ctx)
+		row, err := c.db.Queue.Query().Where(entqueue.Name(r.Name()), entqueue.Driver(r.Driver)).Only(ctx)
+		if ent.IsNotFound(err) {
+			err = c.db.Queue.Create().SetName(r.Name()).SetDriver(r.Driver).
+				SetOwnerKind(r.Owner.Kind).SetOwnerID(r.Owner.ID).SetPurpose(r.Purpose).
+				SetExternal(r.External).SetAttributes(r.Attributes).SetJob(r.Job).Exec(ctx)
 			if !ent.IsConstraintError(err) {
 				return true, err
 			}
 			continue // somebody else was faster
-		case err != nil:
+		}
+		if err != nil {
 			return false, err
-		case registered(row).Registration == r:
+		}
+		have := registered(row).Registration
+		if have.Owner != r.Owner || have.Purpose != r.Purpose {
+			return false, fmt.Errorf("%w: it is the %s queue of %s", apperr.ErrConflict, have.Purpose, have.Owner)
+		}
+		if have.Equal(r) {
 			return false, nil
 		}
-		err = c.db.Queue.UpdateOne(row).SetAddress(r.Address).SetJob(r.Job).SetFormat(r.Format).SetSourceID(r.SourceID).Exec(ctx)
+		err = c.db.Queue.UpdateOne(row).SetExternal(r.External).SetAttributes(r.Attributes).SetJob(r.Job).Exec(ctx)
 		if !ent.IsNotFound(err) {
 			return true, err
 		}
@@ -214,16 +247,17 @@ func (c *Controller) save(ctx context.Context, r Registration) (changed bool, er
 
 // Unregister makes workers stop reading a queue. What they are working on is
 // finished. The queue stays, with everything in it.
-func (c *Controller) Unregister(ctx context.Context, name string) error {
-	if _, err := c.db.Queue.Delete().Where(entqueue.Name(name)).Exec(ctx); err != nil {
+func (c *Controller) Unregister(ctx context.Context, owner Owner, purpose string) error {
+	name := Registration{Owner: owner, Purpose: purpose}.Name()
+	_, err := c.db.Queue.Delete().
+		Where(entqueue.Name(name), entqueue.OwnerKind(owner.Kind), entqueue.OwnerID(owner.ID), entqueue.Purpose(purpose)).Exec(ctx)
+	if err != nil {
 		return fmt.Errorf("failed to unregister the queue %s: %w", name, err)
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	for r := range c.known {
-		if r.Name == name {
-			delete(c.known, r)
-		}
+	if c.known[name].Owner == owner {
+		delete(c.known, name)
 	}
 	c.wake()
 	return nil
@@ -253,21 +287,21 @@ func (c *Controller) PublishAndWait(ctx context.Context, r Registration, body []
 
 func (c *Controller) prepare(ctx context.Context, r Registration, body []byte) (Queue, error) {
 	switch {
-	case !r.ours():
-		return nil, fmt.Errorf("the queue %s isn't ours to publish to", r.Name)
+	case r.External:
+		return nil, fmt.Errorf("the queue %s isn't ours to publish to", r.Name())
 	case len(body) == 0 || len(body) > MaxBody:
-		return nil, fmt.Errorf("a message for the queue %s has %d bytes, and must have 1 to %d", r.Name, len(body), MaxBody)
+		return nil, fmt.Errorf("a message for the queue %s has %d bytes, and must have 1 to %d", r.Name(), len(body), MaxBody)
 	case !utf8.Valid(body):
-		return nil, fmt.Errorf("a message for the queue %s is not text", r.Name)
+		return nil, fmt.Errorf("a message for the queue %s is not text", r.Name())
 	}
 	r, err := c.complete(r)
 	if err != nil {
 		return nil, err
 	}
 	c.mu.Lock()
-	known := c.known[r]
+	have, known := c.known[r.Name()]
 	c.mu.Unlock()
-	if !known {
+	if !known || !have.Equal(r) {
 		if err := c.Register(ctx, r); err != nil {
 			return nil, err
 		}
@@ -276,7 +310,7 @@ func (c *Controller) prepare(ctx context.Context, r Registration, body []byte) (
 	if err != nil {
 		return nil, err
 	}
-	return b.Queue(c.prefix + r.Name), nil
+	return b.Queue(c.prefix + r.Name()), nil
 }
 
 // List returns every registered queue.
@@ -294,25 +328,37 @@ func (c *Controller) List(ctx context.Context) ([]Registered, error) {
 
 func registered(row *ent.Queue) Registered {
 	return Registered{ID: row.ID, Registration: Registration{
-		Name: row.Name, Driver: row.Driver, Address: row.Address, Job: row.Job, Format: row.Format, SourceID: row.SourceID,
+		Owner: Owner{Kind: row.OwnerKind, ID: row.OwnerID}, Purpose: row.Purpose,
+		External: row.External, Driver: row.Driver, Attributes: row.Attributes, Job: row.Job,
 	}}
 }
 
 // Open returns a registered queue for reading. A queue of ours is made if it is
 // gone, as one in memory is after a restart.
 func (c *Controller) Open(ctx context.Context, r Registration) (Queue, error) {
+	q, _, err := c.open(ctx, r)
+	return q, err
+}
+
+// open also returns the attributes to register.
+func (c *Controller) open(ctx context.Context, r Registration) (Queue, Attributes, error) {
 	b, err := c.broker(ctx, r.Driver)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	if !r.ours() {
-		return b.Queue(r.Address), nil
+	if r.External {
+		q, err := b.External(r.Attributes)
+		if err != nil {
+			return nil, nil, fmt.Errorf("the queue %s can't be used: %w", r.Name(), err)
+		}
+		return q, r.Attributes, nil
 	}
-	q := b.Queue(c.prefix + r.Name)
-	if err := q.Create(ctx); err != nil {
-		return nil, fmt.Errorf("failed to create the queue %s%s: %w", c.prefix, r.Name, err)
+	q := b.Queue(c.prefix + r.Name())
+	attributes, err := q.Create(ctx)
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to create the queue %s%s: %w", c.prefix, r.Name(), err)
 	}
-	return q, nil
+	return q, attributes, nil
 }
 
 // Own is the driver of our own queues.

@@ -19,8 +19,8 @@ type Manager struct {
 	queues                Queues
 }
 
-// NewManager returns a Manager without backends. Those that report what arrives in a
-// queue have it registered in queues.
+// NewManager returns a Manager without backends. What arrives in one is reported in a
+// queue, which is registered in queues.
 func NewManager(chunkStore *fsops.ChunkStore, queues Queues) *Manager {
 	return &Manager{
 		supportedBackendTypes: make(map[string]BackendFactory),
@@ -50,7 +50,7 @@ func (m *Manager) StartBackend(ctx context.Context, backendId string, cfg Backen
 
 	// Before its queue, because a worker reads that right away.
 	m.activeBackends.Store(backendId, backend)
-	if err := m.registerEvents(ctx, backendId, backend.UploadEvents()); err != nil {
+	if err := m.registerEvents(ctx, cfg.Type, backendId, backend.UploadEvents()); err != nil {
 		m.activeBackends.Delete(backendId)
 		return fmt.Errorf("failed to follow the uploads of storage backend %q: %w", backendId, err)
 	}

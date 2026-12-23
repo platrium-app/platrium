@@ -49,6 +49,21 @@ func (external) Shareable() bool                              { return true }
 func (external) Check() []string                              { return nil }
 func (e external) Open(context.Context) (queue.Broker, error) { return e, nil }
 
+func (e external) External(a queue.Attributes) (queue.Queue, error) {
+	if a["url"] == "" {
+		return nil, errors.New("it needs a url")
+	}
+	return e.Queue(a["url"]), nil
+}
+
+// events is a queue of somebody else, which a job reads.
+func events(id, url, job string) queue.Registration {
+	return queue.Registration{
+		Owner: queue.Owner{Kind: "bucket", ID: id}, Purpose: "events", Job: job,
+		External: true, Driver: "external", Attributes: queue.Attributes{"url": url},
+	}
+}
+
 func backends(e external) queue.Backends {
 	b := queue.Config{Broker: "memory"}.Backends(false)
 	b.Drivers["external"] = driver.Driver[queue.Broker](e)
@@ -216,13 +231,13 @@ func TestARequestBeforeTheWorkerStarts(t *testing.T) {
 }
 
 // fromLines reads the messages of the external queue: one note per line.
-var fromLines = From("lines", func(_ context.Context, sourceID string, message []byte) ([]noteArgs, error) {
+var fromLines = From(func(_ context.Context, owner queue.Owner, message []byte) ([]noteArgs, error) {
 	if string(message) == "nonsense" {
 		return nil, fmt.Errorf("%w: nonsense", apperr.ErrInvalid)
 	}
 	var out []noteArgs
 	for line := range strings.Lines(string(message)) {
-		out = append(out, noteArgs{sourceID + ":" + strings.TrimSpace(line)})
+		out = append(out, noteArgs{owner.ID + ":" + strings.TrimSpace(line)})
 	}
 	return out, nil
 })
@@ -263,7 +278,7 @@ func TestWorkersFollowTheTable(t *testing.T) {
 	}
 
 	other := newQueues(t, d, e)
-	r := queue.Registration{Name: "events of b1", Driver: "external", Address: "https://b1", Job: "note", Format: "lines", SourceID: "b1"}
+	r := events("b1", "https://b1", "note")
 	publish("https://b1", "waiting")
 	if err := other.Register(t.Context(), r); err != nil {
 		t.Fatal(err)
@@ -274,7 +289,7 @@ func TestWorkersFollowTheTable(t *testing.T) {
 	expect("b1:1", "b1:2", "b1:3", "b1:4", "b1:5")
 
 	// The queue moves.
-	r.Address = "https://b1/new"
+	r.Attributes = queue.Attributes{"url": "https://b1/new"}
 	if err := other.Register(t.Context(), r); err != nil {
 		t.Fatal(err)
 	}
@@ -282,12 +297,12 @@ func TestWorkersFollowTheTable(t *testing.T) {
 	expect("b1:moved")
 
 	// One for a job that only a newer version has.
-	if err := other.Register(t.Context(), queue.Registration{Name: "later", Driver: "external", Address: "https://later", Job: "later"}); err != nil {
+	if err := other.Register(t.Context(), events("later", "https://later", "later")); err != nil {
 		t.Fatal(err)
 	}
 	publish("https://later", "kept")
 
-	if err := other.Unregister(t.Context(), r.Name); err != nil {
+	if err := other.Unregister(t.Context(), r.Owner, r.Purpose); err != nil {
 		t.Fatal(err)
 	}
 	time.Sleep(200 * time.Millisecond) // ten looks
@@ -322,14 +337,14 @@ func TestUnregisterLetsABatchFinish(t *testing.T) {
 		ended <- ctx.Err()
 		return ctx.Err()
 	}, fromLines)
-	if err := queues.Register(t.Context(), queue.Registration{Name: "b", Driver: "external", Address: "b", Job: "note", Format: "lines"}); err != nil {
+	if err := queues.Register(t.Context(), events("b", "b", "note")); err != nil {
 		t.Fatal(err)
 	}
 	if err := e.Queue("b").Publish(t.Context(), []byte("a")); err != nil {
 		t.Fatal(err)
 	}
 	<-started
-	if err := queues.Unregister(t.Context(), "b"); err != nil {
+	if err := queues.Unregister(t.Context(), queue.Owner{Kind: "bucket", ID: "b"}, "events"); err != nil {
 		t.Fatal(err)
 	}
 	if err := <-ended; err != nil {
@@ -344,7 +359,7 @@ func TestArgsOfANewerVersionStay(t *testing.T) {
 	jobs, _ := startNotes(t, queues, d, func(context.Context, []string) error { return nil }, Batch(5))
 	answered := make(chan error, 1)
 	go func() {
-		answered <- queues.PublishAndWait(context.Background(), queue.Registration{Name: "note", Job: "note"}, []byte(`{"text":"a","color":"red"}`))
+		answered <- queues.PublishAndWait(context.Background(), jobs.handlers[0].queue(), []byte(`{"text":"a","color":"red"}`))
 	}()
 	requestAndWait(t, jobs, "b") // goes on meanwhile
 	select {
@@ -368,5 +383,34 @@ func TestQueueJobsAreNotListed(t *testing.T) {
 	}
 	if err := jobs.RequestJSON(t.Context(), "note", []byte(`{"text":"a"}`)); !errors.Is(err, apperr.ErrNotFound) {
 		t.Errorf("got %v", err)
+	}
+}
+
+// A job that reads the queues of others has none that would always be empty, and
+// nobody can ask for it in a way that it can't read.
+func TestAJobForMessagesOfOthers(t *testing.T) {
+	d := dbtest.New(t)
+	queues := newQueues(t, d, external{queue.NewMemory()})
+	jobs, _ := startNotes(t, queues, d, func(context.Context, []string) error { return nil }, fromLines)
+	if err := jobs.Request(t.Context(), noteArgs{"a"}); err == nil {
+		t.Error("it was requested")
+	}
+	time.Sleep(100 * time.Millisecond) // five looks
+	if list, err := queues.List(t.Context()); err != nil || len(list) != 0 {
+		t.Errorf("registered %+v, %v", list, err)
+	}
+}
+
+// What we wrote ourselves is never skipped, because a newer version may read it. An
+// upload that was answered would otherwise be lost.
+func TestOurOwnMessagesAreNotSkipped(t *testing.T) {
+	d := dbtest.New(t)
+	queues := newQueues(t, d, external{queue.NewMemory()})
+	startNotes(t, queues, d, func(context.Context, []string) error { return nil }, fromLines)
+	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer cancel()
+	r := queue.Registration{Owner: queue.Owner{Kind: "disk", ID: "d"}, Purpose: "events", Job: "note"}
+	if err := queues.PublishAndWait(ctx, r, []byte("nonsense")); err == nil {
+		t.Error("it counts as handled")
 	}
 }

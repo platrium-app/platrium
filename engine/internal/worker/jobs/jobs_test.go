@@ -98,11 +98,11 @@ func newEnv(t *testing.T) *env {
 	}
 	e.queues = queues
 	e.Storage = storage.NewManager(e.Chunks, queues)
-	untimed := slices.DeleteFunc(All(e.Deps), func(h worker.Handler) bool { return h.Name() != "confirm_chunks" })
+	untimed := slices.DeleteFunc(All(e.Deps), func(h worker.Handler) bool { return h.Name() != "storage_events" })
 	if e.jobs, err = worker.NewJobController(d, queues, untimed); err != nil {
 		t.Fatal(err)
 	}
-	attachedFS := storage.AttachedFSBackendFactory(storage.NewAttachedFSStore(kv), e.jobs, "http://localhost:3000", secrets.New("k"))
+	attachedFS := storage.AttachedFSBackendFactory(storage.NewAttachedFSStore(kv), queues, "http://localhost:3000", secrets.New("k"))
 	e.Storage.RegisterBackendType("attachedfs", func(ctx context.Context, id string, cfg json.RawMessage) (storage.Backend, error) {
 		b, err := attachedFS(ctx, id, cfg)
 		e.backend = &hookedBackend{Backend: b}

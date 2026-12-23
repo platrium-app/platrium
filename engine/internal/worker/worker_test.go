@@ -119,7 +119,7 @@ func TestJobControllerRefuses(t *testing.T) {
 		"has no queue":       {Handle(nop, Every(time.Hour, testArgs{}), Limit(2))},
 		"at least 1":         {Handle(nop, Limit(0))},
 		"no RunBatch":        {Handle(nop, Batch(2))},
-		"reads lines as the": {Handle(nop, fromLines)},
+		"reads messages as the": {Handle(nop, fromLines)},
 	} {
 		if _, err := NewJobController(nil, nil, handlers); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("got %v, want %q", err, want)

@@ -40,6 +40,9 @@ const (
 // about it yet. The same upload can be sent again.
 var ErrNotRecorded = errors.New("the chunk could not be recorded")
 
+// AttachedFSType is what this type of backend is registered as.
+const AttachedFSType = "attachedfs"
+
 // AttachedFSBackend implements StorageBackend for any OS-attached file system.
 type AttachedFSBackend struct {
 	store      AttachedFSStore
@@ -47,15 +50,16 @@ type AttachedFSBackend struct {
 	mountPath  string
 	apiBaseURL string
 	hmacSecret string
-	jobs       JobRequester
+	queues     Queues
 }
 
 // Ensure the driver perfectly satisfies the core storage data contract
 var _ Backend = (*AttachedFSBackend)(nil)
 
 // AttachedFSBackendFactory handles the initial closure generation.
-// appURL is the public address of the engine, which serves these chunks itself.
-func AttachedFSBackendFactory(store AttachedFSStore, jobs JobRequester, appURL string, keys *secrets.Keyring) BackendFactory {
+// appURL is the public address of the engine, which serves these chunks itself. The
+// type has to be registered as AttachedFSType.
+func AttachedFSBackendFactory(store AttachedFSStore, queues Queues, appURL string, keys *secrets.Keyring) BackendFactory {
 	signingSecret := keys.SigningSecret()
 
 	return func(ctx context.Context, backendId string, rawConfig json.RawMessage) (Backend, error) {
@@ -70,7 +74,7 @@ func AttachedFSBackendFactory(store AttachedFSStore, jobs JobRequester, appURL s
 
 		return &AttachedFSBackend{
 			store:      store,
-			jobs:       jobs,
+			queues:     queues,
 			backendId:  backendId,
 			mountPath:  instanceCfg.MountPath,
 			apiBaseURL: appURL,
@@ -79,8 +83,34 @@ func AttachedFSBackendFactory(store AttachedFSStore, jobs JobRequester, appURL s
 	}
 }
 
-// UploadEvents implements Backend. CommitLocalWrite has every chunk recorded.
-func (l *AttachedFSBackend) UploadEvents() UploadEvents { return UploadEvents{ThroughEngine: true} }
+// attachedFSEvent is what this backend reports in its queue.
+type attachedFSEvent struct {
+	Path string `json:"path"`
+}
+
+// UploadEvents implements Backend. CommitLocalWrite reports every chunk.
+func (l *AttachedFSBackend) UploadEvents() UploadEvents {
+	return UploadEvents{Parse: func(message []byte) ([]string, error) {
+		var e attachedFSEvent
+		if err := json.Unmarshal(message, &e); err != nil {
+			return nil, err
+		}
+		if e.Path == "" {
+			return nil, errors.New("it has no path")
+		}
+		return []string{e.Path}, nil
+	}}
+}
+
+// report has something recorded that was stored, and returns once a crash can't lose
+// that.
+func (l *AttachedFSBackend) report(ctx context.Context, path string) error {
+	message, err := json.Marshal(attachedFSEvent{path})
+	if err != nil {
+		return err
+	}
+	return l.queues.PublishAndWait(ctx, EventQueue(AttachedFSType, l.backendId, l.UploadEvents()), message)
+}
 
 // GenerateChunkUploadURLs registers temporary write sessions in KV and targets the local instance route with HMAC.
 func (l *AttachedFSBackend) GenerateChunkUploadURLs(ctx context.Context, chunks map[string]ChunkUploadInfo) (map[string]string, error) {
@@ -202,10 +232,10 @@ func (l *AttachedFSBackend) CommitLocalWrite(ctx context.Context, stagingId stri
 
 	streamSuccess = true
 
-	// 8. Request that the chunk is recorded, and wait until a crash can't lose that
+	// 8. Report the chunk, and wait until a crash can't lose that
 	recordCtx, cancel := context.WithTimeout(ctx, recordTimeout)
 	defer cancel()
-	if err := l.jobs.RequestAndWait(recordCtx, ConfirmChunksArgs{Backend: l.backendId, Path: upload.Path}); err != nil {
+	if err := l.report(recordCtx, upload.Path); err != nil {
 		return fmt.Errorf("%w: %w", ErrNotRecorded, err)
 	}
 
