@@ -86,6 +86,20 @@ func TestANameWithoutLettersForAnAlias(t *testing.T) {
 	}
 }
 
+func TestANameThatAnotherTenantUses(t *testing.T) {
+	s, d := newService(t)
+	d.Tenant.Create().SetAlias("home").SetName("Home").SaveX(t.Context())
+	if err := s.Complete(t.Context(), params("Home")); !errors.Is(err, apperr.ErrInvalid) {
+		t.Fatalf("got %v", err)
+	}
+	if err := s.Complete(t.Context(), params("Headquarters")); err != nil {
+		t.Fatal(err)
+	}
+	if n := d.Tenant.Query().CountX(t.Context()); n != 2 {
+		t.Errorf("%d tenants", n)
+	}
+}
+
 func TestPeopleWhoSubmitAtOnce(t *testing.T) {
 	s, d := newService(t)
 	var wg sync.WaitGroup

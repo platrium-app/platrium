@@ -46,7 +46,7 @@ The `cluster` table has exactly one row, and its `state` says how far the instal
 | `waiting_for_admin` | Everything works, but there is no administrator yet. |
 | `ready` | The normal state. It never changes again. |
 
-A database that already has an organization goes straight to `ready` and keeps its data.
+A database that already has a [native tenant](../architecture/authz/permissions#the-native-tenant) goes straight to `ready` and keeps its data. Other tenants don't count.
 
 ## The Setup API
 
@@ -84,7 +84,7 @@ sequenceDiagram
 
 - **The password is hashed before the transaction begins.** bcrypt is slow on purpose, and we don't want to hold a database connection while it runs.
 - **The administrator** is a local user with the `SUPER_ADMIN` role and a personal drive, like any other user.
-- **The organization** is the [native tenant](../architecture/identity/multi-tenancy). Its alias, the short name in addresses, is made from its name: "Acme Corp." becomes `acme-corp`.
+- **The organization** is the [native tenant](../architecture/authz/permissions#the-native-tenant), the one that administers the installation: only its users can hold cluster permissions. Onboarding creates it, and nothing else does. Its alias, the short name in addresses, is made from its name: "Acme Corp." becomes `acme-corp`.
 
 <Accordions>
   <Accordion title="What if two people submit the setup at once?">

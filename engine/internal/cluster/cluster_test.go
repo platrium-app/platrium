@@ -109,6 +109,25 @@ func TestADatabaseInUseKeepsItsData(t *testing.T) {
 	}
 }
 
+// Only the native tenant administers the installation, so another one doesn't
+// make it ready.
+func TestATenantThatIsNotNativeLeavesOnboardingOpen(t *testing.T) {
+	d, kv := dbtest.New(t), newKV(t)
+	if _, err := d.Tenant.Create().SetAlias("acme").SetName("Acme").Save(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	c, err := Join(t.Context(), d, kv, settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ready, _ := c.Ready(t.Context()); ready || state(t, d) != WaitingForAdmin {
+		t.Errorf("ready %v, state %s", ready, state(t, d))
+	}
+	if n, _ := d.Tenant.Query().Count(t.Context()); n != 1 {
+		t.Errorf("%d tenants", n)
+	}
+}
+
 func TestStoresThatDontBelongTogether(t *testing.T) {
 	for _, s := range []State{WaitingForAdmin, Ready} {
 		d, kv := dbtest.New(t), newKV(t)

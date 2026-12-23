@@ -20,6 +20,7 @@ import (
 	"platrium/internal/infra/db"
 	"platrium/internal/infra/db/ent"
 	entcluster "platrium/internal/infra/db/ent/cluster"
+	"platrium/internal/infra/db/ent/tenant"
 	"platrium/internal/infra/kvstore"
 )
 
@@ -224,10 +225,11 @@ func (j *joiner) finish(ctx context.Context, id string) error {
 			"Check the settings of both", id, other)
 	}
 
-	// A database from before there was a cluster ID has its administrator already.
+	// The native tenant administers the installation, and only onboarding creates
+	// it. A database from before there was a cluster ID may have it already.
 	state := WaitingForAdmin
-	if used, err := j.db.Tenant.Query().Exist(ctx); err != nil {
-		return fmt.Errorf("failed to look for an organization: %w", err)
+	if used, err := j.db.Tenant.Query().Where(tenant.NativeSlotNotNil()).Exist(ctx); err != nil {
+		return fmt.Errorf("failed to look for the native tenant: %w", err)
 	} else if used {
 		state = Ready
 	}

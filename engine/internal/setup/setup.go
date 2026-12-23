@@ -5,6 +5,7 @@ package setup
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"mime"
@@ -62,6 +63,9 @@ func (s *Service) Complete(ctx context.Context, p Params) error {
 		AdminEmail: p.AdminEmail, AdminPassword: p.AdminPassword,
 		IsNative: true,
 	})
+	if errors.Is(err, apperr.ErrConflict) {
+		return fmt.Errorf("%w: another organization on this server has the same or a similar name", apperr.ErrInvalid)
+	}
 	if err != nil {
 		return err
 	}
