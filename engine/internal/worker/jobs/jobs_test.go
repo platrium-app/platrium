@@ -201,6 +201,17 @@ func (e *env) chunk(t *testing.T, hash string, size int, daysAgo int) {
 	}
 }
 
+// Before there is any file, every chunk is unused.
+func TestChunkGCWithoutFiles(t *testing.T) {
+	e := newEnv(t)
+	e.chunk(t, hashN(1), 10, 30)
+	e.chunk(t, hashN(2), 10, 0) // too recent
+	got, err := (&ChunkGC{DB: e.DB, Manifests: e.Manifests, Chunks: e.Chunks, Storage: e.Storage}).report(t.Context(), time.Now())
+	if want := (chunkReport{Chunks: 2, Unused: 1, Bytes: 10}); err != nil || got != want {
+		t.Errorf("%+v, %v, want %+v", got, err, want)
+	}
+}
+
 func TestChunkGC(t *testing.T) {
 	ctx := context.Background()
 	e := newEnv(t)

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"entgo.io/ent/dialect/sql"
+	"github.com/bits-and-blooms/bloom/v3"
 
 	"platrium/internal/fsops"
 	"platrium/internal/infra/db"
@@ -17,7 +18,6 @@ import (
 	"platrium/internal/infra/db/ent/fileversion"
 	"platrium/internal/infra/db/ent/purgedversion"
 	"platrium/internal/infra/storage"
-	"platrium/pkg/bloom"
 )
 
 const (
@@ -91,7 +91,7 @@ func (j *ChunkGC) report(ctx context.Context, now time.Time) (chunkReport, error
 			}
 			// The day of the last use counts to its end.
 			lastUsed := time.Unix(meta.LastReferencedDay, 0).Add(24 * time.Hour)
-			if lastUsed.Before(since) && !used.Has(key) {
+			if lastUsed.Before(since) && !used.Test(key) {
 				unused = append(unused, meta.Copy(hash))
 			}
 		}
@@ -113,7 +113,7 @@ func (j *ChunkGC) report(ctx context.Context, now time.Time) (chunkReport, error
 
 // usedChunks returns a filter with the chunks of every version, and of those that
 // were deleted after since.
-func (j *ChunkGC) usedChunks(ctx context.Context, since time.Time) (*bloom.Filter, error) {
+func (j *ChunkGC) usedChunks(ctx context.Context, since time.Time) (*bloom.BloomFilter, error) {
 	var current, deleted []int
 	err := j.DB.FileVersion.Query().Aggregate(sum(fileversion.FieldChunkCount)).Scan(ctx, &current)
 	if err == nil {
@@ -127,7 +127,8 @@ func (j *ChunkGC) usedChunks(ctx context.Context, since time.Time) (*bloom.Filte
 	for _, n := range slices.Concat(current, deleted) {
 		total += n
 	}
-	used := bloom.New(total, chunkFilterError)
+	// The library divides by the number of hashes, so it must not be 0.
+	used := bloom.NewWithEstimates(uint(max(total, 1)), chunkFilterError)
 
 	// Deleted versions come second. One that is deleted meanwhile is then found in
 	// at least one of the two tables.
@@ -169,7 +170,7 @@ func (j *ChunkGC) usedChunks(ctx context.Context, since time.Time) (*bloom.Filte
 }
 
 // addManifest puts the chunks of a version in the filter.
-func (j *ChunkGC) addManifest(ctx context.Context, used *bloom.Filter, versionID string, manifest []byte) error {
+func (j *ChunkGC) addManifest(ctx context.Context, used *bloom.BloomFilter, versionID string, manifest []byte) error {
 	ref, err := fsops.ParseManifestRef(manifest)
 	if err != nil {
 		return fmt.Errorf("version %s: %w", versionID, err)
