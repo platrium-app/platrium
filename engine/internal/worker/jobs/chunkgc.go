@@ -5,8 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
-	"log"
-	"slices"
 	"time"
 
 	"entgo.io/ent/dialect/sql"
@@ -16,6 +14,7 @@ import (
 	"platrium/internal/infra/db"
 	"platrium/internal/infra/db/ent"
 	"platrium/internal/infra/db/ent/fileversion"
+	"platrium/internal/infra/db/ent/predicate"
 	"platrium/internal/infra/db/ent/purgedversion"
 	"platrium/internal/infra/storage"
 )
@@ -38,12 +37,12 @@ type ChunkGCArgs struct{}
 
 func (ChunkGCArgs) JobName() string { return "chunkgc" }
 
-// ChunkGC looks for chunks that no file uses, and logs how many there are and how
-// much space they take. It changes nothing.
+// ChunkGC looks for chunks that no file uses, and reports how many there are and
+// how much space they take. It changes nothing.
 //
 // First it reads the manifests of all versions and puts their chunks in a Bloom
-// filter. Then it goes through all chunks and counts those that aren't in it. The
-// filter may take an unused chunk for a used one, never the other way round, and
+// filter, and those of versions that were just deleted in another. Then it goes
+// through all chunks and counts those that aren't in the first. A filter may take an unused chunk for a used one, never the other way round, and
 // needs about 2 bytes per chunk where a list would take 32.
 type ChunkGC struct {
 	DB        *db.DB
@@ -54,25 +53,41 @@ type ChunkGC struct {
 
 // chunkReport is what ChunkGC finds out.
 type chunkReport struct {
-	Chunks int   // all there are
-	Unused int   // those that no file uses
-	Bytes  int64 // what the unused ones take up in storage
+	Chunks int        // all there are
+	Unused chunkTotal // those that no file uses
+	Recent chunkTotal // those that no file uses either, but that were in use lately
 }
 
-func (j *ChunkGC) Run(ctx context.Context, _ ChunkGCArgs) error {
+type chunkTotal struct {
+	Chunks int
+	Bytes  int64 // what they take up in storage
+}
+
+func (t chunkTotal) String() string {
+	return fmt.Sprintf("%d (%.1f MB)", t.Chunks, float64(t.Bytes)/1e6)
+}
+
+func (*ChunkGC) Description() string {
+	return "Reports how much of the stored data no file uses any more. Deletes nothing."
+}
+
+func (j *ChunkGC) Run(ctx context.Context, _ ChunkGCArgs) (string, error) {
 	r, err := j.report(ctx, time.Now())
 	if err != nil {
-		return err
+		return "", err
 	}
-	log.Printf("chunkgc: %d of %d stored chunks are not used by any file and take up %.1f MB. Nothing was deleted",
-		r.Unused, r.Chunks, float64(r.Bytes)/1e6)
-	return nil
+	return r.String(), nil
+}
+
+func (r chunkReport) String() string {
+	return fmt.Sprintf("Stored chunks: %d. Not used by any file: %s. Unused but recent: %s, which would be deleted "+
+		"if still unused after %d days. Nothing was deleted.", r.Chunks, r.Unused, r.Recent, chunkGrace/(24*time.Hour))
 }
 
 func (j *ChunkGC) report(ctx context.Context, now time.Time) (chunkReport, error) {
 	since := now.Add(-chunkGrace).UTC()
 	// Any manifest that can't be read ends the run: its chunks would look unused.
-	used, err := j.usedChunks(ctx, since)
+	used, purged, err := j.usedChunks(ctx, since)
 	if err != nil {
 		return chunkReport{}, err
 	}
@@ -83,7 +98,7 @@ func (j *ChunkGC) report(ctx context.Context, now time.Time) (chunkReport, error
 		if err != nil {
 			return chunkReport{}, fmt.Errorf("failed to list the chunks: %w", err)
 		}
-		var unused []fsops.ChunkCopy
+		var unused, recent []fsops.ChunkCopy
 		for hash, meta := range page {
 			key, err := chunkHash(hash)
 			if err != nil {
@@ -91,18 +106,20 @@ func (j *ChunkGC) report(ctx context.Context, now time.Time) (chunkReport, error
 			}
 			// The day of the last use counts to its end.
 			lastUsed := time.Unix(meta.LastReferencedDay, 0).Add(24 * time.Hour)
-			if lastUsed.Before(since) && !used.Test(key) {
+			switch {
+			case used.Test(key):
+			case !lastUsed.Before(since) || purged.Test(key):
+				recent = append(recent, meta.Copy(hash))
+			default:
 				unused = append(unused, meta.Copy(hash))
 			}
 		}
-		sizes, err := j.Storage.ChunkSizes(ctx, unused)
-		if err != nil {
-			return chunkReport{}, fmt.Errorf("failed to look up the size of chunks: %w", err)
-		}
 		r.Chunks += len(page)
-		r.Unused += len(unused)
-		for _, size := range sizes {
-			r.Bytes += size
+		if err := j.add(ctx, &r.Unused, unused); err != nil {
+			return chunkReport{}, err
+		}
+		if err := j.add(ctx, &r.Recent, recent); err != nil {
+			return chunkReport{}, err
 		}
 		if next == "" {
 			return r, nil
@@ -111,43 +128,39 @@ func (j *ChunkGC) report(ctx context.Context, now time.Time) (chunkReport, error
 	}
 }
 
-// usedChunks returns a filter with the chunks of every version, and of those that
-// were deleted after since.
-func (j *ChunkGC) usedChunks(ctx context.Context, since time.Time) (*bloom.BloomFilter, error) {
-	var current, deleted []int
-	err := j.DB.FileVersion.Query().Aggregate(sum(fileversion.FieldChunkCount)).Scan(ctx, &current)
-	if err == nil {
-		err = j.DB.PurgedVersion.Query().Where(purgedversion.PurgedAtGTE(since)).
-			Aggregate(sum(purgedversion.FieldChunkCount)).Scan(ctx, &deleted)
-	}
+// add counts chunks and looks up their size.
+func (j *ChunkGC) add(ctx context.Context, t *chunkTotal, chunks []fsops.ChunkCopy) error {
+	sizes, err := j.Storage.ChunkSizes(ctx, chunks)
 	if err != nil {
-		return nil, fmt.Errorf("failed to count the chunks of versions: %w", err)
+		return fmt.Errorf("failed to look up the size of chunks: %w", err)
 	}
-	total := 0
-	for _, n := range slices.Concat(current, deleted) {
-		total += n
+	t.Chunks += len(chunks)
+	for _, size := range sizes {
+		t.Bytes += size
 	}
-	// The library divides by the number of hashes, so it must not be 0.
-	used := bloom.NewWithEstimates(uint(max(total, 1)), chunkFilterError)
+	return nil
+}
+
+// usedChunks returns two filters: one with the chunks of every version, and one
+// with those of versions that were deleted after since.
+func (j *ChunkGC) usedChunks(ctx context.Context, since time.Time) (used, purged *bloom.BloomFilter, err error) {
+	started := time.Now().UTC()
+	var sums []int
+	if err := j.DB.FileVersion.Query().Aggregate(sum(fileversion.FieldChunkCount)).Scan(ctx, &sums); err != nil {
+		return nil, nil, fmt.Errorf("failed to count the chunks of versions: %w", err)
+	}
+	used = newFilter(sums)
+	sums = nil
+	if err := j.DB.PurgedVersion.Query().Where(purgedversion.PurgedAtGTE(since)).
+		Aggregate(sum(purgedversion.FieldChunkCount)).Scan(ctx, &sums); err != nil {
+		return nil, nil, fmt.Errorf("failed to count the chunks of deleted versions: %w", err)
+	}
+	purged = newFilter(sums)
 
 	// Deleted versions come second. One that is deleted meanwhile is then found in
 	// at least one of the two tables.
-	for last := ""; ; {
-		rows, err := j.DB.FileVersion.Query().Where(fileversion.IDGT(last)).
-			Order(fileversion.ByID()).Limit(versionPage).
-			Select(fileversion.FieldID, fileversion.FieldManifest).All(ctx)
-		if err != nil {
-			return nil, fmt.Errorf("failed to list versions: %w", err)
-		}
-		for _, v := range rows {
-			if err := j.addManifest(ctx, used, v.ID, v.Manifest); err != nil {
-				return nil, err
-			}
-		}
-		if len(rows) < versionPage {
-			break
-		}
-		last = rows[len(rows)-1].ID
+	if err := j.addVersions(ctx, used); err != nil {
+		return nil, nil, err
 	}
 	for last := ""; ; {
 		rows, err := j.DB.PurgedVersion.Query().
@@ -155,22 +168,60 @@ func (j *ChunkGC) usedChunks(ctx context.Context, since time.Time) (*bloom.Bloom
 			Order(purgedversion.ByID()).Limit(versionPage).
 			Select(purgedversion.FieldID, purgedversion.FieldManifest).All(ctx)
 		if err != nil {
-			return nil, fmt.Errorf("failed to list deleted versions: %w", err)
+			return nil, nil, fmt.Errorf("failed to list deleted versions: %w", err)
 		}
 		for _, v := range rows {
-			if err := j.addManifest(ctx, used, v.ID, v.Manifest); err != nil {
-				return nil, err
+			if err := j.addManifest(ctx, purged, v.ID, v.Manifest); err != nil {
+				return nil, nil, err
 			}
 		}
 		if len(rows) < versionPage {
-			return used, nil
+			break
+		}
+		last = rows[len(rows)-1].ID
+	}
+
+	// Versions are read in the order of their random IDs, so the first pass misses
+	// some that are added while it runs. Their chunks would be reported as unused but
+	// recent. The minutes allow for engines whose clocks differ.
+	if err := j.addVersions(ctx, used, fileversion.CreatedAtGTE(started.Add(-5*time.Minute))); err != nil {
+		return nil, nil, err
+	}
+	return used, purged, nil
+}
+
+// addVersions puts the chunks of the versions that match in the filter.
+func (j *ChunkGC) addVersions(ctx context.Context, filter *bloom.BloomFilter, match ...predicate.FileVersion) error {
+	for last := ""; ; {
+		rows, err := j.DB.FileVersion.Query().Where(match...).Where(fileversion.IDGT(last)).
+			Order(fileversion.ByID()).Limit(versionPage).
+			Select(fileversion.FieldID, fileversion.FieldManifest).All(ctx)
+		if err != nil {
+			return fmt.Errorf("failed to list versions: %w", err)
+		}
+		for _, v := range rows {
+			if err := j.addManifest(ctx, filter, v.ID, v.Manifest); err != nil {
+				return err
+			}
+		}
+		if len(rows) < versionPage {
+			return nil
 		}
 		last = rows[len(rows)-1].ID
 	}
 }
 
+// newFilter returns a filter for as many chunks as a query added up.
+func newFilter(sums []int) *bloom.BloomFilter {
+	n := 1 // the library divides by it, so it must not be 0
+	for _, s := range sums {
+		n += s
+	}
+	return bloom.NewWithEstimates(uint(n), chunkFilterError)
+}
+
 // addManifest puts the chunks of a version in the filter.
-func (j *ChunkGC) addManifest(ctx context.Context, used *bloom.BloomFilter, versionID string, manifest []byte) error {
+func (j *ChunkGC) addManifest(ctx context.Context, filter *bloom.BloomFilter, versionID string, manifest []byte) error {
 	ref, err := fsops.ParseManifestRef(manifest)
 	if err != nil {
 		return fmt.Errorf("version %s: %w", versionID, err)
@@ -185,7 +236,7 @@ func (j *ChunkGC) addManifest(ctx context.Context, used *bloom.BloomFilter, vers
 			if err != nil {
 				return fmt.Errorf("version %s: %w", versionID, err)
 			}
-			used.Add(key)
+			filter.Add(key)
 		}
 	}
 	return nil

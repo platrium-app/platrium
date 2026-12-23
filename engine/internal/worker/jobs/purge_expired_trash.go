@@ -2,7 +2,7 @@ package jobs
 
 import (
 	"context"
-	"log"
+	"fmt"
 	"time"
 
 	"platrium/internal/fsops"
@@ -20,10 +20,11 @@ func (PurgeExpiredTrashArgs) JobName() string { return "purge_expired_trash" }
 // what somebody chose to delete forever.
 type PurgeExpiredTrash struct{ FSOps *fsops.FSOps }
 
-func (j *PurgeExpiredTrash) Run(ctx context.Context, _ PurgeExpiredTrashArgs) error {
+func (*PurgeExpiredTrash) Description() string {
+	return "Deletes files and folders for good once their time in the trash is up."
+}
+
+func (j *PurgeExpiredTrash) Run(ctx context.Context, _ PurgeExpiredTrashArgs) (string, error) {
 	n, err := j.FSOps.PurgeTrash(ctx, time.Now().Add(-purgeDelay))
-	if n > 0 {
-		log.Printf("purge_expired_trash: deleted %d items that were in the trash, with everything in them", n)
-	}
-	return err
+	return fmt.Sprintf("Items deleted from the trash, with everything in them: %d.", n), err
 }

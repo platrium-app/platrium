@@ -8,7 +8,7 @@ Some work has no user waiting for it, like deleting what has been in the trash f
 | Job | When (UTC) | What it does |
 |---|---|---|
 | `purge_expired_trash` | Every hour | Deletes everything whose time in the [trash](./storage-engine/trash#the-purge) is up. |
-| `chunkgc` | Every day at midnight | Logs how many stored [chunks](./storage-engine/chunks) no file uses, and how much space they take. It changes nothing. |
+| `chunkgc` | Every day at midnight | Reports how many stored [chunks](./storage-engine/chunks) no file uses, and how much space they take. Chunks that were in use in the last 3 days are counted separately. It changes nothing. |
 
 ## One Run per Planned Time
 
@@ -36,11 +36,29 @@ sequenceDiagram
 - **After a crash, the next planned run does the rest.** A crashed worker stops renewing `running_until`, so two minutes later the job is free again.
 - **A stop is clean.** On `Ctrl+C` or `SIGTERM` the engine asks its jobs to stop and waits for them.
 
-The row describes only the latest run: when it started and ended, and its error if it failed. The log has the earlier ones.
+The row describes only the latest run: when it started and ended, what it did, and its error if it failed. The log has the earlier ones.
+
+## Requesting a Job
+
+The **job controller** is how the rest of the server starts a job. It publishes a **job request**, which is just the job's args, and a worker picks it up:
+
+```go
+err := jobController.Request(ctx, jobs.PurgeExpiredTrashArgs{})
+```
+
+The request is saved as `requested_at` on the job's row, so it survives a restart and reaches the workers of every engine. The worker in the same process hears of it at once. The others look every 30 seconds.
+
+- **A request during a run waits**, and the job runs once more afterwards. Requests that wait at the same time become one run.
+- **A request doesn't change the schedule.** The next planned run still happens.
+- **A request is used up when its run starts.** If that run crashes, it isn't repeated before the next planned time.
+
+### The Jobs Page
+
+Administrators see every job in the admin console under **Background Jobs**, with its schedule and its latest run, and can start one with **Run now**. Jobs belong to the installation and not to an organization, so this takes the `jobs.manage` [permission](./authz/permissions), which only the native tenant's super admins hold.
 
 ## Adding a Job
 
-A job has **args**, which carry its name, and a **`Run`** method:
+A job has **args**, which carry its name, a **`Description`** for the jobs page, and a **`Run`** method, which returns what it did:
 
 ```go title="internal/worker/jobs/purge_expired_trash.go"
 type PurgeExpiredTrashArgs struct{}
@@ -49,7 +67,9 @@ func (PurgeExpiredTrashArgs) JobName() string { return "purge_expired_trash" }
 
 type PurgeExpiredTrash struct{ FSOps *fsops.FSOps }
 
-func (j *PurgeExpiredTrash) Run(ctx context.Context, args PurgeExpiredTrashArgs) error
+func (*PurgeExpiredTrash) Description() string
+
+func (j *PurgeExpiredTrash) Run(ctx context.Context, args PurgeExpiredTrashArgs) (result string, err error)
 ```
 
 1. Add a file to `internal/worker/jobs`, named after the job.

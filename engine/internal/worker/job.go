@@ -21,30 +21,35 @@ type Args interface {
 // after the job. The fields of a Job are what it works with, such as the database,
 // and its args say what to do.
 type Job[A Args] interface {
-	// Run does the work. It must be safe to stop halfway, to run again, and to run
+	// Description says what the job does, for administrators.
+	Description() string
+	// Run does the work, and returns what it did in a sentence or two, or nothing if
+	// that isn't worth telling. It must be safe to stop halfway, to run again, and to run
 	// twice at once. It should return soon after ctx is done.
-	Run(ctx context.Context, args A) error
+	Run(ctx context.Context, args A) (result string, err error)
 }
 
 // Schedule is a job that runs at set times.
 type Schedule struct {
-	name  string
-	every time.Duration
-	run   func(context.Context) error
+	args        Args
+	description string
+	every       time.Duration
+	run         func(context.Context) (string, error)
 }
 
 // Every plans a job at every multiple of an interval, counted in UTC: with an
 // hour that is on the hour, and with 24 hours at midnight.
 func Every[A Args](interval time.Duration, job Job[A], args A) Schedule {
 	return Schedule{
-		name:  args.JobName(),
-		every: interval,
-		run:   func(ctx context.Context) error { return job.Run(ctx, args) },
+		args:        args,
+		description: job.Description(),
+		every:       interval,
+		run:         func(ctx context.Context) (string, error) { return job.Run(ctx, args) },
 	}
 }
 
 // Name is the name of the job.
-func (s Schedule) Name() string { return s.name }
+func (s Schedule) Name() string { return s.args.JobName() }
 
 // planned is the latest planned time at now.
 func (s Schedule) planned(now time.Time) time.Time { return now.UTC().Truncate(s.every) }

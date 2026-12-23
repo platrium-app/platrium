@@ -10,12 +10,18 @@ import {
   SidebarMenuItem,
 } from "@/components/ui/sidebar"
 import { NavSection } from "./NavSection"
-import { ADMIN_NAV_ITEMS, ADMIN_SIGN_IN_NAV_ITEMS } from "./nav-config"
+import { usePermissions } from "@/hooks/usePermissions"
+import {
+  ADMIN_NAV_ITEMS,
+  ADMIN_SERVER_NAV_ITEMS,
+  ADMIN_SIGN_IN_NAV_ITEMS,
+} from "./nav-config"
 import { getLastAppLocation } from "./lastAppLocation"
 
 /** The sidebar inside the admin console. */
 export function AdminSidebarPanel() {
   const navigate = useNavigate()
+  const { can } = usePermissions()
 
   return (
     <SidebarContent>
@@ -45,6 +51,15 @@ export function AdminSidebarPanel() {
           <NavSection items={ADMIN_SIGN_IN_NAV_ITEMS} />
         </SidebarGroupContent>
       </SidebarGroup>
+
+      {can("JOBS_MANAGE") && (
+        <SidebarGroup>
+          <SidebarGroupLabel>Server</SidebarGroupLabel>
+          <SidebarGroupContent>
+            <NavSection items={ADMIN_SERVER_NAV_ITEMS} />
+          </SidebarGroupContent>
+        </SidebarGroup>
+      )}
     </SidebarContent>
   )
 }

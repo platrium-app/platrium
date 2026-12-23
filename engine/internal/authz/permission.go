@@ -26,6 +26,7 @@ const (
 	PermIdpManage Permission = "idp.manage" // configure the organization's identity providers (who can sign in, and how)
 
 	PermTenantsManage Permission = "tenants.manage" // cluster: configure tenants (native tenant only)
+	PermJobsManage    Permission = "jobs.manage"    // cluster: see the background jobs and run one now (native tenant only)
 )
 
 // PermissionScope says what a permission reaches.
@@ -55,6 +56,7 @@ var permissionRegistry = []permissionDef{
 	{PermPoliciesManage, ScopeTenant},
 	{PermIdpManage, ScopeTenant},
 	{PermTenantsManage, ScopeCluster},
+	{PermJobsManage, ScopeCluster},
 }
 
 // Scope returns a permission's scope; ok is false for an unknown permission.
@@ -127,7 +129,7 @@ var builtinTenantRoles = func() map[string]PermissionSet {
 	return map[string]PermissionSet{
 		TenantRoleMember:     NewPermissionSet(),
 		TenantRoleAdmin:      NewPermissionSet(admin...),
-		TenantRoleSuperAdmin: NewPermissionSet(append(slices.Clone(admin), PermRolesAssign, PermIdpManage, PermTenantsManage)...),
+		TenantRoleSuperAdmin: NewPermissionSet(append(slices.Clone(admin), PermRolesAssign, PermIdpManage, PermTenantsManage, PermJobsManage)...),
 	}
 }()
 

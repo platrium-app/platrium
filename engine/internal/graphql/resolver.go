@@ -8,6 +8,7 @@ import (
 	"platrium/internal/identity"
 	"platrium/internal/notifications"
 	"platrium/internal/orchestrator"
+	"platrium/internal/worker"
 )
 
 type SubscriptionManager interface {
@@ -32,4 +33,5 @@ type Resolver struct {
 	IdpStore    *auth.IdpStore
 	UserAdmin   *orchestrator.UserAdmin
 	IdpAdmin    *orchestrator.IdpAdmin
+	Jobs        *worker.JobController
 }

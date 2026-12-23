@@ -209,6 +209,14 @@ func main() {
 		AllowCredentials: true,
 	}))
 
+	// Background jobs
+	jobController, err := worker.NewJobController(database, jobs.All(jobs.Deps{
+		DB: database, FSOps: fsOps, Manifests: manifests, Chunks: chunkStore, Storage: storageManager,
+	}))
+	if err != nil {
+		log.Fatalf("failed to set up the background jobs: %v", err)
+	}
+
 	// Setup GraphQL
 	gqlResolver := &graphql.Resolver{
 		FSOps:       fsOps,
@@ -222,6 +230,7 @@ func main() {
 		GroupStore:  groupStore,
 		IdpStore:    idpStore,
 		UserAdmin:   orchestrator.NewUserAdmin(database, userStore, idpStore, localUserStore),
+		Jobs:        jobController,
 		IdpAdmin:    orchestrator.NewIdpAdmin(userStore, idpStore, oidcStore, oidcClient, oidcEndpoints),
 	}
 	graphqlSrv := newGraphQLServer(tokenStore, graphql.NewExecutableSchema(graphql.Config{Resolvers: gqlResolver, Directives: gqlResolver.Directives()}))
@@ -284,13 +293,7 @@ func main() {
 	// A standalone engine has the worker in it. In a cluster it is separate.
 	var working sync.WaitGroup
 	if cfg.Deployment == config.Standalone {
-		background, err := worker.New(database, jobs.All(jobs.Deps{
-			DB: database, FSOps: fsOps, Manifests: manifests, Chunks: chunkStore, Storage: storageManager,
-		}))
-		if err != nil {
-			log.Fatalf("failed to set up the background worker: %v", err)
-		}
-		working.Go(func() { background.Run(ctx) })
+		working.Go(func() { worker.New(jobController).Run(ctx) })
 	}
 
 	server := &http.Server{Handler: router}

@@ -43,6 +43,8 @@ type Documents = {
     "\n  mutation SetIdentityProviderEnabled($id: ID!, $enabled: Boolean!) {\n    setIdentityProviderEnabled(id: $id, enabled: $enabled) {\n      id\n      enabled\n    }\n  }\n": typeof types.SetIdentityProviderEnabledDocument,
     "\n  mutation DeleteIdentityProvider($id: ID!) {\n    deleteIdentityProvider(id: $id)\n  }\n": typeof types.DeleteIdentityProviderDocument,
     "\n  mutation TestOidcDiscovery($issuer: String!) {\n    testOidcDiscovery(issuer: $issuer) {\n      ok\n      message\n      authorizationEndpoint\n      tokenEndpoint\n      scopesSupported\n      supportsPkce\n    }\n  }\n": typeof types.TestOidcDiscoveryDocument,
+    "\n  query BackgroundJobs {\n    backgroundJobs {\n      id\n      description\n      intervalSeconds\n      nextRunAt\n      state\n      requested\n      startedAt\n      finishedAt\n      error\n      result\n    }\n  }\n": typeof types.BackgroundJobsDocument,
+    "\n  mutation RequestJob($id: ID!) {\n    requestJob(id: $id) {\n      id\n      state\n      requested\n    }\n  }\n": typeof types.RequestJobDocument,
     "\n  query AdminUsers(\n    $first: Int\n    $after: String\n    $search: String\n    $sourceId: ID\n    $status: UserStatus\n  ) {\n    adminUsers(\n      first: $first\n      after: $after\n      search: $search\n      sourceId: $sourceId\n      status: $status\n    ) {\n      totalCount\n      pageInfo {\n        hasNextPage\n        endCursor\n      }\n      edges {\n        cursor\n        node {\n          id\n          email\n          displayName\n          role\n          disabled\n          disabledAt\n          createdAt\n          editableFields\n          manageable\n          source {\n            id\n            name\n            type\n            isLocal\n          }\n        }\n      }\n    }\n  }\n": typeof types.AdminUsersDocument,
     "\n  query AdminIdentitySources {\n    adminIdentitySources {\n      id\n      name\n      type\n      isLocal\n    }\n  }\n": typeof types.AdminIdentitySourcesDocument,
     "\n  mutation CreateLocalUser($input: CreateLocalUserInput!) {\n    createLocalUser(input: $input) {\n      id\n    }\n  }\n": typeof types.CreateLocalUserDocument,
@@ -90,6 +92,8 @@ const documents: Documents = {
     "\n  mutation SetIdentityProviderEnabled($id: ID!, $enabled: Boolean!) {\n    setIdentityProviderEnabled(id: $id, enabled: $enabled) {\n      id\n      enabled\n    }\n  }\n": types.SetIdentityProviderEnabledDocument,
     "\n  mutation DeleteIdentityProvider($id: ID!) {\n    deleteIdentityProvider(id: $id)\n  }\n": types.DeleteIdentityProviderDocument,
     "\n  mutation TestOidcDiscovery($issuer: String!) {\n    testOidcDiscovery(issuer: $issuer) {\n      ok\n      message\n      authorizationEndpoint\n      tokenEndpoint\n      scopesSupported\n      supportsPkce\n    }\n  }\n": types.TestOidcDiscoveryDocument,
+    "\n  query BackgroundJobs {\n    backgroundJobs {\n      id\n      description\n      intervalSeconds\n      nextRunAt\n      state\n      requested\n      startedAt\n      finishedAt\n      error\n      result\n    }\n  }\n": types.BackgroundJobsDocument,
+    "\n  mutation RequestJob($id: ID!) {\n    requestJob(id: $id) {\n      id\n      state\n      requested\n    }\n  }\n": types.RequestJobDocument,
     "\n  query AdminUsers(\n    $first: Int\n    $after: String\n    $search: String\n    $sourceId: ID\n    $status: UserStatus\n  ) {\n    adminUsers(\n      first: $first\n      after: $after\n      search: $search\n      sourceId: $sourceId\n      status: $status\n    ) {\n      totalCount\n      pageInfo {\n        hasNextPage\n        endCursor\n      }\n      edges {\n        cursor\n        node {\n          id\n          email\n          displayName\n          role\n          disabled\n          disabledAt\n          createdAt\n          editableFields\n          manageable\n          source {\n            id\n            name\n            type\n            isLocal\n          }\n        }\n      }\n    }\n  }\n": types.AdminUsersDocument,
     "\n  query AdminIdentitySources {\n    adminIdentitySources {\n      id\n      name\n      type\n      isLocal\n    }\n  }\n": types.AdminIdentitySourcesDocument,
     "\n  mutation CreateLocalUser($input: CreateLocalUserInput!) {\n    createLocalUser(input: $input) {\n      id\n    }\n  }\n": types.CreateLocalUserDocument,
@@ -238,6 +242,14 @@ export function graphql(source: "\n  mutation DeleteIdentityProvider($id: ID!) {
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
 export function graphql(source: "\n  mutation TestOidcDiscovery($issuer: String!) {\n    testOidcDiscovery(issuer: $issuer) {\n      ok\n      message\n      authorizationEndpoint\n      tokenEndpoint\n      scopesSupported\n      supportsPkce\n    }\n  }\n"): (typeof documents)["\n  mutation TestOidcDiscovery($issuer: String!) {\n    testOidcDiscovery(issuer: $issuer) {\n      ok\n      message\n      authorizationEndpoint\n      tokenEndpoint\n      scopesSupported\n      supportsPkce\n    }\n  }\n"];
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query BackgroundJobs {\n    backgroundJobs {\n      id\n      description\n      intervalSeconds\n      nextRunAt\n      state\n      requested\n      startedAt\n      finishedAt\n      error\n      result\n    }\n  }\n"): (typeof documents)["\n  query BackgroundJobs {\n    backgroundJobs {\n      id\n      description\n      intervalSeconds\n      nextRunAt\n      state\n      requested\n      startedAt\n      finishedAt\n      error\n      result\n    }\n  }\n"];
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation RequestJob($id: ID!) {\n    requestJob(id: $id) {\n      id\n      state\n      requested\n    }\n  }\n"): (typeof documents)["\n  mutation RequestJob($id: ID!) {\n    requestJob(id: $id) {\n      id\n      state\n      requested\n    }\n  }\n"];
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */

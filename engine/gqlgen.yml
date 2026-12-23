@@ -20,6 +20,14 @@ models:
   Int64: { model: github.com/99designs/gqlgen/graphql.Int64 }
   File: { fields: { path: { resolver: true }, versions: { resolver: true } } }
   Folder: { fields: { path: { resolver: true } } }
+  JobState:
+    model: platrium/internal/worker.JobState
+    enum_values:
+      NEVER_RAN: { value: platrium/internal/worker.JobNeverRan }
+      RUNNING: { value: platrium/internal/worker.JobRunning }
+      SUCCEEDED: { value: platrium/internal/worker.JobSucceeded }
+      FAILED: { value: platrium/internal/worker.JobFailed }
+      CRASHED: { value: platrium/internal/worker.JobCrashed }
   Permission:
     model: platrium/internal/authz.Permission
     enum_values:
@@ -32,3 +40,4 @@ models:
       POLICIES_MANAGE: { value: platrium/internal/authz.PermPoliciesManage }
       IDP_MANAGE: { value: platrium/internal/authz.PermIdpManage }
       TENANTS_MANAGE: { value: platrium/internal/authz.PermTenantsManage }
+      JOBS_MANAGE: { value: platrium/internal/authz.PermJobsManage }

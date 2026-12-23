@@ -34,7 +34,7 @@ func TestNames(t *testing.T) {
 		names = append(names, s.Name())
 	}
 	// Refuses names that are taken or can't name a queue.
-	if _, err := worker.New(nil, All(Deps{})); err != nil {
+	if _, err := worker.NewJobController(nil, All(Deps{})); err != nil {
 		t.Error(err)
 	}
 
@@ -158,7 +158,7 @@ func TestPurgeExpiredTrash(t *testing.T) {
 
 	job := &PurgeExpiredTrash{FSOps: e.FSOps}
 	for range 2 { // a second run finds nothing to do
-		if err := job.Run(t.Context(), PurgeExpiredTrashArgs{}); err != nil {
+		if _, err := job.Run(t.Context(), PurgeExpiredTrashArgs{}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -207,7 +207,7 @@ func TestChunkGCWithoutFiles(t *testing.T) {
 	e.chunk(t, hashN(1), 10, 30)
 	e.chunk(t, hashN(2), 10, 0) // too recent
 	got, err := (&ChunkGC{DB: e.DB, Manifests: e.Manifests, Chunks: e.Chunks, Storage: e.Storage}).report(t.Context(), time.Now())
-	if want := (chunkReport{Chunks: 2, Unused: 1, Bytes: 10}); err != nil || got != want {
+	if want := (chunkReport{Chunks: 2, Unused: chunkTotal{1, 10}, Recent: chunkTotal{1, 10}}); err != nil || got != want {
 		t.Errorf("%+v, %v, want %+v", got, err, want)
 	}
 }
@@ -246,23 +246,32 @@ func TestChunkGC(t *testing.T) {
 	e.chunk(t, hashN(5), 10_000, 3) // too recent
 	e.chunk(t, hashN(6), 10_000, 0)
 	n += 5
-	expect("some unused", chunkReport{Chunks: n, Unused: 3, Bytes: 1100})
+	unused, recent := chunkTotal{3, 1100}, chunkTotal{2, 20_000}
+	expect("some unused", chunkReport{Chunks: n, Unused: unused, Recent: recent})
 
 	// In the trash, a file still uses its chunks. Purged, it does for a while.
 	e.chunk(t, hashN(7), 7, 30)
 	id := e.file(t, hashN(7))
 	n++
 	e.trash(t, id, time.Hour)
-	expect("in the trash", chunkReport{Chunks: n, Unused: 3, Bytes: 1100})
-	if err := (&PurgeExpiredTrash{FSOps: e.FSOps}).Run(ctx, PurgeExpiredTrashArgs{}); err != nil {
+	expect("in the trash", chunkReport{Chunks: n, Unused: unused, Recent: recent})
+	if _, err := (&PurgeExpiredTrash{FSOps: e.FSOps}).Run(ctx, PurgeExpiredTrashArgs{}); err != nil {
 		t.Fatal(err)
 	}
-	expect("just purged", chunkReport{Chunks: n, Unused: 3, Bytes: 1100})
+	expect("just purged", chunkReport{Chunks: n, Unused: unused, Recent: chunkTotal{3, 20_007}})
+
+	// A current file uses a chunk, whatever was purged with it and however recent.
+	e.trash(t, e.file(t, hashN(1)), time.Hour)
+	e.file(t, hashN(5))
+	if _, err := (&PurgeExpiredTrash{FSOps: e.FSOps}).Run(ctx, PurgeExpiredTrashArgs{}); err != nil {
+		t.Fatal(err)
+	}
+	expect("shared with a purged file", chunkReport{Chunks: n, Unused: unused, Recent: chunkTotal{2, 10_007}})
 	later, err := job.report(ctx, time.Now().Add(4*24*time.Hour))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := (chunkReport{Chunks: n, Unused: 6, Bytes: 21_107}); later != want {
+	if want := (chunkReport{Chunks: n, Unused: chunkTotal{5, 11_107}}); later != want {
 		t.Errorf("days after the purge: %+v, want %+v", later, want)
 	}
 

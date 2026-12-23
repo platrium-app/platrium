@@ -1,5 +1,5 @@
 import type { ElementType } from "react"
-import { Clock, Home, KeyRound, ShieldCheck, Users, Trash2 } from "lucide-react"
+import { Clock, Home, KeyRound, ListChecks, ShieldCheck, Users, Trash2 } from "lucide-react"
 import type { Permission } from "@/graphql/graphql"
 
 export type NavItem = {
@@ -64,5 +64,16 @@ export const ADMIN_SIGN_IN_NAV_ITEMS: NavItem[] = [
     icon: KeyRound,
     path: `${ADMIN_PATH_PREFIX}/identity-providers`,
     requires: "IDP_MANAGE",
+  },
+]
+
+/** The installation itself. Only administrators of the native tenant hold these. */
+export const ADMIN_SERVER_NAV_ITEMS: NavItem[] = [
+  {
+    id: "admin-jobs",
+    label: "Background Jobs",
+    icon: ListChecks,
+    path: `${ADMIN_PATH_PREFIX}/jobs`,
+    requires: "JOBS_MANAGE",
   },
 ]

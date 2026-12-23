@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"platrium/internal/apperr"
 	"platrium/internal/infra/db"
 	"platrium/internal/infra/db/dbtest"
 	"platrium/internal/infra/db/ent"
@@ -20,7 +21,9 @@ func (a testArgs) JobName() string { return a.name }
 
 type testJob func(ctx context.Context) error
 
-func (j testJob) Run(ctx context.Context, _ testArgs) error { return j(ctx) }
+func (testJob) Description() string { return "A test." }
+
+func (j testJob) Run(ctx context.Context, _ testArgs) (string, error) { return "It ran.", j(ctx) }
 
 func hourly(run testJob) Schedule { return Every(time.Hour, run, testArgs{"test"}) }
 
@@ -44,10 +47,12 @@ var noon = time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
 
 func newWorker(t *testing.T, d *db.DB, c *clock, schedules ...Schedule) *Worker {
 	t.Helper()
-	w, err := New(d, schedules)
+	jobs, err := NewJobController(d, schedules)
 	if err != nil {
 		t.Fatal(err)
 	}
+	jobs.now = c.now
+	w := New(jobs)
 	w.now, w.check = c.now, 5*time.Millisecond
 	return w
 }
@@ -75,7 +80,7 @@ func start(t *testing.T, w *Worker) (stop func()) {
 
 func (w *Worker) mustClaim(t *testing.T, planned time.Time) bool {
 	t.Helper()
-	id, err := w.claim(context.Background(), "test", planned)
+	id, err := w.claimPlanned(context.Background(), "test", planned)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,14 +109,14 @@ func eventually(t *testing.T, what string, ok func() bool) {
 	}
 }
 
-func TestNewRefuses(t *testing.T) {
+func TestJobControllerRefuses(t *testing.T) {
 	nop := testJob(func(context.Context) error { return nil })
 	for want, schedules := range map[string][]Schedule{
 		"two jobs":    {hourly(nop), hourly(nop)},
 		"can't be":    {Every(time.Hour, nop, testArgs{"Not a name"})},
 		"no interval": {Every(0, nop, testArgs{"test"})},
 	} {
-		if _, err := New(nil, schedules); err == nil || !strings.Contains(err.Error(), want) {
+		if _, err := NewJobController(nil, schedules); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("got %v, want %q", err, want)
 		}
 	}
@@ -132,7 +137,7 @@ func TestOneWorkerPerPlannedTime(t *testing.T) {
 			wg.Go(func() {
 				// A deadlock or a busy database is an error, after which a worker tries again.
 				for range 100 {
-					id, err := w.claim(context.Background(), "test", planned)
+					id, err := w.claimPlanned(context.Background(), "test", planned)
 					if err == nil {
 						if id != "" {
 							won.Add(1)
@@ -148,7 +153,7 @@ func TestOneWorkerPerPlannedTime(t *testing.T) {
 		if won.Load() != 1 {
 			t.Fatalf("hour %d: %d workers won, want 1", hour, won.Load())
 		}
-		if r := row(t, d); !r.PlannedAt.Equal(planned) {
+		if r := row(t, d); r.PlannedAt == nil || !r.PlannedAt.Equal(planned) {
 			t.Errorf("planned at %v, want %v", r.PlannedAt, planned)
 		}
 	}
@@ -224,7 +229,7 @@ func TestCatchUp(t *testing.T) {
 	c.add(5 * time.Hour)
 	start(t, newWorker(t, d, c, s))
 	runsAre(2)
-	if r := row(t, d); !r.PlannedAt.Equal(noon.Add(5 * time.Hour)) {
+	if r := row(t, d); r.PlannedAt == nil || !r.PlannedAt.Equal(noon.Add(5*time.Hour)) {
 		t.Errorf("planned at %v", r.PlannedAt)
 	}
 	c.add(time.Hour)
@@ -277,7 +282,7 @@ func TestLongRun(t *testing.T) {
 		t.Fatal("the run went on after another worker took over")
 	}
 	stop()
-	if r := row(t, d); r.RunID != "another" || r.Error != nil || r.FinishedAt != nil {
+	if r := row(t, d); *r.RunID != "another" || r.Error != nil || r.FinishedAt != nil {
 		t.Errorf("the old run wrote about the new one: %v", r)
 	}
 }
@@ -286,7 +291,7 @@ func TestFailures(t *testing.T) {
 	d := dbtest.New(t)
 	c := newClock(noon)
 	results := []func() error{
-		func() error { return errors.New("no luck\x00\xff " + strings.Repeat("é", maxError)) },
+		func() error { return errors.New("no luck\x00\xff " + strings.Repeat("é", maxText)) },
 		func() error { panic("oh no") },
 		func() error { return nil },
 	}
@@ -296,7 +301,7 @@ func TestFailures(t *testing.T) {
 		planned := noon.Add(time.Duration(i) * time.Hour)
 		eventually(t, "the run to end", func() bool {
 			r := row(t, d)
-			return r.PlannedAt.Equal(planned) && r.RunningUntil == nil
+			return r.PlannedAt != nil && r.PlannedAt.Equal(planned) && r.RunningUntil == nil
 		})
 		switch r := row(t, d); {
 		case want == "" && r.Error != nil:
@@ -305,5 +310,128 @@ func TestFailures(t *testing.T) {
 			t.Errorf("got %v, want %q", r.Error, want)
 		}
 		c.add(time.Hour)
+	}
+}
+
+func (w *Worker) status(t *testing.T) JobStatus {
+	t.Helper()
+	jobs, err := w.jobs.Jobs(context.Background())
+	if err != nil || len(jobs) != 1 {
+		t.Fatalf("jobs: %v %v", jobs, err)
+	}
+	return jobs[0]
+}
+
+func (w *Worker) request(t *testing.T) {
+	t.Helper()
+	if err := w.jobs.Request(context.Background(), testArgs{"test"}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Requests come before any run, during one, and after one.
+func TestRequest(t *testing.T) {
+	d := dbtest.New(t)
+	c := newClock(noon.Add(time.Minute))
+	runs, finish := atomic.Int32{}, make(chan struct{})
+	s := hourly(func(context.Context) error { runs.Add(1); <-finish; return nil })
+	w := newWorker(t, d, c, s)
+	w.check = time.Hour // so that only requests wake it up
+	if got := w.status(t); got.State != JobNeverRan || got.Requested || !got.NextAt.Equal(noon.Add(time.Hour)) {
+		t.Errorf("before anything: %+v", got)
+	}
+
+	// Without a worker, a request waits. The run that is due anyway does for it.
+	w.request(t)
+	if got := w.status(t); got.State != JobNeverRan || !got.Requested {
+		t.Errorf("requested: %+v", got)
+	}
+	start(t, w)
+	eventually(t, "the first run", func() bool { return runs.Load() == 1 })
+	if got := w.status(t); got.State != JobRunning || got.Requested || got.FinishedAt != nil {
+		t.Errorf("running: %+v", got)
+	}
+
+	// Two requests during a run are one more run after it.
+	w.request(t)
+	w.request(t)
+	if got := w.status(t); got.State != JobRunning || !got.Requested {
+		t.Errorf("requested while it runs: %+v", got)
+	}
+	time.Sleep(50 * time.Millisecond)
+	if runs.Load() != 1 {
+		t.Fatal("the job ran twice at once")
+	}
+	finish <- struct{}{}
+	eventually(t, "the second run", func() bool { return runs.Load() == 2 })
+	finish <- struct{}{}
+	eventually(t, "the end", func() bool { return w.status(t).State == JobSucceeded })
+	time.Sleep(50 * time.Millisecond)
+	if got := w.status(t); runs.Load() != 2 || got.Requested || got.Result == nil || *got.Result != "It ran." || got.Error != nil {
+		t.Errorf("after %d runs: %+v", runs.Load(), got)
+	}
+
+	// The planned time isn't used up by a request, nor moved.
+	w.request(t)
+	finish <- struct{}{}
+	eventually(t, "the third run", func() bool { return runs.Load() == 3 && w.status(t).State == JobSucceeded })
+	if r := row(t, d); !r.PlannedAt.Equal(noon) {
+		t.Errorf("a request moved the planned time to %v", r.PlannedAt)
+	}
+}
+
+// A request that one engine takes reaches a worker in another process, and only
+// one of them.
+func TestRequestReachesOtherWorkers(t *testing.T) {
+	d := dbtest.New(t)
+	c := newClock(noon)
+	var runs atomic.Int32
+	s := hourly(func(context.Context) error { runs.Add(1); return nil })
+	engine := newWorker(t, d, c, s) // never runs
+	start(t, newWorker(t, d, c, s))
+	start(t, newWorker(t, d, c, s))
+	eventually(t, "the planned run", func() bool { return engine.status(t).State == JobSucceeded })
+	for want := int32(2); want < 6; want++ {
+		engine.request(t)
+		eventually(t, "the requested run", func() bool {
+			got := engine.status(t)
+			return runs.Load() >= want && !got.Requested && got.State == JobSucceeded
+		})
+		time.Sleep(30 * time.Millisecond)
+		if n := runs.Load(); n != want {
+			t.Fatalf("%d runs, want %d", n, want)
+		}
+	}
+}
+
+func TestRequestRefuses(t *testing.T) {
+	w := newWorker(t, dbtest.New(t), newClock(noon), hourly(nil))
+	if err := w.jobs.RequestScheduled(context.Background(), "other"); !errors.Is(err, apperr.ErrNotFound) {
+		t.Errorf("an unknown job: %v", err)
+	}
+	if err := w.jobs.Request(context.Background(), otherArgs{testArgs{"test"}, 5}); !errors.Is(err, apperr.ErrInvalid) {
+		t.Errorf("args that would be ignored: %v", err)
+	}
+}
+
+type otherArgs struct {
+	testArgs
+	n int
+}
+
+func TestCrashedState(t *testing.T) {
+	c := newClock(noon)
+	w := newWorker(t, dbtest.New(t), c, hourly(nil))
+	w.mustClaim(t, noon)
+	w.request(t)
+	if id, err := w.claimRequested(context.Background(), "test"); err != nil || id != "" {
+		t.Errorf("a request started a second run: %q %v", id, err)
+	}
+	c.add(w.lease)
+	if got := w.status(t); got.State != JobCrashed || !got.Requested {
+		t.Errorf("%+v", got)
+	}
+	if id, err := w.claimRequested(context.Background(), "test"); err != nil || id == "" {
+		t.Errorf("a request after a crash: %q %v", id, err)
 	}
 }
