@@ -19,6 +19,8 @@ Foreign key relationships enforce the hierarchy (e.g., all identities and storag
 | `tenants` | Root entity representing an organization. | Parent to everything else. |
 | `domains` | Custom domains tied to a tenant. | Belongs to `tenants` (`tenant_id`). |
 
+The `cluster` table stands apart: it has one row, which describes the installation itself. It holds the cluster ID, how far the [initial setup](../../e2e-flows/initial-setup) is, the deployment type, and a fingerprint of `PLATRIUM_SECRET_KEY`.
+
 ### 2. Identity Domain
 
 | Entity | Description | Relationships |

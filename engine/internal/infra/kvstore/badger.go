@@ -6,7 +6,6 @@ import (
 	"math/rand/v2"
 	"time"
 
-	"github.com/caarlos0/env/v11"
 	"github.com/dgraph-io/badger/v4"
 )
 
@@ -14,8 +13,30 @@ import (
 // changing what it read.
 const maxAttempts = 20
 
+// BadgerConfig is the configuration of the embedded store.
 type BadgerConfig struct {
-	Path string `env:"KV_BADGER_PATH,required"`
+	Path string `env:"KV_BADGER_PATH" help:"The folder Badger keeps its files in. Required with KV_BACKEND=badger."`
+}
+
+// badgerDriver opens the embedded store.
+type badgerDriver struct{ cfg BadgerConfig }
+
+// Shareable is false: Badger locks its folder.
+func (badgerDriver) Shareable() bool { return false }
+
+func (d badgerDriver) Check() []string {
+	if d.cfg.Path == "" {
+		return []string{"KV_BADGER_PATH is not set, and KV_BACKEND=badger needs it."}
+	}
+	return nil
+}
+
+func (d badgerDriver) Open(context.Context) (KVStore, error) {
+	db, err := badger.Open(badger.DefaultOptions(d.cfg.Path))
+	if err != nil {
+		return nil, err
+	}
+	return &BadgerStore{db: db}, nil
 }
 
 type BadgerStore struct {
@@ -24,21 +45,6 @@ type BadgerStore struct {
 
 // Ensure BadgerStore implements KVStore
 var _ KVStore = (*BadgerStore)(nil)
-
-func NewBadgerStore() (*BadgerStore, error) {
-	var cfg BadgerConfig
-	if err := env.Parse(&cfg); err != nil {
-		return nil, err
-	}
-
-	opt := badger.DefaultOptions(cfg.Path)
-	db, err := badger.Open(opt)
-	if err != nil {
-		return nil, err
-	}
-
-	return &BadgerStore{db: db}, nil
-}
 
 // NewInMemoryStore returns a Badger store that lives in RAM, for tests.
 func NewInMemoryStore() (*BadgerStore, error) {

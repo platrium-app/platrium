@@ -22,6 +22,7 @@ import (
 	"platrium/internal/infra/db/ent"
 	"platrium/internal/infra/kvstore"
 	"platrium/internal/restapi"
+	"platrium/internal/secrets"
 )
 
 const verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"
@@ -38,7 +39,6 @@ type env struct {
 // newEnv serves the real REST handlers behind the real session and bearer middleware.
 func newEnv(t *testing.T) *env {
 	t.Helper()
-	t.Setenv("PLATRIUM_SECRET_KEY", "test-secret-key")
 	ctx := context.Background()
 	d := dbtest.New(t)
 	kv, err := kvstore.NewInMemoryStore()
@@ -51,7 +51,7 @@ func newEnv(t *testing.T) *env {
 	tokens := token.NewStore(d, devices, 0)
 	sm := session.NewManager()
 	users := identity.NewUserStore(d)
-	api := restapi.NewRestAPI(nil, actor.NewResolver(sqlauthz.New(d), users), nil, nil, nil, nil, users, nil, sm, tokens, token.NewCodeStore(kv), devices)
+	api := restapi.NewRestAPI(restapi.AuthConfig{}, secrets.New("test-secret-key"), nil, actor.NewResolver(sqlauthz.New(d), users), nil, nil, nil, nil, users, nil, sm, tokens, token.NewCodeStore(kv), devices)
 
 	e := &env{t: t, db: d, tokens: tokens}
 	err = d.WithTx(ctx, func(tx *ent.Tx) error {

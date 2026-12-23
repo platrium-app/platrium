@@ -13,8 +13,6 @@ import (
 
 	"entgo.io/ent/dialect"
 	entsql "entgo.io/ent/dialect/sql"
-	"github.com/caarlos0/env/v11"
-	"github.com/go-sql-driver/mysql"
 	_ "github.com/jackc/pgx/v5/stdlib" // registers "pgx"
 	_ "modernc.org/sqlite"             // registers "sqlite"
 
@@ -22,17 +20,18 @@ import (
 	_ "platrium/internal/infra/db/ent/runtime" // schema defaults and hooks
 )
 
+// Config is the SQL database.
 type Config struct {
-	Driver string `env:"DB_DRIVER,required"` // postgres | mysql | mariadb | sqlite
-	DSN    string `env:"DB_DSN,required"`
+	Driver string `env:"DB_DRIVER,required,notEmpty" help:"The SQL database: postgres, mysql, mariadb or sqlite."`
+	DSN    string `env:"DB_DSN,required,notEmpty" help:"How to reach the database, in the format of its driver."`
 
-	MaxOpenConns    int           `env:"DB_MAX_OPEN_CONNS" envDefault:"25"`
-	MaxIdleConns    int           `env:"DB_MAX_IDLE_CONNS" envDefault:"5"`
-	ConnMaxLifetime time.Duration `env:"DB_CONN_MAX_LIFETIME" envDefault:"30m"`
+	MaxOpenConns    int           `env:"DB_MAX_OPEN_CONNS" envDefault:"25" help:"Most database connections open at once. SQLite always uses one."`
+	MaxIdleConns    int           `env:"DB_MAX_IDLE_CONNS" envDefault:"5" help:"Most unused database connections to keep open."`
+	ConnMaxLifetime time.Duration `env:"DB_CONN_MAX_LIFETIME" envDefault:"30m" help:"How long a database connection is reused, such as 30m."`
 
 	// AutoMigrate creates/updates tables on startup.
 	// TODO: Alpha only: replace with versioned migrations before the first deployment.
-	AutoMigrate bool `env:"DB_AUTO_MIGRATE" envDefault:"true"`
+	AutoMigrate bool `env:"DB_AUTO_MIGRATE" envDefault:"true" help:"Create and update tables at startup."`
 }
 
 // DB wraps the ent client and the underlying pool.
@@ -40,15 +39,6 @@ type DB struct {
 	*ent.Client
 	sqlDB   *sql.DB
 	dialect string
-}
-
-// NewFromEnv parses the environment and opens the configured database.
-func NewFromEnv(ctx context.Context) (*DB, error) {
-	var cfg Config
-	if err := env.Parse(&cfg); err != nil {
-		return nil, fmt.Errorf("failed to parse db config: %w", err)
-	}
-	return Open(ctx, cfg)
 }
 
 // Option adjusts how Open builds the client.
@@ -66,79 +56,47 @@ func WithDriverWrapper(wrap func(dialect.Driver) dialect.Driver) Option {
 
 // Open connects, verifies connectivity and (optionally) migrates the schema.
 func Open(ctx context.Context, cfg Config, opts ...Option) (*DB, error) {
-	var o openOptions
+	src := source{Config: cfg}
 	for _, opt := range opts {
-		opt(&o)
+		opt(&src.openOptions)
 	}
-	driverName, dialectName, dsn, err := resolve(cfg)
-	if err != nil {
-		return nil, err
+	build, ok := drivers[cfg.DriverName()]
+	if !ok {
+		return nil, fmt.Errorf("unsupported db driver: %s", cfg.Driver)
 	}
+	return build(src).Open(ctx)
+}
 
-	sqlDB, err := sql.Open(driverName, dsn)
+// connect does what opening has in common for all drivers. driverName is the
+// name in database/sql.
+func (s source) connect(ctx context.Context, driverName, dialectName string) (*DB, error) {
+	sqlDB, err := sql.Open(driverName, s.DSN)
 	if err != nil {
-		return nil, fmt.Errorf("failed to open %s database: %w", cfg.Driver, err)
+		return nil, fmt.Errorf("failed to open %s database: %w", s.Driver, err)
 	}
-
-	if dialectName == dialect.SQLite {
-		// A single connection keeps in-memory databases coherent and avoids
-		// SQLITE_BUSY under concurrent writers.
-		sqlDB.SetMaxOpenConns(1)
-	} else {
-		sqlDB.SetMaxOpenConns(cfg.MaxOpenConns)
-		sqlDB.SetMaxIdleConns(cfg.MaxIdleConns)
-		sqlDB.SetConnMaxLifetime(cfg.ConnMaxLifetime)
-	}
+	sqlDB.SetMaxOpenConns(s.MaxOpenConns)
+	sqlDB.SetMaxIdleConns(s.MaxIdleConns)
+	sqlDB.SetConnMaxLifetime(s.ConnMaxLifetime)
 
 	if err := sqlDB.PingContext(ctx); err != nil {
 		sqlDB.Close()
-		return nil, fmt.Errorf("failed to connect to %s database: %w", cfg.Driver, err)
+		return nil, fmt.Errorf("failed to connect to %s database: %w", s.Driver, err)
 	}
 
 	var drv dialect.Driver = entsql.OpenDB(dialectName, sqlDB)
-	if o.wrap != nil {
-		drv = o.wrap(drv)
+	if s.wrap != nil {
+		drv = s.wrap(drv)
 	}
 	client := ent.NewClient(ent.Driver(drv))
 	d := &DB{Client: client, sqlDB: sqlDB, dialect: dialectName}
 
-	if cfg.AutoMigrate {
+	if s.AutoMigrate {
 		if err := client.Schema.Create(ctx); err != nil {
 			client.Close()
 			return nil, fmt.Errorf("failed to migrate schema: %w", err)
 		}
 	}
 	return d, nil
-}
-
-// resolve maps the configured driver to a database/sql driver name, ent
-// dialect and a normalized DSN.
-func resolve(cfg Config) (driverName, dialectName, dsn string, err error) {
-	switch strings.ToLower(cfg.Driver) {
-	case "postgres", "postgresql":
-		return "pgx", dialect.Postgres, cfg.DSN, nil
-	case "mysql", "mariadb":
-		my, perr := mysql.ParseDSN(cfg.DSN)
-		if perr != nil {
-			return "", "", "", fmt.Errorf("invalid mysql dsn: %w", perr)
-		}
-		// Required so DATETIME columns scan into time.Time, in UTC.
-		my.ParseTime = true
-		my.Loc = time.UTC
-		return "mysql", dialect.MySQL, my.FormatDSN(), nil
-	case "sqlite":
-		d := cfg.DSN
-		if !strings.Contains(d, "foreign_keys") {
-			sep := "?"
-			if strings.Contains(d, "?") {
-				sep = "&"
-			}
-			d += sep + "_pragma=foreign_keys(1)"
-		}
-		return "sqlite", dialect.SQLite, d, nil
-	default:
-		return "", "", "", fmt.Errorf("unsupported db driver: %s", cfg.Driver)
-	}
 }
 
 // Close releases the connection pool.

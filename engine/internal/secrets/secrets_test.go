@@ -78,19 +78,12 @@ func TestPurposesAreIndependent(t *testing.T) {
 	}
 }
 
-func TestFromEnvRequiresAKey(t *testing.T) {
-	t.Setenv("PLATRIUM_SECRET_KEY", "")
-	func() {
-		defer func() {
-			if recover() == nil {
-				t.Error("FromEnv accepted an empty PLATRIUM_SECRET_KEY")
-			}
-		}()
-		FromEnv()
-	}()
-
-	t.Setenv("PLATRIUM_SECRET_KEY", "a-real-key")
-	if FromEnv().SigningSecret() != New("a-real-key").SigningSecret() {
-		t.Error("FromEnv did not use PLATRIUM_SECRET_KEY")
+func TestFingerprintTellsKeysApart(t *testing.T) {
+	k := New("k1")
+	if k.Fingerprint() != New("k1").Fingerprint() || k.Fingerprint() == New("k2").Fingerprint() {
+		t.Error("the fingerprint must depend on the key and on nothing else")
+	}
+	if strings.Contains(k.SigningSecret(), k.Fingerprint()) {
+		t.Error("the fingerprint gives away part of another key")
 	}
 }

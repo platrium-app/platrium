@@ -19,6 +19,7 @@ import (
 	"platrium/internal/infra/storage"
 	"platrium/internal/notifications"
 	"platrium/internal/restapi"
+	"platrium/internal/secrets"
 )
 
 // fakeBackend hands out predictable URLs, so a test can follow a chunk through
@@ -54,7 +55,6 @@ type filesEnv struct {
 
 func newFilesEnv(t *testing.T) *filesEnv {
 	t.Helper()
-	t.Setenv("PLATRIUM_SECRET_KEY", "test-secret-key")
 	bg := context.Background()
 	d := dbtest.New(t)
 	kv, err := kvstore.NewInMemoryStore()
@@ -74,7 +74,7 @@ func newFilesEnv(t *testing.T) *filesEnv {
 	}
 
 	users := identity.NewUserStore(d)
-	api := restapi.NewRestAPI(fs, actor.NewResolver(az, users), chunkStore, sm, notifications.NewBroker(), nil, users, nil, session.NewManager(), nil, nil, nil)
+	api := restapi.NewRestAPI(restapi.AuthConfig{}, secrets.New("test-secret-key"), fs, actor.NewResolver(az, users), chunkStore, sm, notifications.NewBroker(), nil, users, nil, session.NewManager(), nil, nil, nil)
 	api.Transfers = fstransfer.New(d, ms, az, fs)
 
 	e := &filesEnv{api: api, chunks: chunkStore}

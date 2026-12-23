@@ -10,7 +10,7 @@ Platrium separates **where bytes live** from **what they mean**. Chunks go to a 
 | Store | Holds | Examples |
 |---|---|---|
 | **Storage backend** | Chunk bytes | AttachedFS (a mounted disk), S3-compatible object storage |
-| **Key-value store** | [Manifests](./manifests), [chunk metadata](./chunks), small control records | Badger (embedded), TiKV, DynamoDB |
+| **Key-value store** | [Manifests](./manifests), [chunk metadata](./chunks), small control records | Badger (embedded) |
 
 This page is about the first one. The key-value store is covered by what [manifests ask of it](./manifests#what-it-asks-of-the-kv-store).
 
@@ -62,6 +62,7 @@ AttachedFS stores chunks as files on a disk or mount the engine can reach. It is
 
 - **Layout.** Chunks are sharded by hash prefix: `chunk/ab/cd/ef/<hash>.<writeId>`. Three levels of sharding keep any one directory small.
 - **URLs.** Presigned with an HMAC over the backend, name and expiry, served by the engine itself at `/api/attachedfs/<backend>/<hash>.<writeId>?expires=…&sig=…`. Verifying one is a hash comparison, so reads need no session.
+- **The right disk.** A file named `cluster-id` says which installation the disk belongs to. A disk that isn't mounted looks like an empty folder, so the engine refuses to start when that file is missing or has another ID. See [Initial Setup](../../e2e-flows/initial-setup).
 - **Staging.** An upload URL carries a **staging ID**, which only this backend knows about. The bytes go to `writecache/<stagingId>.<random>` first, are checked against their hash on the way, and only then get their final name. The upload session in the key-value store says which chunk, write ID and path a staging ID is for.
 - **Range requests.** Downloads are served with Go's `http.ServeContent` over a seekable file, so any byte range is honored natively: a 64 KiB read of a chunk reads 64 KiB from disk. (`attachedfs_test.go` checks closed, open-ended and suffix ranges, clamping, and 416 past the end.)
 - **Speed.** Measured on a laptop, a whole 4 MiB chunk is served in about 1 ms and a 64 KiB range in about 0.1 ms. If a download feels slow, the cause is almost certainly not here.

@@ -292,6 +292,11 @@ type ErrorsBadRequest struct {
 	Message *string `json:"message,omitempty"`
 }
 
+// ErrorsConflict defines model for Errors.Conflict.
+type ErrorsConflict struct {
+	Message *string `json:"message,omitempty"`
+}
+
 // ErrorsEngineInternal defines model for Errors.EngineInternal.
 type ErrorsEngineInternal struct {
 	Debuginfo string `json:"debuginfo"`
@@ -608,6 +613,40 @@ type FilesUploadSessionInitResponse struct {
 	Entries []FilesUploadEntryPlan `json:"entries"`
 }
 
+// SetupSetupRequest defines model for Setup.SetupRequest.
+type SetupSetupRequest struct {
+	// DisplayName The full name of the administrator.
+	DisplayName string `json:"display_name"`
+
+	// Email The administrator signs in with this address.
+	Email            string `json:"email"`
+	OrganizationName string `json:"organization_name"`
+	Password         string `json:"password"`
+}
+
+// SetupSetupState defines model for Setup.SetupState.
+type SetupSetupState struct {
+	Ready bool `json:"ready"`
+
+	// System What this server runs on. Only there until it is ready.
+	System *SetupSystem `json:"system,omitempty"`
+}
+
+// SetupSystem defines model for Setup.System.
+type SetupSystem struct {
+	// Database postgres, mysql, mariadb or sqlite.
+	Database string `json:"database"`
+
+	// DeploymentType standalone or cluster.
+	DeploymentType string `json:"deployment_type"`
+
+	// FileStorage The kind of file storage, such as attachedfs.
+	FileStorage string `json:"file_storage"`
+
+	// KeyValueStore The kind of key-value store, such as badger.
+	KeyValueStore string `json:"key_value_store"`
+}
+
 // AuthIdpRedirectParams defines parameters for AuthIdpRedirect.
 type AuthIdpRedirectParams struct {
 	Idp      string  `form:"idp" json:"idp"`
@@ -649,3 +688,6 @@ type UploadSessionCommitJSONRequestBody = FilesUploadSessionCommitRequest
 
 // UploadSessionInitializeJSONRequestBody defines body for UploadSessionInitialize for application/json ContentType.
 type UploadSessionInitializeJSONRequestBody = FilesUploadSessionInitRequest
+
+// SetupCompleteJSONRequestBody defines body for SetupComplete for application/json ContentType.
+type SetupCompleteJSONRequestBody = SetupSetupRequest

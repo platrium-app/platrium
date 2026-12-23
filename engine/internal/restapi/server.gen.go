@@ -71,6 +71,12 @@ type ServerInterface interface {
 	// Plan an upload of files and folders
 	// (POST /files/uploadsession/init)
 	UploadSessionInitialize(w http.ResponseWriter, r *http.Request)
+	// Get Setup State
+	// (GET /setup)
+	SetupState(w http.ResponseWriter, r *http.Request)
+	// Finish Setup
+	// (POST /setup)
+	SetupComplete(w http.ResponseWriter, r *http.Request)
 }
 
 // Unimplemented server implementation that returns http.StatusNotImplemented for each endpoint.
@@ -182,6 +188,18 @@ func (_ Unimplemented) UploadSessionCommit(w http.ResponseWriter, r *http.Reques
 // Plan an upload of files and folders
 // (POST /files/uploadsession/init)
 func (_ Unimplemented) UploadSessionInitialize(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Get Setup State
+// (GET /setup)
+func (_ Unimplemented) SetupState(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Finish Setup
+// (POST /setup)
+func (_ Unimplemented) SetupComplete(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -490,6 +508,34 @@ func (siw *ServerInterfaceWrapper) UploadSessionInitialize(w http.ResponseWriter
 	handler.ServeHTTP(w, r)
 }
 
+// SetupState operation middleware
+func (siw *ServerInterfaceWrapper) SetupState(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SetupState(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SetupComplete operation middleware
+func (siw *ServerInterfaceWrapper) SetupComplete(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SetupComplete(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 type UnescapedCookieParamError struct {
 	ParamName string
 	Err       error
@@ -656,6 +702,12 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/files/uploadsession/init", wrapper.UploadSessionInitialize)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/setup", wrapper.SetupState)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/setup", wrapper.SetupComplete)
 	})
 
 	return r
@@ -1701,6 +1753,99 @@ func (response UploadSessionInitialize500JSONResponse) VisitUploadSessionInitial
 	return err
 }
 
+type SetupStateRequestObject struct {
+}
+
+type SetupStateResponseObject interface {
+	VisitSetupStateResponse(w http.ResponseWriter) error
+}
+
+type SetupState200JSONResponse SetupSetupState
+
+func (response SetupState200JSONResponse) VisitSetupStateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetupState500JSONResponse ErrorsEngineInternal
+
+func (response SetupState500JSONResponse) VisitSetupStateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetupCompleteRequestObject struct {
+	Body *SetupCompleteJSONRequestBody
+}
+
+type SetupCompleteResponseObject interface {
+	VisitSetupCompleteResponse(w http.ResponseWriter) error
+}
+
+type SetupComplete204Response struct {
+}
+
+func (response SetupComplete204Response) VisitSetupCompleteResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type SetupComplete400JSONResponse ErrorsBadRequest
+
+func (response SetupComplete400JSONResponse) VisitSetupCompleteResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetupComplete409JSONResponse ErrorsConflict
+
+func (response SetupComplete409JSONResponse) VisitSetupCompleteResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetupComplete500JSONResponse ErrorsEngineInternal
+
+func (response SetupComplete500JSONResponse) VisitSetupCompleteResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
 	// Authorize a Client
@@ -1757,6 +1902,12 @@ type StrictServerInterface interface {
 	// Plan an upload of files and folders
 	// (POST /files/uploadsession/init)
 	UploadSessionInitialize(ctx context.Context, request UploadSessionInitializeRequestObject) (UploadSessionInitializeResponseObject, error)
+	// Get Setup State
+	// (GET /setup)
+	SetupState(ctx context.Context, request SetupStateRequestObject) (SetupStateResponseObject, error)
+	// Finish Setup
+	// (POST /setup)
+	SetupComplete(ctx context.Context, request SetupCompleteRequestObject) (SetupCompleteResponseObject, error)
 }
 
 type StrictHandlerFunc func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error)
@@ -2301,6 +2452,61 @@ func (sh *strictHandler) UploadSessionInitialize(w http.ResponseWriter, r *http.
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(UploadSessionInitializeResponseObject); ok {
 		if err := validResponse.VisitUploadSessionInitializeResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SetupState operation middleware
+func (sh *strictHandler) SetupState(w http.ResponseWriter, r *http.Request) {
+	var request SetupStateRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.SetupState(ctx, request.(SetupStateRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SetupState")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SetupStateResponseObject); ok {
+		if err := validResponse.VisitSetupStateResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SetupComplete operation middleware
+func (sh *strictHandler) SetupComplete(w http.ResponseWriter, r *http.Request) {
+	var request SetupCompleteRequestObject
+
+	var body SetupCompleteJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.SetupComplete(ctx, request.(SetupCompleteRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SetupComplete")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SetupCompleteResponseObject); ok {
+		if err := validResponse.VisitSetupCompleteResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

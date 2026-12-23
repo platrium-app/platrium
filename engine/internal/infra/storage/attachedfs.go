@@ -14,18 +14,12 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/caarlos0/env/v11"
 	nanoid "github.com/matoous/go-nanoid/v2"
 
 	"platrium/internal/fsops"
 	"platrium/internal/pipelines"
 	"platrium/internal/secrets"
 )
-
-// AttachedFSEnv reads global infrastructure details from the host server environment.
-type AttachedFSEnv struct {
-	AppURL string `env:"APP_URL,required"`
-}
 
 // AttachedFSConfig holds the unique database parameters per isolated volume layout.
 type AttachedFSConfig struct {
@@ -51,14 +45,9 @@ type AttachedFSBackend struct {
 var _ Backend = (*AttachedFSBackend)(nil)
 
 // AttachedFSBackendFactory handles the initial closure generation.
-// It reads the global host setup once and dynamically parses instance parameters at boot.
-func AttachedFSBackendFactory(store AttachedFSStore) BackendFactory {
-	var envCfg AttachedFSEnv
-	if err := env.Parse(&envCfg); err != nil {
-		panic(fmt.Sprintf("failed to parse global AFS environment setup: %v", err))
-	}
-
-	signingSecret := secrets.FromEnv().SigningSecret()
+// appURL is the public address of the engine, which serves these chunks itself.
+func AttachedFSBackendFactory(store AttachedFSStore, appURL string, keys *secrets.Keyring) BackendFactory {
+	signingSecret := keys.SigningSecret()
 
 	return func(ctx context.Context, backendId string, rawConfig json.RawMessage) (Backend, error) {
 		var instanceCfg AttachedFSConfig
@@ -74,7 +63,7 @@ func AttachedFSBackendFactory(store AttachedFSStore) BackendFactory {
 			store:      store,
 			backendId:  backendId,
 			mountPath:  instanceCfg.MountPath,
-			apiBaseURL: envCfg.AppURL,
+			apiBaseURL: appURL,
 			hmacSecret: signingSecret,
 		}, nil
 	}

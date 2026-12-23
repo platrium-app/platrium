@@ -1,29 +1,38 @@
 package kvstore
 
 import (
+	"context"
 	"fmt"
+	"strings"
 
-	"github.com/caarlos0/env/v11"
+	"platrium/internal/infra/driver"
 )
 
-type GlobalConfig struct {
-	Backend string `env:"KV_BACKEND" envDefault:"badger"`
+// Config chooses the key-value store. Each driver has its own struct.
+type Config struct {
+	Backend string `env:"KV_BACKEND" help:"The key-value store: badger. Defaults to badger with a standalone deployment."`
+
+	Badger BadgerConfig
 }
 
-// NewFromEnv parses the environment and returns the configured KVStore.
-func NewFromEnv() (KVStore, error) {
-	var cfg GlobalConfig
-	if err := env.Parse(&cfg); err != nil {
-		return nil, fmt.Errorf("failed to parse global kv config: %w", err)
-	}
+var drivers = driver.Registry[Config, KVStore]{
+	"badger": func(c Config) driver.Driver[KVStore] { return badgerDriver{c.Badger} },
+}
 
-	switch cfg.Backend {
-	case "badger":
-		return NewBadgerStore()
-	case "tikv":
-		// return NewTiKVStore()
-		return nil, fmt.Errorf("tikv adapter not yet implemented")
-	default:
-		return nil, fmt.Errorf("unknown kv backend: %s", cfg.Backend)
+// Drivers returns every driver by name.
+func Drivers() map[string]driver.Kind { return drivers.Kinds() }
+
+// Driver is the name of the chosen driver, as in Drivers.
+func (c Config) Driver() string { return strings.ToLower(c.Backend) }
+
+// Check returns what is wrong with the settings of the chosen driver.
+func (c Config) Check() []string { return drivers.Check(c.Driver(), c) }
+
+// Open opens the configured store.
+func Open(ctx context.Context, c Config) (KVStore, error) {
+	build, ok := drivers[c.Driver()]
+	if !ok {
+		return nil, fmt.Errorf("unknown kv backend: %q", c.Backend)
 	}
+	return build(c).Open(ctx)
 }

@@ -27,9 +27,9 @@ func TestProvisionNewTenant(t *testing.T) {
 	az := sqlauthz.New(d)
 	fs := fsops.NewFSOps(d, nil, az)
 	localStore := local.NewLocalUserStore(d, orchestrator.NewUserOrchestrator(users, fs))
-	to := orchestrator.NewTenantOrchestrator(d, tenants, idps, localStore)
+	to := orchestrator.NewTenantOrchestrator(tenants, idps, localStore)
 
-	tn, err := to.ProvisionNewTenant(ctx, "Home", "home", "admin@home.org", "pw-12345678", true)
+	tn, err := to.ProvisionNewTenant(ctx, d.WithTx, orchestrator.NewTenant{Name: "Home", Alias: "home", AdminName: "Ada Min", AdminEmail: "admin@home.org", AdminPassword: "pw-12345678", IsNative: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,7 +62,7 @@ func TestProvisionNewTenant(t *testing.T) {
 	}
 
 	// A failure rolls back everything: a second native tenant must leave no trace.
-	if _, err := to.ProvisionNewTenant(ctx, "Again", "again", "x@again.org", "pw-12345678", true); err == nil {
+	if _, err := to.ProvisionNewTenant(ctx, d.WithTx, orchestrator.NewTenant{Name: "Again", Alias: "again", AdminName: "Ada Min", AdminEmail: "x@again.org", AdminPassword: "pw-12345678", IsNative: true}); err == nil {
 		t.Fatal("second native tenant must fail")
 	}
 	if n, _ := tenants.GetTenantCount(ctx); n != 1 {
@@ -76,7 +76,7 @@ func TestProvisionNewTenant(t *testing.T) {
 	}
 
 	// The conflict reason names the real cause.
-	if _, err := to.ProvisionNewTenant(ctx, "Home 2", "HOME", "x@home.org", "pw-12345678", false); !errors.Is(err, identity.ErrConflict) || !strings.Contains(err.Error(), "alias 'home' already exists") {
+	if _, err := to.ProvisionNewTenant(ctx, d.WithTx, orchestrator.NewTenant{Name: "Home 2", Alias: "HOME", AdminName: "Ada Min", AdminEmail: "x@home.org", AdminPassword: "pw-12345678", IsNative: false}); !errors.Is(err, identity.ErrConflict) || !strings.Contains(err.Error(), "alias 'home' already exists") {
 		t.Fatalf("duplicate alias error: %v", err)
 	}
 }
@@ -86,9 +86,9 @@ func TestProvisionNewTenantStoresTheLoginInLowercase(t *testing.T) {
 	d := dbtest.New(t)
 	users := identity.NewUserStore(d)
 	fs := fsops.NewFSOps(d, nil, sqlauthz.New(d))
-	to := orchestrator.NewTenantOrchestrator(d, identity.NewTenantStore(d), auth.NewIdpStore(d), local.NewLocalUserStore(d, orchestrator.NewUserOrchestrator(users, fs)))
+	to := orchestrator.NewTenantOrchestrator(identity.NewTenantStore(d), auth.NewIdpStore(d), local.NewLocalUserStore(d, orchestrator.NewUserOrchestrator(users, fs)))
 
-	tn, err := to.ProvisionNewTenant(ctx, "Home", "home", "  Admin@Home.ORG ", "pw-12345678", true)
+	tn, err := to.ProvisionNewTenant(ctx, d.WithTx, orchestrator.NewTenant{Name: "Home", Alias: "home", AdminName: "Ada Min", AdminEmail: "  Admin@Home.ORG ", AdminPassword: "pw-12345678", IsNative: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,7 +110,7 @@ func TestProvisionNewTenantValidatesTheAdmin(t *testing.T) {
 	d := dbtest.New(t)
 	users := identity.NewUserStore(d)
 	fs := fsops.NewFSOps(d, nil, sqlauthz.New(d))
-	to := orchestrator.NewTenantOrchestrator(d, identity.NewTenantStore(d), auth.NewIdpStore(d), local.NewLocalUserStore(d, orchestrator.NewUserOrchestrator(users, fs)))
+	to := orchestrator.NewTenantOrchestrator(identity.NewTenantStore(d), auth.NewIdpStore(d), local.NewLocalUserStore(d, orchestrator.NewUserOrchestrator(users, fs)))
 
 	for name, c := range map[string]struct{ email, password string }{
 		"short password": {"admin@home.org", "1"},
@@ -118,7 +118,7 @@ func TestProvisionNewTenantValidatesTheAdmin(t *testing.T) {
 		"not an email":   {"admin", "pw-12345678"},
 		"name and email": {"Admin <admin@home.org>", "pw-12345678"},
 	} {
-		if _, err := to.ProvisionNewTenant(ctx, "Home", "home", c.email, c.password, true); !errors.Is(err, authz.ErrInvalid) {
+		if _, err := to.ProvisionNewTenant(ctx, d.WithTx, orchestrator.NewTenant{Name: "Home", Alias: "home", AdminName: "Ada Min", AdminEmail: c.email, AdminPassword: c.password, IsNative: true}); !errors.Is(err, authz.ErrInvalid) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
@@ -126,7 +126,7 @@ func TestProvisionNewTenantValidatesTheAdmin(t *testing.T) {
 		t.Errorf("a refused setup must leave nothing behind, found %d tenants", n)
 	}
 	// The email is stored in its normal form.
-	if _, err := to.ProvisionNewTenant(ctx, "Home", "home", "  Admin@Home.ORG ", "pw-12345678", true); err != nil {
+	if _, err := to.ProvisionNewTenant(ctx, d.WithTx, orchestrator.NewTenant{Name: "Home", Alias: "home", AdminName: "Ada Min", AdminEmail: "  Admin@Home.ORG ", AdminPassword: "pw-12345678", IsNative: true}); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := users.GetUserByExternalId(ctx, mustLocalIdp(t, d), "admin@home.org"); err != nil {

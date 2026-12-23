@@ -13,6 +13,8 @@ interface AuthContextType {
   user: AuthUser | null
   isLoading: boolean
   error: Error | null
+  /** The server has no administrator yet, and answers nothing but the setup. */
+  needsSetup: boolean
   refreshAuth: () => Promise<void>
 }
 
@@ -20,6 +22,7 @@ const AuthContext = createContext<AuthContextType>({
   user: null,
   isLoading: true,
   error: null,
+  needsSetup: false,
   refreshAuth: async () => { },
 })
 
@@ -27,6 +30,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null)
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState<Error | null>(null)
+  const [needsSetup, setNeedsSetup] = useState(false)
 
   const fetchMe = async () => {
     setIsLoading(true)
@@ -40,6 +44,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
       if (!res.ok) {
         setUser(null)
+        if (res.status === 503 && (await res.json().catch(() => null))?.code === "SETUP_REQUIRED") {
+          setNeedsSetup(true)
+          return
+        }
         if (res.status !== 401) {
           throw new Error("Failed to fetch user profile")
         }
@@ -61,7 +69,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [])
 
   return (
-    <AuthContext.Provider value={{ user, isLoading, error, refreshAuth: fetchMe }}>
+    <AuthContext.Provider value={{ user, isLoading, error, needsSetup, refreshAuth: fetchMe }}>
       {children}
     </AuthContext.Provider>
   )

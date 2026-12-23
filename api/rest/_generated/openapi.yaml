@@ -610,6 +610,57 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/Files.UploadSessionInitRequest'
+  /setup:
+    get:
+      operationId: Setup_state
+      summary: Get Setup State
+      description: Says whether this server has an administrator. Until it does, every other call is refused with 503 and the code SETUP_REQUIRED.
+      parameters: []
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Setup.SetupState'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Errors.EngineInternal'
+    post:
+      operationId: Setup_complete
+      summary: Finish Setup
+      description: 'Creates the organization and its first administrator. Works once: after that it is refused with 409.'
+      parameters: []
+      responses:
+        '204':
+          description: There is no content to send for this request, but the headers may be useful.
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Errors.BadRequest'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Errors.Conflict'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Errors.EngineInternal'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Setup.SetupRequest'
 components:
   schemas:
     Auth.AuthMeResponse:
@@ -1292,6 +1343,55 @@ components:
           items:
             $ref: '#/components/schemas/Files.UploadEntryPlan'
           description: One plan per requested entry, in request order.
+    Setup.SetupRequest:
+      type: object
+      required:
+        - organization_name
+        - display_name
+        - email
+        - password
+      properties:
+        organization_name:
+          type: string
+        display_name:
+          type: string
+          description: The full name of the administrator.
+        email:
+          type: string
+          description: The administrator signs in with this address.
+        password:
+          type: string
+    Setup.SetupState:
+      type: object
+      required:
+        - ready
+      properties:
+        ready:
+          type: boolean
+        system:
+          allOf:
+            - $ref: '#/components/schemas/Setup.System'
+          description: What this server runs on. Only there until it is ready.
+    Setup.System:
+      type: object
+      required:
+        - deployment_type
+        - database
+        - key_value_store
+        - file_storage
+      properties:
+        deployment_type:
+          type: string
+          description: standalone or cluster.
+        database:
+          type: string
+          description: postgres, mysql, mariadb or sqlite.
+        key_value_store:
+          type: string
+          description: The kind of key-value store, such as badger.
+        file_storage:
+          type: string
+          description: The kind of file storage, such as attachedfs.
 servers:
   - url: http://localhost:3000/api
     description: Local development server
