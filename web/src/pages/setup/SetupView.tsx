@@ -41,6 +41,26 @@ const ORGANIZATION = 0
 const ADMINISTRATOR = 1
 const REVIEW = 2
 
+const LABELS: Record<string, string> = {
+  standalone: "Standalone (one engine)",
+  cluster: "Cluster (many engines)",
+  postgres: "PostgreSQL",
+  mysql: "MySQL",
+  mariadb: "MariaDB",
+  sqlite: "SQLite",
+  badger: "Badger (built in)",
+  attachedfs: "This server's disk",
+}
+const label = (value: string) => LABELS[value] ?? value
+
+/** What the server runs on, which its settings decide and not this page. */
+interface System {
+  deployment_type: string
+  database: string
+  key_value_store: string
+  file_storage: string
+}
+
 // Loads the app again, which now finds a server that is set up.
 const goToSignIn = () => window.location.replace("/login")
 
@@ -54,6 +74,15 @@ export default function SetupView() {
   const [error, setError] = useState("")
   const [saving, setSaving] = useState(false)
   const [alreadyDone, setAlreadyDone] = useState(false)
+
+  const [system, setSystem] = useState<System | null>(null)
+  useEffect(() => {
+    fetch("/api/setup")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((state) => setSystem(state?.system ?? null))
+      // The review leaves these rows out then.
+      .catch(() => {})
+  }, [])
 
   const differs = repeated !== "" && repeated !== password
 
@@ -162,7 +191,7 @@ export default function SetupView() {
                       id="email"
                       type="email"
                       autoComplete="username"
-                      placeholder="name@example.com"
+                      placeholder="example@platrium.org"
                       required
                       autoFocus
                       value={email}
@@ -184,7 +213,7 @@ export default function SetupView() {
                     <FieldDescription>At least 8 characters.</FieldDescription>
                   </Field>
                   <Field data-invalid={differs}>
-                    <FieldLabel htmlFor="repeated">Repeat password</FieldLabel>
+                    <FieldLabel htmlFor="repeated">Confirm password</FieldLabel>
                     <Input
                       id="repeated"
                       type="password"
@@ -200,15 +229,29 @@ export default function SetupView() {
               )}
 
               {step === REVIEW && (
-                <Review>
-                  <ReviewRow label="Organization" onEdit={saving ? undefined : () => goTo(ORGANIZATION)}>
-                    {organization.trim()}
-                  </ReviewRow>
-                  <ReviewRow label="Administrator" onEdit={saving ? undefined : () => goTo(ADMINISTRATOR)}>
-                    {email}
-                  </ReviewRow>
-                  <ReviewRow label="File storage">This server's disk</ReviewRow>
-                </Review>
+                <>
+                  <Review>
+                    <ReviewRow label="Organization" onEdit={saving ? undefined : () => goTo(ORGANIZATION)}>
+                      {organization.trim()}
+                    </ReviewRow>
+                    <ReviewRow label="Administrator" onEdit={saving ? undefined : () => goTo(ADMINISTRATOR)}>
+                      {email}
+                    </ReviewRow>
+                  </Review>
+                  {system && (
+                    <div className="flex flex-col gap-2">
+                      <dl className="divide-y rounded-2xl border">
+                        <ReviewRow label="Deployment">{label(system.deployment_type)}</ReviewRow>
+                        <ReviewRow label="Database">{label(system.database)}</ReviewRow>
+                        <ReviewRow label="Key-value store">{label(system.key_value_store)}</ReviewRow>
+                        <ReviewRow label="File storage">{label(system.file_storage)}</ReviewRow>
+                      </dl>
+                      <FieldDescription>
+                        These come from the settings the server was started with.
+                      </FieldDescription>
+                    </div>
+                  )}
+                </>
               )}
 
               {error && <FieldError>{error}</FieldError>}

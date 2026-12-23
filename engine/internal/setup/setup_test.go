@@ -41,7 +41,8 @@ func newService(t *testing.T) (*setup.Service, *db.DB) {
 		t.Fatal(err)
 	}
 	users := orchestrator.NewUserOrchestrator(identity.NewUserStore(d), fsops.NewFSOps(d, nil, sqlauthz.New(d)))
-	return setup.NewService(c, orchestrator.NewTenantOrchestrator(identity.NewTenantStore(d), auth.NewIdpStore(d), local.NewLocalUserStore(d, users))), d
+	return setup.NewService(c, orchestrator.NewTenantOrchestrator(identity.NewTenantStore(d), auth.NewIdpStore(d), local.NewLocalUserStore(d, users)),
+		setup.System{DeploymentType: "standalone", Database: "postgres", KeyValueStore: "badger", FileStorage: "attachedfs"}), d
 }
 
 func params(name string) setup.Params {
@@ -148,7 +149,7 @@ func TestOverHTTP(t *testing.T) {
 	if code, body := call("GET", "/api/anything", "", ""); code != 503 || body["code"] != setup.RequiredCode {
 		t.Errorf("before setup: %d %v", code, body)
 	}
-	if code, body := call("GET", "/api/setup", "", ""); code != 200 || body["ready"] != false {
+	if code, body := call("GET", "/api/setup", "", ""); code != 200 || body["ready"] != false || body["system"].(map[string]any)["database"] != "postgres" {
 		t.Errorf("the state: %d %v", code, body)
 	}
 	// What a page of another site could send without asking first.
@@ -164,7 +165,7 @@ func TestOverHTTP(t *testing.T) {
 	if code, _ := call("POST", "/api/setup", "application/json", form); code != 409 {
 		t.Errorf("setup again: %d", code)
 	}
-	if code, body := call("GET", "/api/setup", "", ""); code != 200 || body["ready"] != true {
+	if code, body := call("GET", "/api/setup", "", ""); code != 200 || body["ready"] != true || body["system"] != nil {
 		t.Errorf("the state: %d %v", code, body)
 	}
 	if code, _ := call("GET", "/api/anything", "", ""); code != http.StatusTeapot {

@@ -24,10 +24,17 @@ const maxNameLen = 255
 type Service struct {
 	cluster *cluster.Cluster
 	tenants *orchestrator.TenantOrchestrator
+	// System is shown to the person who sets up the server.
+	System System
 }
 
-func NewService(c *cluster.Cluster, t *orchestrator.TenantOrchestrator) *Service {
-	return &Service{cluster: c, tenants: t}
+// System names what the server runs on.
+type System struct {
+	DeploymentType, Database, KeyValueStore, FileStorage string
+}
+
+func NewService(c *cluster.Cluster, t *orchestrator.TenantOrchestrator, s System) *Service {
+	return &Service{cluster: c, tenants: t, System: s}
 }
 
 // Params is what onboarding asks for.

@@ -26,6 +26,23 @@ interface Setup {
 
 model SetupState {
     ready: boolean;
+
+    @doc("What this server runs on. Only there until it is ready.")
+    system?: System;
+}
+
+model System {
+    @doc("standalone or cluster.")
+    deployment_type: string;
+
+    @doc("postgres, mysql, mariadb or sqlite.")
+    database: string;
+
+    @doc("The kind of key-value store, such as badger.")
+    key_value_store: string;
+
+    @doc("The kind of file storage, such as attachedfs.")
+    file_storage: string;
 }
 
 model SetupRequest {

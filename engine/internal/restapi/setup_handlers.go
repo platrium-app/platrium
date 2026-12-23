@@ -16,7 +16,16 @@ func (a *RestAPI) SetupState(ctx context.Context, _ SetupStateRequestObject) (Se
 	if err != nil {
 		return nil, err
 	}
-	return SetupState200JSONResponse{Ready: ready}, nil
+	res := SetupState200JSONResponse{Ready: ready}
+	// Anyone may ask, so there is no more to see once the setup is done.
+	if !ready {
+		s := a.Setup.System
+		res.System = &SetupSystem{
+			DeploymentType: s.DeploymentType, Database: s.Database,
+			KeyValueStore: s.KeyValueStore, FileStorage: s.FileStorage,
+		}
+	}
+	return res, nil
 }
 
 // SetupComplete implements POST /setup, which works once.

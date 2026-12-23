@@ -1387,6 +1387,30 @@ components:
       properties:
         ready:
           type: boolean
+        system:
+          allOf:
+            - $ref: '#/components/schemas/Setup.System'
+          description: What this server runs on. Only there until it is ready.
+    Setup.System:
+      type: object
+      required:
+        - deployment_type
+        - database
+        - key_value_store
+        - file_storage
+      properties:
+        deployment_type:
+          type: string
+          description: standalone or cluster.
+        database:
+          type: string
+          description: postgres, mysql, mariadb or sqlite.
+        key_value_store:
+          type: string
+          description: The kind of key-value store, such as badger.
+        file_storage:
+          type: string
+          description: The kind of file storage, such as attachedfs.
 servers:
   - url: http://localhost:3000/api
     description: Local development server

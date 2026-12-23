@@ -36,6 +36,12 @@ const (
 	Ready State = "ready"
 )
 
+// The deployment types, as in PLATRIUM_DEPLOYMENT_TYPE.
+const (
+	Standalone = "standalone"
+	Clustered  = "cluster"
+)
+
 // ErrReady means that the installation has an administrator already.
 var ErrReady = errors.New("this server is set up already")
 
@@ -132,13 +138,13 @@ func (j *joiner) join(ctx context.Context) (*Cluster, error) {
 			}
 
 		default:
-			return j.check(row, kvID)
+			return j.check(ctx, row, kvID)
 		}
 	}
 }
 
 // check compares what this engine is connected to with what the database says.
-func (j *joiner) check(row *ent.Cluster, kvID string) (*Cluster, error) {
+func (j *joiner) check(ctx context.Context, row *ent.Cluster, kvID string) (*Cluster, error) {
 	switch {
 	case kvID == "":
 		return nil, fmt.Errorf("the database belongs to installation %s, but the key-value store is empty. "+
@@ -150,12 +156,30 @@ func (j *joiner) check(row *ent.Cluster, kvID string) (*Cluster, error) {
 		return nil, errors.New("PLATRIUM_SECRET_KEY is not the one this installation was set up with. " +
 			"Use the original key: what is encrypted with it can't be read with another")
 	case row.DeploymentType != j.settings.DeploymentType:
-		return nil, fmt.Errorf("this installation was set up with PLATRIUM_DEPLOYMENT_TYPE=%s, and that can't be changed to %s",
-			row.DeploymentType, j.settings.DeploymentType)
+		if err := j.changeType(ctx, row); err != nil {
+			return nil, err
+		}
 	}
 	c := &Cluster{ID: row.ID, db: j.db, kv: j.kv}
 	c.ready.Store(State(row.State) == Ready)
 	return c, nil
+}
+
+// changeType turns a standalone installation into a cluster. The settings were
+// checked before, so everything this engine uses can be shared, and the IDs show
+// that it still is the same data. Going back isn't possible: nothing here knows
+// whether the other engines are gone.
+func (j *joiner) changeType(ctx context.Context, row *ent.Cluster) error {
+	if row.DeploymentType != Standalone || j.settings.DeploymentType != Clustered {
+		return fmt.Errorf("this installation runs with PLATRIUM_DEPLOYMENT_TYPE=%s, and that can't be changed to %s",
+			row.DeploymentType, j.settings.DeploymentType)
+	}
+	// Engines that do this at once all write the same.
+	if err := j.db.Cluster.UpdateOneID(row.ID).SetDeploymentType(Clustered).Exec(ctx); err != nil {
+		return fmt.Errorf("failed to save the deployment type: %w", err)
+	}
+	log.Println("cluster: this standalone installation is a cluster from now on")
+	return nil
 }
 
 // begin starts a new installation. If another engine was faster, it does nothing.

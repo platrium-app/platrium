@@ -53,6 +53,7 @@ import (
 // The one storage backend: an attached disk.
 const (
 	storageID   = "default"
+	storageType = "attachedfs"
 	storagePath = "./data"
 )
 
@@ -114,12 +115,12 @@ func main() {
 	storageManager := storage.NewManager(chunkStore)
 	storageManager.StartChunkValidationWorker(context.Background())
 
-	storageManager.RegisterBackendType("attachedfs", storage.AttachedFSBackendFactory(attachedfsStore, cfg.AppURL, keys))
+	storageManager.RegisterBackendType(storageType, storage.AttachedFSBackendFactory(attachedfsStore, cfg.AppURL, keys))
 	mount, err := json.Marshal(storage.AttachedFSConfig{MountPath: storagePath})
 	if err != nil {
 		log.Fatalf("failed to configure the storage: %v", err)
 	}
-	if err := storageManager.StartBackend(context.Background(), storageID, storage.BackendConfig{Type: "attachedfs", Config: mount}); err != nil {
+	if err := storageManager.StartBackend(context.Background(), storageID, storage.BackendConfig{Type: storageType, Config: mount}); err != nil {
 		log.Fatalf("failed to start the storage: %v", err)
 	}
 
@@ -146,7 +147,10 @@ func main() {
 	tenantOrchestrator := orchestrator.NewTenantOrchestrator(tenantStore, idpStore, localUserStore)
 
 	// Onboarding, which creates the first administrator
-	setupService := setup.NewService(installation, tenantOrchestrator)
+	setupService := setup.NewService(installation, tenantOrchestrator, setup.System{
+		DeploymentType: string(cfg.Deployment), Database: cfg.DB.DriverName(),
+		KeyValueStore: cfg.KV.Driver(), FileStorage: storageType,
+	})
 	if ready, err := setupService.Ready(context.Background()); err != nil {
 		log.Fatalf("failed to read the setup state: %v", err)
 	} else if !ready {

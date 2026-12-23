@@ -15,7 +15,7 @@ A fresh Platrium has no organization, no users, and nobody who could sign in. Tw
 
 1. Start the engine with [its settings](../dev-env). It logs `setup: open <APP_URL> to create the first administrator`.
 2. Open that address. Until the setup is done, every page of the web app leads to `/setup`.
-3. Go through the three steps: name your organization, choose your email and password, and check it all. Nothing is saved until you finish.
+3. Go through the three steps: name your organization, choose your email and password, and check it all. The last step also shows what the server runs on, such as its database. Nothing is saved until you finish.
 4. Sign in with that email and password.
 
 ## What the Engine Does at Startup
@@ -46,13 +46,15 @@ The `cluster` table has exactly one row, and its `state` says how far the instal
 | `waiting_for_admin` | Everything works, but there is no administrator yet. |
 | `ready` | The normal state. It never changes again. |
 
+If many engines start at once on an installation without an ID, one of them saves its ID and the others wait and use it. An ID is never overwritten.
+
 A database that already has a [native tenant](../architecture/authz/permissions#the-native-tenant) goes straight to `ready` and keeps its data. Other tenants don't count.
 
 ## The Setup API
 
 | Request | Answer |
 |---|---|
-| `GET /api/setup` | `{"ready": false}`, or `true` once there is an administrator. |
+| `GET /api/setup` | `ready`, which is `true` once there is an administrator. Until then also `system`: the deployment type and the kinds of database, key-value store and file storage. |
 | `POST /api/setup` with `organization_name`, `email` and `password` | `204` the first time, `400` if a value can't be used, and `409` ever after. |
 
 Until the state is `ready`, every other request to `/api` and `/graphql` gets a `503` with the code `SETUP_REQUIRED`, except for the health check. That answer is how the web app knows to go to `/setup`.

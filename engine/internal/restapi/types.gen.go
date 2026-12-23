@@ -624,6 +624,24 @@ type SetupSetupRequest struct {
 // SetupSetupState defines model for Setup.SetupState.
 type SetupSetupState struct {
 	Ready bool `json:"ready"`
+
+	// System What this server runs on. Only there until it is ready.
+	System *SetupSystem `json:"system,omitempty"`
+}
+
+// SetupSystem defines model for Setup.System.
+type SetupSystem struct {
+	// Database postgres, mysql, mariadb or sqlite.
+	Database string `json:"database"`
+
+	// DeploymentType standalone or cluster.
+	DeploymentType string `json:"deployment_type"`
+
+	// FileStorage The kind of file storage, such as attachedfs.
+	FileStorage string `json:"file_storage"`
+
+	// KeyValueStore The kind of key-value store, such as badger.
+	KeyValueStore string `json:"key_value_store"`
 }
 
 // AuthIdpRedirectParams defines parameters for AuthIdpRedirect.

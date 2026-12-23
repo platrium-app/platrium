@@ -22,7 +22,7 @@ func (Cluster) Fields() []ent.Field {
 		// While the state is "setting_up": when the engine that does it counts as
 		// crashed, and another one takes over.
 		field.Time("setup_until").Optional().Nillable().SchemaType(timestampType),
-		field.String("deployment_type").MaxLen(32).Immutable(),
+		field.String("deployment_type").MaxLen(32),
 		// Tells whether an engine has the same PLATRIUM_SECRET_KEY as the first one.
 		field.String("key_fingerprint").MaxLen(64).Immutable(),
 		field.Time("created_at").Default(utcNow).Immutable().SchemaType(timestampType),

@@ -157,8 +157,34 @@ func TestSettingsThatDiffer(t *testing.T) {
 	}
 	_, err := Join(t.Context(), d, kv, Settings{DeploymentType: "standalone", KeyFingerprint: "k2"})
 	refused(t, err, "PLATRIUM_SECRET_KEY")
-	_, err = Join(t.Context(), d, kv, Settings{DeploymentType: "cluster", KeyFingerprint: "k1"})
-	refused(t, err, "PLATRIUM_DEPLOYMENT_TYPE=standalone")
+}
+
+func TestStandaloneBecomesACluster(t *testing.T) {
+	d, kv := dbtest.New(t), newKV(t)
+	first, err := Join(t.Context(), d, kv, settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	clustered := Settings{DeploymentType: "cluster", KeyFingerprint: "k1"}
+
+	// With another key-value store it isn't the same installation anymore.
+	_, err = Join(t.Context(), d, newKV(t), clustered)
+	refused(t, err, "the key-value store is empty")
+	if row := d.Cluster.Query().OnlyX(t.Context()); row.DeploymentType != "standalone" {
+		t.Error("a refused engine changed the type")
+	}
+
+	var wg sync.WaitGroup
+	for range 4 {
+		wg.Go(func() {
+			if c, err := Join(t.Context(), d, kv, clustered); err != nil || c.ID != first.ID {
+				t.Errorf("%+v %v", c, err)
+			}
+		})
+	}
+	wg.Wait()
+	_, err = Join(t.Context(), d, kv, settings)
+	refused(t, err, "PLATRIUM_DEPLOYMENT_TYPE=cluster, and that can't be changed to standalone")
 }
 
 func TestASetupThatCrashed(t *testing.T) {
@@ -222,7 +248,7 @@ func TestEnginesThatStartAtOnce(t *testing.T) {
 			insert(t, d, "crashed", SettingUp, &past)
 		}
 		var wg sync.WaitGroup
-		ids := make([]string, 8)
+		ids := make([]string, 150)
 		for i := range ids {
 			wg.Go(func() {
 				j := joiner{db: d, kv: kv, settings: settings, lease: time.Minute, poll: time.Millisecond, now: time.Now}

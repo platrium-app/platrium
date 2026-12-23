@@ -16,6 +16,7 @@ import (
 	"github.com/caarlos0/env/v11"
 
 	"platrium/internal/auth/protocol/oidc"
+	"platrium/internal/cluster"
 	"platrium/internal/fsops"
 	"platrium/internal/infra/db"
 	"platrium/internal/infra/kvstore"
@@ -28,9 +29,9 @@ type DeploymentType string
 
 const (
 	// Standalone is one engine process.
-	Standalone DeploymentType = "standalone"
+	Standalone DeploymentType = cluster.Standalone
 	// Cluster is any number of processes that share their database and stores.
-	Cluster DeploymentType = "cluster"
+	Cluster DeploymentType = cluster.Clustered
 )
 
 // Config is every setting. A field with an `env` tag needs a `help` tag too.

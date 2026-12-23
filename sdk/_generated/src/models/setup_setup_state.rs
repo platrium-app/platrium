@@ -15,12 +15,16 @@ use serde::{Deserialize, Serialize};
 pub struct SetupSetupState {
     #[serde(rename = "ready")]
     pub ready: bool,
+    /// What this server runs on. Only there until it is ready.
+    #[serde(rename = "system", skip_serializing_if = "Option::is_none")]
+    pub system: Option<Box<models::SetupSystem>>,
 }
 
 impl SetupSetupState {
     pub fn new(ready: bool) -> SetupSetupState {
         SetupSetupState {
             ready,
+            system: None,
         }
     }
 }
