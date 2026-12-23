@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -22,6 +23,7 @@ import (
 	"platrium/internal/infra/db/ent"
 	"platrium/internal/infra/db/ent/fileversion"
 	"platrium/internal/infra/kvstore"
+	"platrium/internal/infra/queue"
 	"platrium/internal/infra/storage"
 	"platrium/internal/secrets"
 	"platrium/internal/worker"
@@ -31,6 +33,9 @@ import (
 func TestNames(t *testing.T) {
 	var names []string
 	for _, s := range All(Deps{}) {
+		names = append(names, s.Name())
+	}
+	for _, s := range Streams(Deps{}, map[string]storage.UploadEvents{"a backend": {}}) {
 		names = append(names, s.Name())
 	}
 	// Refuses names that are taken or can't name a queue.
@@ -59,11 +64,14 @@ func TestNames(t *testing.T) {
 
 type env struct {
 	Deps
-	kv    kvstore.KVStore
-	tr    *fstransfer.Transfers
-	user  authz.Principal
-	drive string
-	disk  string
+	kv kvstore.KVStore
+	// chunkKV and backend are what the chunks go through, where tests get in between.
+	chunkKV *hookedKV
+	backend *hookedBackend
+	tr      *fstransfer.Transfers
+	user    authz.Principal
+	drive   string
+	disk    string
 }
 
 func newEnv(t *testing.T) *env {
@@ -76,11 +84,17 @@ func newEnv(t *testing.T) *env {
 	t.Cleanup(func() { kv.Close() })
 	d := dbtest.New(t)
 	az := sqlauthz.New(d)
-	e := &env{kv: kv, disk: t.TempDir(), Deps: Deps{DB: d, Manifests: fsops.NewManifestStore(kv), Chunks: fsops.NewChunkStore(kv)}}
+	chunkKV := &hookedKV{KVStore: kv}
+	e := &env{kv: kv, chunkKV: chunkKV, disk: t.TempDir(), Deps: Deps{DB: d, Manifests: fsops.NewManifestStore(kv), Chunks: fsops.NewChunkStore(chunkKV)}}
 	e.FSOps = fsops.NewFSOps(d, e.Manifests, az)
 	e.tr = fstransfer.New(d, e.Manifests, az, e.FSOps)
 	e.Storage = storage.NewManager(e.Chunks)
-	e.Storage.RegisterBackendType("attachedfs", storage.AttachedFSBackendFactory(storage.NewAttachedFSStore(kv), "http://localhost:3000", secrets.New("k")))
+	attachedFS := storage.AttachedFSBackendFactory(storage.NewAttachedFSStore(kv), queue.NewMemory(), "http://localhost:3000", secrets.New("k"))
+	e.Storage.RegisterBackendType("attachedfs", func(ctx context.Context, id string, cfg json.RawMessage) (storage.Backend, error) {
+		b, err := attachedFS(ctx, id, cfg)
+		e.backend = &hookedBackend{Backend: b}
+		return e.backend, err
+	})
 	cfg, _ := json.Marshal(storage.AttachedFSConfig{MountPath: e.disk})
 	if err := e.Storage.StartBackend(ctx, "disk", storage.BackendConfig{Type: "attachedfs", Config: cfg}); err != nil {
 		t.Fatal(err)
@@ -206,7 +220,7 @@ func TestChunkGCWithoutFiles(t *testing.T) {
 	e := newEnv(t)
 	e.chunk(t, hashN(1), 10, 30)
 	e.chunk(t, hashN(2), 10, 0) // too recent
-	got, err := (&ChunkGC{DB: e.DB, Manifests: e.Manifests, Chunks: e.Chunks, Storage: e.Storage}).report(t.Context(), time.Now())
+	got, err := e.gc().collect(t.Context(), time.Now(), true)
 	if want := (chunkReport{Chunks: 2, Unused: chunkTotal{1, 10}, Recent: chunkTotal{1, 10}}); err != nil || got != want {
 		t.Errorf("%+v, %v, want %+v", got, err, want)
 	}
@@ -215,10 +229,10 @@ func TestChunkGCWithoutFiles(t *testing.T) {
 func TestChunkGC(t *testing.T) {
 	ctx := context.Background()
 	e := newEnv(t)
-	job := &ChunkGC{DB: e.DB, Manifests: e.Manifests, Chunks: e.Chunks, Storage: e.Storage}
+	job := e.gc()
 	expect := func(what string, want chunkReport) {
 		t.Helper()
-		got, err := job.report(ctx, time.Now())
+		got, err := job.collect(ctx, time.Now(), true)
 		if err != nil {
 			t.Fatalf("%s: %v", what, err)
 		}
@@ -267,7 +281,7 @@ func TestChunkGC(t *testing.T) {
 		t.Fatal(err)
 	}
 	expect("shared with a purged file", chunkReport{Chunks: n, Unused: unused, Recent: chunkTotal{2, 10_007}})
-	later, err := job.report(ctx, time.Now().Add(4*24*time.Hour))
+	later, err := job.collect(ctx, time.Now().Add(4*24*time.Hour), true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -283,7 +297,11 @@ func TestChunkGC(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := job.report(ctx, time.Now()); err == nil || !strings.Contains(err.Error(), "missing") {
-		t.Errorf("with a missing manifest: %v", err)
+	before := e.records(t)
+	if got, err := job.collect(ctx, time.Now(), false); err == nil || !strings.Contains(err.Error(), "missing") || got != (chunkReport{}) {
+		t.Errorf("with a missing manifest: %+v, %v", got, err)
+	}
+	if after := e.records(t); !maps.Equal(before, after) || !e.stored(t, hashN(2)) {
+		t.Error("nothing may be touched when a manifest can't be read")
 	}
 }

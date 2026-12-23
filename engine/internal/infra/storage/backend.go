@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"platrium/internal/fsops"
+	"platrium/internal/infra/queue"
 )
 
 // ObjectType defines the root classification for storage paths.
@@ -42,6 +43,17 @@ func ParseChunkName(name string) (hash, writeID string, ok bool) {
 // in every backend.
 func GetShardedPath(objectType ObjectType, name string) string {
 	return path.Join(string(objectType), name[0:2], name[2:4], name[4:6], name)
+}
+
+// ParseChunkPath returns which copy is stored at a path that a backend reported. ok
+// is false if it isn't one of our chunks.
+func ParseChunkPath(backendID, p string) (c fsops.ChunkCopy, ok bool) {
+	name := path.Base(p)
+	hash, writeID, ok := ParseChunkName(name)
+	if !ok || p != GetShardedPath(ObjectTypeChunk, name) {
+		return fsops.ChunkCopy{}, false
+	}
+	return fsops.ChunkCopy{Hash: hash, WriteID: writeID, BackendID: backendID}, true
 }
 
 // DownloadURL is a presigned read target and the moment it stops working. A
@@ -84,7 +96,18 @@ type Backend interface {
 	// left out.
 	ChunkSizes(ctx context.Context, copies []fsops.ChunkCopy) (map[fsops.ChunkCopy]int64, error)
 
-	// SubscribeUploadEvents reports every copy that arrived and was checked against
-	// its hash, so that the chunk becomes VALIDATED. The same copy may be reported twice.
-	SubscribeUploadEvents(ctx context.Context, chunkValidationCh chan<- fsops.ChunkCopy)
+	// OpenUploadEvents connects to where this storage says which objects arrived. Only
+	// the worker calls it, and makes their chunks VALIDATED.
+	//
+	// Storage must refuse bytes that don't match the hash in the object's name, so an
+	// object that arrived is known to be right. It may be reported more than once.
+	OpenUploadEvents(ctx context.Context) (UploadEvents, error)
+}
+
+// UploadEvents is how a backend reports what arrived. A backend has no loop of its
+// own: the worker reads the messages, retries, and says when they are done.
+type UploadEvents struct {
+	Source queue.Source
+	// Parse returns the paths of the objects that a message says were stored.
+	Parse func(message []byte) (paths []string, err error)
 }

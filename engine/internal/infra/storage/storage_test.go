@@ -1,4 +1,4 @@
-package storage
+package storage_test
 
 import (
 	"bytes"
@@ -9,6 +9,7 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"net/http/httptest"
 	"net/url"
 	"path"
 	"path/filepath"
@@ -16,9 +17,17 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-chi/chi/v5"
+
+	"platrium/internal/api"
 	"platrium/internal/fsops"
 	"platrium/internal/infra/kvstore"
+	"platrium/internal/infra/queue"
+	"platrium/internal/infra/storage"
+	"platrium/internal/infra/storage/storagetest"
 	"platrium/internal/secrets"
+	"platrium/internal/worker"
+	"platrium/internal/worker/jobs"
 )
 
 // flakyKV fails write transactions while down is set.
@@ -35,13 +44,15 @@ func (f *flakyKV) WriteTx(ctx context.Context, fn func(kvstore.Tx) error) error 
 }
 
 type rig struct {
-	m       *Manager
-	afs     *AttachedFSBackend
+	m       *storage.Manager
+	afs     *storage.AttachedFSBackend
 	chunks  *fsops.ChunkStore
 	chunkKV *flakyKV
 	dir     string
 }
 
+// newRig opens an attached disk that is served over HTTP. Nothing records what
+// arrives before work is called.
 func newRig(t *testing.T) *rig {
 	t.Helper()
 	kv, err := kvstore.NewInMemoryStore()
@@ -51,16 +62,45 @@ func newRig(t *testing.T) *rig {
 	t.Cleanup(func() { kv.Close() })
 	r := &rig{chunkKV: &flakyKV{KVStore: kv}, dir: t.TempDir()}
 	r.chunks = fsops.NewChunkStore(r.chunkKV)
-	r.m = NewManager(r.chunks)
-	r.m.RegisterBackendType("attachedfs", AttachedFSBackendFactory(NewAttachedFSStore(kv), "http://localhost:3000", secrets.New("test-secret-key")))
-	cfg, _ := json.Marshal(AttachedFSConfig{MountPath: r.dir})
-	if err := r.m.StartBackend(t.Context(), "default", BackendConfig{Type: "attachedfs", Config: cfg}); err != nil {
+	r.m = storage.NewManager(r.chunks)
+
+	router := chi.NewRouter()
+	router.Mount("/api/attachedfs", api.NewAttachedFSHandler(r.m).Routes())
+	srv := httptest.NewServer(router)
+	t.Cleanup(srv.Close)
+
+	r.m.RegisterBackendType("attachedfs", storage.AttachedFSBackendFactory(storage.NewAttachedFSStore(kv), queue.NewMemory(), srv.URL, secrets.New("test-secret-key")))
+	cfg, _ := json.Marshal(storage.AttachedFSConfig{MountPath: r.dir})
+	if err := r.m.StartBackend(t.Context(), "default", storage.BackendConfig{Type: "attachedfs", Config: cfg}); err != nil {
 		t.Fatal(err)
 	}
-	r.m.StartChunkValidationWorker(t.Context())
 	b, _ := r.m.GetActiveBackend("default")
-	r.afs = b.(*AttachedFSBackend)
+	r.afs = b.(*storage.AttachedFSBackend)
 	return r
+}
+
+// work starts a worker that records what arrives, until the test ends.
+func (r *rig) work(t *testing.T) {
+	t.Helper()
+	events, err := r.m.OpenUploadEvents(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	none, err := worker.NewJobController(nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		worker.New(none, jobs.Streams(jobs.Deps{Chunks: r.chunks, Storage: r.m}, events)...).Run(ctx)
+	}()
+	t.Cleanup(func() { cancel(); <-done })
+}
+
+func TestAttachedFSContract(t *testing.T) {
+	storagetest.Run(t, "default", func(t *testing.T) storage.Backend { return newRig(t).afs })
 }
 
 func hashOf(data []byte) string {
@@ -98,15 +138,6 @@ func (r *rig) files(t *testing.T) []string {
 	return out
 }
 
-func eventually(t *testing.T, what string, ok func() bool) {
-	t.Helper()
-	for deadline := time.Now().Add(10 * time.Second); !ok(); time.Sleep(10 * time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatalf("timed out waiting: %s", what)
-		}
-	}
-}
-
 func (r *rig) current(t *testing.T, hash string) *fsops.ChunkMetadata {
 	t.Helper()
 	got, err := r.chunks.GetChunks(t.Context(), []string{hash})
@@ -118,6 +149,7 @@ func (r *rig) current(t *testing.T, hash string) *fsops.ChunkMetadata {
 
 func TestTwoUploadsOfOneChunkLeaveOneFile(t *testing.T) {
 	r := newRig(t)
+	r.work(t)
 	data := []byte("the same bytes")
 	hash := hashOf(data)
 	idA, sigA := r.presign(t, hash)
@@ -128,14 +160,9 @@ func TestTwoUploadsOfOneChunkLeaveOneFile(t *testing.T) {
 		}
 	}
 
-	eventually(t, "one copy recorded, the other deleted", func() bool {
-		m := r.current(t, hash)
-		if m == nil {
-			return false
-		}
-		left := r.files(t)
-		return len(left) == 1 && left[0] == ChunkName(m.Copy(hash))
-	})
+	if left := r.files(t); len(left) != 1 || left[0] != storage.ChunkName(r.current(t, hash).Copy(hash)) {
+		t.Errorf("left %v, recorded %+v", left, r.current(t, hash))
+	}
 
 	urls, err := r.m.GenerateChunkDownloadURLs(t.Context(), []string{hash})
 	if err != nil {
@@ -166,32 +193,92 @@ func TestWrongBytesAreNotStored(t *testing.T) {
 	}
 }
 
-// A chunk that arrived while the KV store was down must not be forgotten.
-func TestUploadsAreRecordedOnceTheStoreIsBack(t *testing.T) {
+// A client that is told that its chunk arrived never sends it again. If the engine
+// crashed before the chunk was recorded, its file could not be downloaded.
+func TestAnUploadIsAnsweredOnceItsChunkIsRecorded(t *testing.T) {
 	r := newRig(t)
-	r.chunkKV.down.Store(true)
-	data := []byte("arrived during an outage")
+	data := []byte("not recorded yet")
 	hash := hashOf(data)
 	id, sig := r.presign(t, hash)
+	answered := make(chan error, 1)
+	go func() { answered <- r.afs.CommitLocalWrite(context.Background(), id, sig, bytes.NewReader(data)) }()
+	select {
+	case err := <-answered:
+		t.Fatalf("answered while nobody records anything: %v", err)
+	case <-time.After(100 * time.Millisecond):
+	}
+	r.work(t)
+	if err := <-answered; err != nil {
+		t.Fatal(err)
+	}
+	if r.current(t, hash) == nil {
+		t.Error("answered, but not recorded")
+	}
+}
+
+// After a crash, or when recording takes too long, the client gets no answer or an
+// error, and sends the chunk to the same URL again.
+func TestAnUploadThatWasNotRecordedCanBeSentAgain(t *testing.T) {
+	r := newRig(t)
+	data := []byte("sent twice")
+	hash := hashOf(data)
+	id, sig := r.presign(t, hash)
+	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer cancel()
+	if err := r.afs.CommitLocalWrite(ctx, id, sig, bytes.NewReader(data)); !errors.Is(err, storage.ErrNotRecorded) {
+		t.Fatalf("got %v", err)
+	}
+	r.work(t)
 	if err := r.afs.CommitLocalWrite(t.Context(), id, sig, bytes.NewReader(data)); err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(2 * validationInterval) // at least one attempt fails
-	if r.current(t, hash) != nil {
-		t.Fatal("recorded while the store was down")
+	if left := r.files(t); r.current(t, hash) == nil || len(left) != 1 {
+		t.Errorf("recorded %+v, files %v", r.current(t, hash), left)
 	}
-	r.chunkKV.down.Store(false)
-	eventually(t, "the chunk to be recorded", func() bool { return r.current(t, hash) != nil })
+	if err := r.afs.CommitLocalWrite(t.Context(), id, sig, bytes.NewReader(data)); err == nil {
+		t.Error("the URL must not work for ever")
+	}
+}
+
+// A chunk that arrives while the KV store is down must not be forgotten.
+func TestUploadsWaitForTheStoreToComeBack(t *testing.T) {
+	r := newRig(t)
+	r.work(t)
+	data := []byte("arrived during an outage")
+	hash := hashOf(data)
+	id, sig := r.presign(t, hash)
+	r.chunkKV.down.Store(true)
+	time.AfterFunc(200*time.Millisecond, func() { r.chunkKV.down.Store(false) })
+	if err := r.afs.CommitLocalWrite(t.Context(), id, sig, bytes.NewReader(data)); err != nil {
+		t.Fatal(err)
+	}
+	if r.current(t, hash) == nil {
+		t.Error("answered, but not recorded")
+	}
+}
+
+func TestChunkPaths(t *testing.T) {
+	c := fsops.ChunkCopy{Hash: hashOf(nil), WriteID: "w", BackendID: "b"}
+	name := storage.ChunkName(c)
+	p := storage.GetShardedPath(storage.ObjectTypeChunk, name)
+	if got, ok := storage.ParseChunkPath("b", p); !ok || got != c {
+		t.Errorf("parsed %+v, %v", got, ok)
+	}
+	for _, bad := range []string{"", ".", "/", name, "/" + p, "other/" + p, "chunk/00/00/00/" + name, path.Dir(p)} {
+		if got, ok := storage.ParseChunkPath("b", bad); ok {
+			t.Errorf("%q must be refused, got %+v", bad, got)
+		}
+	}
 }
 
 func TestChunkNames(t *testing.T) {
 	r := newRig(t)
 	hash := hashOf(nil)
-	if h, id, ok := ParseChunkName(ChunkName(fsops.ChunkCopy{Hash: hash, WriteID: "a_B-9"})); !ok || h != hash || id != "a_B-9" {
+	if h, id, ok := storage.ParseChunkName(storage.ChunkName(fsops.ChunkCopy{Hash: hash, WriteID: "a_B-9"})); !ok || h != hash || id != "a_B-9" {
 		t.Errorf("parsed %q, %q, %v", h, id, ok)
 	}
 	for _, name := range []string{"", hash, hash + ".", hash + ".a/b", hash + ".a.b", "../../etc/passwd", hash[1:] + ".a", hash + ".a\n"} {
-		if _, _, ok := ParseChunkName(name); ok {
+		if _, _, ok := storage.ParseChunkName(name); ok {
 			t.Errorf("%q must be refused", name)
 		}
 		if _, err := r.afs.GetChunkReader(name); err == nil {

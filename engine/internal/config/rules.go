@@ -9,6 +9,7 @@ import (
 	"platrium/internal/infra/db"
 	"platrium/internal/infra/driver"
 	"platrium/internal/infra/kvstore"
+	"platrium/internal/infra/queue"
 )
 
 // part is something the engine keeps its data in, which comes in several kinds.
@@ -27,6 +28,7 @@ func parts(c Config) []part {
 	return []part{
 		{setting: "DB_DRIVER", chosen: c.DB.DriverName(), kinds: db.Drivers(), required: true},
 		{setting: "KV_BACKEND", chosen: c.KV.Driver(), kinds: kvstore.Drivers()},
+		{setting: "QUEUE_BACKEND", chosen: c.Queue.Driver(), kinds: queue.Drivers()},
 	}
 }
 

@@ -48,7 +48,9 @@ func (fakeBackend) ChunkSizes(context.Context, []fsops.ChunkCopy) (map[fsops.Chu
 	return nil, nil
 }
 
-func (fakeBackend) SubscribeUploadEvents(context.Context, chan<- fsops.ChunkCopy) {}
+func (fakeBackend) OpenUploadEvents(context.Context) (storage.UploadEvents, error) {
+	return storage.UploadEvents{}, nil
+}
 
 type filesEnv struct {
 	api    *restapi.RestAPI

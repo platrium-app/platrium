@@ -4,9 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
 	"maps"
-	"time"
 
 	nanoid "github.com/matoous/go-nanoid/v2"
 
@@ -17,8 +15,6 @@ import (
 type Manager struct {
 	supportedBackendTypes map[string]BackendFactory   // Maps a supported backend type string (like "s3") to its initialization logic
 	activeBackends        *syncx.Map[string, Backend] // Stores the Initialized Backends
-	cancels               *syncx.Map[string, context.CancelFunc]
-	chunkValidationCh     chan fsops.ChunkCopy
 	chunkStore            *fsops.ChunkStore
 }
 
@@ -26,8 +22,6 @@ func NewManager(chunkStore *fsops.ChunkStore) *Manager {
 	return &Manager{
 		supportedBackendTypes: make(map[string]BackendFactory),
 		activeBackends:        syncx.NewMap[string, Backend](),
-		cancels:               syncx.NewMap[string, context.CancelFunc](),
-		chunkValidationCh:     make(chan fsops.ChunkCopy, 10000),
 		chunkStore:            chunkStore,
 	}
 }
@@ -50,13 +44,31 @@ func (m *Manager) StartBackend(ctx context.Context, backendId string, cfg Backen
 		return fmt.Errorf("Failed to initialize backend with ID %s: %w", backendId, err)
 	}
 
-	// Init Backend to Subscribe to Upload Events from Cloud / Local / etc
-	backendCtx, cancel := context.WithCancel(ctx)
-	backend.SubscribeUploadEvents(backendCtx, m.chunkValidationCh)
-
 	m.activeBackends.Store(backendId, backend)
-	m.cancels.Store(backendId, cancel)
 	return nil
+}
+
+// OpenUploadEvents connects to where the active backends say what arrived, and
+// returns that by backend ID. Only the worker needs it.
+func (m *Manager) OpenUploadEvents(ctx context.Context) (map[string]UploadEvents, error) {
+	out := map[string]UploadEvents{}
+	var failed error
+	m.activeBackends.Range(func(id string, backend Backend) bool {
+		events, err := backend.OpenUploadEvents(ctx)
+		if err == nil && (events.Source == nil || events.Parse == nil) {
+			err = errors.New("it doesn't say how to read them")
+		}
+		if err != nil {
+			failed = fmt.Errorf("failed to open the upload events of storage backend %q: %w", id, err)
+			return false
+		}
+		out[id] = events
+		return true
+	})
+	if failed != nil {
+		return nil, failed
+	}
+	return out, nil
 }
 
 // GetActiveBackend retrieves an active StorageBackend instance by its unique backend ID.
@@ -176,79 +188,4 @@ func byBackend(copies []fsops.ChunkCopy) map[string][]fsops.ChunkCopy {
 		groups[c.BackendID] = append(groups[c.BackendID], c)
 	}
 	return groups
-}
-
-const (
-	validationBatch    = 100
-	validationInterval = 250 * time.Millisecond
-	validationRetry    = 2 * time.Second
-)
-
-// StartChunkValidationWorker records the chunks that storage reports, in batches
-// of 100 or every 250ms.
-//
-// Chunks that could not be recorded stay in the batch and are tried again at the
-// next tick. Losing one would leave a file that can't be downloaded. Meanwhile no
-// more are taken from the channel, so uploads slow down instead of piling up.
-func (m *Manager) StartChunkValidationWorker(ctx context.Context) {
-	go func() {
-		batch := make([]fsops.ChunkCopy, 0, validationBatch)
-		ticker := time.NewTicker(validationInterval)
-		defer ticker.Stop()
-
-		flush := func(ctx context.Context) {
-			if len(batch) == 0 {
-				return
-			}
-			if err := m.recordChunks(ctx, batch); err != nil {
-				log.Printf("storage: %d uploaded chunks could not be recorded yet: %v", len(batch), err)
-				ticker.Reset(validationRetry)
-				return
-			}
-			batch = batch[:0]
-			ticker.Reset(validationInterval)
-		}
-		// The worker's own context may be over, and the last batch still has to be written.
-		finish := func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-			defer cancel()
-			flush(ctx)
-		}
-
-		for {
-			incoming := m.chunkValidationCh
-			if len(batch) >= validationBatch {
-				incoming = nil // still full after a failure: wait for the tick
-			}
-			select {
-			case <-ctx.Done():
-				finish()
-				return
-			case c, ok := <-incoming:
-				if !ok {
-					finish()
-					return
-				}
-				if batch = append(batch, c); len(batch) >= validationBatch {
-					flush(ctx)
-				}
-			case <-ticker.C:
-				flush(ctx)
-			}
-		}
-	}()
-}
-
-// recordChunks makes copies that arrived usable, and deletes those that turned out
-// not to be needed because the chunk was already there.
-func (m *Manager) recordChunks(ctx context.Context, copies []fsops.ChunkCopy) error {
-	unused, err := m.chunkStore.AddValidatedChunks(ctx, copies)
-	if err != nil {
-		return err
-	}
-	if err := m.DeleteChunks(ctx, unused); err != nil {
-		// Only wasted space: nothing points at these.
-		log.Printf("storage: some duplicate chunks could not be deleted: %v", err)
-	}
-	return nil
 }

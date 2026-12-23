@@ -22,6 +22,7 @@ import (
 	"platrium/internal/api"
 	"platrium/internal/fsops"
 	"platrium/internal/infra/kvstore"
+	"platrium/internal/infra/queue"
 	"platrium/internal/infra/storage"
 	"platrium/internal/secrets"
 )
@@ -39,7 +40,7 @@ func afsServer(t *testing.T, size int) (chunkURL string, data []byte, srv *httpt
 
 	dir := t.TempDir()
 	sm := storage.NewManager(fsops.NewChunkStore(kv))
-	sm.RegisterBackendType("attachedfs", storage.AttachedFSBackendFactory(storage.NewAttachedFSStore(kv), "http://localhost:3000", secrets.New("test-secret-key")))
+	sm.RegisterBackendType("attachedfs", storage.AttachedFSBackendFactory(storage.NewAttachedFSStore(kv), queue.NewMemory(), "http://localhost:3000", secrets.New("test-secret-key")))
 	cfg, _ := json.Marshal(storage.AttachedFSConfig{MountPath: dir})
 	if err := sm.StartBackend(context.Background(), "default", storage.BackendConfig{Type: "attachedfs", Config: cfg}); err != nil {
 		t.Fatal(err)
