@@ -1,0 +1,84 @@
+---
+title: Platrium Worker
+description: Work that nobody waits for, and the words we use for it.
+---
+
+Some work has no user waiting for it, like deleting what has been in the trash for too long. The **worker** does that work. In a `standalone` installation it is part of the engine process, so there's nothing extra to start.
+
+## What We Call Things
+
+| Term | What it means |
+|---|---|
+| **Job** | A piece of work with a name, such as `chunkgc`. It doesn't know what started it. |
+| **Args** | What a job is told to do, as a small struct. They hold IDs and settings, never the content of a file or a message. |
+| **Scheduled job** | A job that runs at set times. See [Scheduled Jobs](./scheduled-jobs.mdx). |
+| **Stream-triggered job** | A job that runs whenever messages arrive in a queue. See [Stream-Triggered Jobs](./stream-triggered-jobs.mdx). |
+| **Job request** | Somebody asking for one run of a scheduled job now, with these args. |
+| **Job controller** | The part of the server that takes job requests and knows how each job is doing. It runs nothing itself. |
+
+```mermaid
+flowchart LR
+    T[Set time] --> SJ[Scheduled job]
+    A[Administrator] -->|job request| JC[Job controller] --> SJ
+    S[Storage] -->|a chunk arrived| Q[Queue] --> ST[Stream-triggered job]
+    subgraph Worker
+        SJ
+        ST
+    end
+```
+
+These are all the jobs:
+
+| Job | Started by | What it does |
+|---|---|---|
+| `purge_expired_trash` | Every hour | Deletes for good what was deleted forever or was in the trash for too long. |
+| `chunkgc` | Every day | Deletes stored data that no file uses. |
+| `confirm_chunks` | Storage events | Records the chunks that storage has received. |
+
+## The Jobs Page
+
+Administrators see every scheduled job in the admin console under **Worker → Jobs**, with its schedule and how its latest run went. **View last run** shows when that run started, how long it took, and its result or error. **Run now** starts a job. It opens a dialog with a field for each arg the job takes.
+
+The page knows no job by name. The API lists each job's args with their type, their help and whether they are required, all read from the args struct. When a job is requested, the server checks the args against the same struct. It refuses args that are unknown, missing or of the wrong type, and then nothing is started.
+
+Jobs belong to the installation and not to an organization, so this takes the `jobs.manage` [permission](../authz/permissions.mdx), which only the native tenant's super admins hold.
+
+## Adding a Job
+
+A scheduled job has **args**, which carry its name, a **`Description`** for the jobs page, and a **`Run`** method, which returns what it did:
+
+```go title="internal/worker/jobs/purge_expired_trash.go"
+type PurgeExpiredTrashArgs struct{}
+
+func (PurgeExpiredTrashArgs) JobName() string { return "purge_expired_trash" }
+
+type PurgeExpiredTrash struct{ FSOps *fsops.FSOps }
+
+func (*PurgeExpiredTrash) Description() string
+
+func (j *PurgeExpiredTrash) Run(ctx context.Context, args PurgeExpiredTrashArgs) (result string, err error)
+```
+
+Each field of the args struct is one arg:
+
+```go
+type ExampleArgs struct {
+	Folder string `json:"folder" help:"The ID of the folder to look in."`
+	Days   int    `json:"days,omitempty" help:"How many days back to look."`
+}
+```
+
+- **Type:** `string`, `bool`, `int`, `int64` or `float64`.
+- **`json`** gives the name. With `omitempty` the arg is optional, and the job gets the zero value if it is left out.
+- **`help`** is the text next to its field on the jobs page.
+
+1. Add a file to `internal/worker/jobs`, named after the job.
+2. List the job in `All` in `jobs.go`, with its interval.
+
+A stream-triggered job is a little different, and has [its own section](./stream-triggered-jobs.mdx#adding-one).
+
+A test fails if two jobs share a name, if a name isn't lowercase letters, digits and underscores, if an arg has no help or another type, or if a file has no job in `jobs.go`.
+
+:::warning
+Every job must be safe to **stop halfway**, to **run again**, and to **run twice at once**. A worker that was only cut off from the database for a while may still be working when another one takes over.
+:::
