@@ -16,6 +16,7 @@ type Config struct {
 // testAccount is what DANGEROUS_ENABLE_TESTACCOUNT sets a new server up with.
 var testAccount = Params{
 	OrganizationName: "Testing Tenant",
+	AdminName:        "Testing Admin",
 	AdminEmail:       "testing@platrium.org",
 	AdminPassword:    "12345678",
 }

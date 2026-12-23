@@ -15,6 +15,9 @@ use serde::{Deserialize, Serialize};
 pub struct SetupSetupRequest {
     #[serde(rename = "organization_name")]
     pub organization_name: String,
+    /// The full name of the administrator.
+    #[serde(rename = "display_name")]
+    pub display_name: String,
     /// The administrator signs in with this address.
     #[serde(rename = "email")]
     pub email: String,
@@ -23,9 +26,10 @@ pub struct SetupSetupRequest {
 }
 
 impl SetupSetupRequest {
-    pub fn new(organization_name: String, email: String, password: String) -> SetupSetupRequest {
+    pub fn new(organization_name: String, display_name: String, email: String, password: String) -> SetupSetupRequest {
         SetupSetupRequest {
             organization_name,
+            display_name,
             email,
             password,
         }

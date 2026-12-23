@@ -40,6 +40,7 @@ func NewService(c *cluster.Cluster, t *orchestrator.TenantOrchestrator, s System
 // Params is what onboarding asks for.
 type Params struct {
 	OrganizationName string
+	AdminName        string
 	AdminEmail       string
 	AdminPassword    string
 }
@@ -67,7 +68,7 @@ func (s *Service) Complete(ctx context.Context, p Params) error {
 	}
 	tenant, err := s.tenants.ProvisionNewTenant(ctx, s.cluster.MakeReady, orchestrator.NewTenant{
 		Name: name, Alias: aliasFor(name),
-		AdminEmail: p.AdminEmail, AdminPassword: p.AdminPassword,
+		AdminName: p.AdminName, AdminEmail: p.AdminEmail, AdminPassword: p.AdminPassword,
 		IsNative: true,
 	})
 	if errors.Is(err, apperr.ErrConflict) {

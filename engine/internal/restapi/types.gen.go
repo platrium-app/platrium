@@ -615,6 +615,9 @@ type FilesUploadSessionInitResponse struct {
 
 // SetupSetupRequest defines model for Setup.SetupRequest.
 type SetupSetupRequest struct {
+	// DisplayName The full name of the administrator.
+	DisplayName string `json:"display_name"`
+
 	// Email The administrator signs in with this address.
 	Email            string `json:"email"`
 	OrganizationName string `json:"organization_name"`

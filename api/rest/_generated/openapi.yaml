@@ -1347,11 +1347,15 @@ components:
       type: object
       required:
         - organization_name
+        - display_name
         - email
         - password
       properties:
         organization_name:
           type: string
+        display_name:
+          type: string
+          description: The full name of the administrator.
         email:
           type: string
           description: The administrator signs in with this address.

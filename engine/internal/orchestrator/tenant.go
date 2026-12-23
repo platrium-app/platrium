@@ -37,6 +37,7 @@ func NewTenantOrchestrator(
 type NewTenant struct {
 	Name          string
 	Alias         string
+	AdminName     string
 	AdminEmail    string
 	AdminPassword string
 	// IsNative makes it the native tenant, of which there is only one.
@@ -53,6 +54,10 @@ func (m *TenantOrchestrator) ProvisionNewTenant(ctx context.Context, inTx func(c
 	}
 
 	// The first administrator is held to the same rules as any local user.
+	adminName, err := normalizeName(p.AdminName)
+	if err != nil {
+		return nil, err
+	}
 	adminEmail, err := local.NormalizeEmail(p.AdminEmail)
 	if err != nil {
 		return nil, err
@@ -92,7 +97,7 @@ func (m *TenantOrchestrator) ProvisionNewTenant(ctx context.Context, inTx func(c
 			IdpID:       idpId,
 			ExternalID:  adminEmail,
 			Email:       adminEmail,
-			DisplayName: "Admin",
+			DisplayName: adminName,
 			Role:        identity.RoleSuperAdmin,
 		}, passwordHash); err != nil {
 			return fmt.Errorf("failed to provision super admin user: %w", err)

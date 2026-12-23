@@ -35,6 +35,7 @@ func (a *RestAPI) SetupComplete(ctx context.Context, request SetupCompleteReques
 	}
 	err := a.Setup.Complete(ctx, setup.Params{
 		OrganizationName: request.Body.OrganizationName,
+		AdminName:        request.Body.DisplayName,
 		AdminEmail:       request.Body.Email,
 		AdminPassword:    request.Body.Password,
 	})

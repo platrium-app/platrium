@@ -73,6 +73,7 @@ const goToSignIn = () => window.location.replace("/login")
 export default function SetupView() {
   const [step, setStep] = useState(ORGANIZATION)
   const [organization, setOrganization] = useState("")
+  const [name, setName] = useState("")
   const [email, setEmail] = useState("")
   const [password, setPassword] = useState("")
   const [repeated, setRepeated] = useState("")
@@ -103,7 +104,7 @@ export default function SetupView() {
       const res = await fetch("/api/setup", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ organization_name: organization, email, password }),
+        body: JSON.stringify({ organization_name: organization, display_name: name, email, password }),
       })
       if (res.ok) {
         goToSignIn()
@@ -191,6 +192,20 @@ export default function SetupView() {
               {step === ADMINISTRATOR && (
                 <>
                   <Field>
+                    <FieldLabel htmlFor="name">Full name</FieldLabel>
+                    <Input
+                      id="name"
+                      autoComplete="name"
+                      maxLength={100}
+                      pattern=".*\S.*"
+                      title="Enter a name"
+                      required
+                      autoFocus
+                      value={name}
+                      onChange={(e) => setName(e.target.value)}
+                    />
+                  </Field>
+                  <Field>
                     <FieldLabel htmlFor="email">Email</FieldLabel>
                     <Input
                       id="email"
@@ -198,7 +213,6 @@ export default function SetupView() {
                       autoComplete="username"
                       placeholder="example@platrium.org"
                       required
-                      autoFocus
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
                     />
@@ -240,7 +254,8 @@ export default function SetupView() {
                       {organization.trim()}
                     </ReviewRow>
                     <ReviewRow label="Administrator" onEdit={saving ? undefined : () => goTo(ADMINISTRATOR)}>
-                      {email}
+                      {name.trim()}
+                      <span className="block font-normal text-muted-foreground">{email}</span>
                     </ReviewRow>
                   </Review>
                   {system && <ServerInfo system={system} />}

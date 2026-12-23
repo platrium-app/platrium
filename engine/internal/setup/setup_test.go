@@ -46,7 +46,7 @@ func newService(t *testing.T) (*setup.Service, *db.DB) {
 }
 
 func params(name string) setup.Params {
-	return setup.Params{OrganizationName: name, AdminEmail: "admin@home.org", AdminPassword: "pw-12345678"}
+	return setup.Params{OrganizationName: name, AdminName: "Ada Lovelace", AdminEmail: "admin@home.org", AdminPassword: "pw-12345678"}
 }
 
 func TestOnboardingWorksOnce(t *testing.T) {
@@ -54,8 +54,9 @@ func TestOnboardingWorksOnce(t *testing.T) {
 	for name, p := range map[string]setup.Params{
 		"no name":        params("  "),
 		"long name":      params(strings.Repeat("x", 256)),
-		"not an email":   {OrganizationName: "Home", AdminEmail: "admin", AdminPassword: "pw-12345678"},
-		"short password": {OrganizationName: "Home", AdminEmail: "admin@home.org", AdminPassword: "1234567"},
+		"not an email":   {OrganizationName: "Home", AdminName: "Ada Lovelace", AdminEmail: "admin", AdminPassword: "pw-12345678"},
+		"no admin name":  {OrganizationName: "Home", AdminName: " ", AdminEmail: "admin@home.org", AdminPassword: "pw-12345678"},
+		"short password": {OrganizationName: "Home", AdminName: "Ada Lovelace", AdminEmail: "admin@home.org", AdminPassword: "1234567"},
 	} {
 		if err := s.Complete(t.Context(), p); !errors.Is(err, apperr.ErrInvalid) {
 			t.Errorf("%s: %v", name, err)
@@ -71,6 +72,9 @@ func TestOnboardingWorksOnce(t *testing.T) {
 	tn, err := d.Tenant.Query().Only(t.Context())
 	if err != nil || tn.Name != "Acme Corp." || tn.Alias != "acme-corp" || tn.NativeSlot == nil {
 		t.Fatalf("%+v %v", tn, err)
+	}
+	if u := d.User.Query().OnlyX(t.Context()); u.DisplayName != "Ada Lovelace" {
+		t.Errorf("the administrator is called %q", u.DisplayName)
 	}
 	if err := s.Complete(t.Context(), params("Second")); !errors.Is(err, cluster.ErrReady) {
 		t.Errorf("the second time: %v", err)
@@ -172,7 +176,7 @@ func TestOverHTTP(t *testing.T) {
 		json.Unmarshal(w.Body.Bytes(), &out)
 		return w.Code, out
 	}
-	const form = `{"organization_name":"Home","email":"admin@home.org","password":"pw-12345678"}`
+	const form = `{"organization_name":"Home","display_name":"Ada Lovelace","email":"admin@home.org","password":"pw-12345678"}`
 
 	if code, body := call("GET", "/api/anything", "", ""); code != 503 || body["code"] != setup.RequiredCode {
 		t.Errorf("before setup: %d %v", code, body)
@@ -184,7 +188,7 @@ func TestOverHTTP(t *testing.T) {
 	if code, _ := call("POST", "/api/setup", "text/plain", form); code != http.StatusUnsupportedMediaType {
 		t.Errorf("a form that isn't JSON: %d", code)
 	}
-	if code, body := call("POST", "/api/setup", "application/json", `{"organization_name":"Home","email":"admin@home.org","password":"1"}`); code != 400 || body["message"] != "a password must be 8 to 72 characters" {
+	if code, body := call("POST", "/api/setup", "application/json", `{"organization_name":"Home","display_name":"Ada Lovelace","email":"admin@home.org","password":"1"}`); code != 400 || body["message"] != "a password must be 8 to 72 characters" {
 		t.Errorf("a short password: %d %v", code, body)
 	}
 	if code, body := call("POST", "/api/setup", "application/json", form); code != 204 {

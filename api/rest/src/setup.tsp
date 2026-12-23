@@ -48,6 +48,9 @@ model System {
 model SetupRequest {
     organization_name: string;
 
+    @doc("The full name of the administrator.")
+    display_name: string;
+
     @doc("The administrator signs in with this address.")
     email: string;
 
