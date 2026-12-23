@@ -1,8 +1,11 @@
 package kvstore
 
 import (
+	"context"
 	"fmt"
 	"strings"
+
+	"platrium/internal/infra/driver"
 )
 
 // Config chooses the key-value store. Each driver has its own struct.
@@ -12,49 +15,24 @@ type Config struct {
 	Badger BadgerConfig
 }
 
-// driver is one kind of key-value store.
-type driver struct {
-	// shareable says whether several processes can use the store at once.
-	shareable bool
-	// check returns what is wrong with the driver's own settings.
-	check func(Config) []string
-	open  func(Config) (KVStore, error)
+var drivers = driver.Registry[Config, KVStore]{
+	"badger": func(c Config) driver.Driver[KVStore] { return badgerDriver{c.Badger} },
 }
 
-var drivers = map[string]driver{
-	"badger": {
-		shareable: false, // it locks its folder
-		check:     func(c Config) []string { return c.Badger.check() },
-		open:      func(c Config) (KVStore, error) { return NewBadgerStore(c.Badger) },
-	},
-}
-
-// Drivers names every driver, and says whether several processes can use it at once.
-func Drivers() map[string]bool {
-	out := make(map[string]bool, len(drivers))
-	for name, d := range drivers {
-		out[name] = d.shareable
-	}
-	return out
-}
+// Drivers returns every driver by name.
+func Drivers() map[string]driver.Kind { return drivers.Kinds() }
 
 // Driver is the name of the chosen driver, as in Drivers.
 func (c Config) Driver() string { return strings.ToLower(c.Backend) }
 
-// Check returns what is wrong with the settings of the chosen driver. The
-// settings of the others don't matter.
-func (c Config) Check() []string {
-	if d, ok := drivers[c.Driver()]; ok {
-		return d.check(c)
-	}
-	return nil
-}
+// Check returns what is wrong with the settings of the chosen driver.
+func (c Config) Check() []string { return drivers.Check(c.Driver(), c) }
 
 // Open opens the configured store.
-func Open(c Config) (KVStore, error) {
-	d, ok := drivers[c.Driver()]
+func Open(ctx context.Context, c Config) (KVStore, error) {
+	build, ok := drivers[c.Driver()]
 	if !ok {
 		return nil, fmt.Errorf("unknown kv backend: %q", c.Backend)
 	}
-	return d.open(c)
+	return build(c).Open(ctx)
 }

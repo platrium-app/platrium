@@ -82,6 +82,7 @@ func load(environment map[string]string) (Config, error) {
 	if u, err := url.Parse(c.DevUIProxy); err != nil || u.Host == "" {
 		problems = append(problems, fmt.Sprintf("DEV_UI_PROXY=%s is not a valid URL.", c.DevUIProxy))
 	}
+	problems = append(problems, c.DB.Check()...)
 	problems = append(problems, c.KV.Check()...)
 	problems = append(problems, c.Trash.Check()...)
 	problems = append(problems, c.checkDeployment(parts(c))...)

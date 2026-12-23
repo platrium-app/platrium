@@ -78,7 +78,7 @@ func main() {
 	}
 	keys := secrets.New(cfg.Secrets.Key)
 
-	kvStore, err := kvstore.Open(cfg.KV)
+	kvStore, err := kvstore.Open(context.Background(), cfg.KV)
 	if err != nil {
 		log.Fatalf("failed to initialize KV store: %v", err)
 	}

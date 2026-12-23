@@ -7,6 +7,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"platrium/internal/infra/driver"
+	"platrium/internal/infra/kvstore"
 )
 
 // valid is the least that an engine needs.
@@ -87,10 +90,14 @@ func TestClusterNeedsPartsThatCanBeShared(t *testing.T) {
 	}
 }
 
+type fakeKind bool
+
+func (k fakeKind) Shareable() bool { return bool(k) }
+
 // The rules only use what drivers say about themselves, so a driver that can be
 // shared passes without a change to them.
 func TestRulesAcceptAShareableDriver(t *testing.T) {
-	kinds := map[string]bool{"badger": false, "shared": true}
+	kinds := map[string]driver.Kind{"badger": kvstore.Drivers()["badger"], "shared": fakeKind(true)}
 	c := Config{Deployment: Cluster}
 	if p := c.checkDeployment([]part{{setting: "KV_BACKEND", chosen: "shared", kinds: kinds}}); len(p) != 0 {
 		t.Errorf("refused: %v", p)

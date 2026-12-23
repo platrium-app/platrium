@@ -18,11 +18,25 @@ type BadgerConfig struct {
 	Path string `env:"KV_BADGER_PATH" help:"The folder Badger keeps its files in. Required with KV_BACKEND=badger."`
 }
 
-func (c BadgerConfig) check() []string {
-	if c.Path == "" {
+// badgerDriver opens the embedded store.
+type badgerDriver struct{ cfg BadgerConfig }
+
+// Shareable is false: Badger locks its folder.
+func (badgerDriver) Shareable() bool { return false }
+
+func (d badgerDriver) Check() []string {
+	if d.cfg.Path == "" {
 		return []string{"KV_BADGER_PATH is not set, and KV_BACKEND=badger needs it."}
 	}
 	return nil
+}
+
+func (d badgerDriver) Open(context.Context) (KVStore, error) {
+	db, err := badger.Open(badger.DefaultOptions(d.cfg.Path))
+	if err != nil {
+		return nil, err
+	}
+	return &BadgerStore{db: db}, nil
 }
 
 type BadgerStore struct {
@@ -31,16 +45,6 @@ type BadgerStore struct {
 
 // Ensure BadgerStore implements KVStore
 var _ KVStore = (*BadgerStore)(nil)
-
-func NewBadgerStore(cfg BadgerConfig) (*BadgerStore, error) {
-	opt := badger.DefaultOptions(cfg.Path)
-	db, err := badger.Open(opt)
-	if err != nil {
-		return nil, err
-	}
-
-	return &BadgerStore{db: db}, nil
-}
 
 // NewInMemoryStore returns a Badger store that lives in RAM, for tests.
 func NewInMemoryStore() (*BadgerStore, error) {

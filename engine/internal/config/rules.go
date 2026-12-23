@@ -7,18 +7,18 @@ import (
 	"strings"
 
 	"platrium/internal/infra/db"
+	"platrium/internal/infra/driver"
 	"platrium/internal/infra/kvstore"
 )
 
 // part is something the engine keeps its data in, which comes in several kinds.
-// Drivers state facts about themselves, and the rules below only use those, so a
-// new driver needs no new rule.
+// The rules below only use what its drivers say about themselves, so a new driver
+// needs no new rule.
 type part struct {
 	setting string
 	chosen  string
-	// kinds has every value the setting may have, and whether several processes
-	// can use that kind at once.
-	kinds map[string]bool
+	// kinds has the driver for every value the setting may have.
+	kinds map[string]driver.Kind
 	// required says that a missing value has been reported already.
 	required bool
 }
@@ -41,7 +41,7 @@ func (c Config) checkDeployment(parts []part) []string {
 	for _, p := range parts {
 		var usable []string
 		for _, kind := range slices.Sorted(maps.Keys(p.kinds)) {
-			if p.kinds[kind] || !cluster {
+			if !cluster || p.kinds[kind].Shareable() {
 				usable = append(usable, kind)
 			}
 		}
@@ -50,7 +50,7 @@ func (c Config) checkDeployment(parts []part) []string {
 			advice = fmt.Sprintf("This version has no %s that can, so use PLATRIUM_DEPLOYMENT_TYPE=standalone.", p.setting)
 		}
 
-		shareable, known := p.kinds[p.chosen]
+		kind, known := p.kinds[p.chosen]
 		switch {
 		case p.chosen == "" && p.required:
 		case p.chosen == "" && cluster:
@@ -59,7 +59,7 @@ func (c Config) checkDeployment(parts []part) []string {
 			problems = append(problems, fmt.Sprintf("%s is not set. %s", p.setting, advice))
 		case !known:
 			problems = append(problems, fmt.Sprintf("%s=%s isn't known. %s", p.setting, p.chosen, advice))
-		case cluster && !shareable:
+		case cluster && !kind.Shareable():
 			problems = append(problems, fmt.Sprintf("%s=%s can't be shared between processes, which a cluster needs. %s", p.setting, p.chosen, advice))
 		}
 	}
