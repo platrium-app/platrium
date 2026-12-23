@@ -27,8 +27,9 @@ const (
 	// runLease is how long after its last sign of life a worker counts as crashed.
 	// It gives one three times in that period.
 	runLease = 2 * time.Minute
-	// checkEvery is how often a worker looks at the clock. A timer for the whole
-	// interval would go wrong when the machine sleeps or its clock is set.
+	// checkEvery is how often a worker looks at the clock, and at which queues there
+	// are. A timer for the whole interval would go wrong when the machine sleeps or
+	// its clock is set.
 	checkEvery = 30 * time.Second
 	// finishTimeout bounds saving how a run ended, also while the process stops.
 	finishTimeout = 5 * time.Second
@@ -39,24 +40,23 @@ const (
 // errTakenOver stops a run whose job another worker has started since.
 var errTakenOver = errors.New("another worker took this job over")
 
-// Worker runs jobs at their planned times, when somebody requests one, and when
-// messages arrive.
+// Worker runs jobs at their planned times and when somebody requests one.
 type Worker struct {
-	db      *db.DB
-	jobs    *JobController
-	streams []Stream
+	db   *db.DB
+	jobs *JobController
 
 	lease, check           time.Duration
 	messageLease, minRetry time.Duration
+	finish                 time.Duration // for batches, when the worker stops
 	now                    func() time.Time
 }
 
-// New returns a worker for the jobs that a job controller knows, and for those that
-// messages start. It does nothing before Run.
-func New(jobs *JobController, streams ...Stream) *Worker {
+// New returns a worker for the jobs that a job controller knows. It does nothing
+// before Run.
+func New(jobs *JobController) *Worker {
 	return &Worker{
-		db: jobs.db, jobs: jobs, streams: streams, now: time.Now,
-		lease: runLease, check: checkEvery, messageLease: messageLease, minRetry: minRetry,
+		db: jobs.db, jobs: jobs, now: time.Now,
+		lease: runLease, check: checkEvery, messageLease: messageLease, minRetry: minRetry, finish: finishTimeout,
 	}
 }
 
@@ -64,12 +64,12 @@ func New(jobs *JobController, streams ...Stream) *Worker {
 // once they have.
 func (w *Worker) Run(ctx context.Context) {
 	var wg sync.WaitGroup
-	for _, s := range w.jobs.schedules {
-		wg.Go(func() { w.keep(ctx, s) })
+	for _, h := range w.jobs.handlers {
+		if h.timed {
+			wg.Go(func() { w.keep(ctx, h) })
+		}
 	}
-	for _, s := range w.streams {
-		wg.Go(func() { w.read(ctx, s) })
-	}
+	wg.Go(func() { w.follow(ctx) })
 	wg.Wait()
 }
 
@@ -77,44 +77,44 @@ func (w *Worker) Run(ctx context.Context) {
 //
 // The first look happens at once. If the latest planned time went by while no
 // worker was there, the job runs now, once, however many times were missed.
-func (w *Worker) keep(ctx context.Context, s Schedule) {
+func (w *Worker) keep(ctx context.Context, h Handler) {
 	ticker := time.NewTicker(w.check)
 	defer ticker.Stop()
 	var done time.Time // the latest planned time that needs nothing more from this worker
 	for {
-		planned := s.planned(w.now())
-		args, runID, err := s.args, "", error(nil)
+		planned := h.latest(w.now())
+		args, runID, err := h.planned, "", error(nil)
 		if planned.After(done) {
-			if runID, err = w.claimPlanned(ctx, s, planned); err == nil {
+			if runID, err = w.claimPlanned(ctx, h, planned); err == nil {
 				done = planned
 			}
 		}
 		var requested []byte
 		if err == nil && runID == "" {
-			runID, requested, err = w.claimRequested(ctx, s.Name())
+			runID, requested, err = w.claimRequested(ctx, h.name)
 		}
 		if err != nil && ctx.Err() == nil {
-			log.Printf("worker: could not check whether %s has to run, trying again soon: %v", s.Name(), err)
+			log.Printf("worker: could not check whether %s has to run, trying again soon: %v", h.name, err)
 		}
 		if runID != "" {
-			w.run(ctx, s, runID, func(ctx context.Context) (string, error) {
+			w.run(ctx, h, runID, func(ctx context.Context) (string, error) {
 				if requested != nil {
 					// Checked before, but maybe by an engine of another version.
 					var err error
-					if args, err = s.parse(requested); err != nil {
+					if args, err = h.parse(requested); err != nil {
 						return "", err
 					}
 				}
-				return s.run(ctx, args)
+				return h.run(ctx, args)
 			})
 			// Times that came up meanwhile are skipped, as other workers did.
-			done = s.planned(w.now())
+			done = h.latest(w.now())
 		}
 		select {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-		case <-w.jobs.requested[s.Name()]:
+		case <-w.jobs.requested[h.name]:
 		}
 	}
 }
@@ -130,8 +130,8 @@ func idle(now time.Time) predicate.ScheduledJob {
 // It is a single statement that only succeeds for the first worker, and the
 // planned time is the same for all of them, so clocks that differ a little don't
 // matter.
-func (w *Worker) claimPlanned(ctx context.Context, s Schedule, planned time.Time) (string, error) {
-	job := s.Name()
+func (w *Worker) claimPlanned(ctx context.Context, h Handler, planned time.Time) (string, error) {
+	job := h.name
 	runID, now := nanoid.Must(), w.now().UTC()
 	n, err := w.db.ScheduledJob.Update().
 		Where(
@@ -147,7 +147,7 @@ func (w *Worker) claimPlanned(ctx context.Context, s Schedule, planned time.Time
 		return "", err
 	}
 	if n > 0 {
-		w.dropServed(ctx, s, runID)
+		w.dropServed(ctx, h, runID)
 		return runID, nil
 	}
 	if known, err := w.db.ScheduledJob.Query().Where(scheduledjob.ID(job)).Exist(ctx); err != nil || known {
@@ -172,16 +172,16 @@ func (w *Worker) claimPlanned(ctx context.Context, s Schedule, planned time.Time
 
 // dropServed removes a waiting request that asks for just what a planned run is
 // about to do. If that fails, the job runs once more than it had to.
-func (w *Worker) dropServed(ctx context.Context, s Schedule, runID string) {
-	args, err := json.Marshal(s.args)
+func (w *Worker) dropServed(ctx context.Context, h Handler, runID string) {
+	args, err := json.Marshal(h.planned)
 	if err == nil {
 		err = w.db.ScheduledJob.Update().
-			Where(scheduledjob.ID(s.Name()), scheduledjob.RunID(runID), scheduledjob.RequestedArgs(args)).
+			Where(scheduledjob.ID(h.name), scheduledjob.RunID(runID), scheduledjob.RequestedArgs(args)).
 			ClearRequestedAt().ClearRequestedArgs().
 			Exec(ctx)
 	}
 	if err != nil && ctx.Err() == nil {
-		log.Printf("worker: could not clear the request for %s: %v", s.Name(), err)
+		log.Printf("worker: could not clear the request for %s: %v", h.name, err)
 	}
 }
 
@@ -218,14 +218,14 @@ func (w *Worker) claimRequested(ctx context.Context, job string) (id string, arg
 }
 
 // run does the work of a run that this worker claimed, and saves how it ended.
-func (w *Worker) run(ctx context.Context, s Schedule, runID string, work func(context.Context) (string, error)) {
+func (w *Worker) run(ctx context.Context, h Handler, runID string, work func(context.Context) (string, error)) {
 	jobCtx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	var renewing sync.WaitGroup
-	renewing.Go(func() { w.renew(jobCtx, cancel, s.Name(), runID) })
+	renewing.Go(func() { w.renew(jobCtx, cancel, h.name, runID) })
 
 	start := time.Now()
-	result, err := protect(jobCtx, s.Name(), work)
+	result, err := protect(jobCtx, h.name, work)
 	if err != nil && ctx.Err() != nil {
 		err = errors.New("stopped before it was done, because the worker was shut down")
 	} else if cause := context.Cause(jobCtx); err != nil && errors.Is(cause, errTakenOver) {
@@ -236,16 +236,16 @@ func (w *Worker) run(ctx context.Context, s Schedule, runID string, work func(co
 
 	took := time.Since(start).Round(time.Millisecond)
 	if err != nil {
-		log.Printf("worker: %s failed after %s: %v", s.Name(), took, err)
+		log.Printf("worker: %s failed after %s: %v", h.name, took, err)
 	} else {
-		log.Printf("worker: %s finished in %s. %s", s.Name(), took, result)
+		log.Printf("worker: %s finished in %s. %s", h.name, took, result)
 	}
 
 	// Also when ctx is over: otherwise the job would count as running for a while.
 	saveCtx, stop := context.WithTimeout(context.WithoutCancel(ctx), finishTimeout)
 	defer stop()
 	upd := w.db.ScheduledJob.Update().
-		Where(scheduledjob.ID(s.Name()), scheduledjob.RunID(runID)).
+		Where(scheduledjob.ID(h.name), scheduledjob.RunID(runID)).
 		ClearRunningUntil().
 		SetFinishedAt(w.now().UTC())
 	// Either set or cleared: Postgres refuses both in one statement.
@@ -260,7 +260,7 @@ func (w *Worker) run(ctx context.Context, s Schedule, runID string, work func(co
 		upd.ClearResult()
 	}
 	if err := upd.Exec(saveCtx); err != nil {
-		log.Printf("worker: how %s ended could not be saved: %v", s.Name(), err)
+		log.Printf("worker: how %s ended could not be saved: %v", h.name, err)
 	}
 }
 

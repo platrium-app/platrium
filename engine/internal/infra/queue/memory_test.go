@@ -10,26 +10,12 @@ import (
 	"time"
 )
 
-func open(t *testing.T) Queue {
-	t.Helper()
-	b, err := Open(t.Context(), Config{Broker: "memory"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	q, err := b.Open(t.Context(), "test")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if again, _ := b.Open(t.Context(), "test"); again != q {
-		t.Error("the same name must be the same queue")
-	}
-	return q
-}
+func open(*testing.T) Queue { return NewMemory().Queue("test") }
 
 func send(t *testing.T, q Queue, bodies ...string) {
 	t.Helper()
 	for _, b := range bodies {
-		if err := q.Send(t.Context(), []byte(b)); err != nil {
+		if err := q.Publish(t.Context(), []byte(b)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -76,51 +62,11 @@ func TestMessagesComeInOrderAndOnce(t *testing.T) {
 	empty(t, q)
 }
 
-func TestReceiveWaitsForAMessage(t *testing.T) {
-	q := open(t)
-	time.AfterFunc(20*time.Millisecond, func() { _ = q.Send(context.Background(), []byte("late")) })
-	if got := bodies(receive(t, q, 5, time.Minute)); !slices.Equal(got, []string{"late"}) {
-		t.Errorf("got %v", got)
-	}
-}
-
-// A worker that crashed never says that it is done.
-func TestAMessageThatIsNotDoneComesBack(t *testing.T) {
-	q := open(t)
-	send(t, q, "a")
-	receive(t, q, 1, 20*time.Millisecond)
-	msgs := receive(t, q, 1, time.Minute)
-	if len(msgs) != 1 || msgs[0].Attempt != 2 {
-		t.Fatalf("got %+v", msgs)
-	}
-
-	if err := q.Hide(t.Context(), msgs, 0); err != nil { // put back
-		t.Fatal(err)
-	}
-	if msgs = receive(t, q, 1, 30*time.Millisecond); msgs[0].Attempt != 3 {
-		t.Errorf("got %+v", msgs)
-	}
-	if err := q.Hide(t.Context(), msgs, time.Minute); err != nil { // still working
-		t.Fatal(err)
-	}
-	time.Sleep(40 * time.Millisecond)
-	empty(t, q)
-
-	for range 2 { // twice is harmless
-		if err := q.Done(t.Context(), msgs); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := q.Hide(t.Context(), msgs, 0); err != nil {
-		t.Fatal(err)
-	}
-	empty(t, q)
-}
-
-func TestSendAndWait(t *testing.T) {
+// Only then can a crash not lose it.
+func TestPublishAndWaitReturnsOnceTheMessageIsDone(t *testing.T) {
 	q := open(t)
 	sent := make(chan error, 1)
-	go func() { sent <- q.SendAndWait(context.Background(), []byte("a")) }()
+	go func() { sent <- q.PublishAndWait(context.Background(), []byte("a")) }()
 	msgs := receive(t, q, 1, time.Minute)
 	select {
 	case err := <-sent:
@@ -133,22 +79,12 @@ func TestSendAndWait(t *testing.T) {
 	if err := <-sent; err != nil {
 		t.Error(err)
 	}
-
-	// Whoever gives up waiting leaves the message behind.
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Millisecond)
-	defer cancel()
-	if err := q.SendAndWait(ctx, []byte("b")); !errors.Is(err, context.DeadlineExceeded) {
-		t.Errorf("got %v", err)
-	}
-	if got := bodies(receive(t, q, 1, time.Minute)); !slices.Equal(got, []string{"b"}) {
-		t.Errorf("got %v", got)
-	}
 }
 
 func TestAMessageThatKeepsFailingIsGivenUpOn(t *testing.T) {
 	q := open(t)
 	sent := make(chan error, 1)
-	go func() { sent <- q.SendAndWait(context.Background(), []byte("bad")) }()
+	go func() { sent <- q.PublishAndWait(context.Background(), []byte("bad")) }()
 	for i := range maxAttempts {
 		msgs := receive(t, q, 1, time.Minute)
 		if msgs[0].Attempt != i+1 {
@@ -195,8 +131,8 @@ func TestManyReadersShareTheWork(t *testing.T) {
 		writers.Go(func() {
 			for i := range n / 4 {
 				if i%10 != 0 {
-					_ = q.Send(ctx, fmt.Append(nil, w, "-", i))
-				} else if err := q.SendAndWait(ctx, fmt.Append(nil, w, "-", i)); err != nil {
+					_ = q.Publish(ctx, fmt.Append(nil, w, "-", i))
+				} else if err := q.PublishAndWait(ctx, fmt.Append(nil, w, "-", i)); err != nil {
 					t.Error(err)
 				}
 			}

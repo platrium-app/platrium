@@ -21,6 +21,7 @@ import (
 
 	"platrium/internal/api"
 	"platrium/internal/fsops"
+	"platrium/internal/infra/db/dbtest"
 	"platrium/internal/infra/kvstore"
 	"platrium/internal/infra/queue"
 	"platrium/internal/infra/storage"
@@ -48,7 +49,10 @@ type rig struct {
 	afs     *storage.AttachedFSBackend
 	chunks  *fsops.ChunkStore
 	chunkKV *flakyKV
+	jobs    *worker.JobController
 	dir     string
+	kv      kvstore.KVStore
+	url     string
 }
 
 // newRig opens an attached disk that is served over HTTP. Nothing records what
@@ -62,45 +66,83 @@ func newRig(t *testing.T) *rig {
 	t.Cleanup(func() { kv.Close() })
 	r := &rig{chunkKV: &flakyKV{KVStore: kv}, dir: t.TempDir()}
 	r.chunks = fsops.NewChunkStore(r.chunkKV)
-	r.m = storage.NewManager(r.chunks)
+	queues, err := queue.NewController(t.Context(), dbtest.New(t), "c1", queue.Config{Broker: "memory"}.Backends(false))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.m = storage.NewManager(r.chunks, queues)
+	r.jobs, err = worker.NewJobController(nil, queues, []worker.Handler{
+		worker.Handle(&jobs.StorageEvents{Chunks: r.chunks, Storage: r.m}, worker.Batch(100), worker.From(r.m.ReadStorageEvent)),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	router := chi.NewRouter()
 	router.Mount("/api/attachedfs", api.NewAttachedFSHandler(r.m).Routes())
 	srv := httptest.NewServer(router)
 	t.Cleanup(srv.Close)
 
-	r.m.RegisterBackendType("attachedfs", storage.AttachedFSBackendFactory(storage.NewAttachedFSStore(kv), queue.NewMemory(), srv.URL, secrets.New("test-secret-key")))
+	r.kv, r.url = kv, srv.URL
+	r.open(t, queues)
+	return r
+}
+
+// open starts the attached disk, which reports what arrives in queues.
+func (r *rig) open(t *testing.T, queues storage.Queues) {
+	t.Helper()
+	r.m.RegisterBackendType("attachedfs", storage.AttachedFSBackendFactory(storage.NewAttachedFSStore(r.kv), queues, r.url, secrets.New("test-secret-key")))
 	cfg, _ := json.Marshal(storage.AttachedFSConfig{MountPath: r.dir})
 	if err := r.m.StartBackend(t.Context(), "default", storage.BackendConfig{Type: "attachedfs", Config: cfg}); err != nil {
 		t.Fatal(err)
 	}
 	b, _ := r.m.GetActiveBackend("default")
 	r.afs = b.(*storage.AttachedFSBackend)
-	return r
 }
 
 // work starts a worker that records what arrives, until the test ends.
 func (r *rig) work(t *testing.T) {
 	t.Helper()
-	events, err := r.m.OpenUploadEvents(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	none, err := worker.NewJobController(nil, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		worker.New(none, jobs.Streams(jobs.Deps{Chunks: r.chunks, Storage: r.m}, events)...).Run(ctx)
+		worker.New(r.jobs).Run(ctx)
 	}()
 	t.Cleanup(func() { cancel(); <-done })
 }
 
 func TestAttachedFSContract(t *testing.T) {
-	storagetest.Run(t, "default", func(t *testing.T) storage.Backend { return newRig(t).afs })
+	storagetest.Run(t, "attachedfs", "default", func(t *testing.T, queues storage.Queues) (storage.Backend, queue.Broker) {
+		r := newRig(t)
+		r.open(t, queues)
+		return r.afs, nil
+	})
+}
+
+// The bucket is only a test, but shows that the contract fits storage that reports to
+// a queue.
+func TestBucketContract(t *testing.T) {
+	storagetest.Run(t, "bucket", "b1", func(t *testing.T, _ storage.Queues) (storage.Backend, queue.Broker) {
+		queues := storagetest.NewEventQueues()
+		return storagetest.NewBucket(t, "b1", queues), queues
+	})
+}
+
+type silent struct{ storage.Backend }
+
+func (silent) UploadEvents() storage.UploadEvents { return storage.UploadEvents{} }
+
+// Otherwise its chunks would be stored but never usable, and nobody would know why.
+func TestABackendMustSayWhatArrives(t *testing.T) {
+	m := storage.NewManager(nil, storagetest.NewQueues())
+	m.RegisterBackendType("silent", func(context.Context, string, json.RawMessage) (storage.Backend, error) { return silent{}, nil })
+	if err := m.StartBackend(t.Context(), "b", storage.BackendConfig{Type: "silent"}); err == nil {
+		t.Error("it was started")
+	}
+	if _, active := m.GetActiveBackend("b"); active {
+		t.Error("it is active")
+	}
 }
 
 func hashOf(data []byte) string {

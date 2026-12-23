@@ -32,13 +32,17 @@ type Backend interface {
 	// How many bytes each copy takes up.
 	ChunkSizes(ctx, copies []fsops.ChunkCopy) (map[fsops.ChunkCopy]int64, error)
 
-	// Where this storage says which objects really arrived.
-	OpenUploadEvents(ctx) (UploadEvents, error)
+	// How the server learns which objects really arrived.
+	UploadEvents() UploadEvents
 }
 
 type UploadEvents struct {
-	Source queue.Source                                 // the queue with the reports
-	Parse  func(message []byte) (paths []string, err error) // the objects a report is about
+	// The queue of the storage. Empty if the backend reports in a queue of ours.
+	Driver     string
+	Attributes queue.Attributes
+
+	// The objects a message is about.
+	Parse func(message []byte) (paths []string, err error)
 }
 
 // One copy of a chunk: its hash, the upload that wrote it, and where it is.
@@ -64,7 +68,7 @@ A client reading a PDF may ask for hundreds of small ranges of one chunk. If eve
 
 The upload path never trusts the client about whether a chunk arrived. The backend says so, from its own side: the attached disk's write handler, for example, reports a chunk after it has checked the bytes. Until then, a chunk isn't offered for download and isn't offered as a dedupe hit. See [Chunks](./chunks).
 
-**A backend only says where its reports are and how to read one.** It has no loop, no retries and no shutdown to get right. The worker does that for every backend, with [`confirm_chunks`](../platrium-worker/stream-triggered-jobs#recording-uploads-confirm_chunks). A report names the path of an object, and the server gets the hash and the write ID from that path.
+**A backend only says where its reports are and how to read one.** It has no loop, no retries and no shutdown to get right. Its queue is [registered](../platrium-worker/queues) when the backend starts, and the worker does the rest for every backend, with [`storage_events`](../platrium-worker/stream-triggered-jobs#recording-uploads-storage_events). A report names the path of an object, and the server gets the hash and the write ID from that path.
 
 **A backend must refuse bytes that don't match the hash in the object's name.** That is why an arrival is enough to trust a chunk.
 
@@ -87,6 +91,6 @@ Writes are streamed to disk with a signed write URL and the bytes are verified a
 
 1. Implement `Backend` and a `BackendFactory` that parses the backend's own config.
 2. Register the type with `StorageManager.RegisterBackendType` and start an instance with `StartBackend`.
-3. Run `storagetest.Run` in its tests. It checks the whole contract with real requests: uploads, ranges, deleting one copy of two, wrong bytes, and arrivals that are reported until they are done.
+3. Run `storagetest.Run` in its tests. It checks the whole contract with real requests: uploads, ranges, deleting one copy of two, wrong bytes, and arrivals that are reported until they are recorded.
 
 The manager picks a backend for new chunks, and for reads it follows the `StorageBackend` recorded in each chunk's metadata, so a deployment can hold chunks in several places at once.

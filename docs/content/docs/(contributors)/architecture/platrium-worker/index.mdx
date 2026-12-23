@@ -12,19 +12,37 @@ Some work has no user waiting for it, like deleting what has been in the trash f
 | **Job** | A piece of work with a name, such as `chunkgc`. It doesn't know what started it. |
 | **Args** | What a job is told to do, as a small struct. They hold IDs and settings, never the content of a file or a message. |
 | **Scheduled job** | A job that runs at set times. See [Scheduled Jobs](./scheduled-jobs.mdx). |
-| **Stream-triggered job** | A job that runs whenever messages arrive in a queue. See [Stream-Triggered Jobs](./stream-triggered-jobs.mdx). |
-| **Job request** | Somebody asking for one run of a scheduled job now, with these args. |
+| **Stream-triggered job** | A job that runs whenever messages arrive in its queue. See [Stream-Triggered Jobs](./stream-triggered-jobs.mdx). |
+| **Job request** | Somebody asking for one run of a job, with these args. |
 | **Job controller** | The part of the server that takes job requests and knows how each job is doing. It runs nothing itself. |
+| **Queue controller** | The part of the server that owns all queues. See [Queues](./queues.mdx). |
 
 ```mermaid
-flowchart LR
-    T[Set time] --> SJ[Scheduled job]
-    A[Administrator] -->|job request| JC[Job controller] --> SJ
-    S[Storage] -->|a chunk arrived| Q[Queue] --> ST[Stream-triggered job]
-    subgraph Worker
-        SJ
-        ST
+flowchart TD
+    classDef source fill:#3b82f6,stroke:#2563eb,stroke-width:2px,color:#fff,rx:6px,ry:6px;
+    classDef core fill:#10b981,stroke:#059669,stroke-width:2px,color:#fff,rx:6px,ry:6px;
+    classDef store fill:#f59e0b,stroke:#d97706,stroke-width:2px,color:#fff,rx:6px,ry:6px;
+    classDef worker fill:#8b5cf6,stroke:#7c3aed,stroke-width:2px,color:#fff,rx:6px,ry:6px;
+
+    subgraph Starts["What Starts a Job"]
+        Storage["Storage"]:::source
+        Engine["Engine"]:::source
+        Admin["Administrator"]:::source
+        Time["Set Time"]:::source
     end
+
+    Q["Queue"]:::store
+    JC["Job Controller"]:::core
+    ST["Stream-Triggered Job"]:::worker
+    SJ["Scheduled Job"]:::worker
+
+    Storage -->|"A chunk\n arrived"| Q
+    Engine -->|"Job request"| JC
+    Admin -->|"Job request"| JC
+    JC -->|"Message"| Q
+    Q -->|"Message"| ST
+    JC -->|"Request"| SJ
+    Time -->|"It is time"| SJ
 ```
 
 These are all the jobs:
@@ -33,7 +51,17 @@ These are all the jobs:
 |---|---|---|
 | `purge_expired_trash` | Every hour | Deletes for good what was deleted forever or was in the trash for too long. |
 | `chunkgc` | Every day | Deletes stored data that no file uses. |
-| `confirm_chunks` | Storage events | Records the chunks that storage has received. |
+| `storage_events` | Uploads | Records the chunks that storage has received. |
+
+## Starting a Job
+
+The job controller starts a job, whether it has a schedule or not:
+
+```go
+err := jobController.Request(ctx, jobs.PurgeExpiredTrashArgs{})
+```
+
+`Request` returns once the request is stored. `RequestAndWait` returns once a crash of this process can't lose it. The request for a scheduled job is [saved in the database](./scheduled-jobs.mdx#requesting-a-job), and any other waits in the [queue](./queues.mdx) of its job.
 
 ## The Jobs Page
 
@@ -45,7 +73,7 @@ Jobs belong to the installation and not to an organization, so this takes the `j
 
 ## Adding a Job
 
-A scheduled job has **args**, which carry its name, a **`Description`** for the jobs page, and a **`Run`** method, which returns what it did:
+A job has **args**, which carry its name, a **`Description`** for administrators, and a **`Run`** method, which returns what it did:
 
 ```go title="internal/worker/jobs/purge_expired_trash.go"
 type PurgeExpiredTrashArgs struct{}
@@ -73,9 +101,22 @@ type ExampleArgs struct {
 - **`help`** is the text next to its field on the jobs page.
 
 1. Add a file to `internal/worker/jobs`, named after the job.
-2. List the job in `All` in `jobs.go`, with its interval.
+2. List the job in `All` in `jobs.go`.
 
-A stream-triggered job is a little different, and has [its own section](./stream-triggered-jobs.mdx#adding-one).
+`worker.Handle` registers a job, and its options say when and how it runs:
+
+```go title="internal/worker/jobs/jobs.go"
+worker.Handle(&PurgeExpiredTrash{…}, worker.Every(time.Hour, PurgeExpiredTrashArgs{})),
+worker.Handle(&StorageEvents{…}, worker.Batch(100), worker.From(d.Storage.ReadStorageEvent)),
+```
+
+| Option | Meaning |
+|---|---|
+| `Every` | Runs at set times, with these args. |
+| `Limit`, `Batch` | [How many at once, and how many together](./stream-triggered-jobs.mdx#batches-and-limits). `Batch` needs a `RunBatch` method, which gets several args. |
+| `From` | Reads the queues that others registered for this job, such as those of storage backends. It is given a function that turns a message into args. |
+
+A job without `Every` and `From` gets a [queue](./queues.mdx#names) of its own and runs for each request. A job with `From` can't be requested.
 
 A test fails if two jobs share a name, if a name isn't lowercase letters, digits and underscores, if an arg has no help or another type, or if a file has no job in `jobs.go`.
 

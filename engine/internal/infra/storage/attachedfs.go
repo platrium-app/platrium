@@ -18,7 +18,6 @@ import (
 	nanoid "github.com/matoous/go-nanoid/v2"
 
 	"platrium/internal/fsops"
-	"platrium/internal/infra/queue"
 	"platrium/internal/pipelines"
 	"platrium/internal/secrets"
 )
@@ -41,6 +40,9 @@ const (
 // about it yet. The same upload can be sent again.
 var ErrNotRecorded = errors.New("the chunk could not be recorded")
 
+// AttachedFSType is what this type of backend is registered as.
+const AttachedFSType = "attachedfs"
+
 // AttachedFSBackend implements StorageBackend for any OS-attached file system.
 type AttachedFSBackend struct {
 	store      AttachedFSStore
@@ -48,15 +50,16 @@ type AttachedFSBackend struct {
 	mountPath  string
 	apiBaseURL string
 	hmacSecret string
-	arrived    queue.Queue // the paths of stored chunks, relative to the mount
+	queues     Queues
 }
 
 // Ensure the driver perfectly satisfies the core storage data contract
 var _ Backend = (*AttachedFSBackend)(nil)
 
 // AttachedFSBackendFactory handles the initial closure generation.
-// appURL is the public address of the engine, which serves these chunks itself.
-func AttachedFSBackendFactory(store AttachedFSStore, queues queue.Broker, appURL string, keys *secrets.Keyring) BackendFactory {
+// appURL is the public address of the engine, which serves these chunks itself. The
+// type has to be registered as AttachedFSType.
+func AttachedFSBackendFactory(store AttachedFSStore, queues Queues, appURL string, keys *secrets.Keyring) BackendFactory {
 	signingSecret := keys.SigningSecret()
 
 	return func(ctx context.Context, backendId string, rawConfig json.RawMessage) (Backend, error) {
@@ -69,14 +72,9 @@ func AttachedFSBackendFactory(store AttachedFSStore, queues queue.Broker, appURL
 			return nil, fmt.Errorf("mount_path is required for independent AFS instances")
 		}
 
-		arrived, err := queues.Open(ctx, "storage_events_"+backendId)
-		if err != nil {
-			return nil, fmt.Errorf("failed to open the queue for upload events: %w", err)
-		}
-
 		return &AttachedFSBackend{
 			store:      store,
-			arrived:    arrived,
+			queues:     queues,
 			backendId:  backendId,
 			mountPath:  instanceCfg.MountPath,
 			apiBaseURL: appURL,
@@ -85,12 +83,33 @@ func AttachedFSBackendFactory(store AttachedFSStore, queues queue.Broker, appURL
 	}
 }
 
-// OpenUploadEvents implements Backend. CommitLocalWrite sends the events.
-func (l *AttachedFSBackend) OpenUploadEvents(context.Context) (UploadEvents, error) {
-	return UploadEvents{
-		Source: l.arrived,
-		Parse:  func(message []byte) ([]string, error) { return []string{string(message)}, nil },
-	}, nil
+// attachedFSEvent is what this backend reports in its queue.
+type attachedFSEvent struct {
+	Path string `json:"path"`
+}
+
+// UploadEvents implements Backend. CommitLocalWrite reports every chunk.
+func (l *AttachedFSBackend) UploadEvents() UploadEvents {
+	return UploadEvents{Parse: func(message []byte) ([]string, error) {
+		var e attachedFSEvent
+		if err := json.Unmarshal(message, &e); err != nil {
+			return nil, err
+		}
+		if e.Path == "" {
+			return nil, errors.New("it has no path")
+		}
+		return []string{e.Path}, nil
+	}}
+}
+
+// report has something recorded that was stored, and returns once a crash can't lose
+// that.
+func (l *AttachedFSBackend) report(ctx context.Context, path string) error {
+	message, err := json.Marshal(attachedFSEvent{path})
+	if err != nil {
+		return err
+	}
+	return l.queues.PublishAndWait(ctx, EventQueue(AttachedFSType, l.backendId, l.UploadEvents()), message)
 }
 
 // GenerateChunkUploadURLs registers temporary write sessions in KV and targets the local instance route with HMAC.
@@ -129,8 +148,8 @@ func (l *AttachedFSBackend) GenerateChunkDownloadURLs(ctx context.Context, copie
 }
 
 // CommitLocalWrite safely streams the HTTP request body directly to disk, performing real-time cryptographic hash validation.
-// It returns once the chunk is recorded: a client that is told that its chunk
-// arrived commits a file that uses it, and doesn't send it again.
+// It returns once the chunk is sure to be recorded: a client that is told that its
+// chunk arrived commits a file that uses it, and doesn't send it again.
 func (l *AttachedFSBackend) CommitLocalWrite(ctx context.Context, stagingId string, signature string, stream io.Reader) error {
 	// 0. Validate HMAC Signature
 	if !l.VerifyWriteURL(stagingId, signature) {
@@ -213,10 +232,10 @@ func (l *AttachedFSBackend) CommitLocalWrite(ctx context.Context, stagingId stri
 
 	streamSuccess = true
 
-	// 8. Report the chunk and wait until the worker recorded it
+	// 8. Report the chunk, and wait until a crash can't lose that
 	recordCtx, cancel := context.WithTimeout(ctx, recordTimeout)
 	defer cancel()
-	if err := l.arrived.SendAndWait(recordCtx, []byte(upload.Path)); err != nil {
+	if err := l.report(recordCtx, upload.Path); err != nil {
 		return fmt.Errorf("%w: %w", ErrNotRecorded, err)
 	}
 

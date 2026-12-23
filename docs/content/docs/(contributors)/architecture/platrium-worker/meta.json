@@ -3,6 +3,7 @@
     "pages": [
         "index",
         "scheduled-jobs",
-        "stream-triggered-jobs"
+        "stream-triggered-jobs",
+        "queues"
     ]
 }

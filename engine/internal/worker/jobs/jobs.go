@@ -1,8 +1,7 @@
 // Package jobs holds what the worker does, one file per job, named after it.
 //
-// To add a job, write a file with its args and its Run, and list it in All, or in
-// Streams if messages start it. The tests notice a file that isn't listed, and two
-// jobs with the same name.
+// To add a job, write a file with its args and its Run, and list it in All. The tests
+// notice a file that isn't listed, and two jobs with the same name.
 package jobs
 
 import (
@@ -23,25 +22,14 @@ type Deps struct {
 	Storage   *storage.Manager
 }
 
-// All returns every job that runs at set times or on request.
-func All(d Deps) []worker.Schedule {
-	return []worker.Schedule{
-		worker.Every(time.Hour, &PurgeExpiredTrash{FSOps: d.FSOps}, PurgeExpiredTrashArgs{}),
-		worker.Every(24*time.Hour, &ChunkGC{DB: d.DB, Manifests: d.Manifests, Chunks: d.Chunks, Storage: d.Storage}, ChunkGCArgs{}),
-	}
-}
+// eventBatch is how many storage events are handled together.
+const eventBatch = fsops.MaxChunksPerCall
 
-// confirmBatch is how many events of a storage backend are recorded together.
-const confirmBatch = fsops.MaxChunksPerCall
-
-// Streams returns every job that messages start. events has the upload events of
-// each storage backend, by backend ID.
-func Streams(d Deps, events map[string]storage.UploadEvents) []worker.Stream {
-	var out []worker.Stream
-	for id, e := range events {
-		out = append(out, worker.OnMessages(e.Source, confirmBatch, &ConfirmChunks{
-			Chunks: d.Chunks, Storage: d.Storage, BackendID: id, Parse: e.Parse,
-		}))
+// All returns every job.
+func All(d Deps) []worker.Handler {
+	return []worker.Handler{
+		worker.Handle(&PurgeExpiredTrash{FSOps: d.FSOps}, worker.Every(time.Hour, PurgeExpiredTrashArgs{})),
+		worker.Handle(&ChunkGC{DB: d.DB, Manifests: d.Manifests, Chunks: d.Chunks, Storage: d.Storage}, worker.Every(24*time.Hour, ChunkGCArgs{})),
+		worker.Handle(&StorageEvents{Chunks: d.Chunks, Storage: d.Storage}, worker.Batch(eventBatch), worker.From(d.Storage.ReadStorageEvent)),
 	}
-	return out
 }

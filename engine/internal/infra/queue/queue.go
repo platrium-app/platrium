@@ -8,18 +8,21 @@ package queue
 import (
 	"context"
 	"errors"
-	"fmt"
 	"strings"
 	"time"
 
 	"platrium/internal/infra/driver"
 )
 
-// ErrDropped is returned by SendAndWait for a message that was given up on,
+// MaxBody is how many bytes a message may have, whatever the driver allows. What
+// works with one driver therefore works with all.
+const MaxBody = 256 << 10
+
+// ErrDropped is returned by PublishAndWait for a message that was given up on,
 // because working on it failed too often.
 var ErrDropped = errors.New("queue: the message was given up on")
 
-// Message is something a Source handed out.
+// Message is something a Queue handed out.
 type Message struct {
 	ID   string
 	Body []byte
@@ -27,8 +30,38 @@ type Message struct {
 	Attempt int
 }
 
-// Source is where messages come from.
-type Source interface {
+// Broker has any number of queues. It is what a driver opens.
+//
+// Only the Controller and the worker use one. Everybody else goes through the
+// Controller, so that nobody can publish to a queue that doesn't exist.
+type Broker interface {
+	// Queue returns a queue of ours and contacts nothing. The Controller makes up the
+	// name, of up to 80 letters, digits, dashes and underscores.
+	Queue(name string) Queue
+	// External returns a queue that somebody else made, and contacts nothing. The
+	// driver says which attributes it needs, and refuses it if one is missing, wrong or
+	// unknown. A driver whose queues nobody else can reach always refuses.
+	External(a Attributes) (Queue, error)
+}
+
+// Attributes is what a driver has to know about one queue, such as its URL, its
+// region and the account it is in. Administrators see them, so credentials are
+// settings of the driver instead.
+type Attributes map[string]string
+
+// Queue is one queue of a Broker. queuetest checks what is said here.
+type Queue interface {
+	// Create makes a queue of ours, and returns once it can be used. It is fine if the
+	// queue exists, and if several processes do this at once. What it returns is
+	// registered with the queue, and is the same each time.
+	Create(ctx context.Context) (Attributes, error)
+	// Publish returns once the queue has the message, which is text of at most MaxBody
+	// bytes. Messages may arrive in another order.
+	Publish(ctx context.Context, body []byte) error
+	// PublishAndWait returns once a crash of this process can't lose the message any
+	// more. A queue that only lives in memory therefore waits until it is done. If
+	// ctx ends first, the message stays in the queue.
+	PublishAndWait(ctx context.Context, body []byte) error
 	// Receive waits until there are messages and returns up to limit of them. Nobody
 	// else gets them for as long as hide says. It returns early only with an error.
 	Receive(ctx context.Context, limit int, hide time.Duration) ([]Message, error)
@@ -39,24 +72,7 @@ type Source interface {
 	Done(ctx context.Context, msgs []Message) error
 }
 
-// Queue is a Source that this server writes to itself.
-type Queue interface {
-	Source
-	// Send returns once the queue has the message.
-	Send(ctx context.Context, body []byte) error
-	// SendAndWait returns once a crash of this process can't lose the message any
-	// more. A queue that only lives in memory therefore waits until it is done. If
-	// ctx ends first, the message stays in the queue.
-	SendAndWait(ctx context.Context, body []byte) error
-}
-
-// Broker has any number of queues.
-type Broker interface {
-	// Open returns the queue with that name.
-	Open(ctx context.Context, name string) (Queue, error)
-}
-
-// Config chooses where queues are kept.
+// Config chooses where the queues of this server are kept.
 type Config struct {
 	Broker string `env:"QUEUE_BACKEND" help:"Where work for the background worker waits: memory. Defaults to memory with a standalone deployment."`
 }
@@ -74,11 +90,12 @@ func (c Config) Driver() string { return strings.ToLower(c.Broker) }
 // Check returns what is wrong with the settings of the chosen driver.
 func (c Config) Check() []string { return drivers.Check(c.Driver(), c) }
 
-// Open connects to the configured queues.
-func Open(ctx context.Context, c Config) (Broker, error) {
-	build, ok := drivers[c.Driver()]
-	if !ok {
-		return nil, fmt.Errorf("unknown queue backend: %q", c.Broker)
+// Backends returns every driver with its settings, for a Controller. clustered says
+// that several processes share the queues.
+func (c Config) Backends(clustered bool) Backends {
+	b := Backends{Own: c.Driver(), Clustered: clustered, Drivers: map[string]driver.Driver[Broker]{}}
+	for name, build := range drivers {
+		b.Drivers[name] = build(c)
 	}
-	return build(c).Open(ctx)
+	return b
 }

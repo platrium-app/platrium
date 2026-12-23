@@ -16,13 +16,17 @@ type Manager struct {
 	supportedBackendTypes map[string]BackendFactory   // Maps a supported backend type string (like "s3") to its initialization logic
 	activeBackends        *syncx.Map[string, Backend] // Stores the Initialized Backends
 	chunkStore            *fsops.ChunkStore
+	queues                Queues
 }
 
-func NewManager(chunkStore *fsops.ChunkStore) *Manager {
+// NewManager returns a Manager without backends. What arrives in one is reported in a
+// queue, which is registered in queues.
+func NewManager(chunkStore *fsops.ChunkStore, queues Queues) *Manager {
 	return &Manager{
 		supportedBackendTypes: make(map[string]BackendFactory),
 		activeBackends:        syncx.NewMap[string, Backend](),
 		chunkStore:            chunkStore,
+		queues:                queues,
 	}
 }
 
@@ -44,31 +48,13 @@ func (m *Manager) StartBackend(ctx context.Context, backendId string, cfg Backen
 		return fmt.Errorf("Failed to initialize backend with ID %s: %w", backendId, err)
 	}
 
+	// Before its queue, because a worker reads that right away.
 	m.activeBackends.Store(backendId, backend)
-	return nil
-}
-
-// OpenUploadEvents connects to where the active backends say what arrived, and
-// returns that by backend ID. Only the worker needs it.
-func (m *Manager) OpenUploadEvents(ctx context.Context) (map[string]UploadEvents, error) {
-	out := map[string]UploadEvents{}
-	var failed error
-	m.activeBackends.Range(func(id string, backend Backend) bool {
-		events, err := backend.OpenUploadEvents(ctx)
-		if err == nil && (events.Source == nil || events.Parse == nil) {
-			err = errors.New("it doesn't say how to read them")
-		}
-		if err != nil {
-			failed = fmt.Errorf("failed to open the upload events of storage backend %q: %w", id, err)
-			return false
-		}
-		out[id] = events
-		return true
-	})
-	if failed != nil {
-		return nil, failed
+	if err := m.registerEvents(ctx, cfg.Type, backendId, backend.UploadEvents()); err != nil {
+		m.activeBackends.Delete(backendId)
+		return fmt.Errorf("failed to follow the uploads of storage backend %q: %w", backendId, err)
 	}
-	return out, nil
+	return nil
 }
 
 // GetActiveBackend retrieves an active StorageBackend instance by its unique backend ID.

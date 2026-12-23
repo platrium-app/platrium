@@ -158,7 +158,7 @@ The server also checks the *shape*: a file of `size` bytes must have exactly `ce
 The client `PUT`s only the chunks that came with a URL, straight to object storage. Storage then reports each arrival (on an attached disk, the write handler does so once it has checked the bytes against their hash), and the chunk store marks the chunk `VALIDATED`, independently of anything the client claims.
 
 :::info
-**On an attached disk, a chunk is readable once its `PUT` is answered.** The engine waits until the chunk is [recorded](../architecture/platrium-worker/stream-triggered-jobs#recording-uploads-confirm_chunks) before it says 200. If a download ever finds a chunk without a URL, the SDK asks again for a few seconds, and then fails with a clear "not available" error.
+**On an attached disk, a chunk is readable once its `PUT` is answered.** The engine waits until the chunk is [recorded](../architecture/platrium-worker/stream-triggered-jobs#recording-uploads-storage_events) before it says 200. If a download ever finds a chunk without a URL, the SDK asks again for a few seconds, and then fails with a clear "not available" error.
 :::
 
 ## Stage 4: Commit

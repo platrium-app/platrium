@@ -25,7 +25,7 @@ func (testJob) Description() string { return "A test." }
 
 func (j testJob) Run(ctx context.Context, _ testArgs) (string, error) { return "It ran.", j(ctx) }
 
-func hourly(run testJob) Schedule { return Every(time.Hour, run, testArgs{}) }
+func hourly(run testJob) Handler { return Handle(run, Every(time.Hour, testArgs{})) }
 
 // clock is a time that only moves when a test says so.
 type clock struct{ t atomic.Pointer[time.Time] }
@@ -45,9 +45,9 @@ func (c *clock) add(d time.Duration) {
 
 var noon = time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
 
-func newWorker(t *testing.T, d *db.DB, c *clock, schedules ...Schedule) *Worker {
+func newWorker(t *testing.T, d *db.DB, c *clock, handlers ...Handler) *Worker {
 	t.Helper()
-	jobs, err := NewJobController(d, schedules)
+	jobs, err := NewJobController(d, nil, handlers)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,12 +111,17 @@ func eventually(t *testing.T, what string, ok func() bool) {
 
 func TestJobControllerRefuses(t *testing.T) {
 	nop := testJob(func(context.Context) error { return nil })
-	for want, schedules := range map[string][]Schedule{
-		"two jobs":    {hourly(nop), hourly(nop)},
-		"can't be":    {Every(time.Hour, argJob[badName](nil), badName{})},
-		"no interval": {Every(0, nop, testArgs{})},
+	for want, handlers := range map[string][]Handler{
+		"two jobs":           {hourly(nop), hourly(nop)},
+		"can't be":           {Handle(argJob[badName](nil), Every(time.Hour, badName{}))},
+		"no interval":        {Handle(nop, Every(0, testArgs{}))},
+		"of another job":     {Handle(nop, Every(time.Hour, noteArgs{}))},
+		"has no queue":       {Handle(nop, Every(time.Hour, testArgs{}), Limit(2))},
+		"at least 1":         {Handle(nop, Limit(0))},
+		"no RunBatch":        {Handle(nop, Batch(2))},
+		"reads messages as the": {Handle(nop, fromLines)},
 	} {
-		if _, err := NewJobController(nil, schedules); err == nil || !strings.Contains(err.Error(), want) {
+		if _, err := NewJobController(nil, nil, handlers); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("got %v, want %q", err, want)
 		}
 	}
@@ -442,13 +447,13 @@ func (noName) JobName() string  { return "test" }
 func (listArg) JobName() string { return "test" }
 
 func TestArgsThatCantBeAskedFor(t *testing.T) {
-	for want, s := range map[string]Schedule{
-		"no help":       Every(time.Hour, argJob[noHelp](nil), noHelp{}),
-		"no name":       Every(time.Hour, argJob[noName](nil), noName{}),
-		"is a []string": Every(time.Hour, argJob[listArg](nil), listArg{}),
-		"testArgs":      Every(time.Hour, argJob[embedded](nil), embedded{}),
+	for want, s := range map[string]Handler{
+		"no help":       Handle(argJob[noHelp](nil), Every(time.Hour, noHelp{})),
+		"no name":       Handle(argJob[noName](nil), Every(time.Hour, noName{})),
+		"is a []string": Handle(argJob[listArg](nil), Every(time.Hour, listArg{})),
+		"testArgs":      Handle(argJob[embedded](nil), Every(time.Hour, embedded{})),
 	} {
-		if _, err := NewJobController(nil, []Schedule{s}); err == nil || !strings.Contains(err.Error(), want) {
+		if _, err := NewJobController(nil, nil, []Handler{s}); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("got %v, want %q", err, want)
 		}
 	}
@@ -456,7 +461,7 @@ func TestArgsThatCantBeAskedFor(t *testing.T) {
 
 func TestRequestRefuses(t *testing.T) {
 	d := dbtest.New(t)
-	w := newWorker(t, d, newClock(noon), Every(time.Hour, argJob[realArgs](nil), realArgs{}))
+	w := newWorker(t, d, newClock(noon), Handle(argJob[realArgs](nil), Every(time.Hour, realArgs{})))
 	for raw, want := range map[string]string{
 		`{"dry":true}`:                           "the arg name is missing",
 		`{"name":null,"dry":true}`:               "the arg name is missing",
@@ -488,7 +493,7 @@ func TestRequestWithArgs(t *testing.T) {
 	c := newClock(noon)
 	planned, asked := realArgs{Name: "planned"}, realArgs{Name: "Ä \" <b>", Days: 1 << 60, Rate: 0.1, Dry: true}
 	got := make(chan realArgs, 10)
-	w := newWorker(t, d, c, Every(time.Hour, argJob[realArgs](func(a realArgs) { got <- a }), planned))
+	w := newWorker(t, d, c, Handle(argJob[realArgs](func(a realArgs) { got <- a }), Every(time.Hour, planned)))
 	next := func(want realArgs) {
 		t.Helper()
 		select {
@@ -529,7 +534,7 @@ func TestRequestWithArgs(t *testing.T) {
 func TestSavedArgsThatDontFit(t *testing.T) {
 	ctx := context.Background()
 	d := dbtest.New(t)
-	w := newWorker(t, d, newClock(noon), Every(time.Hour, argJob[realArgs](func(realArgs) {}), realArgs{}))
+	w := newWorker(t, d, newClock(noon), Handle(argJob[realArgs](func(realArgs) {}), Every(time.Hour, realArgs{})))
 	d.ScheduledJob.Create().SetID("test").SetPlannedAt(noon).SetRequestedAt(noon).SetRequestedArgs([]byte(`{"old":1}`)).ExecX(ctx)
 	start(t, w)
 	eventually(t, "the failure", func() bool { return w.status(t).State == JobFailed })

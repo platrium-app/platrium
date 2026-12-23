@@ -32,7 +32,7 @@ func TestJobsAreForTheNativeTenant(t *testing.T) {
 	ctx := context.Background()
 	h := newHarness(t)
 	var err error
-	if h.r.Jobs, err = worker.NewJobController(h.db, []worker.Schedule{worker.Every(3600e9, job{}, jobArgs{Name: "planned"})}); err != nil {
+	if h.r.Jobs, err = worker.NewJobController(h.db, nil, []worker.Handler{worker.Handle(job{}, worker.Every(3600e9, jobArgs{Name: "planned"}))}); err != nil {
 		t.Fatal(err)
 	}
 	do := h.adminClient(t)
@@ -80,7 +80,7 @@ func TestJobArgs(t *testing.T) {
 	ctx := context.Background()
 	h := newHarness(t)
 	var err error
-	if h.r.Jobs, err = worker.NewJobController(h.db, []worker.Schedule{worker.Every(3600e9, job{}, jobArgs{Name: "planned"})}); err != nil {
+	if h.r.Jobs, err = worker.NewJobController(h.db, nil, []worker.Handler{worker.Handle(job{}, worker.Every(3600e9, jobArgs{Name: "planned"}))}); err != nil {
 		t.Fatal(err)
 	}
 	h.db.Tenant.UpdateOneID(h.tenant).SetNativeSlot(1).ExecX(ctx)

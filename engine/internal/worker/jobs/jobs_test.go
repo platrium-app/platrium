@@ -25,6 +25,7 @@ import (
 	"platrium/internal/infra/kvstore"
 	"platrium/internal/infra/queue"
 	"platrium/internal/infra/storage"
+	"platrium/internal/infra/storage/storagetest"
 	"platrium/internal/secrets"
 	"platrium/internal/worker"
 )
@@ -32,14 +33,11 @@ import (
 // The name of a job is what its queue and its row in the database are called.
 func TestNames(t *testing.T) {
 	var names []string
-	for _, s := range All(Deps{}) {
-		names = append(names, s.Name())
-	}
-	for _, s := range Streams(Deps{}, map[string]storage.UploadEvents{"a backend": {}}) {
-		names = append(names, s.Name())
+	for _, h := range All(Deps{}) {
+		names = append(names, h.Name())
 	}
 	// Refuses names that are taken or can't name a queue.
-	if _, err := worker.NewJobController(nil, All(Deps{})); err != nil {
+	if _, err := worker.NewJobController(nil, nil, All(Deps{})); err != nil {
 		t.Error(err)
 	}
 
@@ -68,6 +66,9 @@ type env struct {
 	// chunkKV and backend are what the chunks go through, where tests get in between.
 	chunkKV *hookedKV
 	backend *hookedBackend
+	queues  *queue.Controller
+	events  storagetest.EventQueues
+	jobs    *worker.JobController // has no jobs that run at set times
 	tr      *fstransfer.Transfers
 	user    authz.Principal
 	drive   string
@@ -88,8 +89,20 @@ func newEnv(t *testing.T) *env {
 	e := &env{kv: kv, chunkKV: chunkKV, disk: t.TempDir(), Deps: Deps{DB: d, Manifests: fsops.NewManifestStore(kv), Chunks: fsops.NewChunkStore(chunkKV)}}
 	e.FSOps = fsops.NewFSOps(d, e.Manifests, az)
 	e.tr = fstransfer.New(d, e.Manifests, az, e.FSOps)
-	e.Storage = storage.NewManager(e.Chunks)
-	attachedFS := storage.AttachedFSBackendFactory(storage.NewAttachedFSStore(kv), queue.NewMemory(), "http://localhost:3000", secrets.New("k"))
+	e.events = storagetest.NewEventQueues()
+	backends := queue.Config{Broker: "memory"}.Backends(false)
+	backends.Drivers["bucket"] = e.events
+	queues, err := queue.NewController(ctx, d, "c1", backends)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.queues = queues
+	e.Storage = storage.NewManager(e.Chunks, queues)
+	untimed := slices.DeleteFunc(All(e.Deps), func(h worker.Handler) bool { return h.Name() != "storage_events" })
+	if e.jobs, err = worker.NewJobController(d, queues, untimed); err != nil {
+		t.Fatal(err)
+	}
+	attachedFS := storage.AttachedFSBackendFactory(storage.NewAttachedFSStore(kv), queues, "http://localhost:3000", secrets.New("k"))
 	e.Storage.RegisterBackendType("attachedfs", func(ctx context.Context, id string, cfg json.RawMessage) (storage.Backend, error) {
 		b, err := attachedFS(ctx, id, cfg)
 		e.backend = &hookedBackend{Backend: b}

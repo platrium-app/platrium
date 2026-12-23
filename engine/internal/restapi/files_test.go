@@ -17,6 +17,7 @@ import (
 	"platrium/internal/infra/db/ent"
 	"platrium/internal/infra/kvstore"
 	"platrium/internal/infra/storage"
+	"platrium/internal/infra/storage/storagetest"
 	"platrium/internal/notifications"
 	"platrium/internal/restapi"
 	"platrium/internal/secrets"
@@ -48,8 +49,8 @@ func (fakeBackend) ChunkSizes(context.Context, []fsops.ChunkCopy) (map[fsops.Chu
 	return nil, nil
 }
 
-func (fakeBackend) OpenUploadEvents(context.Context) (storage.UploadEvents, error) {
-	return storage.UploadEvents{}, nil
+func (fakeBackend) UploadEvents() storage.UploadEvents {
+	return storage.UploadEvents{Parse: func([]byte) ([]string, error) { return nil, nil }}
 }
 
 type filesEnv struct {
@@ -73,7 +74,7 @@ func newFilesEnv(t *testing.T) *filesEnv {
 	ms := fsops.NewManifestStore(kv)
 	fs := fsops.NewFSOps(d, ms, az)
 	chunkStore := fsops.NewChunkStore(kv)
-	sm := storage.NewManager(chunkStore)
+	sm := storage.NewManager(chunkStore, storagetest.NewQueues())
 	sm.RegisterBackendType("fake", func(context.Context, string, json.RawMessage) (storage.Backend, error) { return fakeBackend{}, nil })
 	if err := sm.StartBackend(bg, "fake", storage.BackendConfig{Type: "fake"}); err != nil {
 		t.Fatal(err)

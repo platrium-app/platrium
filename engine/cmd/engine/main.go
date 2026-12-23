@@ -60,7 +60,7 @@ import (
 // The one storage backend: an attached disk.
 const (
 	storageID   = "default"
-	storageType = "attachedfs"
+	storageType = storage.AttachedFSType
 	storagePath = "./data"
 )
 
@@ -99,11 +99,6 @@ func main() {
 	defer database.Close()
 	log.Println("database initialized successfully")
 
-	queues, err := queue.Open(context.Background(), cfg.Queue)
-	if err != nil {
-		log.Fatalf("failed to open the queues: %v", err)
-	}
-
 	// Apart from missing tables, nothing is written before this engine is known
 	// to be in the right place.
 	installation, err := cluster.Join(context.Background(), database, kvStore, cluster.Settings{
@@ -117,6 +112,11 @@ func main() {
 		log.Fatalf("the storage can't be used: %v", err)
 	}
 
+	queues, err := queue.NewController(context.Background(), database, installation.ID, cfg.Queue.Backends(cfg.Deployment == config.Cluster))
+	if err != nil {
+		log.Fatalf("failed to open the queues: %v", err)
+	}
+
 	// Initialize Chunk Store
 	chunkStore := fsops.NewChunkStore(kvStore)
 
@@ -124,7 +124,20 @@ func main() {
 	attachedfsStore := storage.NewAttachedFSStore(kvStore)
 
 	// Setup Storage Manager
-	storageManager := storage.NewManager(chunkStore)
+	storageManager := storage.NewManager(chunkStore, queues)
+	manifests := fsops.NewManifestStore(kvStore)
+	authorizer := sqlauthz.New(database)
+	fsOps := fsops.NewFSOps(database, manifests, authorizer)
+	fsOps.TrashRetention = cfg.Trash.Retention()
+
+	// Background jobs
+	jobController, err := worker.NewJobController(database, queues, jobs.All(jobs.Deps{
+		DB: database, FSOps: fsOps, Manifests: manifests, Chunks: chunkStore, Storage: storageManager,
+	}))
+	if err != nil {
+		log.Fatalf("failed to set up the background jobs: %v", err)
+	}
+
 	storageManager.RegisterBackendType(storageType, storage.AttachedFSBackendFactory(attachedfsStore, queues, cfg.AppURL, keys))
 	mount, err := json.Marshal(storage.AttachedFSConfig{MountPath: storagePath})
 	if err != nil {
@@ -133,11 +146,6 @@ func main() {
 	if err := storageManager.StartBackend(context.Background(), storageID, storage.BackendConfig{Type: storageType, Config: mount}); err != nil {
 		log.Fatalf("failed to start the storage: %v", err)
 	}
-
-	manifests := fsops.NewManifestStore(kvStore)
-	authorizer := sqlauthz.New(database)
-	fsOps := fsops.NewFSOps(database, manifests, authorizer)
-	fsOps.TrashRetention = cfg.Trash.Retention()
 
 	// Setup Identity Domain
 	tenantStore := identity.NewTenantStore(database)
@@ -212,13 +220,6 @@ func main() {
 		ExposedHeaders:   []string{"Link"},
 		AllowCredentials: true,
 	}))
-
-	// Background jobs
-	jobDeps := jobs.Deps{DB: database, FSOps: fsOps, Manifests: manifests, Chunks: chunkStore, Storage: storageManager}
-	jobController, err := worker.NewJobController(database, jobs.All(jobDeps))
-	if err != nil {
-		log.Fatalf("failed to set up the background jobs: %v", err)
-	}
 
 	// Setup GraphQL
 	gqlResolver := &graphql.Resolver{
@@ -296,11 +297,7 @@ func main() {
 	// A standalone engine has the worker in it. In a cluster it is separate.
 	var working sync.WaitGroup
 	if cfg.Deployment == config.Standalone {
-		uploadEvents, err := storageManager.OpenUploadEvents(ctx)
-		if err != nil {
-			log.Fatalf("failed to start the background worker: %v", err)
-		}
-		working.Go(func() { worker.New(jobController, jobs.Streams(jobDeps, uploadEvents)...).Run(ctx) })
+		working.Go(func() { worker.New(jobController).Run(ctx) })
 	}
 
 	server := &http.Server{Handler: router}
