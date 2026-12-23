@@ -1,13 +1,13 @@
 import { Clock, PlayIcon } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import { dateText, intervalText } from "./format"
+import { dateText, intervalText, shortDateText } from "./format"
 import { StateBadge } from "./StateBadge"
 import type { JobNode } from "./types"
 
 const COL = {
-  job: "col-span-7 md:col-span-4",
-  runs: "hidden md:col-span-2 md:block",
-  lastRun: "hidden md:col-span-2 md:block",
+  job: "col-span-7 min-w-0 md:col-span-3 xl:col-span-4",
+  runs: "hidden min-w-0 md:col-span-3 md:block xl:col-span-2",
+  lastRun: "hidden min-w-0 md:col-span-2 md:block",
   actions: "col-span-5 md:col-span-4",
 }
 
@@ -24,7 +24,7 @@ export function JobsTable({
   return (
     <div className="flex min-h-0 w-full flex-1 flex-col overflow-hidden">
       <div className="grid grid-cols-12 gap-2 border-b px-4 py-3 text-sm font-medium text-muted-foreground select-none">
-        <div className={COL.job}>Job</div>
+        <div className={COL.job}>Background Jobs</div>
         <div className={COL.runs}>Runs</div>
         <div className={COL.lastRun}>Last run</div>
         <div className={COL.actions} />
@@ -33,11 +33,14 @@ export function JobsTable({
         {jobs.map((job) => (
           <div
             key={job.id}
-            className="grid grid-cols-12 items-start gap-2 border-b px-4 py-3 text-sm text-foreground/90"
+            className="grid grid-cols-12 items-center gap-2 border-b px-4 py-2 text-sm text-foreground/90"
           >
             <div className={COL.job}>
-              <div className="font-mono font-medium break-all">{job.id}</div>
-              <div className="text-xs text-muted-foreground">
+              <div className="truncate font-mono font-medium">{job.id}</div>
+              <div
+                className="truncate text-xs text-muted-foreground"
+                title={job.description}
+              >
                 {job.description}
               </div>
               <div className="pt-1 md:hidden">
@@ -46,15 +49,21 @@ export function JobsTable({
             </div>
             <div className={COL.runs}>
               <div>{intervalText(job.intervalSeconds)}</div>
-              <div className="text-xs text-muted-foreground">
-                Next: {dateText(job.nextRunAt)}
+              <div
+                className="truncate text-xs text-muted-foreground"
+                title={dateText(job.nextRunAt)}
+              >
+                Next: {shortDateText(job.nextRunAt)}
               </div>
             </div>
             <div className={COL.lastRun}>
               <StateBadge job={job} />
               {job.startedAt != null && (
-                <div className="pt-1 text-xs text-muted-foreground">
-                  {dateText(job.startedAt)}
+                <div
+                  className="truncate pt-0.5 text-xs text-muted-foreground"
+                  title={dateText(job.startedAt)}
+                >
+                  {shortDateText(job.startedAt)}
                 </div>
               )}
             </div>

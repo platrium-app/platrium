@@ -7,6 +7,16 @@ export function dateText(value: unknown): string {
   })
 }
 
+/** Without the year, for a table. */
+export function shortDateText(value: unknown): string {
+  return new Date(String(value)).toLocaleString(undefined, {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  })
+}
+
 /** How long something took: "under a second", "42 s", "3 min 5 s", "2 h 10 min". */
 export function durationText(from: unknown, to: unknown): string {
   const ms = Date.parse(String(to)) - Date.parse(String(from))

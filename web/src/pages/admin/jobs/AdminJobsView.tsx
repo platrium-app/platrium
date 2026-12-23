@@ -38,11 +38,6 @@ export default function AdminJobsView() {
 
   return (
     <div className="flex h-full w-full flex-1 flex-col overflow-hidden">
-      <p className="max-w-xl shrink-0 pb-3 text-sm text-muted-foreground">
-        Work the server does in the background. You can also run a job now. If
-        it is already running, it runs once more after that.
-      </p>
-
       {loading && !data ? (
         <div className="flex flex-1 items-center justify-center">
           <Spinner className="size-6 text-muted-foreground" />
