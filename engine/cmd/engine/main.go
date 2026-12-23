@@ -235,6 +235,7 @@ func main() {
 		IdpStore:    idpStore,
 		UserAdmin:   orchestrator.NewUserAdmin(database, userStore, idpStore, localUserStore),
 		Jobs:        jobController,
+		Queues:      queues,
 		IdpAdmin:    orchestrator.NewIdpAdmin(userStore, idpStore, oidcStore, oidcClient, oidcEndpoints),
 	}
 	graphqlSrv := newGraphQLServer(tokenStore, graphql.NewExecutableSchema(graphql.Config{Resolvers: gqlResolver, Directives: gqlResolver.Directives()}))

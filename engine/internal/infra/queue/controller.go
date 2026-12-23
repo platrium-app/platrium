@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"time"
 	"unicode/utf8"
 
 	"platrium/internal/apperr"
@@ -71,7 +72,8 @@ func (r Registration) Equal(other Registration) bool {
 
 // Registered is a queue that exists. Its Driver is always set.
 type Registered struct {
-	ID string
+	ID        string
+	CreatedAt time.Time
 	Registration
 }
 
@@ -327,7 +329,7 @@ func (c *Controller) List(ctx context.Context) ([]Registered, error) {
 }
 
 func registered(row *ent.Queue) Registered {
-	return Registered{ID: row.ID, Registration: Registration{
+	return Registered{ID: row.ID, CreatedAt: row.CreatedAt, Registration: Registration{
 		Owner: Owner{Kind: row.OwnerKind, ID: row.OwnerID}, Purpose: row.Purpose,
 		External: row.External, Driver: row.Driver, Attributes: row.Attributes, Job: row.Job,
 	}}

@@ -430,6 +430,11 @@ type ProviderConfigInput struct {
 type Query struct {
 }
 
+type QueueAttribute struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
+}
+
 // A role as it should be shown when choosing one.
 type RoleOption struct {
 	Role         string   `json:"role"`
@@ -525,6 +530,25 @@ type UpdateUserInput struct {
 	// Only for built-in users; see UserField.
 	DisplayName *string `json:"displayName,omitempty"`
 	Role        *string `json:"role,omitempty"`
+}
+
+// A queue of work for the worker.
+type WorkerQueue struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	// Who has the queue: what kind of thing that is, such as a type of storage or job, and which one.
+	OwnerKind string `json:"ownerKind"`
+	OwnerID   string `json:"ownerId"`
+	// Where its messages are kept, as in QUEUE_BACKEND.
+	Backend string `json:"backend"`
+	// Whether somebody else made the queue, so that the server only reads it.
+	External bool `json:"external"`
+	// What the backend has to know about this queue, such as a URL, by name. Never credentials.
+	Attributes []*QueueAttribute `json:"attributes"`
+	// The job that handles its messages. Empty if none does.
+	Job *string `json:"job,omitempty"`
+	// When it was registered first.
+	CreatedAt time.Time `json:"createdAt"`
 }
 
 type DriveItemEventType string

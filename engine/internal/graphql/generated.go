@@ -325,6 +325,12 @@ type ComplexityRoot struct {
 		SharedWithMe         func(childComplexity int, first *int, after *string) int
 		TenantAuthConfig     func(childComplexity int) int
 		Trash                func(childComplexity int, driveID string, first *int, after *string) int
+		WorkerQueues         func(childComplexity int) int
+	}
+
+	QueueAttribute struct {
+		Name  func(childComplexity int) int
+		Value func(childComplexity int) int
 	}
 
 	RoleOption struct {
@@ -385,6 +391,18 @@ type ComplexityRoot struct {
 		Cursor func(childComplexity int) int
 		Node   func(childComplexity int) int
 	}
+
+	WorkerQueue struct {
+		Attributes func(childComplexity int) int
+		Backend    func(childComplexity int) int
+		CreatedAt  func(childComplexity int) int
+		External   func(childComplexity int) int
+		ID         func(childComplexity int) int
+		Job        func(childComplexity int) int
+		Name       func(childComplexity int) int
+		OwnerID    func(childComplexity int) int
+		OwnerKind  func(childComplexity int) int
+	}
 }
 
 // endregion ***************************** api!.gotpl *****************************
@@ -441,6 +459,7 @@ type QueryResolver interface {
 	IdentityProvider(ctx context.Context, id string) (*IdentityProvider, error)
 	BackgroundJobs(ctx context.Context) ([]*BackgroundJob, error)
 	Me(ctx context.Context) (*Me, error)
+	WorkerQueues(ctx context.Context) ([]*WorkerQueue, error)
 	ServerInfo(ctx context.Context) (*ServerInfo, error)
 	ShareRoles(ctx context.Context, itemID string) ([]*RoleOption, error)
 	GeneralAccessOptions(ctx context.Context, itemID string) ([]*AccessLevelOption, error)
@@ -1878,6 +1897,25 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Query.Trash(childComplexity, args["driveId"].(string), args["first"].(*int), args["after"].(*string)), true
+	case "Query.workerQueues":
+		if e.ComplexityRoot.Query.WorkerQueues == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Query.WorkerQueues(childComplexity), true
+
+	case "QueueAttribute.name":
+		if e.ComplexityRoot.QueueAttribute.Name == nil {
+			break
+		}
+
+		return e.ComplexityRoot.QueueAttribute.Name(childComplexity), true
+	case "QueueAttribute.value":
+		if e.ComplexityRoot.QueueAttribute.Value == nil {
+			break
+		}
+
+		return e.ComplexityRoot.QueueAttribute.Value(childComplexity), true
 
 	case "RoleOption.capabilities":
 		if e.ComplexityRoot.RoleOption.Capabilities == nil {
@@ -2062,6 +2100,61 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.TrashedItemEdge.Node(childComplexity), true
+
+	case "WorkerQueue.attributes":
+		if e.ComplexityRoot.WorkerQueue.Attributes == nil {
+			break
+		}
+
+		return e.ComplexityRoot.WorkerQueue.Attributes(childComplexity), true
+	case "WorkerQueue.backend":
+		if e.ComplexityRoot.WorkerQueue.Backend == nil {
+			break
+		}
+
+		return e.ComplexityRoot.WorkerQueue.Backend(childComplexity), true
+	case "WorkerQueue.createdAt":
+		if e.ComplexityRoot.WorkerQueue.CreatedAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.WorkerQueue.CreatedAt(childComplexity), true
+	case "WorkerQueue.external":
+		if e.ComplexityRoot.WorkerQueue.External == nil {
+			break
+		}
+
+		return e.ComplexityRoot.WorkerQueue.External(childComplexity), true
+	case "WorkerQueue.id":
+		if e.ComplexityRoot.WorkerQueue.ID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.WorkerQueue.ID(childComplexity), true
+	case "WorkerQueue.job":
+		if e.ComplexityRoot.WorkerQueue.Job == nil {
+			break
+		}
+
+		return e.ComplexityRoot.WorkerQueue.Job(childComplexity), true
+	case "WorkerQueue.name":
+		if e.ComplexityRoot.WorkerQueue.Name == nil {
+			break
+		}
+
+		return e.ComplexityRoot.WorkerQueue.Name(childComplexity), true
+	case "WorkerQueue.ownerId":
+		if e.ComplexityRoot.WorkerQueue.OwnerID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.WorkerQueue.OwnerID(childComplexity), true
+	case "WorkerQueue.ownerKind":
+		if e.ComplexityRoot.WorkerQueue.OwnerKind == nil {
+			break
+		}
+
+		return e.ComplexityRoot.WorkerQueue.OwnerKind(childComplexity), true
 
 	}
 	return 0, false
@@ -2680,6 +2773,7 @@ enum Permission {
   IDP_MANAGE
   TENANTS_MANAGE
   JOBS_MANAGE
+  QUEUES_READ
 }
 
 "The signed-in user, with what they may do. Clients show or hide admin features from ` + "`" + `permissions` + "`" + `, never from ` + "`" + `role` + "`" + `."
@@ -2696,6 +2790,38 @@ type Me {
 
 extend type Query {
   me: Me!
+}
+`, BuiltIn: false},
+	{Name: "../../../api/graphql/core/queues.graphql", Input: `# The queues that the worker reads. They belong to no organization, so only
+# administrators of the native tenant hold QUEUES_READ.
+
+type QueueAttribute {
+  name: String!
+  value: String!
+}
+
+"A queue of work for the worker."
+type WorkerQueue {
+  id: ID!
+  name: String!
+  "Who has the queue: what kind of thing that is, such as a type of storage or job, and which one."
+  ownerKind: String!
+  ownerId: ID!
+  "Where its messages are kept, as in QUEUE_BACKEND."
+  backend: String!
+  "Whether somebody else made the queue, so that the server only reads it."
+  external: Boolean!
+  "What the backend has to know about this queue, such as a URL, by name. Never credentials."
+  attributes: [QueueAttribute!]!
+  "The job that handles its messages. Empty if none does."
+  job: String
+  "When it was registered first."
+  createdAt: DateTime!
+}
+
+extend type Query {
+  "Every queue that workers read, by name. Only what is registered: how full a queue is isn't part of it."
+  workerQueues: [WorkerQueue!]! @requires(permission: QUEUES_READ)
 }
 `, BuiltIn: false},
 	{Name: "../../../api/graphql/core/server.graphql", Input: `type ServerInfo {
@@ -3320,6 +3446,16 @@ func (ec *executionContext) childFields_PageInfo(ctx context.Context, field grap
 	return nil, fmt.Errorf("no field named %q was found under type PageInfo", field.Name)
 }
 
+func (ec *executionContext) childFields_QueueAttribute(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "name":
+		return ec.fieldContext_QueueAttribute_name(ctx, field)
+	case "value":
+		return ec.fieldContext_QueueAttribute_value(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type QueueAttribute", field.Name)
+}
+
 func (ec *executionContext) childFields_RoleOption(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 	switch field.Name {
 	case "role":
@@ -3428,6 +3564,30 @@ func (ec *executionContext) childFields_TrashedItemEdge(ctx context.Context, fie
 		return ec.fieldContext_TrashedItemEdge_node(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type TrashedItemEdge", field.Name)
+}
+
+func (ec *executionContext) childFields_WorkerQueue(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "id":
+		return ec.fieldContext_WorkerQueue_id(ctx, field)
+	case "name":
+		return ec.fieldContext_WorkerQueue_name(ctx, field)
+	case "ownerKind":
+		return ec.fieldContext_WorkerQueue_ownerKind(ctx, field)
+	case "ownerId":
+		return ec.fieldContext_WorkerQueue_ownerId(ctx, field)
+	case "backend":
+		return ec.fieldContext_WorkerQueue_backend(ctx, field)
+	case "external":
+		return ec.fieldContext_WorkerQueue_external(ctx, field)
+	case "attributes":
+		return ec.fieldContext_WorkerQueue_attributes(ctx, field)
+	case "job":
+		return ec.fieldContext_WorkerQueue_job(ctx, field)
+	case "createdAt":
+		return ec.fieldContext_WorkerQueue_createdAt(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type WorkerQueue", field.Name)
 }
 
 func (ec *executionContext) childFields___Directive(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
@@ -10049,6 +10209,56 @@ func (ec *executionContext) fieldContext_Query_me(_ context.Context, field graph
 	return fc, nil
 }
 
+func (ec *executionContext) _Query_workerQueues(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Query_workerQueues(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.Query().WorkerQueues(ctx)
+		},
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				permission, err := ec.unmarshalNPermission2platriumᚋinternalᚋauthzᚐPermission(ctx, "QUEUES_READ")
+				if err != nil {
+					var zeroVal []*WorkerQueue
+					return zeroVal, err
+				}
+				if ec.Directives.Requires == nil {
+					var zeroVal []*WorkerQueue
+					return zeroVal, errors.New("directive requires is not implemented")
+				}
+				return ec.Directives.Requires(ctx, nil, directive0, permission)
+			}
+
+			next = directive1
+			return next
+		},
+		func(ctx context.Context, selections ast.SelectionSet, v []*WorkerQueue) graphql.Marshaler {
+			return ec.marshalNWorkerQueue2ᚕᚖplatriumᚋinternalᚋgraphqlᚐWorkerQueueᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Query_workerQueues(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_WorkerQueue(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Query_serverInfo(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -10407,6 +10617,52 @@ func (ec *executionContext) fieldContext_Query___schema(_ context.Context, field
 		},
 	}
 	return fc, nil
+}
+
+func (ec *executionContext) _QueueAttribute_name(ctx context.Context, field graphql.CollectedField, obj *QueueAttribute) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_QueueAttribute_name(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Name, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_QueueAttribute_name(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("QueueAttribute", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _QueueAttribute_value(ctx context.Context, field graphql.CollectedField, obj *QueueAttribute) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_QueueAttribute_value(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Value, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_QueueAttribute_value(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("QueueAttribute", field, false, false, errors.New("field of type String does not have child fields"))
 }
 
 func (ec *executionContext) _RoleOption_role(ctx context.Context, field graphql.CollectedField, obj *RoleOption) (ret graphql.Marshaler) {
@@ -11164,6 +11420,222 @@ func (ec *executionContext) fieldContext_TrashedItemEdge_node(_ context.Context,
 		},
 	}
 	return fc, nil
+}
+
+func (ec *executionContext) _WorkerQueue_id(ctx context.Context, field graphql.CollectedField, obj *WorkerQueue) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_WorkerQueue_id(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNID2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_WorkerQueue_id(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("WorkerQueue", field, false, false, errors.New("field of type ID does not have child fields"))
+}
+
+func (ec *executionContext) _WorkerQueue_name(ctx context.Context, field graphql.CollectedField, obj *WorkerQueue) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_WorkerQueue_name(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Name, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_WorkerQueue_name(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("WorkerQueue", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _WorkerQueue_ownerKind(ctx context.Context, field graphql.CollectedField, obj *WorkerQueue) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_WorkerQueue_ownerKind(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.OwnerKind, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_WorkerQueue_ownerKind(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("WorkerQueue", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _WorkerQueue_ownerId(ctx context.Context, field graphql.CollectedField, obj *WorkerQueue) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_WorkerQueue_ownerId(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.OwnerID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNID2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_WorkerQueue_ownerId(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("WorkerQueue", field, false, false, errors.New("field of type ID does not have child fields"))
+}
+
+func (ec *executionContext) _WorkerQueue_backend(ctx context.Context, field graphql.CollectedField, obj *WorkerQueue) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_WorkerQueue_backend(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Backend, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_WorkerQueue_backend(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("WorkerQueue", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _WorkerQueue_external(ctx context.Context, field graphql.CollectedField, obj *WorkerQueue) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_WorkerQueue_external(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.External, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_WorkerQueue_external(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("WorkerQueue", field, false, false, errors.New("field of type Boolean does not have child fields"))
+}
+
+func (ec *executionContext) _WorkerQueue_attributes(ctx context.Context, field graphql.CollectedField, obj *WorkerQueue) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_WorkerQueue_attributes(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Attributes, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*QueueAttribute) graphql.Marshaler {
+			return ec.marshalNQueueAttribute2ᚕᚖplatriumᚋinternalᚋgraphqlᚐQueueAttributeᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_WorkerQueue_attributes(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "WorkerQueue",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_QueueAttribute(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _WorkerQueue_job(ctx context.Context, field graphql.CollectedField, obj *WorkerQueue) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_WorkerQueue_job(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Job, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOString2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_WorkerQueue_job(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("WorkerQueue", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _WorkerQueue_createdAt(ctx context.Context, field graphql.CollectedField, obj *WorkerQueue) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_WorkerQueue_createdAt(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.CreatedAt, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v time.Time) graphql.Marshaler {
+			return ec.marshalNDateTime2timeᚐTime(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_WorkerQueue_createdAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("WorkerQueue", field, false, false, errors.New("field of type DateTime does not have child fields"))
 }
 
 func (ec *executionContext) ___Directive_name(ctx context.Context, field graphql.CollectedField, obj *introspection.Directive) (ret graphql.Marshaler) {
@@ -15117,6 +15589,28 @@ func (ec *executionContext) _Query(ctx context.Context, sel ast.SelectionSet) gr
 			}
 
 			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
+		case "workerQueues":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Query_workerQueues(ctx, field)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			rrm := func(ctx context.Context) graphql.Marshaler {
+				return ec.OperationContext.RootResolverMiddleware(ctx,
+					func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
 		case "serverInfo":
 			field := field
 
@@ -15284,6 +15778,49 @@ func (ec *executionContext) _Query(ctx context.Context, sel ast.SelectionSet) gr
 			})
 			if out.Values[i] == graphql.RequiredNull {
 				atomic.AddUint32(&out.Invalids, 1)
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferLabelToView), math.MaxInt32)))
+
+	ec.ProcessDeferredGroup(graphql.DeferredGroup{
+		Defers:   deferLabelToView,
+		Path:     graphql.GetPath(ctx),
+		FieldSet: deferredFieldSet,
+		Context:  ctx,
+	})
+
+	return out
+}
+
+var queueAttributeImplementors = []string{"QueueAttribute"}
+
+func (ec *executionContext) _QueueAttribute(ctx context.Context, sel ast.SelectionSet, obj *QueueAttribute) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, queueAttributeImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferredFieldSet := graphql.NewFieldSet(nil)
+	deferLabelToView := make(map[string]*graphql.FieldSetView)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("QueueAttribute")
+		case "name":
+			out.Values[i] = ec._QueueAttribute_name(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "value":
+			out.Values[i] = ec._QueueAttribute_value(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
 			}
 		default:
 			panic("unknown field " + strconv.Quote(field.Name))
@@ -15739,6 +16276,84 @@ func (ec *executionContext) _TrashedItemEdge(ctx context.Context, sel ast.Select
 			}
 		case "node":
 			out.Values[i] = ec._TrashedItemEdge_node(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferLabelToView), math.MaxInt32)))
+
+	ec.ProcessDeferredGroup(graphql.DeferredGroup{
+		Defers:   deferLabelToView,
+		Path:     graphql.GetPath(ctx),
+		FieldSet: deferredFieldSet,
+		Context:  ctx,
+	})
+
+	return out
+}
+
+var workerQueueImplementors = []string{"WorkerQueue"}
+
+func (ec *executionContext) _WorkerQueue(ctx context.Context, sel ast.SelectionSet, obj *WorkerQueue) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, workerQueueImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferredFieldSet := graphql.NewFieldSet(nil)
+	deferLabelToView := make(map[string]*graphql.FieldSetView)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("WorkerQueue")
+		case "id":
+			out.Values[i] = ec._WorkerQueue_id(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "name":
+			out.Values[i] = ec._WorkerQueue_name(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "ownerKind":
+			out.Values[i] = ec._WorkerQueue_ownerKind(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "ownerId":
+			out.Values[i] = ec._WorkerQueue_ownerId(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "backend":
+			out.Values[i] = ec._WorkerQueue_backend(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "external":
+			out.Values[i] = ec._WorkerQueue_external(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "attributes":
+			out.Values[i] = ec._WorkerQueue_attributes(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "job":
+			out.Values[i] = ec._WorkerQueue_job(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "createdAt":
+			out.Values[i] = ec._WorkerQueue_createdAt(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
@@ -16897,6 +17512,7 @@ var (
 		"IDP_MANAGE":           authz.PermIdpManage,
 		"TENANTS_MANAGE":       authz.PermTenantsManage,
 		"JOBS_MANAGE":          authz.PermJobsManage,
+		"QUEUES_READ":          authz.PermQueuesRead,
 	}
 	marshalNPermission2platriumᚋinternalᚋauthzᚐPermission = map[authz.Permission]string{
 		authz.PermUsersRead:          "USERS_READ",
@@ -16909,6 +17525,7 @@ var (
 		authz.PermIdpManage:          "IDP_MANAGE",
 		authz.PermTenantsManage:      "TENANTS_MANAGE",
 		authz.PermJobsManage:         "JOBS_MANAGE",
+		authz.PermQueuesRead:         "QUEUES_READ",
 	}
 )
 
@@ -16945,6 +17562,32 @@ func (ec *executionContext) marshalNPermission2ᚕplatriumᚋinternalᚋauthzᚐ
 func (ec *executionContext) unmarshalNProviderConfigInput2ᚖplatriumᚋinternalᚋgraphqlᚐProviderConfigInput(ctx context.Context, v any) (*ProviderConfigInput, error) {
 	res, err := ec.unmarshalInputProviderConfigInput(ctx, v)
 	return &res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNQueueAttribute2ᚕᚖplatriumᚋinternalᚋgraphqlᚐQueueAttributeᚄ(ctx context.Context, sel ast.SelectionSet, v []*QueueAttribute) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNQueueAttribute2ᚖplatriumᚋinternalᚋgraphqlᚐQueueAttribute(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNQueueAttribute2ᚖplatriumᚋinternalᚋgraphqlᚐQueueAttribute(ctx context.Context, sel ast.SelectionSet, v *QueueAttribute) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._QueueAttribute(ctx, sel, v)
 }
 
 func (ec *executionContext) marshalNRoleOption2ᚕᚖplatriumᚋinternalᚋgraphqlᚐRoleOptionᚄ(ctx context.Context, sel ast.SelectionSet, v []*RoleOption) graphql.Marshaler {
@@ -17188,6 +17831,32 @@ func (ec *executionContext) marshalNUserField2ᚕplatriumᚋinternalᚋgraphql�
 	}
 
 	return ret
+}
+
+func (ec *executionContext) marshalNWorkerQueue2ᚕᚖplatriumᚋinternalᚋgraphqlᚐWorkerQueueᚄ(ctx context.Context, sel ast.SelectionSet, v []*WorkerQueue) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNWorkerQueue2ᚖplatriumᚋinternalᚋgraphqlᚐWorkerQueue(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNWorkerQueue2ᚖplatriumᚋinternalᚋgraphqlᚐWorkerQueue(ctx context.Context, sel ast.SelectionSet, v *WorkerQueue) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._WorkerQueue(ctx, sel, v)
 }
 
 func (ec *executionContext) marshalN__Directive2githubᚗcomᚋ99designsᚋgqlgenᚋgraphqlᚋintrospectionᚐDirective(ctx context.Context, sel ast.SelectionSet, v introspection.Directive) graphql.Marshaler {

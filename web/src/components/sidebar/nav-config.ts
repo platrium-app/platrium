@@ -3,6 +3,7 @@ import {
   Clock,
   Home,
   KeyRound,
+  Layers,
   ListChecks,
   ShieldCheck,
   Users,
@@ -75,13 +76,20 @@ export const ADMIN_SIGN_IN_NAV_ITEMS: NavItem[] = [
   },
 ]
 
-/** The worker, which belongs to the whole installation. Only administrators of the native tenant hold these. */
-export const ADMIN_WORKER_NAV_ITEMS: NavItem[] = [
+/** Pages about the whole installation. Only administrators of the native tenant hold these permissions. */
+export const ADMIN_CLUSTER_NAV_ITEMS: NavItem[] = [
   {
     id: "admin-jobs",
     label: "Jobs",
     icon: ListChecks,
     path: `${ADMIN_PATH_PREFIX}/jobs`,
     requires: "JOBS_MANAGE",
+  },
+  {
+    id: "admin-queues",
+    label: "Queues",
+    icon: Layers,
+    path: `${ADMIN_PATH_PREFIX}/queues`,
+    requires: "QUEUES_READ",
   },
 ]
