@@ -129,6 +129,24 @@ pub enum AuthVerifyError {
     UnknownValue(serde_json::Value),
 }
 
+/// struct for typed errors of method [`setup_complete`]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum SetupCompleteError {
+    Status400(models::ErrorsBadRequest),
+    Status409(models::ErrorsConflict),
+    Status500(models::ErrorsEngineInternal),
+    UnknownValue(serde_json::Value),
+}
+
+/// struct for typed errors of method [`setup_state`]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum SetupStateError {
+    Status500(models::ErrorsEngineInternal),
+    UnknownValue(serde_json::Value),
+}
+
 
 /// Called by the web consent page once the signed-in user approves a native client or app. Stores a single-use code bound to the PKCE challenge and returns the URL to send the user back to. Browser session only. Include platform to register the client as a device.
 pub async fn auth_authorize(configuration: &configuration::Configuration, auth_authorize_request: models::AuthAuthorizeRequest) -> Result<models::AuthAuthorizeResponse, Error<AuthAuthorizeError>> {
@@ -518,6 +536,68 @@ pub async fn auth_verify(configuration: &configuration::Configuration, auth_mfa_
     } else {
         let content = resp.text().await?;
         let entity: Option<AuthVerifyError> = serde_json::from_str(&content).ok();
+        Err(Error::ResponseError(ResponseContent { status, content, entity }))
+    }
+}
+
+/// Creates the organization and its first administrator. Works once: after that it is refused with 409.
+pub async fn setup_complete(configuration: &configuration::Configuration, setup_setup_request: models::SetupSetupRequest) -> Result<(), Error<SetupCompleteError>> {
+    // add a prefix to parameters to efficiently prevent name collisions
+    let p_body_setup_setup_request = setup_setup_request;
+
+    let uri_str = format!("{}/setup", configuration.base_path);
+    let mut req_builder = configuration.client.request(reqwest::Method::POST, &uri_str);
+
+    if let Some(ref user_agent) = configuration.user_agent {
+        req_builder = req_builder.header(reqwest::header::USER_AGENT, user_agent.clone());
+    }
+    req_builder = req_builder.json(&p_body_setup_setup_request);
+
+    let req = req_builder.build()?;
+    let resp = configuration.client.execute(req).await?;
+
+    let status = resp.status();
+
+    if !status.is_client_error() && !status.is_server_error() {
+        Ok(())
+    } else {
+        let content = resp.text().await?;
+        let entity: Option<SetupCompleteError> = serde_json::from_str(&content).ok();
+        Err(Error::ResponseError(ResponseContent { status, content, entity }))
+    }
+}
+
+/// Says whether this server has an administrator. Until it does, every other call is refused with 503 and the code SETUP_REQUIRED.
+pub async fn setup_state(configuration: &configuration::Configuration, ) -> Result<models::SetupSetupState, Error<SetupStateError>> {
+
+    let uri_str = format!("{}/setup", configuration.base_path);
+    let mut req_builder = configuration.client.request(reqwest::Method::GET, &uri_str);
+
+    if let Some(ref user_agent) = configuration.user_agent {
+        req_builder = req_builder.header(reqwest::header::USER_AGENT, user_agent.clone());
+    }
+
+    let req = req_builder.build()?;
+    let resp = configuration.client.execute(req).await?;
+
+    let status = resp.status();
+    let content_type = resp
+        .headers()
+        .get("content-type")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("application/octet-stream");
+    let content_type = super::ContentType::from(content_type);
+
+    if !status.is_client_error() && !status.is_server_error() {
+        let content = resp.text().await?;
+        match content_type {
+            ContentType::Json => serde_json::from_str(&content).map_err(Error::from),
+            ContentType::Text => return Err(Error::from(serde_json::Error::custom("Received `text/plain` content type response that cannot be converted to `models::SetupSetupState`"))),
+            ContentType::Unsupported(unknown_type) => return Err(Error::from(serde_json::Error::custom(format!("Received `{unknown_type}` content type response that cannot be converted to `models::SetupSetupState`")))),
+        }
+    } else {
+        let content = resp.text().await?;
+        let entity: Option<SetupStateError> = serde_json::from_str(&content).ok();
         Err(Error::ResponseError(ResponseContent { status, content, entity }))
     }
 }

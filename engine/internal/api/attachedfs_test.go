@@ -23,14 +23,13 @@ import (
 	"platrium/internal/fsops"
 	"platrium/internal/infra/kvstore"
 	"platrium/internal/infra/storage"
+	"platrium/internal/secrets"
 )
 
 // afsServer serves a real attached-FS backend over HTTP and returns a signed
 // download URL for one chunk of random bytes.
 func afsServer(t *testing.T, size int) (chunkURL string, data []byte, srv *httptest.Server) {
 	t.Helper()
-	t.Setenv("APP_URL", "http://localhost:3000")
-	t.Setenv("PLATRIUM_SECRET_KEY", "test-secret-key")
 
 	kv, err := kvstore.NewInMemoryStore()
 	if err != nil {
@@ -40,7 +39,7 @@ func afsServer(t *testing.T, size int) (chunkURL string, data []byte, srv *httpt
 
 	dir := t.TempDir()
 	sm := storage.NewManager(fsops.NewChunkStore(kv))
-	sm.RegisterBackendType("attachedfs", storage.AttachedFSBackendFactory(storage.NewAttachedFSStore(kv)))
+	sm.RegisterBackendType("attachedfs", storage.AttachedFSBackendFactory(storage.NewAttachedFSStore(kv), "http://localhost:3000", secrets.New("test-secret-key")))
 	cfg, _ := json.Marshal(storage.AttachedFSConfig{MountPath: dir})
 	if err := sm.StartBackend(context.Background(), "default", storage.BackendConfig{Type: "attachedfs", Config: cfg}); err != nil {
 		t.Fatal(err)

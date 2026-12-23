@@ -10,8 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/caarlos0/env/v11"
-
 	"platrium/internal/authz"
 	"platrium/internal/infra/db/ent"
 	"platrium/internal/infra/db/ent/drive"
@@ -31,19 +29,22 @@ import (
 // DefaultTrashRetention is how long an item stays in the trash unless configured.
 const DefaultTrashRetention = 30 * 24 * time.Hour
 
-// TrashRetentionFromEnv reads TRASH_RETENTION_DAYS, how many days an item stays
-// in the trash, and defaults to 30.
-func TrashRetentionFromEnv() (time.Duration, error) {
-	cfg := struct {
-		Days int `env:"TRASH_RETENTION_DAYS" envDefault:"30"`
-	}{}
-	if err := env.Parse(&cfg); err != nil {
-		return 0, err
+// TrashConfig is the configuration of the trash.
+type TrashConfig struct {
+	RetentionDays int `env:"TRASH_RETENTION_DAYS" envDefault:"30" help:"How many days something stays in the trash."`
+}
+
+// Check returns what is wrong with the settings.
+func (c TrashConfig) Check() []string {
+	if c.RetentionDays < 1 {
+		return []string{fmt.Sprintf("TRASH_RETENTION_DAYS=%d is too low. It must be at least 1.", c.RetentionDays)}
 	}
-	if cfg.Days < 1 {
-		return 0, fmt.Errorf("TRASH_RETENTION_DAYS must be at least 1, got %d", cfg.Days)
-	}
-	return time.Duration(cfg.Days) * 24 * time.Hour, nil
+	return nil
+}
+
+// Retention is how long an item stays in the trash.
+func (c TrashConfig) Retention() time.Duration {
+	return time.Duration(c.RetentionDays) * 24 * time.Hour
 }
 
 // trashVisible is what someone can still do with an item in the trash. Opening

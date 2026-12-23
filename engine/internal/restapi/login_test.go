@@ -12,16 +12,16 @@ import (
 	"platrium/internal/identity"
 	"platrium/internal/infra/db/dbtest"
 	"platrium/internal/restapi"
+	"platrium/internal/secrets"
 )
 
 // "No such user" must take about as long as "wrong password", or a stopwatch
 // tells an attacker which emails have accounts.
 func TestLoginDoesNotRevealWhichEmailsExist(t *testing.T) {
-	t.Setenv("PLATRIUM_SECRET_KEY", "test-secret-key")
 	ctx := context.Background()
 	d := dbtest.New(t)
 	users := identity.NewUserStore(d)
-	api := restapi.NewRestAPI(nil, actor.NewResolver(sqlauthz.New(d), users), nil, nil, nil, auth.NewIdpStore(d), users, local.NewLocalUserStore(d, nil), nil, nil, nil, nil)
+	api := restapi.NewRestAPI(restapi.AuthConfig{}, secrets.New("test-secret-key"), nil, actor.NewResolver(sqlauthz.New(d), users), nil, nil, nil, auth.NewIdpStore(d), users, local.NewLocalUserStore(d, nil), nil, nil, nil, nil)
 
 	tn := d.Tenant.Create().SetAlias("acme").SetName("acme").SaveX(ctx)
 	idp := d.IdpProvider.Create().SetTenantID(tn.ID).SetType("LOCAL").SetName("l").SaveX(ctx)

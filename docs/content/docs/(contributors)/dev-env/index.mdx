@@ -5,16 +5,26 @@ description: The super-awesome guide to setup your local dev env and contribute 
 
 ## Settings The Engine Needs
 
-The engine reads its configuration from environment variables, and it **refuses to start** if a required one is missing. Here are the ones you will always need:
+The engine reads its configuration from environment variables, and it **refuses to start** if one is missing or can't be used. It lists everything that is wrong at once, so you can fix it in one go. Here are the ones you will always need:
 
 | Variable | What it is |
 |---|---|
 | `DB_DRIVER`, `DB_DSN` | The database. `sqlite` is fine for development. See [the database](../architecture/database/overview). |
 | `KV_BADGER_PATH` | Where the embedded key-value store keeps its files. |
 | `APP_URL` | The public address you open Platrium at, for example `http://localhost:3000`. Upload URLs and identity-provider redirect addresses are built from it. |
-| `PLATRIUM_SECRET_KEY` | One secret the whole cluster shares. It signs upload receipts and seals secrets stored in the database (like an identity provider's client secret). |
+| `PLATRIUM_SECRET_KEY` | One secret for the whole installation. It signs upload receipts and seals secrets stored in the database (like an identity provider's client secret). |
 
-One more is optional: `TRASH_RETENTION_DAYS` is how many days something stays restorable in the [trash](../architecture/storage-engine/trash), 30 by default.
+These are optional:
+
+| Variable | Default | What it is |
+|---|---|---|
+| `PORT` | `3000` | The port the engine listens on. |
+| `TRASH_RETENTION_DAYS` | `30` | How many days something stays restorable in the [trash](../architecture/storage-engine/trash). |
+| `PLATRIUM_DEPLOYMENT_TYPE` | `standalone` | How Platrium runs. `standalone` is one engine process. |
+| `KV_BACKEND` | `badger` | The key-value store. |
+| `DEV_UI_PROXY` | `http://localhost:5173` | Where Vite runs. Only development builds use it. |
+
+For every setting with its default, run the engine with `--help`.
 
 A throwaway key for development is one command away:
 
@@ -23,8 +33,20 @@ export PLATRIUM_SECRET_KEY="$(openssl rand -base64 32)"
 ```
 
 :::warning
-There is deliberately **no default** for `PLATRIUM_SECRET_KEY`: a built-in key would make everything sealed under it effectively plaintext. Change it later and anything already sealed (provider client secrets) can no longer be read, so keep it somewhere safe.
+There is deliberately **no default** for `PLATRIUM_SECRET_KEY`: a built-in key would make everything sealed under it effectively plaintext. Anything sealed under one key can't be read with another, so the engine won't start with a different key than the first time. Keep it somewhere safe.
 :::
+
+## The First Start
+
+Open `APP_URL` in a browser. A new server asks for the name of your organization, your email and a password, and makes you its first administrator. Do this **right after the first start**, because whoever gets there first becomes the administrator. [Initial Setup](../e2e-flows/initial-setup) explains what happens behind it.
+
+The database, the key-value store and the `data` folder belong together. To start over, delete all three. If only one is missing, the engine refuses to start and says which.
+
+## Adding a Setting
+
+Every package defines its settings in a struct next to the code that uses them, and gets that struct passed in. `internal/config` puts the structs together, reads the environment once, and checks everything. Nothing else reads the environment.
+
+To add one, add a field with an `env` tag and a `help` tag to the package's struct. The `help` text is what `--help` prints, and a test fails if it is missing.
 
 ## Testing From Another Device
 
@@ -47,5 +69,5 @@ The tunnel's `https` address is also the one to use in the Mac app if Firefox is
 Point the tunnel at the engine (port 3000), not at Vite. The engine passes web pages on to Vite by itself. Quick tunnels get a new address every time they start, so update `APP_URL` when that happens.
 
 :::warning
-Anyone with the address can reach your engine while the tunnel is up. Change the default admin password first, and stop the tunnel when you're done.
+Anyone with the address can reach your engine while the tunnel is up. [Finish the setup](#the-first-start) before you start it, and stop the tunnel when you're done.
 :::

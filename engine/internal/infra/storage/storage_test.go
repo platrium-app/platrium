@@ -18,6 +18,7 @@ import (
 
 	"platrium/internal/fsops"
 	"platrium/internal/infra/kvstore"
+	"platrium/internal/secrets"
 )
 
 // flakyKV fails write transactions while down is set.
@@ -43,8 +44,6 @@ type rig struct {
 
 func newRig(t *testing.T) *rig {
 	t.Helper()
-	t.Setenv("APP_URL", "http://localhost:3000")
-	t.Setenv("PLATRIUM_SECRET_KEY", "test-secret-key")
 	kv, err := kvstore.NewInMemoryStore()
 	if err != nil {
 		t.Fatal(err)
@@ -53,7 +52,7 @@ func newRig(t *testing.T) *rig {
 	r := &rig{chunkKV: &flakyKV{KVStore: kv}, dir: t.TempDir()}
 	r.chunks = fsops.NewChunkStore(r.chunkKV)
 	r.m = NewManager(r.chunks)
-	r.m.RegisterBackendType("attachedfs", AttachedFSBackendFactory(NewAttachedFSStore(kv)))
+	r.m.RegisterBackendType("attachedfs", AttachedFSBackendFactory(NewAttachedFSStore(kv), "http://localhost:3000", secrets.New("test-secret-key")))
 	cfg, _ := json.Marshal(AttachedFSConfig{MountPath: r.dir})
 	if err := r.m.StartBackend(t.Context(), "default", BackendConfig{Type: "attachedfs", Config: cfg}); err != nil {
 		t.Fatal(err)

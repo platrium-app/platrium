@@ -15,14 +15,12 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-
-	"github.com/caarlos0/env/v11"
 )
 
-// Env is the operator-facing configuration. There is deliberately no default:
+// Config is the operator-facing configuration. There is deliberately no default:
 // a built-in key would make everything sealed under it effectively plaintext.
-type Env struct {
-	Key string `env:"PLATRIUM_SECRET_KEY,required,notEmpty"`
+type Config struct {
+	Key string `env:"PLATRIUM_SECRET_KEY,required,notEmpty" help:"One random secret for the whole installation. Keep it: what is encrypted with it can't be read with another."`
 }
 
 // Purpose names what a derived key is for. Each purpose gets an unrelated key.
@@ -35,6 +33,8 @@ const (
 	PurposeAtRest Purpose = "at-rest"
 	// PurposeAuthFlow keys the sealed cookies that carry a sign-in in progress.
 	PurposeAuthFlow Purpose = "auth-flow"
+	// PurposeFingerprint makes the value that shows whether two keys are the same.
+	PurposeFingerprint Purpose = "fingerprint"
 )
 
 // sealPrefix marks a sealed value and its format version, so the format (or
@@ -52,15 +52,10 @@ type Keyring struct {
 // New builds a keyring from a master key.
 func New(master string) *Keyring { return &Keyring{master: []byte(master)} }
 
-// FromEnv builds the keyring from PLATRIUM_SECRET_KEY, which every instance of
-// a cluster must share. Like the other env readers it panics when the
-// environment is incomplete.
-func FromEnv() *Keyring {
-	var cfg Env
-	if err := env.Parse(&cfg); err != nil {
-		panic(fmt.Sprintf("failed to parse secrets env: %v", err))
-	}
-	return New(cfg.Key)
+// Fingerprint tells two master keys apart without giving away either. It is
+// saved in the database, to notice an engine that was started with another key.
+func (k *Keyring) Fingerprint() string {
+	return hex.EncodeToString(k.derive(PurposeFingerprint)[:16])
 }
 
 func (k *Keyring) derive(p Purpose) []byte {

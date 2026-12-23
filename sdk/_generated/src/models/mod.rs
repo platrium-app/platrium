@@ -98,3 +98,7 @@ pub mod files_upload_session_init_request;
 pub use self::files_upload_session_init_request::FilesUploadSessionInitRequest;
 pub mod files_upload_session_init_response;
 pub use self::files_upload_session_init_response::FilesUploadSessionInitResponse;
+pub mod setup_setup_request;
+pub use self::setup_setup_request::SetupSetupRequest;
+pub mod setup_setup_state;
+pub use self::setup_setup_state::SetupSetupState;

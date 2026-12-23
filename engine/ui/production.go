@@ -14,7 +14,7 @@ var distFS embed.FS
 
 // Handler serves the embedded statically compiled React SPA.
 // This file is only compiled when the 'embed_ui' build tag IS provided.
-func Handler() http.Handler {
+func Handler(string) http.Handler {
 	log.Println("UI: Running in PROD mode, serving embedded static files")
 
 	subFS, err := fs.Sub(distFS, "dist")

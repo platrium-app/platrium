@@ -1,88 +1,99 @@
 ---
-title: Cluster Initial Setup
-description: How we ignite the cluster from cold steel to a fully functioning cloud without blowing anything up.
+title: Initial Setup
+description: What happens between the first start of an empty server and its first administrator signing in.
 ---
 
 import { Accordion, Accordions } from 'fumadocs-ui/components/accordion';
 
+A fresh Platrium has no organization, no users, and nobody who could sign in. Two things change that: the engine sets itself up when it starts, and then a person finishes the job in a browser.
+
 :::warning
-**Active Development**
-The orchestration flows documented here are actively being developed and refined. While this document represents the target state of the architecture, specific function names or transaction steps may change as the codebase evolves. 
+**Finish the setup right after the first start.** Whoever opens a new server first becomes its administrator. If the server has a public address, do it before you give that address to anyone.
 :::
 
-When a completely fresh instance of Platrium is booted for the very first time, the cluster is effectively a blank slate. It has absolutely no data, no authentication boundaries, and no users. 
+## What You Do
 
-To bring the cluster online and make it usable, the engine automatically runs the **Initial Setup Flow** at startup. This flow is strictly orchestrated by the `TenantOrchestrator` and is responsible for provisioning the foundational "Native Tenant" alongside the overarching cluster Super Admin.
+1. Start the engine with [its settings](../dev-env). It logs `setup: open <APP_URL> to create the first administrator`.
+2. Open that address. Any page of the web app shows the setup until it is done.
+3. Enter the name of your organization, your email and a password.
+4. Sign in with that email and password.
 
-## One Transaction to Rule Them All
+## What the Engine Does at Startup
 
-Creating the very first workspace touches several domains: tenants, identity providers, users, local credentials and the storage tree. They all live in the same [relational database](../architecture/database/overview), so the whole flow is **one database transaction**. If any step fails (a constraint is violated, the drive can't be created, the process crashes), everything rolls back and nothing is left behind.
+Before it serves anything, the engine checks that everything it was given belongs together:
 
-### Step 1: Hash the Password
-
-The first action is hashing the Super Admin's password with bcrypt. This happens **before** the transaction opens: bcrypt is deliberately slow, and we don't want to hold a database connection while it runs.
-
-```go
-passwordHash, err := local.HashPassword(adminPassword)
+```mermaid
+flowchart TD
+    A[Read and check all settings] --> B[Connect to the database and the key-value store]
+    B --> C{Is there a cluster ID?}
+    C -->|In neither| D[Make one and save it in both]
+    C -->|The same in both| E[Check the secret key and the deployment type]
+    C -->|Different, or only in one| X[Refuse to start]
+    D --> E
+    E -->|They differ from the first start| X
+    E --> F[Check the ID on the attached disk]
+    F -->|Missing or different| X
+    F --> G[Serve]
 ```
 
-Nothing has been written anywhere yet, so there is nothing to clean up if this fails.
+The **cluster ID** is a random name for one installation. It is in the `cluster` table, in the key-value store, and in a file named `cluster-id` on the attached disk. An engine that is started with the wrong database, an emptied key-value store, or a disk that isn't mounted would seem to work, and then lose or mix up files. Comparing the IDs stops it first, with a message that says which part doesn't fit.
 
-### Step 2: Open the Transaction
+The `cluster` table has exactly one row, and its `state` says how far the installation is:
 
-The orchestrator opens a single transaction with `db.WithTx`. **All** subsequent changes happen inside it.
+| State | Meaning |
+|---|---|
+| `setting_up` | An engine is saving the ID. If it crashes, the next one continues after 30 seconds, with the same ID. |
+| `waiting_for_admin` | Everything works, but there is no administrator yet. |
+| `ready` | The normal state. It never changes again. |
 
-1. **Create the Native Tenant:** The `Tenant` row is created and flagged as native. A unique constraint guarantees only one native tenant can ever exist, even if two instances race to create it.
-2. **Create the Local IdP:** A default `LOCAL` `IdpProvider` row is created for the tenant, representing the Platrium Local Authentication system.
+A database that already has an organization goes straight to `ready` and keeps its data.
 
-### Step 3: The User Orchestrator Handoff
+## The Setup API
 
-Still inside that same transaction, the `TenantOrchestrator` delegates to the [User Orchestrator](../architecture/identity/users-groups).
+| Request | Answer |
+|---|---|
+| `GET /api/setup` | `{"ready": false}`, or `true` once there is an administrator. |
+| `POST /api/setup` with `organization_name`, `email` and `password` | `204` the first time, `400` if a value can't be used, and `409` ever after. |
+
+Until the state is `ready`, every other request to `/api` and `/graphql` gets a `503` with the code `SETUP_REQUIRED`, except for the health check. That answer is how the web app knows to show the setup.
+
+## One Transaction
+
+Creating the first organization touches several domains: tenants, identity providers, users, local credentials and the storage tree. They all live in the same [relational database](../architecture/database/overview), so all of it is **one database transaction**, together with the change to `ready`. If any step fails, everything rolls back and the setup stays open.
 
 ```mermaid
 sequenceDiagram
-    participant API as Engine Startup
+    participant API as Setup API
+    participant C as Cluster
     participant TO as Tenant Orchestrator
     participant UO as User Orchestrator
     participant FS as FSOps (Storage)
-    participant LU as LocalUserStore
 
     API->>TO: ProvisionNewTenant()
-    Note over TO: Hash password (outside the tx)
-    Note over TO: Opens db.WithTx
-    
-    TO->>TO: Create Tenant + Local IdP
-    TO->>UO: ProvisionUserTx(tx)
-    UO->>UO: Create Super Admin user
-    
-    UO->>FS: CreateDriveTx(tx)
-    Note over FS: Creates the drive and its root folder
-    FS-->>UO: Returns Drive
-    
-    UO-->>TO: Returns User
-    TO->>LU: CreateTx(tx, passwordHash)
-    Note over TO: Commits
+    Note over TO: Checks the input and hashes the password
+    TO->>C: MakeReady()
+    Note over C: Begins the transaction, locks the cluster row,<br/>and checks that it still waits for an administrator
+    C->>TO: Create everything in this transaction
+    TO->>TO: Tenant and its local identity provider
+    TO->>UO: Create the administrator
+    UO->>FS: Create their drive and its root folder
+    TO->>TO: Save the password hash
+    TO-->>C: Done
+    Note over C: Sets the state to ready and commits
 ```
 
-3. **Create the Super Admin User:** The `UserOrchestrator` creates the `User` row, bound to the new Local IdP, with the `SUPER_ADMIN` role set from the start.
-4. **Create the Private Drive:** The `UserOrchestrator` calls `FSOps.CreateDriveTx()` with the *exact same transaction*. It creates the `Drive` (owned by the Super Admin) and its root "My Drive" folder.
-5. **Store the Password:** Finally, the `LocalUserStore` writes the bcrypt hash as a `LocalCredential` row, in the same transaction.
+- **The password is hashed before the transaction begins.** bcrypt is slow on purpose, and we don't want to hold a database connection while it runs.
+- **The administrator** is a local user with the `SUPER_ADMIN` role and a personal drive, like any other user.
+- **The organization** is the [native tenant](../architecture/identity/multi-tenancy). Its alias, the short name in addresses, is made from its name: "Acme Corp." becomes `acme-corp`.
 
 <Accordions>
-  <Accordion title="Why pass the transaction down the chain?">
-    By explicitly passing the `*ent.Tx` from the `TenantOrchestrator`, down to the `UserOrchestrator`, and finally down to `FSOps` and the `LocalUserStore`, we bind separate domain boundaries into a single atomic block. 
-    
-    If any of them fails, the error ripples up the chain, causing `WithTx` to issue a native `ROLLBACK`. The Tenant, IdP, User, Drive and password are all gone as if they never existed.
+  <Accordion title="What if two people submit the setup at once?">
+    One of them locks the `cluster` row first. The other waits for that lock, then sees that the state is `ready`, and gets a `409`. The web app tells them that the server is already set up. Only one organization and one administrator are ever created.
   </Accordion>
-  <Accordion title="What does a failure look like?">
-    Uniqueness is enforced by the database schema, so a duplicate alias (or a second native tenant) surfaces as `identity.ErrConflict`. After the rollback, the orchestrator reads why (alias taken vs native tenant exists) and returns a specific message.
+  <Accordion title="Why pass the transaction down the chain?">
+    The same `*ent.Tx` goes from the cluster to the `TenantOrchestrator`, the `UserOrchestrator`, `FSOps` and the `LocalUserStore`. That binds separate domains into one atomic step. If any of them fails, the tenant, identity provider, user, drive and password are all gone as if they never existed.
+  </Accordion>
+  <Accordion title="Why must the request be JSON?">
+    A page of another website can make a visitor's browser send a plain form to a server that only the visitor can reach. It can't send `application/json` without asking that server first. So `POST /api/setup` refuses everything else.
   </Accordion>
 </Accordions>
-
-## Done
-
-When the transaction commits, the Native Tenant is fully online, the Super Admin can immediately log in (their password committed together with their account), and the cluster is ready for production traffic. There is no "finalize" step and no temporary state to expire.
-
-## After the First Start
-
-Sign in as the first administrator and **change the password** before you let anyone else reach the server.

@@ -13,6 +13,7 @@ import { ApolloProvider } from "@apollo/client/react"
 import { client } from "./lib/apollo"
 
 import { AuthProvider } from "./contexts/AuthContext"
+import { SetupGate } from "./components/auth/SetupGate"
 import { RequireAuth } from "./components/auth/RequireAuth"
 import { RequirePermission } from "./components/auth/RequirePermission"
 
@@ -37,6 +38,7 @@ export function App() {
     <ApolloProvider client={client}>
       <ServerInfoProvider>
         <AuthProvider>
+          <SetupGate>
           <UploadProvider>
             <BreadcrumbProvider>
               <BrowserRouter>
@@ -110,6 +112,7 @@ export function App() {
               </BrowserRouter>
             </BreadcrumbProvider>
           </UploadProvider>
+          </SetupGate>
         </AuthProvider>
       </ServerInfoProvider>
     </ApolloProvider>

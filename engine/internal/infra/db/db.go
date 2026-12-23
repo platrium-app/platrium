@@ -8,12 +8,12 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"maps"
 	"strings"
 	"time"
 
 	"entgo.io/ent/dialect"
 	entsql "entgo.io/ent/dialect/sql"
-	"github.com/caarlos0/env/v11"
 	"github.com/go-sql-driver/mysql"
 	_ "github.com/jackc/pgx/v5/stdlib" // registers "pgx"
 	_ "modernc.org/sqlite"             // registers "sqlite"
@@ -22,17 +22,33 @@ import (
 	_ "platrium/internal/infra/db/ent/runtime" // schema defaults and hooks
 )
 
+// Config is the SQL database.
 type Config struct {
-	Driver string `env:"DB_DRIVER,required"` // postgres | mysql | mariadb | sqlite
-	DSN    string `env:"DB_DSN,required"`
+	Driver string `env:"DB_DRIVER,required,notEmpty" help:"The SQL database: postgres, mysql, mariadb or sqlite."`
+	DSN    string `env:"DB_DSN,required,notEmpty" help:"How to reach the database, in the format of its driver."`
 
-	MaxOpenConns    int           `env:"DB_MAX_OPEN_CONNS" envDefault:"25"`
-	MaxIdleConns    int           `env:"DB_MAX_IDLE_CONNS" envDefault:"5"`
-	ConnMaxLifetime time.Duration `env:"DB_CONN_MAX_LIFETIME" envDefault:"30m"`
+	MaxOpenConns    int           `env:"DB_MAX_OPEN_CONNS" envDefault:"25" help:"Most database connections open at once. SQLite always uses one."`
+	MaxIdleConns    int           `env:"DB_MAX_IDLE_CONNS" envDefault:"5" help:"Most unused database connections to keep open."`
+	ConnMaxLifetime time.Duration `env:"DB_CONN_MAX_LIFETIME" envDefault:"30m" help:"How long a database connection is reused, such as 30m."`
 
 	// AutoMigrate creates/updates tables on startup.
 	// TODO: Alpha only: replace with versioned migrations before the first deployment.
-	AutoMigrate bool `env:"DB_AUTO_MIGRATE" envDefault:"true"`
+	AutoMigrate bool `env:"DB_AUTO_MIGRATE" envDefault:"true" help:"Create and update tables at startup."`
+}
+
+// drivers maps every value of DB_DRIVER to whether several processes can use
+// such a database at once.
+var drivers = map[string]bool{"postgres": true, "mysql": true, "mariadb": true, "sqlite": false}
+
+// Drivers names every driver, and says whether several processes can use it at once.
+func Drivers() map[string]bool { return maps.Clone(drivers) }
+
+// DriverName is the name of the chosen driver, as in Drivers.
+func (c Config) DriverName() string {
+	if d := strings.ToLower(c.Driver); d != "postgresql" {
+		return d
+	}
+	return "postgres"
 }
 
 // DB wraps the ent client and the underlying pool.
@@ -40,15 +56,6 @@ type DB struct {
 	*ent.Client
 	sqlDB   *sql.DB
 	dialect string
-}
-
-// NewFromEnv parses the environment and opens the configured database.
-func NewFromEnv(ctx context.Context) (*DB, error) {
-	var cfg Config
-	if err := env.Parse(&cfg); err != nil {
-		return nil, fmt.Errorf("failed to parse db config: %w", err)
-	}
-	return Open(ctx, cfg)
 }
 
 // Option adjusts how Open builds the client.
@@ -114,8 +121,8 @@ func Open(ctx context.Context, cfg Config, opts ...Option) (*DB, error) {
 // resolve maps the configured driver to a database/sql driver name, ent
 // dialect and a normalized DSN.
 func resolve(cfg Config) (driverName, dialectName, dsn string, err error) {
-	switch strings.ToLower(cfg.Driver) {
-	case "postgres", "postgresql":
+	switch cfg.DriverName() {
+	case "postgres":
 		return "pgx", dialect.Postgres, cfg.DSN, nil
 	case "mysql", "mariadb":
 		my, perr := mysql.ParseDSN(cfg.DSN)
