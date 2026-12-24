@@ -1520,7 +1520,7 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Sync.Change'
-          description: Oldest change first. An item can come before the folder it is in, so look at them together once more is false.
+          description: Oldest change first. An item can come before the folder it is in, so look at them together once more is false. Then drop what no longer leads to the root.
         next:
           type: string
           description: Pass as since next time.

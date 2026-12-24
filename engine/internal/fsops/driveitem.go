@@ -273,8 +273,8 @@ func (f *FSOps) RenameItem(ctx context.Context, p authz.Principal, itemID string
 	}
 
 	// updated_at is bumped by the schema on every update.
-	err = f.changeItem(ctx, p.TenantID, itemID, func(ctx context.Context, tx *ent.Tx, item *ent.DriveItem, gen int64) error {
-		return tx.DriveItem.UpdateOne(item).SetName(newName).SetGeneration(gen).Exec(ctx)
+	err = f.changeItem(ctx, p.TenantID, itemID, func(ctx context.Context, tx *ent.Tx, item *ent.DriveItem) error {
+		return tx.DriveItem.UpdateOne(item).SetName(newName).Exec(ctx)
 	})
 	if err != nil {
 		return nil, fmt.Errorf("failed to rename item: %w", err)
@@ -307,7 +307,7 @@ func (f *FSOps) MoveItem(ctx context.Context, p authz.Principal, itemID string, 
 	}
 	tenantID := p.TenantID
 
-	err = f.changeItem(ctx, tenantID, itemID, func(ctx context.Context, tx *ent.Tx, item *ent.DriveItem, gen int64) error {
+	err = f.changeItem(ctx, tenantID, itemID, func(ctx context.Context, tx *ent.Tx, item *ent.DriveItem) error {
 		if item.ParentID == nil {
 			return fmt.Errorf("%w: a drive root cannot be moved", ErrInvalid)
 		}
@@ -347,7 +347,7 @@ func (f *FSOps) MoveItem(ctx context.Context, p authz.Principal, itemID string, 
 			return fmt.Errorf("%w: item or destination not found", ErrNotFound)
 		}
 
-		return tx.DriveItem.UpdateOneID(item.ID).SetParentID(dest.ID).SetGeneration(gen).SetTreeGeneration(gen).Exec(ctx)
+		return tx.DriveItem.UpdateOneID(item.ID).SetParentID(dest.ID).Exec(ctx)
 	})
 	if err != nil {
 		return nil, err

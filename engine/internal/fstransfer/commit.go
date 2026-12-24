@@ -196,8 +196,8 @@ func (f *Transfers) CommitUploads(ctx context.Context, actor authz.Principal, co
 	for k, i := range live {
 		drives[k] = driveOf[target(i)]
 	}
-	if err := f.db.ChangeDrives(ctx, drives, func(ctx context.Context, tx *ent.Tx, gens map[string]int64) error {
-		return f.commitLive(ctx, tx, gens, actor, commits, live, manifests, driveOf, out)
+	if err := f.db.ChangeDrives(ctx, drives, func(ctx context.Context, tx *ent.Tx) error {
+		return f.commitLive(ctx, tx, actor, commits, live, manifests, driveOf, out)
 	}); err != nil {
 		return nil, err
 	}
@@ -206,14 +206,14 @@ func (f *Transfers) CommitUploads(ctx context.Context, actor authz.Principal, co
 
 // commitLive writes the given commits inside tx: new files in one bulk insert,
 // new versions one compare-and-swap each.
-func (f *Transfers) commitLive(ctx context.Context, tx *ent.Tx, gens map[string]int64, actor authz.Principal, commits []UploadCommit, live []int, manifests map[int]fsops.Content, driveOf map[string]string, out []*CommitResult) error {
+func (f *Transfers) commitLive(ctx context.Context, tx *ent.Tx, actor authz.Principal, commits []UploadCommit, live []int, manifests map[int]fsops.Content, driveOf map[string]string, out []*CommitResult) error {
 	var creates []fsops.NewFile
 	for _, i := range live {
 		cl := commits[i].Claims
 		if cl.Action == ActionCreate {
 			creates = append(creates, fsops.NewFile{
 				FileID: cl.FileID, VersionID: cl.VersionID, DriveID: driveOf[cl.ParentID], ParentID: cl.ParentID,
-				Name: cl.Name, Generation: gens[driveOf[cl.ParentID]], C: manifests[i],
+				Name: cl.Name, C: manifests[i],
 			})
 		}
 	}
@@ -233,7 +233,7 @@ func (f *Transfers) commitLive(ctx context.Context, tx *ent.Tx, gens map[string]
 		if cl.Force {
 			base = ""
 		}
-		_, parent, err := fsops.AppendVersionTx(ctx, tx, gens[driveOf[cl.FileID]], actor.TenantID, actor.UserID, cl.FileID, cl.VersionID, base, manifests[i])
+		_, parent, err := fsops.AppendVersionTx(db.InDrive(ctx, driveOf[cl.FileID]), tx, actor.TenantID, actor.UserID, cl.FileID, cl.VersionID, base, manifests[i])
 		if err != nil {
 			if ent.IsConstraintError(err) {
 				return err

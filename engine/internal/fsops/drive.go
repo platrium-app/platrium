@@ -89,8 +89,7 @@ func (f *FSOps) CreateDriveTx(ctx context.Context, tx *ent.Tx, params CreateDriv
 	create := tx.Drive.Create().
 		SetID(driveID).
 		SetTenantID(params.TenantID).
-		SetName(name).
-		SetGeneration(1)
+		SetName(name)
 
 	switch params.Type {
 	case DriveTypePrivate:
@@ -126,8 +125,7 @@ func (f *FSOps) CreateDriveTx(ctx context.Context, tx *ent.Tx, params CreateDriv
 		SetDriveID(driveID).
 		SetKind("FOLDER").
 		SetName(name).
-		SetGeneration(1).
-		Save(db.InNewDrive(ctx)); err != nil {
+		Save(db.InNewDrive(ctx, d)); err != nil {
 		return nil, fmt.Errorf("failed to create drive root folder: %w", err)
 	}
 

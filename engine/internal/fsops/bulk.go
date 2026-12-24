@@ -56,7 +56,7 @@ func (f *FSOps) updateByDrive(
 
 	for driveID, inDrive := range byDrive {
 		refused := BulkErrors{}
-		err := f.db.ChangeDrive(ctx, driveID, func(ctx context.Context, tx *ent.Tx, gen int64) error {
+		err := f.db.ChangeDrive(ctx, driveID, func(ctx context.Context, tx *ent.Tx) error {
 			clear(refused) // the transaction may be tried again
 			rows, err := tx.DriveItem.Query().Where(driveitem.IDIn(inDrive...), driveitem.TenantID(p.TenantID)).All(ctx)
 			if err != nil {
@@ -73,7 +73,7 @@ func (f *FSOps) updateByDrive(
 			if len(ok) == 0 {
 				return db.ErrNothingChanged
 			}
-			upd := tx.DriveItem.Update().Where(driveitem.IDIn(ok...)).SetGeneration(gen).SetTreeGeneration(gen)
+			upd := tx.DriveItem.Update().Where(driveitem.IDIn(ok...))
 			change(upd)
 			return upd.Exec(ctx)
 		})

@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Default, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SyncChangesResponse {
-    /// Oldest change first. An item can come before the folder it is in, so look at them together once more is false.
+    /// Oldest change first. An item can come before the folder it is in, so look at them together once more is false. Then drop what no longer leads to the root.
     #[serde(rename = "changes")]
     pub changes: Vec<models::SyncChange>,
     /// Pass as since next time.

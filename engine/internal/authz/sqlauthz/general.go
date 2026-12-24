@@ -46,7 +46,7 @@ func (a *Authorizer) SetGeneralAccess(ctx context.Context, actor authz.Principal
 		}
 	}
 
-	return a.change(ctx, actor.TenantID, in.ItemID, func(ctx context.Context, tx *ent.Tx, item *ent.DriveItem, d *ent.Drive, _ int64) error {
+	return a.change(ctx, actor.TenantID, in.ItemID, func(ctx context.Context, tx *ent.Tx, item *ent.DriveItem, d *ent.Drive) error {
 
 		err := a.checkChange(ctx, tx, pending{
 			op: authz.OpGeneralAccess, actor: actor, actorCaps: actorCaps, item: item, drive: d,

@@ -66,7 +66,7 @@ model Change {
 model ChangesResponse {
     @statusCode _: 200;
 
-    @doc("Oldest change first. An item can come before the folder it is in, so look at them together once more is false.")
+    @doc("Oldest change first. An item can come before the folder it is in, so look at them together once more is false. Then drop what no longer leads to the root.")
     changes: Change[];
 
     @doc("Pass as since next time.")

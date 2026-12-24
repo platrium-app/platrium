@@ -150,7 +150,10 @@ func (a *Authorizer) capsChunk(ctx context.Context, p authz.Principal, ids []str
 	if err != nil {
 		return err
 	}
-	items = slices.DeleteFunc(items, func(it *ent.DriveItem) bool { return !in(chains[it.ID]) })
+	items = slices.DeleteFunc(items, func(it *ent.DriveItem) bool {
+		chain := chains[it.ID] // starts with the item, unless it was purged since it was loaded
+		return len(chain) == 0 || !in(chain)
+	})
 	if len(items) == 0 {
 		return nil
 	}

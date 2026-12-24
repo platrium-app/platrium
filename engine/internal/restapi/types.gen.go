@@ -678,7 +678,7 @@ type SyncChange struct {
 
 // SyncChangesResponse defines model for Sync.ChangesResponse.
 type SyncChangesResponse struct {
-	// Changes Oldest change first. An item can come before the folder it is in, so look at them together once more is false.
+	// Changes Oldest change first. An item can come before the folder it is in, so look at them together once more is false. Then drop what no longer leads to the root.
 	Changes []SyncChange `json:"changes"`
 
 	// More There are more changes already. A page can be empty and still not be the last one.

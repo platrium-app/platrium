@@ -19,15 +19,15 @@ import (
 //     which also serializes writers on that drive,
 //  2. checkChange loads the grants as they are, builds them as they would be,
 //     and runs authz.CheckChange,
-//  3. the writer writes,
-//  4. change marks the item, so that the change feed tells who gained or lost it.
+//  3. the writer writes. db.ChangeDrive marks the item, so that the change feed
+//     tells who gained or lost it.
 //
 // The rules themselves live in package authz and know nothing of SQL.
 
 // change runs a change of who can reach an item. fn gets the item and its drive as
 // they are under the drive's lock, so two admins removing each other at once cannot
 // both pass the rules.
-func (a *Authorizer) change(ctx context.Context, tenantID, itemID string, fn func(ctx context.Context, tx *ent.Tx, item *ent.DriveItem, d *ent.Drive, gen int64) error) error {
+func (a *Authorizer) change(ctx context.Context, tenantID, itemID string, fn func(ctx context.Context, tx *ent.Tx, item *ent.DriveItem, d *ent.Drive) error) error {
 	load := func(items *ent.DriveItemClient) (*ent.DriveItem, error) {
 		item, err := items.Query().Where(driveitem.ID(itemID), driveitem.TenantID(tenantID)).Only(ctx)
 		if ent.IsNotFound(err) {
@@ -39,7 +39,7 @@ func (a *Authorizer) change(ctx context.Context, tenantID, itemID string, fn fun
 	if err != nil {
 		return err
 	}
-	return a.db.ChangeDrive(ctx, item.DriveID, func(ctx context.Context, tx *ent.Tx, gen int64) error {
+	return a.db.ChangeDrive(ctx, item.DriveID, func(ctx context.Context, tx *ent.Tx) error {
 		item, err := load(tx.DriveItem)
 		if err != nil {
 			return err
@@ -48,14 +48,7 @@ func (a *Authorizer) change(ctx context.Context, tenantID, itemID string, fn fun
 		if err != nil {
 			return err
 		}
-		if err := fn(ctx, tx, item, d, gen); err != nil {
-			return err
-		}
-		return tx.DriveItem.UpdateOneID(item.ID).
-			SetGeneration(gen).
-			SetTreeGeneration(gen).
-			SetUpdatedAt(item.UpdatedAt). // its content is as old as before
-			Exec(ctx)
+		return fn(ctx, tx, item, d)
 	})
 }
 

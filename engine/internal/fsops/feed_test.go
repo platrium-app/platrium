@@ -15,6 +15,7 @@ import (
 	"platrium/internal/authz"
 	"platrium/internal/fsops"
 	"platrium/internal/fstransfer/transfertest"
+	"platrium/internal/infra/db"
 	"platrium/internal/infra/db/ent"
 	"platrium/internal/infra/db/ent/deleteditem"
 	"platrium/internal/infra/db/ent/drive"
@@ -43,14 +44,18 @@ func (e *env) mirror(p authz.Principal, limit int) *mirror {
 	return &mirror{e: e, p: p, limit: limit, roots: map[string]*rootCopy{}}
 }
 
-// principal is what a request of the user would carry now.
+// principal is what the next request of the user carries.
 func (m *mirror) principal(ctx context.Context) (authz.Principal, error) {
 	return m.e.az.Principal(ctx, m.p.TenantID, m.p.UserID)
 }
 
 // list adds everything in a folder.
-func (m *mirror) list(ctx context.Context, p authz.Principal, items map[string]*fsops.DriveItemRecord, folderID string) error {
+func (m *mirror) list(ctx context.Context, items map[string]*fsops.DriveItemRecord, folderID string) error {
 	for after := ""; ; {
+		p, err := m.principal(ctx)
+		if err != nil {
+			return err
+		}
 		page, err := m.e.fs.GetFolderContents(ctx, p, folderID, 100, after)
 		if isNotFound(err) || isForbidden(err) {
 			return nil // since just now, and the feed will say so
@@ -61,7 +66,7 @@ func (m *mirror) list(ctx context.Context, p authz.Principal, items map[string]*
 		for _, it := range page {
 			items[it.ID] = it
 			if it.IsFolder() {
-				if err := m.list(ctx, p, items, it.ID); err != nil {
+				if err := m.list(ctx, items, it.ID); err != nil {
 					return err
 				}
 			}
@@ -96,7 +101,7 @@ func (m *mirror) sync(ctx context.Context) error {
 	for _, r := range roots {
 		c := m.roots[r.Item.ID]
 		if c != nil && c.token != r.Token {
-			err := m.follow(ctx, p, r.Item.ID, c)
+			err := m.follow(ctx, r.Item.ID, c)
 			if isNotFound(err) || isForbidden(err) {
 				continue // since just now
 			}
@@ -110,7 +115,7 @@ func (m *mirror) sync(ctx context.Context) error {
 		if c == nil {
 			c = &rootCopy{token: r.Token, items: map[string]*fsops.DriveItemRecord{r.Item.ID: r.Item}}
 			r.Item.ParentID = nil
-			if err := m.list(ctx, p, c.items, r.Item.ID); err != nil {
+			if err := m.list(ctx, c.items, r.Item.ID); err != nil {
 				return err
 			}
 		}
@@ -121,12 +126,16 @@ func (m *mirror) sync(ctx context.Context) error {
 }
 
 // follow reads the feed of one root to its end, and then applies it.
-func (m *mirror) follow(ctx context.Context, p authz.Principal, rootID string, c *rootCopy) error {
+func (m *mirror) follow(ctx context.Context, rootID string, c *rootCopy) error {
 	changes := map[string]fsops.FeedEntry{} // the last one of each item counts
 	token := c.token
 	for first := true; ; first = false {
 		if !first && m.between != nil {
 			m.between()
+		}
+		p, err := m.principal(ctx)
+		if err != nil {
+			return err
 		}
 		page, err := m.e.fs.FeedChanges(ctx, p, rootID, token, m.limit)
 		if err != nil {
@@ -154,13 +163,28 @@ func (m *mirror) follow(ctx context.Context, p authz.Principal, rootID string, c
 	for id, e := range changes {
 		if e.Relist {
 			dropInside(c.items, id)
-			if err := m.list(ctx, p, c.items, id); err != nil {
+			if err := m.list(ctx, c.items, id); err != nil {
 				return err
 			}
 		}
 	}
+	dropUnreachable(c.items, rootID)
 	c.token = token
 	return nil
+}
+
+// dropUnreachable removes what no longer leads to the root. It was in a folder that
+// went away before the client heard of it. If it comes back, so does a relist.
+func dropUnreachable(items map[string]*fsops.DriveItemRecord, rootID string) {
+	for again := true; again; {
+		again = false
+		for id, it := range items {
+			if id != rootID && (it.ParentID == nil || items[*it.ParentID] == nil) {
+				delete(items, id)
+				again = true
+			}
+		}
+	}
 }
 
 func describe(it *fsops.DriveItemRecord) string {
@@ -705,6 +729,200 @@ func TestMovedWhileReading(t *testing.T) {
 	}
 }
 
+// A folder and something in it are new, and before a client hears of the folder, it
+// disappears with the one above. The client must not keep what was in it.
+func TestLeftOverFromAFolderNeverSeen(t *testing.T) {
+	ctx := t.Context()
+	e := newEnv(t)
+	w := e.newWorld(t, "acme")
+	above := e.folder(t, w, w.drive.ID, "above").ID
+	m := e.mirror(w.p, 1)
+	if err := m.sync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	between := e.folder(t, w, above, "between").ID
+	inner := e.folder(t, w, between, "inner").ID
+	if _, err := e.fs.RenameItem(ctx, w.p, between, "comes after inner"); err != nil {
+		t.Fatal(err)
+	}
+	m.between = func() {
+		m.between = nil
+		e.trash(t, w.p, above)
+	}
+	if err := m.sync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	m.check(t, "in the trash")
+	if _, err := e.fs.RestoreItem(ctx, w.p, above); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.sync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	m.check(t, "restored")
+	if m.roots[w.drive.ID].items[inner] == nil {
+		t.Error("it didn't come back")
+	}
+}
+
+// betweenQueries runs disturb once, after as many queries as countdown says.
+func betweenQueries(e *env, countdown *int, disturb *func()) {
+	e.db.Intercept(ent.InterceptFunc(func(next ent.Querier) ent.Querier {
+		return ent.QuerierFunc(func(ctx context.Context, q ent.Query) (ent.Value, error) {
+			v, err := next.Query(ctx, q)
+			if *countdown--; *countdown == 0 && *disturb != nil {
+				do := *disturb
+				*disturb = nil
+				do()
+			}
+			return v, err
+		})
+	}))
+}
+
+// Between the query for items and the one for deleted items, a file changes and others
+// are deleted for good. The deleted ones are newer, and mustn't hide the file.
+func TestDeletedWhileReading(t *testing.T) {
+	ctx := t.Context()
+	e := newEnv(t)
+	s := newScene(t, e)
+	m := e.mirror(s.w.p, 2) // so the first page ends with a deleted one
+	var countdown int
+	var disturb func()
+	betweenQueries(e, &countdown, &disturb)
+	for after := 1; ; after++ {
+		ids := []string{e.folder(t, s.w, s.open, "a").ID, e.folder(t, s.w, s.open, "b").ID}
+		if err := m.sync(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := e.fs.RenameItem(ctx, s.w.p, s.prv, fmt.Sprint("private ", after)); err != nil {
+			t.Fatal(err)
+		}
+		countdown, disturb = after, func() {
+			if _, err := e.fs.RenameItem(ctx, s.w.p, s.file, fmt.Sprint("file ", after)); err != nil {
+				t.Error(err)
+			}
+			for _, id := range ids {
+				e.trash(t, s.w.p, id)
+				if err := e.deleteForever(s.w.p, id); err != nil {
+					t.Error(err)
+				}
+			}
+			e.purge(t)
+		}
+		if err := m.sync(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if disturb != nil { // that was all queries
+			return
+		}
+		if err := m.sync(ctx); err != nil {
+			t.Fatal(err)
+		}
+		m.check(t, fmt.Sprint("after query ", after))
+		if t.Failed() {
+			return
+		}
+	}
+}
+
+// The same for a first copy: the root is renamed after each single query.
+func TestRootChangesWhileItIsListed(t *testing.T) {
+	ctx := t.Context()
+	e := newEnv(t)
+	s := newScene(t, e)
+	e.grant(t, s.w, s.docs, s.bob, authz.RoleViewer)
+	var countdown int
+	var disturb func()
+	betweenQueries(e, &countdown, &disturb)
+	for after := 1; ; after++ {
+		countdown, disturb = after, func() {
+			if _, err := e.fs.RenameItem(ctx, s.w.p, s.docs, fmt.Sprint("docs ", after)); err != nil {
+				t.Error(err)
+			}
+		}
+		m := e.mirror(s.bob, 10)
+		if err := m.sync(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if disturb != nil { // that was all queries
+			if after < 10 {
+				t.Errorf("only %d queries", after)
+			}
+			return
+		}
+		if err := m.sync(ctx); err != nil {
+			t.Fatal(err)
+		}
+		m.check(t, fmt.Sprint("after query ", after))
+	}
+}
+
+// Something changes after each single query that a client's sync makes, one run after
+// the other. A folder has moved in or out of bob's reach and is renamed at that moment, so
+// its row is suddenly past the generation in which it moved.
+func TestChangesBetweenTwoQueries(t *testing.T) {
+	ctx := t.Context()
+	e := newEnv(t)
+	s := newScene(t, e)
+	e.folder(t, s.w, s.sub, "in sub")
+	e.grant(t, s.w, s.docs, s.bob, authz.RoleViewer)
+	bob, alice := e.mirror(s.bob, 2), e.mirror(s.w.p, 2)
+	for _, m := range []*mirror{bob, alice} {
+		if err := m.sync(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	var countdown int
+	var disturb func()
+	betweenQueries(e, &countdown, &disturb)
+	places := []string{s.prv, s.docs}
+	runs := 0
+	for _, m := range []*mirror{bob, alice} {
+		for after := 1; ; after++ {
+			for range 2 { // once out of docs, once in
+				to := places[runs%2]
+				runs++
+				if _, err := e.fs.RenameItem(ctx, s.w.p, s.docs, fmt.Sprint("docs ", runs)); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := e.fs.MoveItem(ctx, s.w.p, s.sub, to); err != nil {
+					t.Fatal(err)
+				}
+				countdown, disturb = after, func() {
+					if _, err := e.fs.RenameItem(ctx, s.w.p, s.sub, fmt.Sprint("sub ", runs)); err != nil {
+						t.Error(err)
+					}
+				}
+				if err := m.sync(ctx); err != nil {
+					t.Fatal(err)
+				}
+				done := disturb != nil
+				if done { // the sync has fewer queries than that
+					do := disturb
+					disturb = nil
+					do()
+				}
+				if err := m.sync(ctx); err != nil {
+					t.Fatal(err)
+				}
+				m.check(t, fmt.Sprintf("after query %d, sub to %s", after, to))
+				if t.Failed() {
+					return
+				}
+				if done && to == s.docs {
+					goto next
+				}
+			}
+		}
+	next:
+	}
+	if runs < 40 {
+		t.Errorf("only %d runs", runs)
+	}
+}
+
 // One change can cover more items than fit in a page.
 func TestManyItemsInOneChange(t *testing.T) {
 	ctx := t.Context()
@@ -809,11 +1027,11 @@ func TestFeedTokens(t *testing.T) {
 	e.fs.FeedEpoch = "one"
 
 	// A database from before the token was made.
-	if err := e.db.Drive.UpdateOneID(s.w.drive.ID).AddGeneration(-1).Exec(ctx); err != nil {
+	if err := e.db.Drive.UpdateOneID(s.w.drive.ID).AddGeneration(-1).Exec(db.Unguarded(ctx)); err != nil {
 		t.Fatal(err)
 	}
 	wantErr(t, "a token from the future", read(token), fsops.ErrTokenExpired)
-	if err := e.db.Drive.UpdateOneID(s.w.drive.ID).AddGeneration(1).Exec(ctx); err != nil {
+	if err := e.db.Drive.UpdateOneID(s.w.drive.ID).AddGeneration(1).Exec(db.Unguarded(ctx)); err != nil {
 		t.Fatal(err)
 	}
 

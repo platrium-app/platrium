@@ -60,7 +60,7 @@ type TrashedItem struct {
 }
 
 // changeAt runs a change in the drive that an item is in (see db.ChangeDrive).
-func (f *FSOps) changeAt(ctx context.Context, tenantID, itemID string, fn func(ctx context.Context, tx *ent.Tx, gen int64) error) error {
+func (f *FSOps) changeAt(ctx context.Context, tenantID, itemID string, fn func(ctx context.Context, tx *ent.Tx) error) error {
 	// The drive of an item never changes.
 	row, err := f.db.DriveItem.Query().
 		Where(driveitem.ID(itemID), driveitem.TenantID(tenantID)).
@@ -77,8 +77,8 @@ func (f *FSOps) changeAt(ctx context.Context, tenantID, itemID string, fn func(c
 
 // changeItem is changeAt for a change to the item itself. fn gets the item as it is
 // under the drive's lock.
-func (f *FSOps) changeItem(ctx context.Context, tenantID, itemID string, fn func(ctx context.Context, tx *ent.Tx, item *ent.DriveItem, gen int64) error) error {
-	return f.changeAt(ctx, tenantID, itemID, func(ctx context.Context, tx *ent.Tx, gen int64) error {
+func (f *FSOps) changeItem(ctx context.Context, tenantID, itemID string, fn func(ctx context.Context, tx *ent.Tx, item *ent.DriveItem) error) error {
+	return f.changeAt(ctx, tenantID, itemID, func(ctx context.Context, tx *ent.Tx) error {
 		item, err := tx.DriveItem.Query().Where(driveitem.ID(itemID), driveitem.TenantID(tenantID)).Only(ctx)
 		if ent.IsNotFound(err) {
 			return fmt.Errorf("%w: item not found", ErrNotFound)
@@ -86,7 +86,7 @@ func (f *FSOps) changeItem(ctx context.Context, tenantID, itemID string, fn func
 		if err != nil {
 			return err
 		}
-		return fn(ctx, tx, item, gen)
+		return fn(ctx, tx, item)
 	})
 }
 
@@ -223,7 +223,7 @@ func (f *FSOps) restoreTarget(ctx context.Context, q rawQuerier, items *ent.Driv
 		return restoreTarget{}, err
 	}
 	if len(chain) < 2 {
-		return restoreTarget{}, fmt.Errorf("item %s has no folder", item.ID)
+		return restoreTarget{}, fmt.Errorf("%w: item is not in the trash", ErrNotFound) // it was purged just now
 	}
 	above := chain[1:] // nearest first
 	rows, err := items.Query().Where(driveitem.IDIn(above...), driveitem.TenantID(tenantID)).All(ctx)
@@ -288,7 +288,7 @@ func (f *FSOps) RestoreItem(ctx context.Context, p authz.Principal, itemID strin
 		}
 	}
 
-	err = f.changeItem(ctx, p.TenantID, itemID, func(ctx context.Context, tx *ent.Tx, item *ent.DriveItem, gen int64) error {
+	err = f.changeItem(ctx, p.TenantID, itemID, func(ctx context.Context, tx *ent.Tx, item *ent.DriveItem) error {
 		if item.TrashedAt == nil || item.DeleteInitiatedAt != nil {
 			return fmt.Errorf("%w: item is not in the trash", ErrNotFound)
 		}
@@ -299,7 +299,7 @@ func (f *FSOps) RestoreItem(ctx context.Context, p authz.Principal, itemID strin
 		if target != planned {
 			return fmt.Errorf("%w: the folder this was in just changed, try again", ErrConflict)
 		}
-		upd := tx.DriveItem.UpdateOne(item).ClearTrashedAt().ClearTrashedBy().SetGeneration(gen).SetTreeGeneration(gen)
+		upd := tx.DriveItem.UpdateOne(item).ClearTrashedAt().ClearTrashedBy()
 		if target.moved {
 			upd.SetParentID(target.parentID)
 		}

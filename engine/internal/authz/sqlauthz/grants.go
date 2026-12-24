@@ -71,7 +71,7 @@ func (a *Authorizer) Grant(ctx context.Context, actor authz.Principal, in authz.
 	}
 
 	var result *ent.Grant
-	err = a.change(ctx, actor.TenantID, in.ItemID, func(ctx context.Context, tx *ent.Tx, item *ent.DriveItem, d *ent.Drive, _ int64) error {
+	err = a.change(ctx, actor.TenantID, in.ItemID, func(ctx context.Context, tx *ent.Tx, item *ent.DriveItem, d *ent.Drive) error {
 		if err := a.validateSubject(ctx, tx, actor.TenantID, in.Subject); err != nil {
 			return err
 		}
@@ -204,7 +204,7 @@ func (a *Authorizer) Revoke(ctx context.Context, actor authz.Principal, grantID 
 	if err != nil {
 		return err
 	}
-	return a.change(ctx, actor.TenantID, g.ResourceID, func(ctx context.Context, tx *ent.Tx, item *ent.DriveItem, d *ent.Drive, _ int64) error {
+	return a.change(ctx, actor.TenantID, g.ResourceID, func(ctx context.Context, tx *ent.Tx, item *ent.DriveItem, d *ent.Drive) error {
 		gone := authz.Subject{Type: authz.SubjectType(g.SubjectType), ID: g.SubjectID}
 		err := a.checkChange(ctx, tx, pending{
 			op: authz.OpRevoke, actor: actor, actorCaps: actorCaps, item: item, drive: d,
@@ -279,7 +279,7 @@ func (a *Authorizer) GrantInitial(ctx context.Context, tenantID, itemID, userID 
 	}
 	caps = authz.Normalize(caps)
 
-	return a.change(ctx, tenantID, itemID, func(ctx context.Context, tx *ent.Tx, item *ent.DriveItem, d *ent.Drive, _ int64) error {
+	return a.change(ctx, tenantID, itemID, func(ctx context.Context, tx *ent.Tx, item *ent.DriveItem, d *ent.Drive) error {
 		subject := authz.Subject{Type: authz.SubjectUser, ID: userID}
 		if err := a.validateSubject(ctx, tx, tenantID, subject); err != nil {
 			return err
@@ -305,7 +305,7 @@ func (a *Authorizer) SetInheritance(ctx context.Context, actor authz.Principal, 
 		return err
 	}
 
-	return a.change(ctx, actor.TenantID, itemID, func(ctx context.Context, tx *ent.Tx, item *ent.DriveItem, d *ent.Drive, gen int64) error {
+	return a.change(ctx, actor.TenantID, itemID, func(ctx context.Context, tx *ent.Tx, item *ent.DriveItem, d *ent.Drive) error {
 		if item.ParentID == nil {
 			return fmt.Errorf("%w: a drive root has nothing to inherit", authz.ErrInvalid)
 		}
@@ -322,6 +322,6 @@ func (a *Authorizer) SetInheritance(ctx context.Context, actor authz.Principal, 
 		if err != nil {
 			return err
 		}
-		return tx.DriveItem.UpdateOne(item).SetInheritPerms(inherit).SetGeneration(gen).SetTreeGeneration(gen).Exec(ctx)
+		return tx.DriveItem.UpdateOne(item).SetInheritPerms(inherit).Exec(ctx)
 	})
 }

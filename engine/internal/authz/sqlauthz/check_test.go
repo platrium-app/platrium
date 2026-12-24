@@ -8,6 +8,7 @@ import (
 
 	"platrium/internal/authz"
 	"platrium/internal/infra/db"
+	"platrium/internal/infra/db/ent"
 )
 
 // scene is a drive owned by alice with a small tree:
@@ -418,5 +419,31 @@ func TestRestrictionStopsMembersButNotManagers(t *testing.T) {
 	}
 	if got := e.caps(t, s.pb, s.spec); !got.Has(authz.CapEdit) {
 		t.Errorf("after resuming, bob edits again: %s", got)
+	}
+}
+
+// An item can be purged between the two queries of a check. Not even the owner may do
+// anything with it then.
+func TestItemPurgedDuringTheCheck(t *testing.T) {
+	e := newEnv(t)
+	s := newScene(t, e)
+	doomed := e.folder(t, s.tn, s.drive, s.drive, "doomed")
+	if got := e.caps(t, s.pa, doomed); got != authz.AllCaps {
+		t.Fatalf("before: %s", got)
+	}
+	e.db.DriveItem.Intercept(ent.InterceptFunc(func(next ent.Querier) ent.Querier {
+		return ent.QuerierFunc(func(ctx context.Context, q ent.Query) (ent.Value, error) {
+			v, err := next.Query(ctx, q)
+			if id := doomed; id != "" {
+				doomed = ""
+				if err := e.db.DriveItem.DeleteOneID(id).Exec(db.Unguarded(ctx)); err != nil {
+					t.Error(err)
+				}
+			}
+			return v, err
+		})
+	}))
+	if got := e.caps(t, s.pa, doomed); got != 0 {
+		t.Errorf("the owner still has %s", got)
 	}
 }

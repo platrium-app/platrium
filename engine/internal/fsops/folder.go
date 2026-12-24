@@ -48,7 +48,7 @@ func (f *FSOps) CreateFolder(ctx context.Context, p authz.Principal, parentID st
 	tenantID := p.TenantID
 
 	var folder *Folder
-	err = f.changeAt(ctx, tenantID, parentID, func(ctx context.Context, tx *ent.Tx, gen int64) error {
+	err = f.changeAt(ctx, tenantID, parentID, func(ctx context.Context, tx *ent.Tx) error {
 		parent, err := tx.DriveItem.Query().
 			Where(driveitem.ID(parentID), driveitem.TenantID(tenantID), driveitem.KindEQ(driveitem.KindFOLDER)).
 			Only(ctx)
@@ -65,7 +65,6 @@ func (f *FSOps) CreateFolder(ctx context.Context, p authz.Principal, parentID st
 			SetParentID(parent.ID).
 			SetKind(driveitem.KindFOLDER).
 			SetName(name).
-			SetGeneration(gen).
 			Save(ctx)
 		if err != nil {
 			return fmt.Errorf("failed to create folder: %w", err)

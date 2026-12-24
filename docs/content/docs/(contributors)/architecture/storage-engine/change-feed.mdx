@@ -43,20 +43,37 @@ Uploading the content isn't part of that transaction, and one transaction can sa
 
 ## Changing Items in Code
 
-Every change goes through `db.ChangeDrive`. It locks the drive, raises the number and passes it on:
+An operation says which drive it changes, and that is all. It never sees the number:
 
 ```go
-err := f.db.ChangeDrive(ctx, driveID, func(ctx context.Context, tx *ent.Tx, gen int64) error {
-	return tx.DriveItem.UpdateOneID(id).SetName(name).SetGeneration(gen).Exec(ctx)
+err := f.db.ChangeDrive(ctx, driveID, func(ctx context.Context, tx *ent.Tx) error {
+	return tx.DriveItem.UpdateOneID(id).SetName(name).Exec(ctx)
 })
 ```
 
-- `SetTreeGeneration(gen)` is needed as well if the item moves, goes to the trash or comes back, or if who can reach it changes.
-- Return `db.ErrNothingChanged` if it turns out that there is nothing to do. The number then stays as it is.
-- `db.ChangeDrives` does the same for several drives, and locks them in the order of their IDs.
-- `db.LockDrive` takes the lock without raising the number. The purge uses it, because apps already know that those items are gone.
+`db.ChangeDrive` locks the drive and raises its number. Hooks on the database client do the rest, for every write inside it:
 
-**It can't be forgotten.** Writing an item, a version or a grant in any other way returns an error, and so does changing an item without its new number. The first test that runs a new operation fails until it does this right.
+| Write | What the hooks do |
+|---|---|
+| An item is created or changed | It gets the new number. |
+| It moves, goes to the trash, comes back, or stops or starts inheriting access | It gets it as `tree_generation` too. |
+| A grant is written | Its item gets both at the end, and keeps its `updated_at`. |
+| A version is written | Its file gets the new number at the end, and keeps its `updated_at`. |
+| An item is deleted | Its ID goes to `deleted_items`. |
+
+**It can't be forgotten.** Each of these is an error:
+
+- writing an item, a version or a grant outside `db.ChangeDrive`,
+- writing to another drive than the locked one,
+- setting one of the numbers by hand.
+
+Raw SQL would get past the hooks, so a test searches the source for it.
+
+There are a few more functions for special cases:
+
+- `db.ErrNothingChanged`: return it if there turns out to be nothing to do. The number then stays as it is.
+- `db.ChangeDrives`: for several drives at once. `db.InDrive` says which of them an update is for.
+- `db.LockDrive`: takes the lock without raising the number. The purge uses it, because apps already know that those items are gone. It refuses everything but deleting.
 
 ## Reading
 
@@ -89,7 +106,8 @@ An item can come before the folder it is in, and it can come again on a later pa
 2. Add or update the items that are there.
 3. Remove those that are gone, with everything that is in them **now**, after step 2.
 4. List the folders with `relist` again.
-5. Save the last token.
+5. Remove every item that no longer leads to the root. It was in a folder that went away before the app heard of that folder. If it comes back, so does a `relist`.
+6. Save the last token.
 
 ### When a Token Is Too Old
 

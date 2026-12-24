@@ -38,7 +38,7 @@ func (Drive) Fields() []ent.Field {
 		// Goes up by one in every transaction that changes something in the drive
 		// (see db.ChangeDrive). Readers of the change feed ask for what is newer than
 		// the number they know.
-		field.Int64("generation").Default(0),
+		field.Int64("generation").Default(1),
 		// The oldest generation from which the feed can still say what is gone.
 		field.Int64("feed_floor").Default(0),
 	}

@@ -295,7 +295,7 @@ func (f *Transfers) PlanUploads(ctx context.Context, params PlanParams) ([]*Plan
 		for i, nf := range created {
 			drives[i] = nf.driveID
 		}
-		err := f.db.ChangeDrives(ctx, drives, func(ctx context.Context, tx *ent.Tx, gens map[string]int64) error {
+		err := f.db.ChangeDrives(ctx, drives, func(ctx context.Context, tx *ent.Tx) error {
 			for level := 0; level <= maxLevel; level++ {
 				var builders []*ent.DriveItemCreate
 				for _, nf := range created {
@@ -304,7 +304,7 @@ func (f *Transfers) PlanUploads(ctx context.Context, params PlanParams) ([]*Plan
 					}
 					builders = append(builders, tx.DriveItem.Create().
 						SetID(nf.id).SetTenantID(p.TenantID).SetDriveID(nf.driveID).SetParentID(nf.parentID).
-						SetKind(driveitem.KindFOLDER).SetName(nf.name).SetGeneration(gens[nf.driveID]))
+						SetKind(driveitem.KindFOLDER).SetName(nf.name))
 				}
 				if len(builders) == 0 {
 					continue

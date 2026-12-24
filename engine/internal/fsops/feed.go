@@ -174,23 +174,20 @@ func (f *FSOps) FeedRoots(ctx context.Context, p authz.Principal) ([]FeedRoot, e
 		after = shared[len(shared)-1].ItemID
 	}
 
-	var roots []FeedRoot
-	for chunk := range slices.Chunk(ids, listBatch) {
-		items, err := f.GetItems(ctx, p, chunk)
-		if err != nil {
-			return nil, err
-		}
-		for _, it := range items {
-			roots = append(roots, FeedRoot{Item: it})
-		}
-	}
-
+	// The generations are read before the items. An item that changes in between then
+	// comes again as a change, instead of being old with a new token.
 	seen := map[string]bool{}
 	var driveIDs []string
-	for _, r := range roots {
-		if !seen[r.Item.DriveID] {
-			seen[r.Item.DriveID] = true
-			driveIDs = append(driveIDs, r.Item.DriveID)
+	for chunk := range slices.Chunk(ids, listBatch) {
+		in, err := f.db.DriveItem.Query().Where(driveitem.IDIn(chunk...)).Select(driveitem.FieldDriveID).Strings(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("failed to load the drives of the roots: %w", err)
+		}
+		for _, id := range in {
+			if !seen[id] {
+				seen[id] = true
+				driveIDs = append(driveIDs, id)
+			}
 		}
 	}
 	generations, ended := map[string]int64{}, map[string]int64{}
@@ -210,12 +207,19 @@ func (f *FSOps) FeedRoots(ctx context.Context, p authz.Principal) ([]FeedRoot, e
 			ended[g.DriveID] = max(ended[g.DriveID], g.At.UnixMicro())
 		}
 	}
-	for i, r := range roots {
-		gen := generations[r.Item.DriveID]
-		roots[i].Token = feedToken{
-			Epoch: f.FeedEpoch, Root: r.Item.ID, User: p.UserID, accessState: access,
-			Ended: ended[r.Item.DriveID], From: gen, Generation: gen,
-		}.String()
+	var roots []FeedRoot
+	for chunk := range slices.Chunk(ids, listBatch) {
+		items, err := f.GetItems(ctx, p, chunk)
+		if err != nil {
+			return nil, err
+		}
+		for _, it := range items {
+			gen := generations[it.DriveID]
+			roots = append(roots, FeedRoot{Item: it, Token: feedToken{
+				Epoch: f.FeedEpoch, Root: it.ID, User: p.UserID, accessState: access,
+				Ended: ended[it.DriveID], From: gen, Generation: gen,
+			}.String()})
+		}
 	}
 	return roots, nil
 }
@@ -256,18 +260,22 @@ func (f *FSOps) FeedChanges(ctx context.Context, p authz.Principal, rootID, toke
 		return nil, ErrTokenExpired // the database is older than the token
 	}
 
+	// This also returns what has changed since the drive was read, and it comes again next
+	// time. It can't be left out: an item that moved before that, and was renamed after,
+	// has only the later generation. The next read would take the move for old news.
+	//
 	// Items first. One that is deleted for good in between has its row among the
 	// deleted ones by the time those are read, with the same generation.
 	limit = min(max(limit, 1), MaxFeedPage)
 	items, err := f.db.DriveItem.Query().
-		Where(driveitem.DriveID(d.ID), driveitem.GenerationLTE(d.Generation), func(s *sql.Selector) { since.next(s) }).
+		Where(driveitem.DriveID(d.ID), func(s *sql.Selector) { since.next(s) }).
 		Order(driveitem.ByGeneration(), driveitem.ByID()).Limit(limit + 1).
 		All(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list changes: %w", err)
 	}
 	deleted, err := f.db.DeletedItem.Query().
-		Where(deleteditem.DriveID(d.ID), deleteditem.GenerationLTE(d.Generation), func(s *sql.Selector) { since.next(s) }).
+		Where(deleteditem.DriveID(d.ID), func(s *sql.Selector) { since.next(s) }).
 		Order(deleteditem.ByGeneration(), deleteditem.ByID()).Limit(limit + 1).
 		All(ctx)
 	if err != nil {
@@ -298,6 +306,11 @@ func (f *FSOps) FeedChanges(ctx context.Context, p authz.Principal, rootID, toke
 		changes = changes[:limit]
 		last := changes[limit-1]
 		next.Generation, next.After = last.generation, last.id
+		if last.generation > d.Generation {
+			// The two queries saw different moments, so what is newer than the drive's
+			// generation may have gaps.
+			next.Generation, next.After = d.Generation, ""
+		}
 	} else {
 		next.From, next.Generation, next.After = d.Generation, d.Generation, ""
 	}
