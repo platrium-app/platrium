@@ -103,6 +103,8 @@ func (User) Edges() []ent.Edge {
 		edge.To("credential", LocalCredential.Type).Unique(),
 		edge.To("recent_items", RecentItem.Type).
 			Annotations(entsql.OnDelete(entsql.Cascade)),
+		edge.To("file_tokens", FileToken.Type).
+			Annotations(entsql.OnDelete(entsql.Cascade)),
 	}
 }
 

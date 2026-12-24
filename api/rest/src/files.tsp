@@ -407,3 +407,76 @@ interface DownloadSession {
         | Platrium.Errors.Unauthorized
         | Platrium.Errors.EngineInternal;
 }
+
+/* File Tokens */
+
+model FileTokenRequest {
+    @doc("The file the token opens.")
+    file_id: string;
+
+    @doc("Whether the token may also save new versions of the file. Needs edit access to it.")
+    may_write?: boolean;
+
+    @doc("How long the token works, in seconds. Defaults to an hour. At most 12 hours.")
+    @minValue(60)
+    @maxValue(43200)
+    lifetime?: int32;
+}
+
+model FileTokenResponse {
+    @statusCode _: 200;
+
+    @doc("The token. It is only shown here.")
+    token: string;
+
+    ends_at: utcDateTime;
+}
+
+@doc("What a file token is for.")
+model FileTokenInfo {
+    @statusCode _: 200;
+
+    file_id: string;
+    name: string;
+
+    @doc("Size of the current version in bytes.")
+    size: int64;
+
+    mime_type: string;
+
+    @doc("The current version.")
+    version_id: string;
+
+    @doc("Whether the token can save a new version now. False if the user may no longer edit the file.")
+    may_write: boolean;
+
+    @doc("Who the token acts as.")
+    user_id: string;
+
+    user_name: string;
+    ends_at: utcDateTime;
+}
+
+@route("/files/token")
+@tag("Files")
+interface FileToken {
+    @post
+    @summary("Create a token for one file")
+    @doc("Creates a token that opens one file and nothing else, for a tool that should not get the user's own token. Not with a file token. It is accepted by the upload and download sessions, for that file only, and by GET /files/token. It never gives more than the user has at that moment.")
+    create(@body body: FileTokenRequest):
+        | FileTokenResponse
+        | Platrium.Errors.BadRequest
+        | Platrium.Errors.Unauthorized
+        | Platrium.Errors.NotFound
+        | Platrium.Errors.Forbidden
+        | Platrium.Errors.EngineInternal;
+
+    @get
+    @summary("Describe the file token sent")
+    @doc("Says what the file token of this request opens. Only with a file token.")
+    describe():
+        | FileTokenInfo
+        | Platrium.Errors.Unauthorized
+        | Platrium.Errors.NotFound
+        | Platrium.Errors.EngineInternal;
+}

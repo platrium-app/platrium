@@ -98,15 +98,35 @@ func (api *RestAPI) UploadSessionInitialize(ctx context.Context, request UploadS
 	if request.Body == nil {
 		return UploadSessionInitialize400JSONResponse{Message: ptr("missing request body")}, nil
 	}
-	principal, err := api.Actors.Principal(ctx)
-	if err != nil {
-		if errors.Is(err, actor.ErrUnauthenticated) {
-			return UploadSessionInitialize401JSONResponse{Message: ptr("sign in to upload")}, nil
+	body := request.Body
+	var principal authz.Principal
+	if g, ok := fileGrantFrom(ctx); ok {
+		// Only a new version of the token's file.
+		refused := UploadSessionInitialize200JSONResponse{Entries: []FilesUploadEntryPlan{}}
+		for _, e := range body.Entries {
+			code, msg := NotFound, "the token is for another file"
+			if len(body.Entries) == 1 && e.Kind == FilesUploadEntryKindFile && deref(e.FileId) == g.FileID {
+				if g.MayWrite {
+					continue
+				}
+				code, msg = Forbidden, "the token is only for reading"
+			}
+			refused.Entries = append(refused.Entries, FilesUploadEntryPlan{Ref: e.Ref, Kind: e.Kind, Status: Error, ErrorCode: &code, Error: &msg})
 		}
-		return nil, err
+		if len(refused.Entries) > 0 {
+			return refused, nil
+		}
+		principal = g.principal
+	} else {
+		var err error
+		if principal, err = api.Actors.Principal(ctx); err != nil {
+			if errors.Is(err, actor.ErrUnauthenticated) {
+				return UploadSessionInitialize401JSONResponse{Message: ptr("sign in to upload")}, nil
+			}
+			return nil, err
+		}
 	}
 
-	body := request.Body
 	entries := make([]fstransfer.PlanEntry, len(body.Entries))
 	for i, e := range body.Entries {
 		entries[i] = fstransfer.PlanEntry{
@@ -167,10 +187,14 @@ func (api *RestAPI) UploadSessionChunks(ctx context.Context, request UploadSessi
 	items := make([]item, len(request.Body.Items))
 	total := 0
 	seen := map[string]bool{}
+	grant, limited := fileGrantFrom(ctx)
 	var unique []string
 	for i, it := range request.Body.Items {
 		if err := api.Tickets.Open(ticket.KindUpload, it.Ticket, &items[i].claims); err != nil {
 			return UploadSessionChunks401JSONResponse{Message: ptr(ticketMessage(err))}, nil
+		}
+		if limited && !(grant.MayWrite && grant.covers(items[i].claims.TenantID, items[i].claims.FileID)) {
+			return UploadSessionChunks401JSONResponse{Message: ptr("the ticket is for another file")}, nil
 		}
 		items[i].hashes, items[i].eof = it.Hashes, deref(it.ContainsEofChunk)
 		if len(it.Hashes) == 0 {
@@ -246,10 +270,15 @@ func (api *RestAPI) UploadSessionCommit(ctx context.Context, request UploadSessi
 	var at []int // request index of each commit
 	var holder *authz.Principal
 	var holderKey string
+	grant, limited := fileGrantFrom(ctx)
 	for i, f := range files {
 		var claims fstransfer.UploadClaims
 		if err := api.Tickets.Open(ticket.KindUpload, f.Ticket, &claims); err != nil {
 			fail(i, "", Invalid, ticketMessage(err))
+			continue
+		}
+		if limited && !(grant.MayWrite && grant.covers(claims.TenantID, claims.FileID)) {
+			fail(i, claims.Ref, Forbidden, "the ticket is for another file")
 			continue
 		}
 		hashes := make([]string, len(f.Chunks))
@@ -314,10 +343,19 @@ func (api *RestAPI) DownloadSessionInitialize(ctx context.Context, request Downl
 	if body == nil {
 		return DownloadSessionInitialize400JSONResponse{Message: ptr("missing request body")}, nil
 	}
-	// Visitors without a session may download what is shared publicly.
-	principal, err := api.Actors.PrincipalOrAnonymous(ctx)
-	if err != nil {
-		return nil, err
+	var principal authz.Principal
+	if g, ok := fileGrantFrom(ctx); ok {
+		// Only the token's file, as it is now. Not what anyone may open either.
+		if len(body.Items) != 1 || body.Items[0].Id != g.FileID || body.Items[0].VersionId != nil || body.Cursor != nil {
+			return DownloadSessionInitialize404JSONResponse{}, nil
+		}
+		principal = g.principal
+	} else {
+		// Visitors without a session may download what is shared publicly.
+		var err error
+		if principal, err = api.Actors.PrincipalOrAnonymous(ctx); err != nil {
+			return nil, err
+		}
 	}
 	sel := make([]fstransfer.DownloadSelection, len(body.Items))
 	for i, it := range body.Items {
@@ -382,12 +420,16 @@ func (api *RestAPI) DownloadSessionChunks(ctx context.Context, request DownloadS
 	}
 
 	total := 0
+	grant, limited := fileGrantFrom(ctx)
 	resolved := make([]map[int32]string, len(request.Body.Items))
 	var all []string
 	for i, it := range request.Body.Items {
 		var claims downloadClaims
 		if err := api.Tickets.Open(ticket.KindDownload, it.Ticket, &claims); err != nil {
 			return DownloadSessionChunks401JSONResponse{Message: ptr(ticketMessage(err))}, nil
+		}
+		if limited && !grant.covers(claims.TenantID, claims.FileID) {
+			return DownloadSessionChunks401JSONResponse{Message: ptr("the ticket is for another file")}, nil
 		}
 		if total += len(it.Indices); total > maxChunksPerCall {
 			return DownloadSessionChunks400JSONResponse{Message: ptr(fmt.Sprintf("at most %d indices per call", maxChunksPerCall))}, nil
@@ -428,9 +470,15 @@ func (api *RestAPI) DownloadSessionRefresh(ctx context.Context, request Download
 	if request.Body == nil || len(request.Body.Tickets) == 0 {
 		return DownloadSessionRefresh400JSONResponse{Message: ptr("tickets cannot be empty")}, nil
 	}
-	principal, err := api.Actors.PrincipalOrAnonymous(ctx)
-	if err != nil {
-		return nil, err
+	var principal authz.Principal
+	grant, limited := fileGrantFrom(ctx)
+	if limited {
+		principal = grant.principal
+	} else {
+		var err error
+		if principal, err = api.Actors.PrincipalOrAnonymous(ctx); err != nil {
+			return nil, err
+		}
 	}
 
 	tickets := request.Body.Tickets
@@ -442,6 +490,10 @@ func (api *RestAPI) DownloadSessionRefresh(ctx context.Context, request Download
 		var c downloadClaims
 		if err := api.Tickets.OpenExpired(ticket.KindDownload, t, &c, refreshGrace); err != nil {
 			results[i] = FilesDownloadRefreshedTicket{ErrorCode: ptr(Invalid), Error: ptr(ticketMessage(err))}
+			continue
+		}
+		if limited && !grant.covers(c.TenantID, c.FileID) {
+			results[i] = FilesDownloadRefreshedTicket{ErrorCode: ptr(NotFound), Error: ptr("the ticket is for another file")}
 			continue
 		}
 		claims[i] = &c

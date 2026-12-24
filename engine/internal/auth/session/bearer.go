@@ -74,6 +74,22 @@ func WithBearer(ctx context.Context, tokens *token.Store, secret string) (contex
 	return WithAuthInfo(ctx, AuthInfo{Kind: kind, TokenID: p.TokenID, DeviceID: p.DeviceID}), nil
 }
 
+// RejectBearer answers a request whose bearer token was not accepted: 401 for an
+// ErrInvalidToken, and 500 if it could not be checked.
+func RejectBearer(w http.ResponseWriter, err error) {
+	status, msg := http.StatusUnauthorized, "Invalid or expired token"
+	if !errors.Is(err, token.ErrInvalidToken) {
+		log.Printf("bearer validation failed: %v", err)
+		status, msg = http.StatusInternalServerError, "Internal error"
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if status == http.StatusUnauthorized {
+		w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token"`)
+	}
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(map[string]string{"message": msg})
+}
+
 // Bearer authenticates requests that carry "Authorization: Bearer <token>" and
 // resolves them to the same PlatriumSession a browser cookie would, so
 // everything downstream is unchanged. An invalid token is rejected with 401;
@@ -89,17 +105,7 @@ func Bearer(tokens *token.Store) func(http.Handler) http.Handler {
 			}
 			ctx, err := WithBearer(r.Context(), tokens, secret)
 			if err != nil {
-				status, msg := http.StatusUnauthorized, "Invalid or expired token"
-				if !errors.Is(err, token.ErrInvalidToken) {
-					log.Printf("bearer validation failed: %v", err)
-					status, msg = http.StatusInternalServerError, "Internal error"
-				}
-				w.Header().Set("Content-Type", "application/json")
-				if status == http.StatusUnauthorized {
-					w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token"`)
-				}
-				w.WriteHeader(status)
-				_ = json.NewEncoder(w).Encode(map[string]string{"message": msg})
+				RejectBearer(w, err)
 				return
 			}
 			next.ServeHTTP(w, r.WithContext(ctx))

@@ -7,6 +7,10 @@ import (
 	"time"
 )
 
+const (
+	BearerAuthScopes bearerAuthContextKey = "BearerAuth.Scopes"
+)
+
 // Defines values for AuthAuthMeResponseAuthKind.
 const (
 	AuthAuthMeResponseAuthKindAPP     AuthAuthMeResponseAuthKind = "APP"
@@ -492,6 +496,47 @@ type FilesDownloadSessionRefreshResponse struct {
 // FilesEntryErrorCode Why one entry of a batch could not be processed. The rest of the batch is unaffected.
 type FilesEntryErrorCode string
 
+// FilesFileTokenInfo What a file token is for.
+type FilesFileTokenInfo struct {
+	EndsAt time.Time `json:"ends_at"`
+	FileId string    `json:"file_id"`
+
+	// MayWrite Whether the token can save a new version now. False if the user may no longer edit the file.
+	MayWrite bool   `json:"may_write"`
+	MimeType string `json:"mime_type"`
+	Name     string `json:"name"`
+
+	// Size Size of the current version in bytes.
+	Size int64 `json:"size"`
+
+	// UserId Who the token acts as.
+	UserId   string `json:"user_id"`
+	UserName string `json:"user_name"`
+
+	// VersionId The current version.
+	VersionId string `json:"version_id"`
+}
+
+// FilesFileTokenRequest defines model for Files.FileTokenRequest.
+type FilesFileTokenRequest struct {
+	// FileId The file the token opens.
+	FileId string `json:"file_id"`
+
+	// Lifetime How long the token works, in seconds. Defaults to an hour. At most 12 hours.
+	Lifetime *int32 `json:"lifetime,omitempty"`
+
+	// MayWrite Whether the token may also save new versions of the file. Needs edit access to it.
+	MayWrite *bool `json:"may_write,omitempty"`
+}
+
+// FilesFileTokenResponse defines model for Files.FileTokenResponse.
+type FilesFileTokenResponse struct {
+	EndsAt time.Time `json:"ends_at"`
+
+	// Token The token. It is only shown here.
+	Token string `json:"token"`
+}
+
 // FilesUploadAction What committing a planned file will do.
 type FilesUploadAction string
 
@@ -767,6 +812,9 @@ type SyncTokenExpired struct {
 	Message *string `json:"message,omitempty"`
 }
 
+// bearerAuthContextKey is the context key for BearerAuth security scheme
+type bearerAuthContextKey string
+
 // AuthIdpRedirectParams defines parameters for AuthIdpRedirect.
 type AuthIdpRedirectParams struct {
 	Idp      string  `form:"idp" json:"idp"`
@@ -808,6 +856,9 @@ type DownloadSessionInitializeJSONRequestBody = FilesDownloadSessionInitRequest
 
 // DownloadSessionRefreshJSONRequestBody defines body for DownloadSessionRefresh for application/json ContentType.
 type DownloadSessionRefreshJSONRequestBody = FilesDownloadRefreshRequest
+
+// FileTokenCreateJSONRequestBody defines body for FileTokenCreate for application/json ContentType.
+type FileTokenCreateJSONRequestBody = FilesFileTokenRequest
 
 // UploadSessionChunksJSONRequestBody defines body for UploadSessionChunks for application/json ContentType.
 type UploadSessionChunksJSONRequestBody = FilesUploadSessionChunksRequest

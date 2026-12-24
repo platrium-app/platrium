@@ -221,6 +221,7 @@ func main() {
 	actors := actor.NewResolver(authorizer, userStore)
 	restAPI := restapi.NewRestAPI(cfg.Auth, keys, fsOps, actors, chunkStore, storageManager, idpStore, userStore, localUserStore, sessionManager, tokenStore, codeStore)
 	restAPI.Transfers = fstransfer.New(database, manifests, authorizer, fsOps)
+	restAPI.FileTokens = token.NewFileStore(database)
 	restAPI.Setup = setupService
 	restAPI.Devices = notifications.NewDevices(database, broker.Push)
 	if pusher != nil {
@@ -298,6 +299,7 @@ func main() {
 	router.Route("/api", func(r chi.Router) {
 		r.Use(setupService.Gate("/api/setup", "/api/health"))
 		r.Use(onlyPath("/api/setup", setup.RequireJSON))
+		r.Use(restAPI.AcceptFileTokens("/api"))
 		r.Use(sessionManager.LoadAndSave)
 		r.Use(session.Middleware(sessionManager))
 		r.Use(session.Bearer(tokenStore))

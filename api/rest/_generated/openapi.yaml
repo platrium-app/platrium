@@ -526,6 +526,89 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/Files.DownloadRefreshRequest'
+  /files/token:
+    post:
+      operationId: FileToken_create
+      summary: Create a token for one file
+      description: Creates a token that opens one file and nothing else, for a tool that should not get the user's own token. Not with a file token. It is accepted by the upload and download sessions, for that file only, and by GET /files/token. It never gives more than the user has at that moment.
+      parameters: []
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Files.FileTokenResponse'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Errors.BadRequest'
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Errors.Unauthorized'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Errors.Forbidden'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Errors.NotFound'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Errors.EngineInternal'
+      tags:
+        - Files
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Files.FileTokenRequest'
+    get:
+      operationId: FileToken_describe
+      summary: Describe the file token sent
+      description: Says what the file token of this request opens. Only with a file token.
+      parameters: []
+      responses:
+        '200':
+          description: What a file token is for.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Files.FileTokenInfo'
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Errors.Unauthorized'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Errors.NotFound'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Errors.EngineInternal'
+      tags:
+        - Files
   /files/uploadsession/chunks:
     post:
       operationId: UploadSession_chunks
@@ -794,6 +877,9 @@ paths:
                 $ref: '#/components/schemas/Errors.EngineInternal'
       tags:
         - Sync
+security:
+  - {}
+  - BearerAuth: []
 components:
   schemas:
     Auth.AuthMeResponse:
@@ -1246,6 +1332,73 @@ components:
         - invalid
         - internal
       description: Why one entry of a batch could not be processed. The rest of the batch is unaffected.
+    Files.FileTokenInfo:
+      type: object
+      required:
+        - file_id
+        - name
+        - size
+        - mime_type
+        - version_id
+        - may_write
+        - user_id
+        - user_name
+        - ends_at
+      properties:
+        file_id:
+          type: string
+        name:
+          type: string
+        size:
+          type: integer
+          format: int64
+          description: Size of the current version in bytes.
+        mime_type:
+          type: string
+        version_id:
+          type: string
+          description: The current version.
+        may_write:
+          type: boolean
+          description: Whether the token can save a new version now. False if the user may no longer edit the file.
+        user_id:
+          type: string
+          description: Who the token acts as.
+        user_name:
+          type: string
+        ends_at:
+          type: string
+          format: date-time
+      description: What a file token is for.
+    Files.FileTokenRequest:
+      type: object
+      required:
+        - file_id
+      properties:
+        file_id:
+          type: string
+          description: The file the token opens.
+        may_write:
+          type: boolean
+          description: Whether the token may also save new versions of the file. Needs edit access to it.
+        lifetime:
+          type: integer
+          format: int32
+          minimum: 60
+          maximum: 43200
+          description: How long the token works, in seconds. Defaults to an hour. At most 12 hours.
+    Files.FileTokenResponse:
+      type: object
+      required:
+        - token
+        - ends_at
+      properties:
+        token:
+          type: string
+          description: The token. It is only shown here.
+        ends_at:
+          type: string
+          format: date-time
     Files.UploadAction:
       type: string
       enum:
@@ -1652,6 +1805,10 @@ components:
         message:
           type: string
       description: The feed can't say what changed since this token. Get the roots and list everything again.
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: Bearer
 servers:
   - url: http://localhost:3000/api
     description: Local development server

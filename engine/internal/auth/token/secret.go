@@ -22,12 +22,18 @@ const prefixDisplayLen = len(Prefix) + 4
 
 // Generate returns a new random secret and the values to persist for it.
 func Generate() (secret, hash, display string, err error) {
-	b := make([]byte, 32)
-	if _, err := rand.Read(b); err != nil {
+	if secret, err = newSecret(Prefix); err != nil {
 		return "", "", "", err
 	}
-	secret = Prefix + base64.RawURLEncoding.EncodeToString(b)
 	return secret, Hash(secret), secret[:prefixDisplayLen], nil
+}
+
+func newSecret(prefix string) (string, error) {
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	return prefix + base64.RawURLEncoding.EncodeToString(b), nil
 }
 
 // Hash returns the hex SHA-256 of a secret. Secrets are 256 random bits, so a
