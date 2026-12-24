@@ -53,6 +53,13 @@ class TrashViewModel(
     private var loading: Job? = null
     private var loadedAt = -1L
 
+    init {
+        viewModelScope.launch {
+            // The feed says that something is gone, not that it is in the trash.
+            changes.remote.collect { (account, _) -> if (account == accountId && loading != null && !_state.value.busy) load() }
+        }
+    }
+
     fun refreshIfStale(version: Long) {
         if (version != loadedAt) load()
     }

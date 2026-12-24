@@ -27,6 +27,17 @@ A `Tenant` represents an isolated workspace, an organization, or a billing unit.
 - **Native tenant**: Exactly one tenant per cluster can be the *native* tenant. This is enforced by a unique database constraint, not application logic, so it holds even if two instances race at startup.
 - **Domains**: Tenants can claim email domains (`domains` table, globally unique, lowercase). This allows zero-friction HRD where entering an `admin@acme.com` email instantly routes the user to the correct SSO provider without them ever typing an alias. A tenant must always keep at least one domain; removal takes a row lock on the tenant so two concurrent removals cannot race past that rule.
 
+## Tenant-Scoped and Cluster-Scoped
+
+Everything in Platrium belongs either to a tenant or to the whole installation:
+
+| | Belongs to | Managed by | Examples |
+|---|---|---|---|
+| **Tenant-scoped** | One tenant. Its rows have a `tenant_id`, and no other tenant sees them. | That tenant's administrators | Users, groups, drives, identity providers |
+| **Cluster-scoped** | The installation, whatever the number of tenants. | The native tenant's super admins | Tenants, jobs, queues, storage backends, settings from the environment |
+
+In the web app, what is cluster-scoped is under **Cluster Administration**.
+
 ## How Isolation Is Enforced
 
 Every tenant-owned row carries a `tenant_id`, every index that serves tenant traffic starts with it, and every store query filters on it. Stores also verify relationships across rows: a user's IdP must belong to the user's tenant, and a drive's owner must belong to the drive's tenant. See [Relational Database](../database/schema#integrity-and-tenant-isolation) for the details.

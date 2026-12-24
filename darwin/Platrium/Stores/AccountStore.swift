@@ -1,4 +1,5 @@
 import Apollo
+import Combine
 import Foundation
 import Observation
 import OSLog
@@ -36,7 +37,11 @@ final class AccountStore {
     private let vault: any TokenVault
     private let signInService: SignInService
     private var clientsKey: String?
-    private var changeChecks: Task<Void, Never>?
+    /// What changes on the server, for the pages of the active account.
+    let changes = PassthroughSubject<DriveChanges, Never>()
+    /// Follows the server of every signed-in account.
+    private var live: [String: (key: String, updates: LiveUpdates, run: Task<Void, Never>)] = [:]
+    private var checkedLiveAt = Date.distantPast
     private let logger = Logger(subsystem: "org.platrium.Platrium", category: "AccountStore")
 
     init() {
@@ -63,15 +68,53 @@ final class AccountStore {
     func start() async {
         Task.detached { PreviewCache().prune(olderThan: 7 * 24 * 60 * 60) }
         await FileProviderDomainManager.reconcile(accounts: accounts, servers: servers)
-        // Every window calls this; one loop is enough.
-        guard changeChecks == nil else { return }
-        changeChecks = Task { [weak self] in
-            while !Task.isCancelled {
-                guard let accounts = self?.accounts else { return }
-                await FileProviderDomainManager.signalChanges(for: accounts)
-                try? await Task.sleep(for: .seconds(60))
-            }
+    }
+
+    // MARK: Live updates
+
+    /// Looks for what changed right now. The connection ends while the device sleeps, or the
+    /// app is in the background.
+    func lookForChanges() {
+        // The Mac calls this for every switch between windows.
+        guard Date().timeIntervalSince(checkedLiveAt) > 10 else { return }
+        for account in Array(live.keys) { stopFollowing(account) }
+        followAccounts()
+    }
+
+    private func followAccounts() {
+        checkedLiveAt = Date()
+        let active = accounts.filter { $0.status == .active }
+        PushNotifications.shared.follow(active.compactMap { account in
+            servers.first { $0.id == account.serverId }.map { (account, $0) }
+        })
+        for id in live.keys where !active.contains(where: { $0.id == id && $0.tokenId == live[id]?.key }) {
+            stopFollowing(id)
+            live[id] = nil
         }
+        for account in active where live[account.id]?.run.isCancelled != false {
+            guard let server = servers.first(where: { $0.id == account.serverId }) else { continue }
+            let id = account.id
+            // Kept while the app runs: it knows how far it read.
+            let updates = live[id]?.updates ?? LiveUpdates(server: server, account: account, vault: vault) { [weak self] in
+                Task { @MainActor in self?.markNeedsReauth(id) }
+            }
+            live[id] = (account.tokenId, updates, Task { [weak self] in
+                await updates.run(
+                    onReached: { await FileProviderDomainManager.signalChanges(for: [account]) },
+                    onChange: { changes in
+                        await self?.tell(changes, in: id)
+                        await FileProviderDomainManager.signalChanges(for: [account])
+                    }
+                )
+            })
+        }
+    }
+
+    private func stopFollowing(_ accountId: String) { live[accountId]?.run.cancel() }
+
+    @MainActor
+    private func tell(_ changes: DriveChanges, in accountId: String) {
+        if accountId == activeAccount?.id { self.changes.send(changes) }
     }
 
     /// Call after changing files, so Finder and Files show it right away.
@@ -99,6 +142,7 @@ final class AccountStore {
         }
         rebuildClients()
         localFiles.follow(accountId: activeAccount?.id)
+        followAccounts()
     }
 
     func accounts(for server: Server) -> [Account] {

@@ -4,6 +4,8 @@ import (
 	"context"
 	"testing"
 
+	"platrium/internal/auth/session"
+	"platrium/internal/notifications"
 	"platrium/internal/restapi"
 )
 
@@ -66,4 +68,57 @@ func TestSyncEndpoints(t *testing.T) {
 	if res, ok := ask(e.ctx, e.drive, root.Token, nil).(restapi.SyncChanges410JSONResponse); !ok {
 		t.Errorf("another epoch: %#v", res)
 	}
+}
+
+// A device that reads the feed is remembered with how far it got, and browsers aren't.
+func TestSyncRemembersDevices(t *testing.T) {
+	e := newFilesEnv(t)
+	sess, _ := session.FromContext(e.ctx)
+	id := e.db.Device.Create().SetTenantID(sess.TenantID).SetUserID(sess.UserID).SetName("d").SetPlatform("IOS").SaveX(e.ctx).ID
+	device := session.WithAuthInfo(e.ctx, session.AuthInfo{Kind: session.AuthKindDevice, DeviceID: id})
+	e.api.Devices = notifications.NewDevices(e.db, nil)
+
+	roots := func(ctx context.Context) string {
+		t.Helper()
+		res, err := e.api.SyncRoots(ctx, restapi.SyncRootsRequestObject{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res.(restapi.SyncRoots200JSONResponse).Roots[0].Token
+	}
+	count := func() int { return e.db.DriveFollower.Query().CountX(e.ctx) }
+	roots(device)
+	if count() != 0 {
+		t.Error("remembered a device though nothing is pushed")
+	}
+	e.api.Push = func(notifications.Notification) {}
+	roots(e.ctx)
+	if count() != 0 {
+		t.Error("remembered a browser")
+	}
+	token := roots(device)
+	start := e.db.DriveFollower.Query().OnlyX(e.ctx)
+	if start.DeviceID != id || start.DriveID != e.drive || start.Seen != e.db.Drive.GetX(e.ctx, e.drive).Generation {
+		t.Errorf("after the roots: %+v", start)
+	}
+
+	e.putOne(t, e.drive, "a.bin", 1, 1)
+	e.putOne(t, e.drive, "b.bin", 2, 1)
+	now := e.db.Drive.GetX(e.ctx, e.drive).Generation
+	seen := func(want int64, what string) {
+		t.Helper()
+		if got := e.db.DriveFollower.Query().OnlyX(e.ctx).Seen; got != want {
+			t.Errorf("%s: seen %d, want %d", what, got, want)
+		}
+	}
+	roots(device)
+	seen(start.Seen, "listing the roots again isn't reading them")
+	limit := int32(1)
+	res, _ := e.api.SyncChanges(device, restapi.SyncChangesRequestObject{RootId: e.drive, Params: restapi.SyncChangesParams{Since: token, Limit: &limit}})
+	seen(start.Seen, "the first page")
+	next := res.(restapi.SyncChanges200JSONResponse).Next
+	if _, err := e.api.SyncChanges(device, restapi.SyncChangesRequestObject{RootId: e.drive, Params: restapi.SyncChangesParams{Since: next}}); err != nil {
+		t.Fatal(err)
+	}
+	seen(now, "the last page")
 }

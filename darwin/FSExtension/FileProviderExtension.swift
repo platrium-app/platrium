@@ -12,10 +12,12 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension {
     /// The account behind this domain, or why there isn't one. A domain without
     /// a usable account answers every request with `notAuthenticated`.
     private let sessionResult: Result<DomainSession, Error>
+    private let push: PushRegistration?
 
     required init(domain: NSFileProviderDomain) {
         manager = NSFileProviderManager(for: domain)
         sessionResult = Result { try DomainSession.open(domainIdentifier: domain.identifier.rawValue) }
+        push = (try? sessionResult.get()).flatMap { PushRegistration(session: $0) }
         super.init()
         logger.info("Started for domain \(domain.identifier.rawValue, privacy: .public)")
     }

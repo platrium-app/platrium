@@ -123,6 +123,9 @@ struct FolderDetailView: View {
             // Opening another folder changes this too.
             if let new, new > old ?? 0 { Task { await reread() } }
         }
+        .onReceive(store.changes) { changes in
+            if isShowing(changes) { Task { await reread() } }
+        }
         .background {
             // One view can only have one file importer.
             Color.clear.fileImporter(isPresented: $isPickingSaveFolder, allowedContentTypes: [.folder]) { result in
@@ -155,6 +158,12 @@ struct FolderDetailView: View {
         .sheet(item: $sheet) { sheet in
             if let service { sheetContent(sheet, service: service) }
         }
+    }
+
+    private func isShowing(_ changes: DriveChanges) -> Bool {
+        let items = viewModel.items.map(\.id)
+        guard case .folder(let id) = source else { return changes.touch(items) }
+        return changes.show(in: id, above: viewModel.path.map(\.id), items: items)
     }
 
     private func load() async {

@@ -22,6 +22,8 @@ public struct Server: Codable, Hashable, Identifiable, Sendable, FetchableRecord
 
     public var restBaseURL: String { url + "/api" }
     public var graphQLURL: URL? { URL(string: url + "/graphql") }
+    /// Where GraphQL subscriptions go: `ws` for `http`, `wss` for `https`.
+    var liveURL: URL? { URL(string: "ws" + url.dropFirst(4) + "/graphql") }
     public var host: String { URL(string: url)?.host() ?? url }
 }
 

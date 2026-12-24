@@ -3,10 +3,13 @@ package session
 import (
 	"context"
 	"encoding/gob"
+	"errors"
 	"net/http"
 	"time"
 
 	"github.com/alexedwards/scs/v2"
+
+	"platrium/internal/auth/token"
 )
 
 func init() {
@@ -42,6 +45,27 @@ func NewManager() *scs.SessionManager {
 	sm.Cookie.SameSite = http.SameSiteLaxMode
 	sm.Cookie.Secure = false
 	return sm
+}
+
+// SignedIn returns an error if the session or token that a context was authenticated
+// with has ended since, by signing out for example. It is for connections that stay
+// open; a request has just been authenticated. That the user was disabled or signed out
+// everywhere is for actor.Resolver to find out.
+func SignedIn(sm *scs.SessionManager, tokens *token.Store) func(context.Context) error {
+	return func(ctx context.Context) error {
+		info, ok := AuthInfoFromContext(ctx)
+		if !ok {
+			return token.ErrInvalidToken
+		}
+		if info.TokenID != "" {
+			return tokens.StillValid(ctx, info.TokenID)
+		}
+		_, found, err := sm.Store.Find(sm.Token(ctx))
+		if err == nil && !found {
+			err = errors.New("the session has ended")
+		}
+		return err
+	}
 }
 
 // WithSession injects a PlatriumSession into the context.

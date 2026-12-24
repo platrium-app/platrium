@@ -38,8 +38,8 @@ type Documents = {
     "\n  mutation SetInheritance($itemId: ID!, $inherit: Boolean!) {\n    setInheritance(itemId: $itemId, inherit: $inherit)\n  }\n": typeof types.SetInheritanceDocument,
     "\n  query GetSubfoldersSidebar($folderId: ID!) {\n    folderContents(folderId: $folderId, first: 100) {\n      edges {\n        node {\n          id\n          name\n          type\n        }\n      }\n    }\n  }\n": typeof types.GetSubfoldersSidebarDocument,
     "\n  query GetEEAuthConfig($alias: String!) {\n    tenantAuthConfigByAlias(alias: $alias) {\n      tenantId\n      name\n      alias\n      defaultIdpId\n      providers {\n        id\n        name\n        type\n      }\n    }\n  }\n": typeof types.GetEeAuthConfigDocument,
-    "\n  subscription DriveItemChanged {\n    driveItemChanged {\n      eventType\n      itemId\n      deletedIds\n    }\n  }\n": typeof types.DriveItemChangedDocument,
     "\n  query GetMe {\n    me {\n      userId\n      tenantId\n      email\n      displayName\n      role\n      permissions\n      assignableRoles\n    }\n  }\n": typeof types.GetMeDocument,
+    "\n  subscription RootsChanged($rootIds: [ID!]!) {\n    rootsChanged(rootIds: $rootIds)\n  }\n": typeof types.RootsChangedDocument,
     "\n  query IdentityProviders {\n    identityProviders {\n      id\n      name\n      type\n      isLocal\n      enabled\n      jitUsers\n      defaultRole\n      allowedEmailDomains\n      userCount\n      config {\n        __typename\n        ... on OidcConfig {\n          issuer\n          clientId\n          scopes\n          emailClaim\n          nameClaim\n          pictureClaim\n          requireEmailVerified\n          extraAuthParams {\n            name\n            value\n          }\n          redirectUri\n        }\n      }\n    }\n  }\n": typeof types.IdentityProvidersDocument,
     "\n  mutation CreateIdentityProvider($input: CreateIdentityProviderInput!) {\n    createIdentityProvider(input: $input) {\n      id\n      config {\n        __typename\n        ... on OidcConfig {\n          redirectUri\n        }\n      }\n    }\n  }\n": typeof types.CreateIdentityProviderDocument,
     "\n  mutation UpdateIdentityProvider(\n    $id: ID!\n    $input: UpdateIdentityProviderInput!\n  ) {\n    updateIdentityProvider(id: $id, input: $input) {\n      id\n    }\n  }\n": typeof types.UpdateIdentityProviderDocument,
@@ -92,8 +92,8 @@ const documents: Documents = {
     "\n  mutation SetInheritance($itemId: ID!, $inherit: Boolean!) {\n    setInheritance(itemId: $itemId, inherit: $inherit)\n  }\n": types.SetInheritanceDocument,
     "\n  query GetSubfoldersSidebar($folderId: ID!) {\n    folderContents(folderId: $folderId, first: 100) {\n      edges {\n        node {\n          id\n          name\n          type\n        }\n      }\n    }\n  }\n": types.GetSubfoldersSidebarDocument,
     "\n  query GetEEAuthConfig($alias: String!) {\n    tenantAuthConfigByAlias(alias: $alias) {\n      tenantId\n      name\n      alias\n      defaultIdpId\n      providers {\n        id\n        name\n        type\n      }\n    }\n  }\n": types.GetEeAuthConfigDocument,
-    "\n  subscription DriveItemChanged {\n    driveItemChanged {\n      eventType\n      itemId\n      deletedIds\n    }\n  }\n": types.DriveItemChangedDocument,
     "\n  query GetMe {\n    me {\n      userId\n      tenantId\n      email\n      displayName\n      role\n      permissions\n      assignableRoles\n    }\n  }\n": types.GetMeDocument,
+    "\n  subscription RootsChanged($rootIds: [ID!]!) {\n    rootsChanged(rootIds: $rootIds)\n  }\n": types.RootsChangedDocument,
     "\n  query IdentityProviders {\n    identityProviders {\n      id\n      name\n      type\n      isLocal\n      enabled\n      jitUsers\n      defaultRole\n      allowedEmailDomains\n      userCount\n      config {\n        __typename\n        ... on OidcConfig {\n          issuer\n          clientId\n          scopes\n          emailClaim\n          nameClaim\n          pictureClaim\n          requireEmailVerified\n          extraAuthParams {\n            name\n            value\n          }\n          redirectUri\n        }\n      }\n    }\n  }\n": types.IdentityProvidersDocument,
     "\n  mutation CreateIdentityProvider($input: CreateIdentityProviderInput!) {\n    createIdentityProvider(input: $input) {\n      id\n      config {\n        __typename\n        ... on OidcConfig {\n          redirectUri\n        }\n      }\n    }\n  }\n": types.CreateIdentityProviderDocument,
     "\n  mutation UpdateIdentityProvider(\n    $id: ID!\n    $input: UpdateIdentityProviderInput!\n  ) {\n    updateIdentityProvider(id: $id, input: $input) {\n      id\n    }\n  }\n": types.UpdateIdentityProviderDocument,
@@ -235,11 +235,11 @@ export function graphql(source: "\n  query GetEEAuthConfig($alias: String!) {\n 
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
-export function graphql(source: "\n  subscription DriveItemChanged {\n    driveItemChanged {\n      eventType\n      itemId\n      deletedIds\n    }\n  }\n"): (typeof documents)["\n  subscription DriveItemChanged {\n    driveItemChanged {\n      eventType\n      itemId\n      deletedIds\n    }\n  }\n"];
+export function graphql(source: "\n  query GetMe {\n    me {\n      userId\n      tenantId\n      email\n      displayName\n      role\n      permissions\n      assignableRoles\n    }\n  }\n"): (typeof documents)["\n  query GetMe {\n    me {\n      userId\n      tenantId\n      email\n      displayName\n      role\n      permissions\n      assignableRoles\n    }\n  }\n"];
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
-export function graphql(source: "\n  query GetMe {\n    me {\n      userId\n      tenantId\n      email\n      displayName\n      role\n      permissions\n      assignableRoles\n    }\n  }\n"): (typeof documents)["\n  query GetMe {\n    me {\n      userId\n      tenantId\n      email\n      displayName\n      role\n      permissions\n      assignableRoles\n    }\n  }\n"];
+export function graphql(source: "\n  subscription RootsChanged($rootIds: [ID!]!) {\n    rootsChanged(rootIds: $rootIds)\n  }\n"): (typeof documents)["\n  subscription RootsChanged($rootIds: [ID!]!) {\n    rootsChanged(rootIds: $rootIds)\n  }\n"];
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */

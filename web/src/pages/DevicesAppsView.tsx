@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react"
-import { Check, Copy, Laptop, Plus, Smartphone, Terminal, Trash2 } from "lucide-react"
+import { Bell, Check, Copy, Laptop, Plus, Smartphone, Terminal, Trash2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -22,6 +22,8 @@ interface ClientInfo {
   last_used_at: string
   expires_at?: string
   current: boolean
+  /** Whether push notifications reach it. */
+  push: boolean
 }
 
 const EXPIRY_OPTIONS = [
@@ -38,6 +40,30 @@ function formatWhen(iso: string) {
 function ClientIcon({ client }: { client: ClientInfo }) {
   if (client.kind === "APP") return <Terminal className="size-5" />
   return client.platform === "MACOS" ? <Laptop className="size-5" /> : <Smartphone className="size-5" />
+}
+
+/** Has a notification sent to the device, to see whether they arrive there. */
+function TestPushButton({ client }: { client: ClientInfo }) {
+  const [state, setState] = useState<"idle" | "sending" | "sent" | "failed">("idle")
+  const send = async () => {
+    setState("sending")
+    const res = await fetch(`/api/auth/clients/${encodeURIComponent(client.id)}/test_push`, { method: "POST" })
+      .catch(() => null)
+    setState(res?.ok ? "sent" : "failed")
+  }
+  return (
+    <Button
+      variant="ghost"
+      size="sm"
+      aria-label={`Send a test notification to ${client.name}`}
+      title="Send a test notification"
+      onClick={send}
+      disabled={state === "sending"}
+    >
+      {state === "sending" ? <Spinner /> : <Bell className="size-4" />}
+      <span aria-live="polite">{state === "sent" ? "Sent" : state === "failed" ? "Failed" : ""}</span>
+    </Button>
+  )
 }
 
 function ClientRow({ client, onRevoke }: { client: ClientInfo; onRevoke: (c: ClientInfo) => void }) {
@@ -59,6 +85,7 @@ function ClientRow({ client, onRevoke }: { client: ClientInfo; onRevoke: (c: Cli
           {client.expires_at && <> · Expires {formatWhen(client.expires_at)}</>}
         </div>
       </div>
+      {client.push && <TestPushButton client={client} />}
       <Button variant="ghost" size="icon" aria-label={`Revoke ${client.name}`} onClick={() => onRevoke(client)}>
         <Trash2 className="size-4" />
       </Button>

@@ -1,6 +1,8 @@
 package graphql
 
 import (
+	"context"
+
 	"platrium/internal/auth"
 	"platrium/internal/auth/actor"
 	"platrium/internal/authz"
@@ -12,22 +14,20 @@ import (
 	"platrium/internal/worker"
 )
 
-type SubscriptionManager interface {
-	Subscribe(userID string) (<-chan *DriveItemEvent, func())
-}
-
 // This file will not be regenerated automatically.
 //
 // It serves as dependency injection for your app, add any dependencies you require
 // here.
 
 type Resolver struct {
-	FSOps       *fsops.FSOps
-	Authz       authz.Authorizer
-	Actors      *actor.Resolver
-	DriveOrch   *orchestrator.DriveOrchestrator
-	Broker      *notifications.Broker
-	SubsManager SubscriptionManager
+	FSOps     *fsops.FSOps
+	Authz     authz.Authorizer
+	Actors    *actor.Resolver
+	DriveOrch *orchestrator.DriveOrchestrator
+	Broker    *notifications.Broker
+	// SignedIn returns an error if the session or token of an open connection has ended
+	// since. Requests don't need it, only what outlives them.
+	SignedIn    func(ctx context.Context) error
 	UserStore   *identity.UserStore
 	GroupStore  *identity.GroupStore
 	TenantStore *identity.TenantStore

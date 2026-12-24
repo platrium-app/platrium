@@ -36,15 +36,17 @@ type RestAPI struct {
 	ChunkStore     *fsops.ChunkStore
 	StorageManager *storage.Manager
 	// Tickets signs and checks upload and download tickets and chunk receipts.
-	Tickets             *ticket.Signer
-	NotificationsBroker *notifications.Broker
-	IdpStore            *auth.IdpStore
-	UserStore           *identity.UserStore
-	LocalUserStore      *local.LocalUserStore
-	SessionManager      *scs.SessionManager
-	TokenStore          *token.Store
-	CodeStore           *token.CodeStore
-	DeviceStore         *identity.EntDeviceStore
+	Tickets        *ticket.Signer
+	IdpStore       *auth.IdpStore
+	UserStore      *identity.UserStore
+	LocalUserStore *local.LocalUserStore
+	SessionManager *scs.SessionManager
+	TokenStore     *token.Store
+	CodeStore      *token.CodeStore
+	// Devices knows what can be pushed to.
+	Devices *notifications.Devices
+	// Push has the worker push something. It is nil if this server doesn't push.
+	Push func(notifications.Notification)
 	// OIDC starts OpenID Connect sign-ins (GET /auth/login for an OIDC provider).
 	OIDC *oidc.Handler
 	// Setup is the onboarding of a new installation.
@@ -54,21 +56,19 @@ type RestAPI struct {
 }
 
 // NewRestAPI creates a new instance of the API
-func NewRestAPI(cfg AuthConfig, keys *secrets.Keyring, fsOps *fsops.FSOps, actors *actor.Resolver, chunkStore *fsops.ChunkStore, storageManager *storage.Manager, broker *notifications.Broker, idpStore *auth.IdpStore, userStore *identity.UserStore, localUserStore *local.LocalUserStore, sessionManager *scs.SessionManager, tokenStore *token.Store, codeStore *token.CodeStore, deviceStore *identity.EntDeviceStore) *RestAPI {
+func NewRestAPI(cfg AuthConfig, keys *secrets.Keyring, fsOps *fsops.FSOps, actors *actor.Resolver, chunkStore *fsops.ChunkStore, storageManager *storage.Manager, idpStore *auth.IdpStore, userStore *identity.UserStore, localUserStore *local.LocalUserStore, sessionManager *scs.SessionManager, tokenStore *token.Store, codeStore *token.CodeStore) *RestAPI {
 	return &RestAPI{
-		FSOps:               fsOps,
-		Actors:              actors,
-		ChunkStore:          chunkStore,
-		StorageManager:      storageManager,
-		NotificationsBroker: broker,
-		IdpStore:            idpStore,
-		UserStore:           userStore,
-		LocalUserStore:      localUserStore,
-		SessionManager:      sessionManager,
-		TokenStore:          tokenStore,
-		CodeStore:           codeStore,
-		DeviceStore:         deviceStore,
-		Tickets:             ticket.NewSigner(keys.SigningSecret()),
+		FSOps:          fsOps,
+		Actors:         actors,
+		ChunkStore:     chunkStore,
+		StorageManager: storageManager,
+		IdpStore:       idpStore,
+		UserStore:      userStore,
+		LocalUserStore: localUserStore,
+		SessionManager: sessionManager,
+		TokenStore:     tokenStore,
+		CodeStore:      codeStore,
+		Tickets:        ticket.NewSigner(keys.SigningSecret()),
 
 		nativeHTTPSRedirects: cfg.NativeHTTPSRedirects,
 	}

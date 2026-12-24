@@ -228,8 +228,8 @@ mod tests {
         let (base, _) = serve_once(
             "200 OK",
             r#"{"clients":[
-                {"id":"1","kind":"DEVICE","name":"Phone","platform":"IOS","created_at":"2026-01-01T00:00:00Z","last_used_at":"2026-01-02T00:00:00Z","current":true},
-                {"id":"2","kind":"APP","name":"CI","created_at":"2026-01-01T00:00:00Z","last_used_at":"2026-01-02T00:00:00Z","expires_at":"2030-01-01T00:00:00Z","current":false}]}"#,
+                {"id":"1","kind":"DEVICE","name":"Phone","platform":"IOS","created_at":"2026-01-01T00:00:00Z","last_used_at":"2026-01-02T00:00:00Z","current":true,"push":true},
+                {"id":"2","kind":"APP","name":"CI","created_at":"2026-01-01T00:00:00Z","last_used_at":"2026-01-02T00:00:00Z","expires_at":"2030-01-01T00:00:00Z","current":false,"push":false}]}"#,
         )
         .await;
         let clients = api(base).list_clients().await.unwrap();

@@ -306,3 +306,39 @@ func TestChangeDrive(t *testing.T) {
 		t.Errorf("%d generations for %d changes, at %d", len(seen), n, generation())
 	}
 }
+
+// Whoever is told about changes must be able to rely on them: only what was committed,
+// and once for each drive.
+func TestDriveChangedIsToldAfterTheCommit(t *testing.T) {
+	ctx := t.Context()
+	d := newTestDB(t)
+	f := seed(t, d, "acme")
+	type change struct {
+		drive      string
+		generation int64
+	}
+	var told []change
+	d.DriveChanged = func(id string, generation int64) {
+		row, err := d.Drive.Get(ctx, id) // fails or hangs if the transaction is still open
+		if err != nil || row.Generation != generation {
+			t.Errorf("generation %d was told, the drive has %v, %v", generation, row, err)
+		}
+		told = append(told, change{id, generation})
+	}
+	rename := func(ctx context.Context, tx *ent.Tx) error {
+		return tx.DriveItem.UpdateOneID(f.root.ID).SetName("x").Exec(ctx)
+	}
+	before := d.Drive.GetX(ctx, f.drive.ID).Generation
+	if err := d.ChangeDrive(ctx, f.drive.ID, rename); err != nil {
+		t.Fatal(err)
+	}
+	if len(told) != 1 || told[0] != (change{f.drive.ID, before + 1}) {
+		t.Fatalf("told %v", told)
+	}
+	_ = d.ChangeDrive(ctx, f.drive.ID, func(context.Context, *ent.Tx) error { return errors.New("no") })
+	_ = d.ChangeDrive(ctx, f.drive.ID, func(context.Context, *ent.Tx) error { return ErrNothingChanged })
+	_ = d.LockDrive(ctx, f.drive.ID, func(context.Context, *ent.Tx) error { return nil })
+	if len(told) != 1 {
+		t.Errorf("told of what didn't change: %v", told)
+	}
+}

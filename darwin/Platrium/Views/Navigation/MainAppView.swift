@@ -48,6 +48,11 @@ struct MainAppView: View {
             #endif
         }
         .environment(drives)
+        .onReceive(store.changes) { changes in
+            // A drive has another name, or there are others.
+            guard changes.touch(drives.ids), let apollo = store.apollo else { return }
+            Task { await drives.refresh(apollo: apollo) }
+        }
         .task(id: store.activeAccount?.id) {
             if let apollo = store.apollo { await drives.load(apollo: apollo) }
         }

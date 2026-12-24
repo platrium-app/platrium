@@ -1,0 +1,3 @@
+subscription RootsChanged($rootIds: [ID!]!) {
+  rootsChanged(rootIds: $rootIds)
+}

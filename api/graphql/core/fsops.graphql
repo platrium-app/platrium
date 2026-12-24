@@ -146,19 +146,13 @@ type Mutation {
   deleteForever(ids: [ID!]!): [ItemFailure!]!
 }
 
-enum DriveItemEventType {
-  UPDATED
-  DELETED
-}
-
-type DriveItemEvent {
-  eventType: DriveItemEventType!
-  itemId: ID!
-  item: DriveItem
-  "What was deleted. One event covers everything deleted at once, and itemId is then the first of them."
-  deletedIds: [ID!]!
-}
-
 type Subscription {
-  driveItemChanged: DriveItemEvent!
+  """
+  Follows drives and shared items, up to 1000. Each message has those that may have
+  changed, and the change feed knows what did. The first message has all of them, so
+  that nothing is missed between two connections.
+
+  One that can't be opened any more comes once and is not followed after that.
+  """
+  rootsChanged(rootIds: [ID!]!): [ID!]!
 }

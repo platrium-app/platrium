@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 
@@ -21,6 +22,7 @@ import (
 	"platrium/internal/infra/db/dbtest"
 	"platrium/internal/infra/db/ent"
 	"platrium/internal/infra/kvstore"
+	"platrium/internal/notifications"
 	"platrium/internal/restapi"
 	"platrium/internal/secrets"
 )
@@ -32,6 +34,7 @@ type env struct {
 	srv      *httptest.Server
 	db       *db.DB
 	tokens   *token.Store
+	api      *restapi.RestAPI
 	tenantID string
 	userID   string
 }
@@ -51,9 +54,11 @@ func newEnv(t *testing.T) *env {
 	tokens := token.NewStore(d, devices, 0)
 	sm := session.NewManager()
 	users := identity.NewUserStore(d)
-	api := restapi.NewRestAPI(restapi.AuthConfig{}, secrets.New("test-secret-key"), nil, actor.NewResolver(sqlauthz.New(d), users), nil, nil, nil, nil, users, nil, sm, tokens, token.NewCodeStore(kv), devices)
+	api := restapi.NewRestAPI(restapi.AuthConfig{}, secrets.New("test-secret-key"), nil, actor.NewResolver(sqlauthz.New(d), users), nil, nil, nil, users, nil, sm, tokens, token.NewCodeStore(kv))
 
-	e := &env{t: t, db: d, tokens: tokens}
+	api.Devices = notifications.NewDevices(d, nil)
+
+	e := &env{t: t, db: d, tokens: tokens, api: api}
 	err = d.WithTx(ctx, func(tx *ent.Tx) error {
 		tn, err := tx.Tenant.Create().SetAlias("acme").SetName("acme").Save(ctx)
 		if err != nil {
@@ -174,11 +179,17 @@ func TestDeviceFlow(t *testing.T) {
 	}
 
 	// Push registration.
-	if status, _ := app.do("PUT", "/auth/device/push", map[string]any{"transport": "APNS", "token": "abc"}); status != 204 {
+	if status, _ := app.do("PUT", "/auth/device/push", map[string]any{"transport": "APNS", "purpose": "APP", "token": strings.Repeat("ab", 32)}); status != 204 {
 		t.Fatalf("set push: %d", status)
 	}
-	if status, _ := app.do("PUT", "/auth/device/push", map[string]any{"transport": "SMS", "token": "abc"}); status == 204 {
-		t.Fatal("accepted unknown transport")
+	for name, bad := range map[string]map[string]any{
+		"an unknown transport":           {"transport": "SMS", "purpose": "APP", "token": "abc"},
+		"a token that isn't Apple's":     {"transport": "APNS", "purpose": "APP", "token": "../x"},
+		"a file provider with no domain": {"transport": "APNS", "purpose": "FILE_PROVIDER", "token": strings.Repeat("ab", 32)},
+	} {
+		if status, _ := app.do("PUT", "/auth/device/push", bad); status != 400 {
+			t.Errorf("%s: %d", name, status)
+		}
 	}
 	// Listed as a device, marked current from its own point of view.
 	status, list := app.do("GET", "/auth/clients", nil)
@@ -189,6 +200,30 @@ func TestDeviceFlow(t *testing.T) {
 	c := clients[0].(map[string]any)
 	if c["kind"] != "DEVICE" || c["platform"] != "IOS" || c["current"] != true || c["app_version"] != "1.2" {
 		t.Fatalf("client = %v", c)
+	}
+
+	// This server doesn't push, so nobody is offered a test. Once it does, they are.
+	test := "/auth/clients/" + c["id"].(string) + "/test_push"
+	if status, _ := b.do("POST", test, nil); c["push"] != false || status != 404 {
+		t.Errorf("without push: %v, %d", c["push"], status)
+	}
+	var pushed []notifications.Notification
+	e.api.Push = func(n notifications.Notification) { pushed = append(pushed, n) }
+	_, list = b.do("GET", "/auth/clients", nil)
+	if list["clients"].([]any)[0].(map[string]any)["push"] != true {
+		t.Errorf("with push: %v", list)
+	}
+	if status, _ := b.do("POST", test, nil); status != 204 || len(pushed) != 1 || *pushed[0].(*notifications.Test) != (notifications.Test{DeviceID: tok["device_id"].(string)}) {
+		t.Errorf("test: %d %+v", status, pushed)
+	}
+	if status, _ := b.do("POST", "/auth/clients/other/test_push", nil); status != 404 {
+		t.Errorf("a test of an unknown device: %d", status)
+	}
+	if status, _ := app.do("DELETE", "/auth/device/push", nil); status != 204 {
+		t.Errorf("clear push: %d", status)
+	}
+	if status, _ := b.do("POST", test, nil); status != 404 {
+		t.Errorf("a test after clearing: %d", status)
 	}
 
 	// Logout revokes the token and its device.
@@ -218,7 +253,7 @@ func TestAppFlowAndRevokeFromBrowser(t *testing.T) {
 		t.Fatalf("me = %v", me)
 	}
 	// Apps have no device, so no push.
-	if status, _ := cli.do("PUT", "/auth/device/push", map[string]any{"transport": "FCM", "token": "t"}); status != 403 {
+	if status, _ := cli.do("PUT", "/auth/device/push", map[string]any{"transport": "FCM", "purpose": "APP", "token": "t"}); status != 403 {
 		t.Fatalf("app push: %d", status)
 	}
 

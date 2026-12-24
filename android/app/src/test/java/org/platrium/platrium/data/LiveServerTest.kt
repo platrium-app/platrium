@@ -5,7 +5,10 @@ import com.apollographql.cache.normalized.FetchPolicy
 import com.apollographql.cache.normalized.doNotStore
 import com.apollographql.cache.normalized.fetchPolicy
 import com.apollographql.cache.normalized.memory.MemoryCacheFactory
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -13,10 +16,15 @@ import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeNotNull
 import org.junit.Before
 import org.junit.Test
+import org.platrium.platrium.core.network.RemoteLiveServer
+import org.platrium.platrium.core.network.liveTransport
 import org.platrium.platrium.data.files.Capability
+import org.platrium.platrium.data.files.Change
+import org.platrium.platrium.data.files.DriveChanges
 import org.platrium.platrium.data.files.GraphQLException
 import org.platrium.platrium.data.files.GraphQLFilesRepository
 import org.platrium.platrium.data.files.ItemSource
+import org.platrium.platrium.data.files.LiveUpdates
 import org.platrium.platrium.data.files.allItems
 import org.platrium.platrium.data.sharing.SharingRepository
 import org.platrium.platrium.graphql.cache.Cache.cache
@@ -71,6 +79,24 @@ class LiveServerTest {
         files.deleteForever(listOf(top))
         assertTrue(files.trash(drive.id).none { it.id == top })
         assertTrue(runCatching { files.item(top) }.exceptionOrNull().let { it is GraphQLException && it.isDenied })
+    }
+
+    @Test
+    fun theServerTellsWhatChanged() = runBlocking {
+        val url = System.getenv("PLATRIUM_E2E_URL").orEmpty()
+        val token = System.getenv("PLATRIUM_E2E_TOKEN")
+        val socket = ApolloClient.Builder().serverUrl(url)
+            .subscriptionNetworkTransport(liveTransport(url.removeSuffix("/api") + "/graphql") { token }).build()
+        val heard = mutableListOf<Change>()
+        val updates = LiveUpdates(RemoteLiveServer(socket, url, { token }, {}))
+        val run = launch { updates.run { heard += (it as DriveChanges.Items).changes } }
+        delay(1000)
+        val drive = files.drives().drives.first { !it.isShared }.id
+        val made = files.createFolder(drive, "Heard ${System.nanoTime()}")
+        withTimeout(5000) { while (Change(made, drive) !in heard) delay(20) }
+        run.cancel()
+        files.moveToTrash(listOf(made))
+        socket.close()
     }
 
     @Test

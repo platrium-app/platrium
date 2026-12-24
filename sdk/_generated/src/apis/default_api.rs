@@ -111,6 +111,16 @@ pub enum AuthSetPushError {
     UnknownValue(serde_json::Value),
 }
 
+/// struct for typed errors of method [`auth_test_push`]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum AuthTestPushError {
+    Status401(models::ErrorsUnauthorized),
+    Status404(models::ErrorsNotFound),
+    Status500(models::ErrorsEngineInternal),
+    UnknownValue(serde_json::Value),
+}
+
 /// struct for typed errors of method [`auth_token`]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(untagged)]
@@ -437,7 +447,7 @@ pub async fn auth_me(configuration: &configuration::Configuration, ) -> Result<m
     }
 }
 
-/// Registers the APNs or FCM token for the device that owns the calling bearer token.
+/// Registers a push token for the device that owns the calling bearer token, instead of the one it had for the same purpose.
 pub async fn auth_set_push(configuration: &configuration::Configuration, auth_push_request: models::AuthPushRequest) -> Result<(), Error<AuthSetPushError>> {
     // add a prefix to parameters to efficiently prevent name collisions
     let p_body_auth_push_request = auth_push_request;
@@ -460,6 +470,32 @@ pub async fn auth_set_push(configuration: &configuration::Configuration, auth_pu
     } else {
         let content = resp.text().await?;
         let entity: Option<AuthSetPushError> = serde_json::from_str(&content).ok();
+        Err(Error::ResponseError(ResponseContent { status, content, entity }))
+    }
+}
+
+/// Has a push notification sent to one of the user's own devices. Returns once it is requested, not once it arrives.
+pub async fn auth_test_push(configuration: &configuration::Configuration, id: &str) -> Result<(), Error<AuthTestPushError>> {
+    // add a prefix to parameters to efficiently prevent name collisions
+    let p_path_id = id;
+
+    let uri_str = format!("{}/auth/clients/{id}/test_push", configuration.base_path, id=crate::apis::urlencode(p_path_id));
+    let mut req_builder = configuration.client.request(reqwest::Method::POST, &uri_str);
+
+    if let Some(ref user_agent) = configuration.user_agent {
+        req_builder = req_builder.header(reqwest::header::USER_AGENT, user_agent.clone());
+    }
+
+    let req = req_builder.build()?;
+    let resp = configuration.client.execute(req).await?;
+
+    let status = resp.status();
+
+    if !status.is_client_error() && !status.is_server_error() {
+        Ok(())
+    } else {
+        let content = resp.text().await?;
+        let entity: Option<AuthTestPushError> = serde_json::from_str(&content).ok();
         Err(Error::ResponseError(ResponseContent { status, content, entity }))
     }
 }

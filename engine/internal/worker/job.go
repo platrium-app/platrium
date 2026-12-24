@@ -13,7 +13,7 @@ import (
 // whoever wants to start a job needs only its args, and not the code that does the
 // work with everything that code imports.
 //
-// Args are a struct of strings, numbers and booleans that is stored as JSON. Its
+// Args are a struct of strings, numbers, booleans and raw JSON that is stored as JSON. Its
 // fields have a json tag for their name and a help tag, which is all the jobs page
 // needs to ask for them. They hold IDs, never the text of a message or the name of
 // a file.
@@ -21,6 +21,13 @@ type Args interface {
 	// JobName is the name of the job, the same for all of its args. It is stored
 	// and names a queue: lowercase letters, digits and underscores.
 	JobName() string
+}
+
+// CheckedArgs are Args that can be wrong in ways their types don't show. Check is
+// called whenever they are read, and what it refuses never reaches the job.
+type CheckedArgs interface {
+	Args
+	Check() error
 }
 
 // Job is what every job is. Each has a file of its own in the jobs package, named

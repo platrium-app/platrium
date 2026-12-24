@@ -2,6 +2,7 @@
     "title": "Notifications Broker",
     "pages": [
         "introduction",
-        "graphql-transport"
+        "live-updates",
+        "push-notifications"
     ]
 }

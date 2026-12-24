@@ -19,6 +19,7 @@ import org.platrium.platrium.core.transfer.SdkFileTransfers
 import org.platrium.platrium.core.transfer.TransferContext
 import org.platrium.platrium.data.files.FilesRepository
 import org.platrium.platrium.data.files.GraphQLFilesRepository
+import org.platrium.platrium.data.files.LiveUpdates
 import org.platrium.platrium.graphql.GetServerInfoQuery
 import org.platrium.platrium.graphql.cache.Cache.cache
 import uniffi.platrium_sdk.PlatriumClient
@@ -29,6 +30,8 @@ class AccountSession(
     val server: Server,
     val apollo: ApolloClient,
     val sdk: PlatriumClient,
+    /** Kept with the clients, because it knows how far it read. */
+    val live: LiveUpdates,
 ) {
     val files: FilesRepository = GraphQLFilesRepository(apollo)
     val transfers: FileTransfers = SdkFileTransfers(sdk)
@@ -66,20 +69,25 @@ class ClientFactory(
         val key = Key(account.id, account.tokenId, server.url)
         sessions.keys.removeAll { it.accountId == account.id && it != key }
         return sessions.getOrPut(key) {
+            val apollo = ApolloClient.Builder()
+                .serverUrl(server.graphqlUrl)
+                .subscriptionNetworkTransport(liveTransport(server.graphqlUrl) { vault.token(account.id) })
+                .addHttpInterceptor(BearerInterceptor(account.id, vault, onUnauthorized))
+                .cache(savedLists(account.id))
+                // Only lists are saved, not everything that was ever read.
+                .fetchPolicy(FetchPolicy.NetworkOnly)
+                .doNotStore(true)
+                .build()
             AccountSession(
                 account = account,
                 server = server,
-                apollo = ApolloClient.Builder()
-                    .serverUrl(server.graphqlUrl)
-                    .addHttpInterceptor(BearerInterceptor(account.id, vault, onUnauthorized))
-                    .cache(savedLists(account.id))
-                    // Only lists are saved, not everything that was ever read.
-                    .fetchPolicy(FetchPolicy.NetworkOnly)
-                    .doNotStore(true)
-                    .build(),
+                apollo = apollo,
+                live = LiveUpdates(
+                    RemoteLiveServer(apollo, server.restBaseUrl, { vault.token(account.id) }, { onUnauthorized(account.id) }),
+                ),
                 sdk = PlatriumClient.withToken(server.restBaseUrl, token).also(onSdkCreated),
             )
-        }.let { if (it.account == account) it else AccountSession(account, server, it.apollo, it.sdk) }
+        }.let { if (it.account == account) it else AccountSession(account, server, it.apollo, it.sdk, it.live) }
     }
 }
 

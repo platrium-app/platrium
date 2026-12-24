@@ -2,6 +2,7 @@ package worker
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"sync"
@@ -483,6 +484,29 @@ func TestRequestRefuses(t *testing.T) {
 	}
 	if n := d.ScheduledJob.Query().CountX(context.Background()); n != 0 {
 		t.Error("a refused request was saved")
+	}
+}
+
+type jsonArgs struct {
+	Data json.RawMessage `json:"data" help:"x"`
+}
+
+func (jsonArgs) JobName() string { return "test" }
+
+func (a jsonArgs) Check() error {
+	if string(a.Data) == `"bad"` {
+		return errors.New("it is bad")
+	}
+	return nil
+}
+
+func TestJSONArgs(t *testing.T) {
+	got, err := parseArgs[jsonArgs]([]byte(`{"data":{"a":[1]}}`))
+	if err != nil || string(got.(jsonArgs).Data) != `{"a":[1]}` {
+		t.Errorf("got %+v, %v", got, err)
+	}
+	if _, err := parseArgs[jsonArgs]([]byte(`{"data":"bad"}`)); !errors.Is(err, apperr.ErrInvalid) || !strings.Contains(err.Error(), "it is bad") {
+		t.Errorf("what Check refuses: %v", err)
 	}
 }
 

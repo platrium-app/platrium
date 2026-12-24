@@ -158,7 +158,7 @@ func TestPeopleWhoSubmitAtOnce(t *testing.T) {
 
 func TestOverHTTP(t *testing.T) {
 	s, _ := newService(t)
-	api := restapi.NewRestAPI(restapi.AuthConfig{}, secrets.New("k"), nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	api := restapi.NewRestAPI(restapi.AuthConfig{}, secrets.New("k"), nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 	api.Setup = s
 	r := chi.NewRouter()
 	r.Route("/api", func(r chi.Router) {

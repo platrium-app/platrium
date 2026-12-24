@@ -129,7 +129,11 @@ The drive's token is saved last. If anything fails on the way, the next run read
 
 **An old answer never undoes a newer one.** Several requests run at the same time, so a listing may have been made before a rename and arrive after it. The engine notes when it learned something about an item. If an answer was asked for before that, it looks the item up again.
 
-The app has the system ask once a minute while it runs, when it comes to the foreground, and after every change made in the app. While a folder is open in Finder or Files, the extension does so every 20 seconds.
+The system asks when it is told to:
+
+- **By a [push notification](../notifications-broker/push-notifications.mdx)**, whether the app runs or not. The system handles it without our code. The app and the extension both register the token, so it stays right even if nobody opens the app.
+- **By the app**, whenever a [live update](../notifications-broker/live-updates.mdx) or a change made in the app touches the account.
+- **By the extension**, every 20 seconds while a folder is open in Finder or Files.
 
 ## The Trash
 

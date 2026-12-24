@@ -148,11 +148,43 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Errors.EngineInternal'
+  /auth/clients/{id}/test_push:
+    post:
+      operationId: Auth_test_push
+      summary: Send Test Notification
+      description: Has a push notification sent to one of the user's own devices. Returns once it is requested, not once it arrives.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '204':
+          description: 'There is no content to send for this request, but the headers may be useful. '
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Errors.Unauthorized'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Errors.NotFound'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Errors.EngineInternal'
   /auth/device/push:
     put:
       operationId: Auth_set_push
       summary: Register Push Token
-      description: Registers the APNs or FCM token for the device that owns the calling bearer token.
+      description: Registers a push token for the device that owns the calling bearer token, instead of the one it had for the same purpose.
       parameters: []
       responses:
         '204':
@@ -189,7 +221,7 @@ paths:
               $ref: '#/components/schemas/Auth.PushRequest'
     delete:
       operationId: Auth_clear_push
-      summary: Clear Push Token
+      summary: Clear Push Tokens
       description: Stops push delivery to the device that owns the calling bearer token.
       parameters: []
       responses:
@@ -833,6 +865,7 @@ components:
         - created_at
         - last_used_at
         - current
+        - push
       properties:
         id:
           type: string
@@ -859,6 +892,9 @@ components:
         current:
           type: boolean
           description: True for the credential making this request.
+        push:
+          type: boolean
+          description: True for a device that push notifications can be sent to.
     Auth.ClientListResponse:
       type: object
       required:
@@ -924,6 +960,7 @@ components:
       type: object
       required:
         - transport
+        - purpose
         - token
       properties:
         transport:
@@ -931,8 +968,19 @@ components:
           enum:
             - APNS
             - FCM
+          description: "Whose push service the token is from: Apple's or Google's."
+        purpose:
+          type: string
+          enum:
+            - APP
+            - FILE_PROVIDER
+          description: 'What the token reaches: the app, or the extension that shows the files in Finder and Files. Apple gives each a token of its own.'
         token:
           type: string
+        domain:
+          type: string
+          maxLength: 128
+          description: The identifier of the file provider domain. Required for FILE_PROVIDER.
     Auth.TokenRequest:
       type: object
       required:

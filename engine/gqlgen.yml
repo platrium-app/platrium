@@ -28,6 +28,7 @@ models:
       STRING: { value: platrium/internal/worker.ArgString }
       NUMBER: { value: platrium/internal/worker.ArgNumber }
       BOOLEAN: { value: platrium/internal/worker.ArgBoolean }
+      JSON: { value: platrium/internal/worker.ArgJSON }
   JobState:
     model: platrium/internal/worker.JobState
     enum_values:

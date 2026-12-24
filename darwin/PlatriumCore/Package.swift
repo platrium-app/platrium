@@ -27,6 +27,7 @@ let package = Package(
         .product(name: "GRDB", package: "GRDB.swift"),
         .product(name: "Apollo", package: "apollo-ios"),
         .product(name: "ApolloSQLite", package: "apollo-ios"),
+        .product(name: "ApolloWebSocket", package: "apollo-ios"),
         .product(name: "PlatriumGraphQL", package: "PlatriumGraphQL"),
         .product(name: "PlatriumSDK", package: "darwin"),
       ]

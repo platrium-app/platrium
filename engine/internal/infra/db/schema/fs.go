@@ -53,6 +53,8 @@ func (Drive) Edges() []ent.Edge {
 			Field("owner_id").Unique().Immutable().
 			Annotations(entsql.OnDelete(entsql.Restrict)),
 		edge.To("items", DriveItem.Type),
+		edge.To("followers", DriveFollower.Type).
+			Annotations(entsql.OnDelete(entsql.Cascade)),
 	}
 }
 

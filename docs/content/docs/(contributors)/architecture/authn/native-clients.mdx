@@ -15,7 +15,7 @@ The only thing that makes a token a *device* is a link to a `devices` row:
 
 | Client | Has a `devices` row? | Push notifications? | Example |
 |---|---|---|---|
-| **Device** | Yes (`name`, `platform`, `app_version`, push token) | Yes | Platrium for iPhone |
+| **Device** | Yes (`name`, `platform`, `app_version`, push tokens) | Yes | Platrium for iPhone |
 | **App** | No | No | Platrium CLI, a FUSE mount, a CI script |
 
 The two are bound together: deleting the device deletes its token, and revoking the token deletes its device. There are no `revoked` flags or half-alive states. If the row is gone, the credential is gone.
@@ -102,7 +102,8 @@ Authorization: Bearer plt_...
 | `GET /api/auth/clients` | session or token | List devices and apps, flags the current one |
 | `POST /api/auth/clients` | browser session | Create an app token by hand |
 | `DELETE /api/auth/clients/{id}` | session or token | Revoke a device or app |
-| `PUT` / `DELETE /api/auth/device/push` | device token | Register or clear the APNs or FCM token |
+| `PUT` / `DELETE /api/auth/device/push` | device token | Register a push token, or clear all of them |
+| `POST /api/auth/clients/{id}/test_push` | session or token | Send a test notification to one of your devices |
 | `POST /api/auth/logout` | session or token | Delete the calling token, or destroy the cookie session |
 | `GET /api/auth/me` | session or token | Current user, `auth_kind` and `device_id` |
 
@@ -114,10 +115,14 @@ After signing in, a device registers where to reach it:
 PUT /api/auth/device/push
 Authorization: Bearer plt_...
 
-{ "transport": "APNS", "token": "<apns device token>" }
+{ "transport": "APNS", "purpose": "FILE_PROVIDER", "token": "<token>", "domain": "<account id>" }
 ```
 
-The token is stored on the device row (`push_transport`, `push_token`, marked sensitive). The device is the one that owns the calling token, so a client can only ever set its own push token. The notification broker will read these when it fans events out to devices.
+- **`transport`** is `APNS` or `FCM`, whoever gave out the token.
+- **`purpose`** says what it reaches. Apple gives the app (`APP`) and the extension behind Finder and Files (`FILE_PROVIDER`) a token each. Android only has `APP`.
+- **`domain`** is only for a file provider: which of the accounts on the device to wake.
+
+A device has one token for each purpose, in `devicepush_targets`. The device is the one that owns the calling token, so a client can only ever set its own. [Push Notifications](/architecture/notifications-broker/push-notifications) says how they are used.
 
 ## Good to Know
 

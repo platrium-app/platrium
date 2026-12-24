@@ -13,12 +13,12 @@ import (
 	"platrium/internal/fsops"
 	"platrium/internal/fstransfer"
 	"platrium/internal/identity"
+	"platrium/internal/infra/db"
 	"platrium/internal/infra/db/dbtest"
 	"platrium/internal/infra/db/ent"
 	"platrium/internal/infra/kvstore"
 	"platrium/internal/infra/storage"
 	"platrium/internal/infra/storage/storagetest"
-	"platrium/internal/notifications"
 	"platrium/internal/restapi"
 	"platrium/internal/secrets"
 )
@@ -58,6 +58,7 @@ type filesEnv struct {
 	chunks *fsops.ChunkStore
 	ctx    context.Context
 	drive  string
+	db     *db.DB
 }
 
 func newFilesEnv(t *testing.T) *filesEnv {
@@ -81,10 +82,10 @@ func newFilesEnv(t *testing.T) *filesEnv {
 	}
 
 	users := identity.NewUserStore(d)
-	api := restapi.NewRestAPI(restapi.AuthConfig{}, secrets.New("test-secret-key"), fs, actor.NewResolver(az, users), chunkStore, sm, notifications.NewBroker(), nil, users, nil, session.NewManager(), nil, nil, nil)
+	api := restapi.NewRestAPI(restapi.AuthConfig{}, secrets.New("test-secret-key"), fs, actor.NewResolver(az, users), chunkStore, sm, nil, users, nil, session.NewManager(), nil, nil)
 	api.Transfers = fstransfer.New(d, ms, az, fs)
 
-	e := &filesEnv{api: api, chunks: chunkStore}
+	e := &filesEnv{api: api, chunks: chunkStore, db: d}
 	var tenantID, userID string
 	err = d.WithTx(bg, func(tx *ent.Tx) error {
 		tn, err := tx.Tenant.Create().SetAlias("acme").SetName("acme").Save(bg)

@@ -21,16 +21,25 @@ type ArgValue = string | boolean
 
 /** What the server gets: numbers as numbers, and nothing for a box left empty. */
 function toArgs(args: JobArgNode[], values: Record<string, ArgValue>) {
-  const out: Record<string, string | number | boolean> = {}
+  const out: Record<string, unknown> = {}
   for (const { name, type } of args) {
     const value = values[name]
     if (type === "BOOLEAN") {
       out[name] = value === true
     } else if (typeof value === "string" && value !== "") {
-      out[name] = type === "NUMBER" ? Number(value) : value
+      out[name] =
+        type === "NUMBER" ? Number(value) : type === "JSON" ? parseJson(name, value) : value
     }
   }
   return out
+}
+
+function parseJson(name: string, text: string): unknown {
+  try {
+    return JSON.parse(text)
+  } catch {
+    throw new Error(`${name} must be JSON.`)
+  }
 }
 
 /** Runs a job now, after asking for the args it takes. The server says which. */

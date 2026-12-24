@@ -3,6 +3,11 @@ import SwiftUI
 
 @main
 struct PlatriumApp: App {
+    #if os(macOS)
+    @NSApplicationDelegateAdaptor private var delegate: AppDelegate
+    #else
+    @UIApplicationDelegateAdaptor private var delegate: AppDelegate
+    #endif
     @State private var store = AccountStore()
     @Environment(\.scenePhase) private var scenePhase
 
@@ -16,7 +21,7 @@ struct PlatriumApp: App {
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
                 store.reload()
-                store.filesChanged()
+                store.lookForChanges()
             }
         }
         .commands {

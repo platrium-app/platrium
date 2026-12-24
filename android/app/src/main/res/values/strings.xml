@@ -175,6 +175,7 @@
     <string name="page_of">Page %1$d of %2$d</string>
 
     <!-- Transfers -->
+    <string name="messages">Messages</string>
     <string name="transfers">Transfers</string>
     <string name="transfers_empty">No uploads or downloads</string>
     <string name="transfer_preparing">Preparing…</string>

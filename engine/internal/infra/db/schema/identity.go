@@ -182,7 +182,7 @@ func (Domain) Annotations() []schema.Annotation {
 
 // Device is a user's registered native client (iOS, macOS, Android app). It is
 // created together with the AuthToken the client signs in with, and deleted
-// with it. Push delivery details live here.
+// with it.
 type Device struct{ ent.Schema }
 
 func (Device) Mixin() []ent.Mixin { return []ent.Mixin{IDMixin{}, TimeMixin{}} }
@@ -195,10 +195,6 @@ func (Device) Fields() []ent.Field {
 		// IOS, MACOS, ANDROID, ... Free-form so new platforms need no migration.
 		field.String("platform").MaxLen(32).NotEmpty(),
 		field.String("app_version").MaxLen(64).Default(""),
-		// Maps to notifications.TransportType (APNS or FCM). Null until the
-		// client registers a push token.
-		field.String("push_transport").MaxLen(32).Optional().Nillable(),
-		field.String("push_token").MaxLen(1024).Optional().Nillable().Sensitive(),
 	}
 }
 
@@ -209,6 +205,10 @@ func (Device) Edges() []ent.Edge {
 			Annotations(entsql.OnDelete(entsql.Restrict)),
 		// The token cascades with its device, so deleting a device signs it out.
 		edge.To("token", AuthToken.Type).Unique().
+			Annotations(entsql.OnDelete(entsql.Cascade)),
+		edge.To("devicepush_targets", DevicepushTarget.Type).
+			Annotations(entsql.OnDelete(entsql.Cascade)),
+		edge.To("followed", DriveFollower.Type).
 			Annotations(entsql.OnDelete(entsql.Cascade)),
 	}
 }

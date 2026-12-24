@@ -21,7 +21,7 @@ func TestLoginDoesNotRevealWhichEmailsExist(t *testing.T) {
 	ctx := context.Background()
 	d := dbtest.New(t)
 	users := identity.NewUserStore(d)
-	api := restapi.NewRestAPI(restapi.AuthConfig{}, secrets.New("test-secret-key"), nil, actor.NewResolver(sqlauthz.New(d), users), nil, nil, nil, auth.NewIdpStore(d), users, local.NewLocalUserStore(d, nil), nil, nil, nil, nil)
+	api := restapi.NewRestAPI(restapi.AuthConfig{}, secrets.New("test-secret-key"), nil, actor.NewResolver(sqlauthz.New(d), users), nil, nil, auth.NewIdpStore(d), users, local.NewLocalUserStore(d, nil), nil, nil, nil)
 
 	tn := d.Tenant.Create().SetAlias("acme").SetName("acme").SaveX(ctx)
 	idp := d.IdpProvider.Create().SetTenantID(tn.ID).SetType("LOCAL").SetName("l").SaveX(ctx)

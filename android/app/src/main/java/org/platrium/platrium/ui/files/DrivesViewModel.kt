@@ -41,6 +41,15 @@ class DrivesViewModel(
     private var loading: Job? = null
     private var loadedAt = -1L
 
+    init {
+        viewModelScope.launch {
+            // Another name, or another drive.
+            changes.remote.collect { (account, heard) ->
+                if (account == accountId && loading != null && heard.touch(_state.value.drives.map { it.id })) load()
+            }
+        }
+    }
+
     fun refreshIfStale(version: Long) {
         if (version != loadedAt) load()
     }

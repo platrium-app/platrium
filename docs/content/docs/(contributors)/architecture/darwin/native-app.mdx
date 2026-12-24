@@ -98,6 +98,12 @@ The app saves the folders, the drives and Shared with Me as it reads them. When 
 
 The File Provider extension doesn't use this cache. It has [its own database](./fsextension.mdx#changes-made-elsewhere).
 
+### Live Updates and Push
+
+`AccountStore` keeps a [live connection](../notifications-broker/live-updates.mdx) for every signed-in account. It sends what changed to the pages of the active account, and has the system refresh Finder and Files for all of them.
+
+`PushNotifications` gets the push tokens from Apple and registers them for each account. It does nothing in a build [without push](../notifications-broker/push-notifications.mdx#building-the-apps).
+
 ### Devices and App Tokens
 
 *Settings → Devices and Apps* has a page for signed-in devices and one for app tokens. Both are `SignedInClientsView`, which lists and revokes them through the SDK (`auth().listClients()` and `revokeClient(id:)`). The server only creates app tokens for browser sessions, so the app links to the web page for that.

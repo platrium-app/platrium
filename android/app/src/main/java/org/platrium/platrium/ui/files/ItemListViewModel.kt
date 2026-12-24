@@ -9,7 +9,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import org.platrium.platrium.data.files.DriveChanges
 import org.platrium.platrium.data.files.DriveItem
+import org.platrium.platrium.data.files.FileChanges
 import org.platrium.platrium.data.files.FilesRepository
 import org.platrium.platrium.data.files.GraphQLException
 import org.platrium.platrium.data.files.ItemDetails
@@ -38,13 +40,27 @@ data class ItemListState(
 class ItemListViewModel(
     private val files: FilesRepository,
     private val source: ItemSource,
-    private val changes: StateFlow<Long>,
+    private val accountId: String,
+    private val changes: FileChanges,
 ) : ViewModel() {
     private val _state = MutableStateFlow(ItemListState())
     val state: StateFlow<ItemListState> = _state.asStateFlow()
 
     private var loading: Job? = null
     private var loadedAt = -1L
+
+    init {
+        viewModelScope.launch {
+            changes.remote.collect { (account, heard) -> if (account == accountId && isShowing(heard)) load() }
+        }
+    }
+
+    private fun isShowing(heard: DriveChanges): Boolean {
+        // Not opened yet, so it will be read anyway.
+        if (loading == null) return false
+        val above = _state.value.folder?.path.orEmpty().map { it.id }
+        return heard.touch(_state.value.items.map { it.id } + above, (source as? ItemSource.Folder)?.id)
+    }
 
     /** Called whenever the list is on screen: reads it the first time, and again after files changed. */
     fun refreshIfStale(version: Long) {
@@ -62,7 +78,7 @@ class ItemListViewModel(
     }
 
     private fun load() {
-        loadedAt = changes.value
+        loadedAt = changes.version.value
         loading?.cancel()
         loading = viewModelScope.launch {
             // Show the last list while the new one is on its way.

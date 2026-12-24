@@ -46,6 +46,24 @@ func (e AuthClientKind) Valid() bool {
 	}
 }
 
+// Defines values for AuthPushRequestPurpose.
+const (
+	APP          AuthPushRequestPurpose = "APP"
+	FILEPROVIDER AuthPushRequestPurpose = "FILE_PROVIDER"
+)
+
+// Valid indicates whether the value is a known member of the AuthPushRequestPurpose enum.
+func (e AuthPushRequestPurpose) Valid() bool {
+	switch e {
+	case APP:
+		return true
+	case FILEPROVIDER:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for AuthPushRequestTransport.
 const (
 	APNS AuthPushRequestTransport = "APNS"
@@ -239,6 +257,9 @@ type AuthClient struct {
 	LastUsedAt time.Time      `json:"last_used_at"`
 	Name       string         `json:"name"`
 	Platform   *string        `json:"platform,omitempty"`
+
+	// Push True for a device that push notifications can be sent to.
+	Push bool `json:"push"`
 }
 
 // AuthClientKind defines model for AuthClient.Kind.
@@ -280,11 +301,21 @@ type AuthMFAVerifyRequest struct {
 
 // AuthPushRequest defines model for Auth.PushRequest.
 type AuthPushRequest struct {
-	Token     string                   `json:"token"`
+	// Domain The identifier of the file provider domain. Required for FILE_PROVIDER.
+	Domain *string `json:"domain,omitempty"`
+
+	// Purpose What the token reaches: the app, or the extension that shows the files in Finder and Files. Apple gives each a token of its own.
+	Purpose AuthPushRequestPurpose `json:"purpose"`
+	Token   string                 `json:"token"`
+
+	// Transport Whose push service the token is from: Apple's or Google's.
 	Transport AuthPushRequestTransport `json:"transport"`
 }
 
-// AuthPushRequestTransport defines model for AuthPushRequest.Transport.
+// AuthPushRequestPurpose What the token reaches: the app, or the extension that shows the files in Finder and Files. Apple gives each a token of its own.
+type AuthPushRequestPurpose string
+
+// AuthPushRequestTransport Whose push service the token is from: Apple's or Google's.
 type AuthPushRequestTransport string
 
 // AuthTokenRequest defines model for Auth.TokenRequest.

@@ -245,30 +245,6 @@ func TestDeleteIsOwnerAndTenantScoped(t *testing.T) {
 	}
 }
 
-func TestPushRegistration(t *testing.T) {
-	f := newFixture(t)
-	ctx := context.Background()
-	dev := f.issueDevice(t)
-
-	if err := f.devices.SetPush(ctx, f.tenantID, dev.DeviceID, "FCM", "tok-1"); err != nil {
-		t.Fatal(err)
-	}
-	got, _ := f.devices.GetDevicesForUser(ctx, f.userID)
-	if len(got) != 1 || got[0].NotificationTransportType != "FCM" || got[0].PushToken != "tok-1" {
-		t.Fatalf("devices = %+v", got)
-	}
-	if err := f.devices.SetPush(ctx, f.otherTn, dev.DeviceID, "FCM", "x"); !errors.Is(err, identity.ErrNotFound) {
-		t.Fatalf("cross-tenant SetPush: %v", err)
-	}
-	if err := f.devices.ClearPush(ctx, f.tenantID, dev.DeviceID); err != nil {
-		t.Fatal(err)
-	}
-	got, _ = f.devices.GetDevicesForUser(ctx, f.userID)
-	if got[0].NotificationTransportType != "" || got[0].PushToken != "" {
-		t.Fatalf("push not cleared: %+v", got[0])
-	}
-}
-
 func TestValidateRejectsDisabledUserUntilReenabled(t *testing.T) {
 	ctx := context.Background()
 	f := newFixture(t)

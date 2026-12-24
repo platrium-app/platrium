@@ -19,7 +19,9 @@ import (
 	"platrium/internal/cluster"
 	"platrium/internal/fsops"
 	"platrium/internal/infra/db"
+	"platrium/internal/infra/devicepush"
 	"platrium/internal/infra/kvstore"
+	"platrium/internal/infra/livebus"
 	"platrium/internal/infra/queue"
 	"platrium/internal/restapi"
 	"platrium/internal/secrets"
@@ -47,6 +49,8 @@ type Config struct {
 	DB      db.Config
 	KV      kvstore.Config
 	Queue   queue.Config
+	Live    livebus.Config
+	Push    devicepush.Config
 	Trash   fsops.TrashConfig
 	Auth    restapi.AuthConfig
 	Setup   setup.Config
@@ -81,6 +85,9 @@ func load(environment map[string]string) (Config, error) {
 	if c.Deployment == Standalone && c.Queue.Broker == "" {
 		c.Queue.Broker = "memory"
 	}
+	if c.Deployment == Standalone && c.Live.Bus == "" {
+		c.Live.Bus = "memory"
+	}
 	if c.AppURL != "" {
 		if _, err := oidc.NewEndpoints(c.AppURL); err != nil {
 			problems = append(problems, err.Error()+".")
@@ -92,6 +99,8 @@ func load(environment map[string]string) (Config, error) {
 	problems = append(problems, c.DB.Check()...)
 	problems = append(problems, c.KV.Check()...)
 	problems = append(problems, c.Queue.Check()...)
+	problems = append(problems, c.Live.Check()...)
+	problems = append(problems, c.Push.Check()...)
 	problems = append(problems, c.Trash.Check()...)
 	problems = append(problems, c.checkDeployment(parts(c))...)
 	if c.Deployment == Cluster {

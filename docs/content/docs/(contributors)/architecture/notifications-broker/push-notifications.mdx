@@ -1,0 +1,84 @@
+---
+title: Push Notifications
+description: How devices are woken when nobody has the app open.
+---
+
+A device that is asleep, or whose app is closed, has no connection to the engine. Only Apple and Google can reach it. So the broker requests the job `push_notifications`, and the [worker](../platrium-worker/index.mdx) sends the pushes through them.
+
+```mermaid
+flowchart TD
+    classDef core fill:#10b981,stroke:#059669,stroke-width:2px,color:#fff,rx:6px,ry:6px;
+    classDef store fill:#f59e0b,stroke:#d97706,stroke-width:2px,color:#fff,rx:6px,ry:6px;
+    classDef worker fill:#8b5cf6,stroke:#7c3aed,stroke-width:2px,color:#fff,rx:6px,ry:6px;
+    classDef client fill:#ed1a38,stroke:#b91c1c,stroke-width:2px,color:#fff,rx:6px,ry:6px;
+
+    B["Notifications\n Broker"]:::core
+    J["push_notifications"]:::worker
+    F["Followers and\n Push Targets"]:::store
+    A["Apple"]:::core
+    G["Google"]:::core
+    X["Finder and Files"]:::client
+    Y["Android App"]:::client
+    C["Change Feed"]:::store
+
+    B -->|"Job request, after\n 2 seconds"| J
+    F -->|"Who is behind?"| J
+    J -->|"apns"| A
+    J -->|"fcm"| G
+    A --> X
+    G --> Y
+    X -->|"What changed?"| C
+    Y -->|"What changed?"| C
+    C -->|"Has read\n this far"| F
+```
+
+## Who Gets a Push
+
+Working out everybody who can see a change would be slow. Instead, a device that reads the feed of a drive is remembered as its **follower**, with the generation it has read. Only followers that are behind get a push.
+
+- **A device that is up to date gets none.** The broker waits 2 seconds before it requests the job, and open apps have read the feed by then.
+- **One push is enough.** A device that was pushed and hasn't read the feed since gets no more for 5 minutes, since it will read everything anyway. If the drive changed while the device was reading, it gets another.
+- **Access needs no extra check.** A device that lost access gets one last push, finds out from the feed, and is forgotten.
+
+| Table | Holds |
+|---|---|
+| `devicepush_targets` | What can be reached on a device: a token for each purpose. |
+| `drive_followers` | How far a device has read a drive, and what it was last told. |
+
+Both go when the device is removed, so a device that is signed out gets no more pushes.
+
+## What a Device Is Sent
+
+| Target | `DRIVE_CHANGED` | `TEST` |
+|---|---|---|
+| Apple, `FILE_PROVIDER` | The system asks our [extension](../darwin/fsextension.mdx#changes-made-elsewhere) for changes | The same |
+| Apple, `APP` | Nothing. The app looks when it opens. | Shows a message |
+| Android, `APP` | The app reads the feed and refreshes other apps' file pickers | Shows a message |
+
+A push that wakes a device holds no names, only IDs.
+
+## Sending
+
+The job takes up to 100 requests together, and keeps the newest one of each drive. What can't be sent is tried again after 1 second and after 4 more, and then dropped. Handing it back to the queue would repeat it for as long as a key is wrong. When Apple or Google say that a token is gone, it is deleted.
+
+## Drivers
+
+A driver talks to the service of one company. `DEVICEPUSH_DRIVERS` lists the ones to use, such as `apns,fcm`. Without it, nothing is pushed and nobody is remembered as a follower.
+
+| Driver | Settings |
+|---|---|
+| `apns` | `APNS_KEY_FILE`, `APNS_KEY_ID`, `APNS_TEAM_ID`, and `APNS_TOPIC` if the app has another bundle ID. `APNS_SANDBOX=true` for apps that were installed by Xcode. |
+| `fcm` | `FCM_CREDENTIALS_FILE`, the key of a service account in the Firebase project |
+
+The keys have to belong to whoever built the app. Apple and Google don't let anybody else push to it.
+
+A driver implements `Sender` in `internal/infra/devicepush`. It says which kinds of token it can send to, and turns a `Push` into what its service expects.
+
+## Building the Apps
+
+Both apps build and run without push. To have it:
+
+- **iPhone, iPad and Mac:** set `PLATRIUM_PUSH = Push` in the build settings of the Xcode project. That signs the app with `PlatriumPush.entitlements`, which takes a paid Apple developer account.
+- **Android:** put `platrium.firebase.appId`, `projectId`, `apiKey` and `senderId` in `~/.gradle/gradle.properties`, each with the `platrium.firebase.` prefix. The values are in the project's `google-services.json`.
+
+To see whether it works, open **Devices & Apps** on the web and press the bell next to a device. Only devices that have registered for push have one.

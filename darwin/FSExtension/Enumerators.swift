@@ -14,8 +14,9 @@ final class FolderEnumerator: NSObject, NSFileProviderEnumerator {
     init(folder: NSFileProviderItemIdentifier, session: DomainSession, manager: NSFileProviderManager?) {
         self.folder = folder
         self.session = session
-        // The server can't wake us. The system keeps this enumerator while the folder is on
-        // screen, so until then look for changes ourselves.
+        // Not every server sends push notifications, and Apple may delay them. The system
+        // keeps this enumerator while the folder is on screen, so until then look for
+        // changes ourselves.
         watching = Task {
             while true {
                 do { try await Task.sleep(for: .seconds(20)) } catch { return }
