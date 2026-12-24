@@ -105,7 +105,7 @@ interface Auth {
     @route("/device/push")
     @put
     @summary("Register Push Token")
-    @doc("Registers the APNs or FCM token for the device that owns the calling bearer token.")
+    @doc("Registers a push token for the device that owns the calling bearer token, instead of the one it had for the same purpose.")
     set_push(@body req: PushRequest):
         | NoContent
         | Errors.BadRequest
@@ -115,12 +115,22 @@ interface Auth {
 
     @route("/device/push")
     @delete
-    @summary("Clear Push Token")
+    @summary("Clear Push Tokens")
     @doc("Stops push delivery to the device that owns the calling bearer token.")
     clear_push():
         | NoContent
         | Errors.Unauthorized
         | Errors.Forbidden
+        | Errors.EngineInternal;
+
+    @route("/clients/{id}/test_push")
+    @post
+    @summary("Send Test Notification")
+    @doc("Has a push notification sent to one of the user's own devices. Returns once it is requested, not once it arrives.")
+    test_push(@path id: string):
+        | NoContent
+        | Errors.Unauthorized
+        | Errors.NotFound
         | Errors.EngineInternal;
 }
 
@@ -223,6 +233,8 @@ model Client {
     expires_at?: utcDateTime;
     @doc("True for the credential making this request.")
     current: boolean;
+    @doc("True for a device that push notifications can be sent to.")
+    push: boolean;
 }
 
 model ClientListResponse {
@@ -237,6 +249,15 @@ model CreateClientRequest {
 }
 
 model PushRequest {
+    @doc("Whose push service the token is from: Apple's or Google's.")
     transport: "APNS" | "FCM";
+
+    @doc("What the token reaches: the app, or the extension that shows the files in Finder and Files. Apple gives each a token of its own.")
+    purpose: "APP" | "FILE_PROVIDER";
+
     token: string;
+
+    @doc("The identifier of the file provider domain. Required for FILE_PROVIDER.")
+    @maxLength(128)
+    domain?: string;
 }

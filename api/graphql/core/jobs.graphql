@@ -8,6 +8,8 @@ enum JobArgType {
   STRING
   NUMBER
   BOOLEAN
+  "Any JSON."
+  JSON
 }
 
 "One of the args that a job takes."

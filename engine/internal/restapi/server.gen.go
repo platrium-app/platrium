@@ -29,7 +29,10 @@ type ServerInterface interface {
 	// Revoke Device or App
 	// (DELETE /auth/clients/{id})
 	AuthDeleteClient(w http.ResponseWriter, r *http.Request, id string)
-	// Clear Push Token
+	// Send Test Notification
+	// (POST /auth/clients/{id}/test_push)
+	AuthTestPush(w http.ResponseWriter, r *http.Request, id string)
+	// Clear Push Tokens
 	// (DELETE /auth/device/push)
 	AuthClearPush(w http.ResponseWriter, r *http.Request)
 	// Register Push Token
@@ -113,7 +116,13 @@ func (_ Unimplemented) AuthDeleteClient(w http.ResponseWriter, r *http.Request, 
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// Clear Push Token
+// Send Test Notification
+// (POST /auth/clients/{id}/test_push)
+func (_ Unimplemented) AuthTestPush(w http.ResponseWriter, r *http.Request, id string) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Clear Push Tokens
 // (DELETE /auth/device/push)
 func (_ Unimplemented) AuthClearPush(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
@@ -289,6 +298,32 @@ func (siw *ServerInterfaceWrapper) AuthDeleteClient(w http.ResponseWriter, r *ht
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.AuthDeleteClient(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AuthTestPush operation middleware
+func (siw *ServerInterfaceWrapper) AuthTestPush(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AuthTestPush(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -749,6 +784,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Delete(options.BaseURL+"/auth/clients/{id}", wrapper.AuthDeleteClient)
 	})
 	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/auth/clients/{id}/test_push", wrapper.AuthTestPush)
+	})
+	r.Group(func(r chi.Router) {
 		r.Delete(options.BaseURL+"/auth/device/push", wrapper.AuthClearPush)
 	})
 	r.Group(func(r chi.Router) {
@@ -1058,6 +1096,64 @@ func (response AuthDeleteClient404JSONResponse) VisitAuthDeleteClientResponse(w 
 type AuthDeleteClient500JSONResponse ErrorsEngineInternal
 
 func (response AuthDeleteClient500JSONResponse) VisitAuthDeleteClientResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AuthTestPushRequestObject struct {
+	Id string `json:"id"`
+}
+
+type AuthTestPushResponseObject interface {
+	VisitAuthTestPushResponse(w http.ResponseWriter) error
+}
+
+type AuthTestPush204Response struct {
+}
+
+func (response AuthTestPush204Response) VisitAuthTestPushResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type AuthTestPush401JSONResponse ErrorsUnauthorized
+
+func (response AuthTestPush401JSONResponse) VisitAuthTestPushResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AuthTestPush404JSONResponse ErrorsNotFound
+
+func (response AuthTestPush404JSONResponse) VisitAuthTestPushResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AuthTestPush500JSONResponse ErrorsEngineInternal
+
+func (response AuthTestPush500JSONResponse) VisitAuthTestPushResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response); err != nil {
@@ -2109,7 +2205,10 @@ type StrictServerInterface interface {
 	// Revoke Device or App
 	// (DELETE /auth/clients/{id})
 	AuthDeleteClient(ctx context.Context, request AuthDeleteClientRequestObject) (AuthDeleteClientResponseObject, error)
-	// Clear Push Token
+	// Send Test Notification
+	// (POST /auth/clients/{id}/test_push)
+	AuthTestPush(ctx context.Context, request AuthTestPushRequestObject) (AuthTestPushResponseObject, error)
+	// Clear Push Tokens
 	// (DELETE /auth/device/push)
 	AuthClearPush(ctx context.Context, request AuthClearPushRequestObject) (AuthClearPushResponseObject, error)
 	// Register Push Token
@@ -2299,6 +2398,32 @@ func (sh *strictHandler) AuthDeleteClient(w http.ResponseWriter, r *http.Request
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(AuthDeleteClientResponseObject); ok {
 		if err := validResponse.VisitAuthDeleteClientResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// AuthTestPush operation middleware
+func (sh *strictHandler) AuthTestPush(w http.ResponseWriter, r *http.Request, id string) {
+	var request AuthTestPushRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.AuthTestPush(ctx, request.(AuthTestPushRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AuthTestPush")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AuthTestPushResponseObject); ok {
+		if err := validResponse.VisitAuthTestPushResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

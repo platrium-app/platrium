@@ -3,9 +3,11 @@ package restapi
 import (
 	"context"
 	"errors"
+	"log"
 
 	"platrium/internal/apperr"
 	"platrium/internal/auth/actor"
+	"platrium/internal/auth/session"
 	"platrium/internal/fsops"
 )
 
@@ -44,6 +46,11 @@ func (api *RestAPI) SyncRoots(ctx context.Context, _ SyncRootsRequestObject) (Sy
 		item.ParentId = nil
 		out.Roots[i] = SyncRoot{Item: item, DriveId: r.Item.DriveID, Token: r.Token}
 	}
+	drives := make(map[string]int64, len(roots))
+	for _, r := range roots {
+		drives[r.Item.DriveID] = r.Generation
+	}
+	api.remember(ctx, func(deviceID string) error { return api.Devices.Follows(ctx, deviceID, drives) })
 	return out, nil
 }
 
@@ -75,6 +82,11 @@ func (api *RestAPI) SyncChanges(ctx context.Context, request SyncChangesRequestO
 	case err != nil:
 		return nil, err
 	}
+	if !page.More {
+		api.remember(ctx, func(deviceID string) error {
+			return api.Devices.Read(ctx, deviceID, page.DriveID, page.Generation)
+		})
+	}
 	out := SyncChanges200JSONResponse{Changes: make([]SyncChange, len(page.Entries)), Next: page.Next, More: page.More}
 	for i, e := range page.Entries {
 		out.Changes[i] = SyncChange{Id: e.ItemID, Relist: e.Relist}
@@ -83,4 +95,16 @@ func (api *RestAPI) SyncChanges(ctx context.Context, request SyncChangesRequestO
 		}
 	}
 	return out, nil
+}
+
+// remember saves what a device knows, so that it gets a push once there is more. If that
+// fails, the device finds out later than it could.
+func (api *RestAPI) remember(ctx context.Context, save func(deviceID string) error) {
+	caller, ok := api.authFrom(ctx)
+	if api.Push == nil || !ok || caller.info.Kind != session.AuthKindDevice {
+		return
+	}
+	if err := save(caller.info.DeviceID); err != nil {
+		log.Printf("restapi: %v", err)
+	}
 }

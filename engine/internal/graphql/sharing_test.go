@@ -51,7 +51,7 @@ func newHarness(t *testing.T) *harness {
 	fs := fsops.NewFSOps(d, ms, az)
 	tr := fstransfer.New(d, ms, az, fs)
 
-	broker := notifications.NewBroker(livebus.NewMemory())
+	broker := notifications.NewBroker(livebus.NewMemory(), nil)
 	if err := broker.Start(t.Context()); err != nil {
 		t.Fatal(err)
 	}

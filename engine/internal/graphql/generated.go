@@ -2660,6 +2660,8 @@ enum JobArgType {
   STRING
   NUMBER
   BOOLEAN
+  "Any JSON."
+  JSON
 }
 
 "One of the args that a job takes."
@@ -17134,11 +17136,13 @@ var (
 		"STRING":  worker.ArgString,
 		"NUMBER":  worker.ArgNumber,
 		"BOOLEAN": worker.ArgBoolean,
+		"JSON":    worker.ArgJSON,
 	}
 	marshalNJobArgType2platriumᚋinternalᚋworkerᚐArgType = map[worker.ArgType]string{
 		worker.ArgString:  "STRING",
 		worker.ArgNumber:  "NUMBER",
 		worker.ArgBoolean: "BOOLEAN",
+		worker.ArgJSON:    "JSON",
 	}
 )
 

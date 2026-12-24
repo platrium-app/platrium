@@ -12,14 +12,12 @@ import (
 
 // Device is a user's registered native client (iOS, macOS, Android app).
 type Device struct {
-	ID                        string    `json:"id"`
-	UserID                    string    `json:"user_id"`
-	Name                      string    `json:"name"`
-	Platform                  string    `json:"platform"`
-	AppVersion                string    `json:"app_version"`
-	NotificationTransportType string    `json:"notification_transport_type"` // Maps to notifications.TransportType (APNS, FCM); empty until a push token is registered
-	PushToken                 string    `json:"-"`
-	CreatedAt                 time.Time `json:"created_at"`
+	ID         string    `json:"id"`
+	UserID     string    `json:"user_id"`
+	Name       string    `json:"name"`
+	Platform   string    `json:"platform"`
+	AppVersion string    `json:"app_version"`
+	CreatedAt  time.Time `json:"created_at"`
 }
 
 // RegisterDeviceReq describes a device being registered at sign-in.
@@ -29,20 +27,11 @@ type RegisterDeviceReq struct {
 	AppVersion string
 }
 
-// DeviceStore manages the push-related state of registered devices. Devices
-// are created and deleted together with their AuthToken (see auth/token).
-type DeviceStore interface {
-	SetPush(ctx context.Context, tenantID, deviceID, transport, pushToken string) error
-	ClearPush(ctx context.Context, tenantID, deviceID string) error
-	GetDevicesForUser(ctx context.Context, userID string) ([]*Device, error)
-}
-
-// EntDeviceStore manages Device records.
+// EntDeviceStore manages Device records. Devices are created and deleted together with
+// their AuthToken (see auth/token), and what reaches them is in the notifications package.
 type EntDeviceStore struct {
 	db *db.DB
 }
-
-var _ DeviceStore = (*EntDeviceStore)(nil)
 
 func NewEntDeviceStore(d *db.DB) *EntDeviceStore {
 	return &EntDeviceStore{db: d}
@@ -64,38 +53,6 @@ func (s *EntDeviceStore) CreateTx(ctx context.Context, tx *ent.Tx, tenantID, use
 	return d, nil
 }
 
-// SetPush records where to deliver push notifications for a device.
-func (s *EntDeviceStore) SetPush(ctx context.Context, tenantID, deviceID, transport, pushToken string) error {
-	n, err := s.db.Device.Update().
-		Where(device.ID(deviceID), device.TenantID(tenantID)).
-		SetPushTransport(transport).
-		SetPushToken(pushToken).
-		Save(ctx)
-	if err != nil {
-		return fmt.Errorf("failed to set push token: %w", err)
-	}
-	if n == 0 {
-		return fmt.Errorf("%w: device not found", ErrNotFound)
-	}
-	return nil
-}
-
-// ClearPush stops push delivery to a device.
-func (s *EntDeviceStore) ClearPush(ctx context.Context, tenantID, deviceID string) error {
-	n, err := s.db.Device.Update().
-		Where(device.ID(deviceID), device.TenantID(tenantID)).
-		ClearPushTransport().
-		ClearPushToken().
-		Save(ctx)
-	if err != nil {
-		return fmt.Errorf("failed to clear push token: %w", err)
-	}
-	if n == 0 {
-		return fmt.Errorf("%w: device not found", ErrNotFound)
-	}
-	return nil
-}
-
 // GetDevicesForUser fetches all devices belonging to a specific user.
 func (s *EntDeviceStore) GetDevicesForUser(ctx context.Context, userID string) ([]*Device, error) {
 	rows, err := s.db.Device.Query().
@@ -115,12 +72,6 @@ func (s *EntDeviceStore) GetDevicesForUser(ctx context.Context, userID string) (
 			Platform:   d.Platform,
 			AppVersion: d.AppVersion,
 			CreatedAt:  d.CreatedAt,
-		}
-		if d.PushTransport != nil {
-			dev.NotificationTransportType = *d.PushTransport
-		}
-		if d.PushToken != nil {
-			dev.PushToken = *d.PushToken
 		}
 		devices = append(devices, dev)
 	}

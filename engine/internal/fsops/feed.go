@@ -51,6 +51,8 @@ type FeedRoot struct {
 	// Token stands for the root as it is now. It is the same as long as nothing
 	// changed.
 	Token string
+	// Generation is the drive's at that time.
+	Generation int64
 }
 
 // FeedEntry is one item that changed.
@@ -71,6 +73,10 @@ type FeedPage struct {
 	Next string
 	// More is true if there are more changes already.
 	More bool
+	// DriveID is the drive that the root is in, and Generation up to which one of its
+	// generations the client knows everything after the last page.
+	DriveID    string
+	Generation int64
 }
 
 // feedToken says how far a client has read. Two tokens are equal if there is nothing
@@ -215,7 +221,7 @@ func (f *FSOps) FeedRoots(ctx context.Context, p authz.Principal) ([]FeedRoot, e
 		}
 		for _, it := range items {
 			gen := generations[it.DriveID]
-			roots = append(roots, FeedRoot{Item: it, Token: feedToken{
+			roots = append(roots, FeedRoot{Item: it, Generation: gen, Token: feedToken{
 				Epoch: f.FeedEpoch, Root: it.ID, User: p.UserID, accessState: access,
 				Ended: ended[it.DriveID], From: gen, Generation: gen,
 			}.String()})
@@ -300,7 +306,7 @@ func (f *FSOps) FeedChanges(ctx context.Context, p authz.Principal, rootID, toke
 		return cmp.Or(cmp.Compare(a.generation, b.generation), strings.Compare(a.id, b.id))
 	})
 
-	page := &FeedPage{More: len(changes) > limit}
+	page := &FeedPage{More: len(changes) > limit, DriveID: d.ID, Generation: d.Generation}
 	next := since
 	if page.More {
 		changes = changes[:limit]

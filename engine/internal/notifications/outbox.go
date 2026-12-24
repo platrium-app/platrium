@@ -14,9 +14,11 @@ const sendTimeout = 10 * time.Second
 // the other. While one is on its way, those behind it that are about the same thing
 // become one, so a burst stays small.
 type outbox struct {
-	to   string
-	send func(context.Context, Notification) error
-	wake chan struct{}
+	to string
+	// pause is how long it collects before it sends.
+	pause time.Duration
+	send  func(context.Context, Notification) error
+	wake  chan struct{}
 
 	mu      sync.Mutex
 	waiting map[subject]Notification
@@ -27,8 +29,8 @@ type subject struct {
 	id   string
 }
 
-func newOutbox(to string, send func(context.Context, Notification) error) *outbox {
-	return &outbox{to: to, send: send, wake: make(chan struct{}, 1), waiting: map[subject]Notification{}}
+func newOutbox(to string, pause time.Duration, send func(context.Context, Notification) error) *outbox {
+	return &outbox{to: to, pause: pause, send: send, wake: make(chan struct{}, 1), waiting: map[subject]Notification{}}
 }
 
 func (o *outbox) put(n Notification) {
@@ -52,6 +54,11 @@ func (o *outbox) run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-o.wake:
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(o.pause):
 		}
 		o.mu.Lock()
 		batch := o.waiting

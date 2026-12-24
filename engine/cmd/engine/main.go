@@ -33,6 +33,7 @@ import (
 	"platrium/internal/infra/db"
 	"platrium/internal/infra/kvstore"
 	"platrium/internal/infra/livebus"
+	"platrium/internal/infra/push"
 	"platrium/internal/infra/queue"
 	"platrium/internal/infra/storage"
 	"platrium/internal/notifications"
@@ -117,17 +118,14 @@ func main() {
 		log.Fatalf("failed to open the queues: %v", err)
 	}
 
-	// Live updates
+	// Notifications
 	bus, err := livebus.Open(context.Background(), cfg.Live)
 	if err != nil {
 		log.Fatalf("failed to open the live bus: %v", err)
 	}
-	broker := notifications.NewBroker(bus)
-	if err := broker.Start(context.Background()); err != nil {
-		log.Fatalf("failed to listen to the live bus: %v", err)
-	}
-	database.DriveChanged = func(driveID string, generation int64) {
-		broker.Publish(&notifications.DriveChanged{DriveID: driveID, Generation: generation})
+	pusher, err := push.Open(context.Background(), cfg.Push)
+	if err != nil {
+		log.Fatalf("failed to set up push notifications: %v", err)
 	}
 
 	// Initialize Chunk Store
@@ -147,10 +145,24 @@ func main() {
 	// Background jobs
 	jobController, err := worker.NewJobController(database, queues, jobs.All(jobs.Deps{
 		DB: database, FSOps: fsOps, Manifests: manifests, Chunks: chunkStore, Storage: storageManager,
+		Devices: notifications.NewDevices(database, nil), Push: pusher,
 	}))
 	if err != nil {
 		log.Fatalf("failed to set up the background jobs: %v", err)
 	}
+
+	var requestPush func(context.Context, notifications.Message) error
+	if pusher != nil {
+		requestPush = func(ctx context.Context, m notifications.Message) error { return jobController.Request(ctx, m) }
+	}
+	broker := notifications.NewBroker(bus, requestPush)
+	if err := broker.Start(context.Background()); err != nil {
+		log.Fatalf("failed to listen to the live bus: %v", err)
+	}
+	database.DriveChanged = func(driveID string, generation int64) {
+		broker.Publish(&notifications.DriveChanged{DriveID: driveID, Generation: generation})
+	}
+
 	fsOps.VersionAdded = func(ctx context.Context, fileID string) {
 		// If this is lost, the next save of the file asks again.
 		if err := jobController.Request(ctx, jobs.ThinVersionsArgs{FileID: fileID}); err != nil {
@@ -207,9 +219,13 @@ func main() {
 	attachedFsHandler := api.NewAttachedFSHandler(storageManager) // we should give it storageManager isntead.
 
 	actors := actor.NewResolver(authorizer, userStore)
-	restAPI := restapi.NewRestAPI(cfg.Auth, keys, fsOps, actors, chunkStore, storageManager, idpStore, userStore, localUserStore, sessionManager, tokenStore, codeStore, deviceStore)
+	restAPI := restapi.NewRestAPI(cfg.Auth, keys, fsOps, actors, chunkStore, storageManager, idpStore, userStore, localUserStore, sessionManager, tokenStore, codeStore)
 	restAPI.Transfers = fstransfer.New(database, manifests, authorizer, fsOps)
 	restAPI.Setup = setupService
+	restAPI.Devices = notifications.NewDevices(database, broker.Push)
+	if pusher != nil {
+		restAPI.Push = broker.Push
+	}
 
 	// OpenID Connect sign-in
 	oidcEndpoints, err := oidc.NewEndpoints(cfg.AppURL)

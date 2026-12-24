@@ -17,6 +17,8 @@ const (
 	ArgString  ArgType = "STRING"
 	ArgNumber  ArgType = "NUMBER"
 	ArgBoolean ArgType = "BOOLEAN"
+	// ArgJSON is any JSON. Only the job knows what fits.
+	ArgJSON ArgType = "JSON"
 )
 
 // Arg describes one of a job's args, so that somebody can fill it in.
@@ -48,17 +50,19 @@ func describeArgs(t reflect.Type) ([]Arg, error) {
 			Name: name, Help: f.Tag.Get("help"), field: i,
 			Required: !strings.Contains(options, "omitempty"),
 		}
-		switch f.Type.Kind() {
-		case reflect.String:
+		switch kind := f.Type.Kind(); {
+		case f.Type == reflect.TypeFor[json.RawMessage]():
+			a.Type = ArgJSON
+		case kind == reflect.String:
 			a.Type = ArgString
-		case reflect.Bool:
+		case kind == reflect.Bool:
 			a.Type = ArgBoolean
-		case reflect.Int, reflect.Int64:
+		case kind == reflect.Int || kind == reflect.Int64:
 			a.Type, a.whole = ArgNumber, true
-		case reflect.Float64:
+		case kind == reflect.Float64:
 			a.Type = ArgNumber
 		default:
-			return nil, fmt.Errorf("its arg %s is a %s, but only string, bool, int, int64 and float64 work", f.Name, f.Type)
+			return nil, fmt.Errorf("its arg %s is a %s, but only string, bool, int, int64, float64 and json.RawMessage work", f.Name, f.Type)
 		}
 		switch {
 		case !f.IsExported() || f.Anonymous:
@@ -102,6 +106,11 @@ func parseArgs[A Args](raw []byte) (Args, error) {
 	for name := range given {
 		return nil, fmt.Errorf("%w: there is no arg %q", apperr.ErrInvalid, name)
 	}
+	if c, ok := any(out).(CheckedArgs); ok {
+		if err := c.Check(); err != nil {
+			return nil, fmt.Errorf("%w: %w", apperr.ErrInvalid, err)
+		}
+	}
 	return out, nil
 }
 
@@ -111,6 +120,8 @@ func (a Arg) expects() string {
 		return "text"
 	case a.Type == ArgBoolean:
 		return "true or false"
+	case a.Type == ArgJSON:
+		return "JSON"
 	case a.whole:
 		return "a whole number"
 	default:

@@ -1,12 +1,16 @@
 // Package notifications tells apps that something happened.
 //
 // Whoever has news calls Broker.Publish, and never has to know who is listening. An
-// app that is open hears of it over the live bus.
+// app that is open hears of it over the live bus, and one that isn't gets a push from the
+// worker.
 package notifications
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
+
+	"platrium/internal/infra/push"
 )
 
 // Type names a kind of notification.
@@ -18,17 +22,35 @@ type Notification interface {
 	// Subject says what it is about. Of several with the same type and subject, only the
 	// one with the highest version has to arrive.
 	Subject() (id string, version int64)
+	// Live says whether open apps are told over the live bus.
+	Live() bool
+	// Recipients lists the devices that a push has to reach now.
+	Recipients(ctx context.Context, d *Devices) ([]Recipient, error)
+	// Push is what one of their targets is sent, or nil for nothing.
+	Push(r Recipient, to push.Target) *push.Push
+	// Pushed is called with the devices that a push was sent to.
+	Pushed(ctx context.Context, d *Devices, deviceIDs []string) error
 }
 
 // types makes an empty notification of every type, to read one into.
 var types = map[Type]func() Notification{
 	TypeDriveChanged: func() Notification { return &DriveChanged{} },
+	TypeTest:         func() Notification { return &Test{} },
 }
 
-// Message is a notification on its way.
+// Message is a notification on its way. It is also what the job push_notifications is
+// given.
 type Message struct {
-	Type Type            `json:"type"`
-	Data json.RawMessage `json:"data"`
+	Type Type            `json:"type" help:"The kind of notification, such as DRIVE_CHANGED."`
+	Data json.RawMessage `json:"data" help:"What that kind needs to know."`
+}
+
+func (Message) JobName() string { return "push_notifications" }
+
+// Check returns why there is no such notification.
+func (m Message) Check() error {
+	_, err := m.Unpack()
+	return err
 }
 
 // Pack makes a notification ready to be sent.
@@ -48,4 +70,26 @@ func (m Message) Unpack() (Notification, error) {
 		return nil, fmt.Errorf("a notification of type %s can't be read: %w", m.Type, err)
 	}
 	return n, nil
+}
+
+// Latest reads messages and leaves out those that a later one replaces.
+func Latest(messages []Message) ([]Notification, error) {
+	var out []Notification
+	at := map[subject]int{}
+	for _, m := range messages {
+		n, err := m.Unpack()
+		if err != nil {
+			return nil, err
+		}
+		id, version := n.Subject()
+		key := subject{n.Type(), id}
+		i, known := at[key]
+		if !known {
+			at[key] = len(out)
+			out = append(out, n)
+		} else if _, have := out[i].Subject(); version > have {
+			out[i] = n
+		}
+	}
+	return out, nil
 }

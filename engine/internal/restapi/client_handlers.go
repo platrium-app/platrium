@@ -13,13 +13,23 @@ import (
 	"platrium/internal/auth/session"
 	"platrium/internal/auth/token"
 	"platrium/internal/identity"
+	"platrium/internal/infra/push"
+	"platrium/internal/notifications"
 )
+
+// pushTokens is what the push tokens of each service look like. Apple's becomes part of
+// an address.
+var pushTokens = map[push.Transport]*regexp.Regexp{
+	push.APNS: regexp.MustCompile(`^[0-9a-fA-F]{64,200}$`),
+	push.FCM:  regexp.MustCompile(`^[A-Za-z0-9_:-]+$`),
+}
 
 const (
 	maxNameLen       = 255
 	maxStateLen      = 512
 	maxAppVersionLen = 64
 	maxPushTokenLen  = 1024
+	maxPushDomainLen = 128
 	maxTokenDays     = 3650
 )
 
@@ -157,12 +167,17 @@ func (a *RestAPI) AuthListClients(ctx context.Context, request AuthListClientsRe
 	if err != nil {
 		return AuthListClients500JSONResponse{Debuginfo: internalErr("failed to list clients", err)}, nil
 	}
+	reachable, err := a.reachable(ctx, clients)
+	if err != nil {
+		return AuthListClients500JSONResponse{Debuginfo: internalErr("failed to look up the devices", err)}, nil
+	}
 	out := make([]AuthClient, 0, len(clients))
 	for _, c := range clients {
 		item := AuthClient{
 			Id: c.ID, Name: c.Name, Kind: AuthClientKindAPP,
 			CreatedAt: c.CreatedAt, LastUsedAt: c.LastUsedAt, ExpiresAt: c.ExpiresAt,
 			Current: caller.info.TokenID != "" && caller.info.TokenID == c.ID,
+			Push:    c.IsDevice() && reachable[c.DeviceID],
 		}
 		if c.IsDevice() {
 			item.Kind = AuthClientKindDEVICE
@@ -235,10 +250,17 @@ func (a *RestAPI) AuthSetPush(ctx context.Context, request AuthSetPushRequestObj
 		return AuthSetPush403JSONResponse{Message: str("Push registration requires a device token")}, nil
 	}
 	req := request.Body
-	if req == nil || !req.Transport.Valid() || req.Token == "" || len(req.Token) > maxPushTokenLen {
-		return AuthSetPush400JSONResponse{Message: str("transport and token are required")}, nil
+	if req == nil || !req.Transport.Valid() || !req.Purpose.Valid() || len(req.Token) > maxPushTokenLen || !pushTokens[push.Transport(req.Transport)].MatchString(req.Token) {
+		return AuthSetPush400JSONResponse{Message: str("transport, purpose and token are required")}, nil
 	}
-	if err := a.DeviceStore.SetPush(ctx, caller.sess.TenantID, caller.info.DeviceID, string(req.Transport), req.Token); err != nil {
+	target := push.Target{Transport: push.Transport(req.Transport), Purpose: push.Purpose(req.Purpose), Token: req.Token}
+	if target.Purpose == push.FileProvider {
+		if req.Domain == nil || *req.Domain == "" || len(*req.Domain) > maxPushDomainLen {
+			return AuthSetPush400JSONResponse{Message: str("domain is required for a file provider")}, nil
+		}
+		target.Domain = *req.Domain
+	}
+	if err := a.Devices.SetTarget(ctx, caller.info.DeviceID, target); err != nil {
 		return AuthSetPush500JSONResponse{Debuginfo: internalErr("failed to register push token", err)}, nil
 	}
 	return AuthSetPush204Response{}, nil
@@ -253,10 +275,48 @@ func (a *RestAPI) AuthClearPush(ctx context.Context, request AuthClearPushReques
 	if caller.info.Kind != session.AuthKindDevice {
 		return AuthClearPush403JSONResponse{Message: str("Push registration requires a device token")}, nil
 	}
-	if err := a.DeviceStore.ClearPush(ctx, caller.sess.TenantID, caller.info.DeviceID); err != nil {
+	if err := a.Devices.ClearTargets(ctx, caller.info.DeviceID); err != nil {
 		return AuthClearPush500JSONResponse{Debuginfo: internalErr("failed to clear push token", err)}, nil
 	}
 	return AuthClearPush204Response{}, nil
+}
+
+// AuthTestPush implements POST /auth/clients/{id}/test_push.
+func (a *RestAPI) AuthTestPush(ctx context.Context, request AuthTestPushRequestObject) (AuthTestPushResponseObject, error) {
+	caller, ok := a.authFrom(ctx)
+	if !ok {
+		return AuthTestPush401JSONResponse{}, nil
+	}
+	clients, err := a.TokenStore.List(ctx, caller.sess.TenantID, caller.sess.UserID)
+	if err != nil {
+		return AuthTestPush500JSONResponse{Debuginfo: internalErr("failed to list clients", err)}, nil
+	}
+	reachable, err := a.reachable(ctx, clients)
+	if err != nil {
+		return AuthTestPush500JSONResponse{Debuginfo: internalErr("failed to look up the device", err)}, nil
+	}
+	for _, c := range clients {
+		if c.ID == request.Id && reachable[c.DeviceID] {
+			a.Push(&notifications.Test{DeviceID: c.DeviceID})
+			return AuthTestPush204Response{}, nil
+		}
+	}
+	return AuthTestPush404JSONResponse{Message: str("There is no such device, or push notifications can't be sent to it")}, nil
+}
+
+// reachable returns the devices among these clients that can be pushed to, which are
+// none if this server doesn't push.
+func (a *RestAPI) reachable(ctx context.Context, clients []token.Client) (map[string]bool, error) {
+	if a.Push == nil {
+		return nil, nil
+	}
+	var ids []string
+	for _, c := range clients {
+		if c.IsDevice() {
+			ids = append(ids, c.DeviceID)
+		}
+	}
+	return a.Devices.Reachable(ctx, ids)
 }
 
 // AuthLogout implements POST /auth/logout.

@@ -7,6 +7,7 @@ import (
 	"maps"
 	"slices"
 	"sync"
+	"time"
 
 	"platrium/internal/infra/livebus"
 )
@@ -15,16 +16,31 @@ import (
 type Broker struct {
 	bus  livebus.Bus
 	live *outbox
+	push *outbox // nil if nothing is pushed
 
 	mu sync.Mutex
 	// followers has who wants to know about each drive.
 	followers map[string]map[*Follower]bool
 }
 
-// NewBroker returns a broker that does nothing until it is started.
-func NewBroker(bus livebus.Bus) *Broker {
+// pushPause is how long changes are collected before the worker is asked to push. Apps
+// that are open read the feed meanwhile, so they need no push.
+const pushPause = 2 * time.Second
+
+// NewBroker returns a broker that does nothing until it is started. request asks the
+// worker for a push, and is nil if this server doesn't push.
+func NewBroker(bus livebus.Bus, request func(context.Context, Message) error) *Broker {
 	b := &Broker{bus: bus, followers: map[string]map[*Follower]bool{}}
-	b.live = newOutbox("live bus", b.sendLive)
+	b.live = newOutbox("live bus", 0, b.sendLive)
+	if request != nil {
+		b.push = newOutbox("worker", pushPause, func(ctx context.Context, n Notification) error {
+			m, err := Pack(n)
+			if err != nil {
+				return err
+			}
+			return request(ctx, m)
+		})
+	}
 	return b
 }
 
@@ -34,6 +50,9 @@ func (b *Broker) Start(ctx context.Context) error {
 		return err
 	}
 	go b.live.run(ctx)
+	if b.push != nil {
+		go b.push.run(ctx)
+	}
 	return nil
 }
 
@@ -41,7 +60,17 @@ func (b *Broker) Start(ctx context.Context) error {
 // slow down or undo what it is about. A notification may get lost, and if there are
 // several about the same thing, only the newest may arrive.
 func (b *Broker) Publish(n Notification) {
-	b.live.put(n)
+	if n.Live() {
+		b.live.put(n)
+	}
+	b.Push(n)
+}
+
+// Push is Publish for apps that aren't open only.
+func (b *Broker) Push(n Notification) {
+	if b.push != nil {
+		b.push.put(n)
+	}
 }
 
 func (b *Broker) sendLive(ctx context.Context, n Notification) error {

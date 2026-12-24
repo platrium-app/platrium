@@ -7,6 +7,7 @@ import (
 	"maps"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -15,7 +16,7 @@ import (
 
 func start(t *testing.T, bus livebus.Bus) *Broker {
 	t.Helper()
-	b := NewBroker(bus)
+	b := NewBroker(bus, nil)
 	if err := b.Start(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -72,12 +73,12 @@ type broken struct {
 	livebus.Bus
 	works chan struct{}
 	mu    sync.Mutex
-	sent  int
+	sent  atomic.Int64
 }
 
 func (b *broken) Publish(ctx context.Context, msg []byte) error {
 	b.mu.Lock()
-	b.sent++
+	b.sent.Add(1)
 	b.mu.Unlock()
 	select {
 	case <-b.works:
@@ -102,13 +103,13 @@ func TestASlowBusHoldsNobodyUp(t *testing.T) {
 	close(bus.works)
 	expect(t, f, "a", "b")
 	time.Sleep(50 * time.Millisecond)
-	if bus.sent > 6 {
-		t.Errorf("a burst became %d messages", bus.sent)
+	if bus.sent.Load() > 6 {
+		t.Errorf("a burst became %d messages", bus.sent.Load())
 	}
 }
 
 func TestTheNewestStays(t *testing.T) {
-	o := newOutbox("test", nil)
+	o := newOutbox("test", 0, nil)
 	for _, g := range []int64{3, 5, 4} {
 		o.put(&DriveChanged{DriveID: "a", Generation: g})
 	}
