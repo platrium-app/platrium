@@ -54,6 +54,7 @@ These are all the jobs:
 | `chunkgc` | Every day | Deletes stored data that no file uses. |
 | `thin_versions` | Every saved file | Deletes old [versions](../storage-engine/versions.mdx#thinning-out) that are close to newer ones. |
 | `storage_events` | Uploads | Records the chunks that storage has received. |
+| `push_notifications` | Changes in a drive | Wakes devices whose app isn't open. See [Push Notifications](../notifications-broker/push-notifications.mdx). |
 
 ## Starting a Job
 
@@ -71,7 +72,7 @@ Administrators see every scheduled job in the admin console under **Cluster Admi
 
 The page knows no job by name. The API lists each job's args with their type, their help and whether they are required, all read from the args struct. When a job is requested, the server checks the args against the same struct. It refuses args that are unknown, missing or of the wrong type, and then nothing is started.
 
-Jobs belong to the installation and not to an organization, so this takes the `jobs.manage` [permission](../authz/permissions.mdx), which only the native tenant's super admins hold.
+Jobs are [cluster-scoped](../identity/multi-tenancy.mdx#tenant-scoped-and-cluster-scoped), so this takes the `jobs.manage` [permission](../authz/permissions.mdx), which only the native tenant's super admins hold.
 
 ## Adding a Job
 
@@ -98,9 +99,11 @@ type ExampleArgs struct {
 }
 ```
 
-- **Type:** `string`, `bool`, `int`, `int64` or `float64`.
+- **Type:** `string`, `bool`, `int`, `int64`, `float64`, or `json.RawMessage` for any JSON.
 - **`json`** gives the name. With `omitempty` the arg is optional, and the job gets the zero value if it is left out.
 - **`help`** is the text next to its field on the jobs page.
+
+Args that can be wrong in other ways have a `Check() error` method. What it refuses never reaches the job.
 
 1. Add a file to `internal/worker/jobs`, named after the job.
 2. List the job in `All` in `jobs.go`.

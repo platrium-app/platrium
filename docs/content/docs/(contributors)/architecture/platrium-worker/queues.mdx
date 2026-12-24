@@ -43,7 +43,7 @@ A row says that a queue exists and which job handles its messages. The messages 
 | `attributes` | What the driver has to know about this queue, such as its URL. |
 | `job` | The job that handles the messages. |
 
-- **Queues belong to the installation**, never to one organization. If a job works for an organization, its ID is one of the args.
+- **Queues are [cluster-scoped](../identity/multi-tenancy.mdx#tenant-scoped-and-cluster-scoped)**. If a job works for one tenant, the tenant's ID is one of the args.
 - **Every job and every storage backend has a queue of its own.** Uploads to one storage backend don't wait for those to another.
 
 ### Names

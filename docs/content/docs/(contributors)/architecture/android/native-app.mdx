@@ -24,11 +24,12 @@ org.platrium.platrium
 ├── core/
 │   ├── account/             Room entities and DAO, AccountRepository, AccountStore, ServerUrl
 │   ├── auth/                Pkce, TokenVault, SignInService, CustomTabAuthenticator
-│   ├── network/             ClientFactory (Apollo + SDK per account), ServerProbe
+│   ├── network/             ClientFactory (Apollo + SDK per account), ServerProbe, RemoteLiveServer
+│   ├── push/                PushService (Firebase), PushTargets
 │   └── transfer/            TransferManager, TransferService, uploads, saving, copies on the device
 ├── data/
 │   ├── UserMessage.kt       what to tell the user about an error
-│   ├── files/               FilesRepository, models, names and sorting, FileChanges
+│   ├── files/               FilesRepository, models, names and sorting, FileChanges, LiveUpdates
 │   └── sharing/             SharingRepository (access, roles, general access)
 ├── documents/               PlatriumDocumentsProvider: the drives in the system's file picker
 └── ui/
@@ -188,6 +189,12 @@ Several items and whole folders are one SDK batch. `TreeSink` creates the folder
 - **Creating** a file gives the other app an id and nothing else yet. `CreatedFiles` remembers its folder, name and type inside the app, and the file is made on the server from what is first written into it, so its history starts with those contents. A file closed with nothing written is made empty, and one that is never opened is never made. The other app keeps using the id it was given, so `CreatedFiles` also stores which item it became. Contents wait inside the app until they are uploaded, and if the process ends first, they are uploaded when the app next runs.
 - Renaming, moving, copying and deleting, and creating folders, call the same repository as the app. Deleting puts the item in the trash.
 - A signed-out account asks the user to open the app and sign in.
+
+## Live Updates and Push
+
+While the app is on screen, `LiveUpdates` follows the server for the active account. `FileChanges` passes on what changed to the open lists, and to other apps' file pickers.
+
+When the app isn't open, `PushService` receives a [push notification](../notifications-broker/push-notifications.mdx) for one of the accounts, and `LiveUpdates.look` reads the feed once. A build [without a Firebase project](../notifications-broker/push-notifications.mdx#building-the-apps) never starts Firebase.
 
 ## Settings
 

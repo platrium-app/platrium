@@ -82,6 +82,8 @@ There are a few more functions for special cases:
 | `GET /sync/roots` | The drives you can open and the items shared with you, each with a **token** for how it is now. |
 | `GET /sync/roots/{id}/changes?since=<token>` | What changed in one of them since that token, and the next token. |
 
+An app doesn't have to ask over and over. The [notifications broker](../notifications-broker/introduction.mdx) tells it when there is something new.
+
 A token is the same as long as nothing changed. So an app gets the roots, compares each token with the one it has, and only asks about those that differ.
 
 **The first time,** an app gets the roots, lists all folders, and then asks for the changes since the tokens it got. That way it also hears about what changed while it was listing.

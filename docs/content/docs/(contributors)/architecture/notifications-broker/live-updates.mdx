@@ -1,0 +1,50 @@
+---
+title: Live Updates
+description: How an open app shows what somebody else just did.
+---
+
+An open app keeps one subscription to the engine, and names what it wants to follow:
+
+```graphql
+subscription {
+  rootsChanged(rootIds: ["<drive>", "<shared folder>"])
+}
+```
+
+Each message is a list of the drives and shared items that may have changed. The app then asks the [change feed](../storage-engine/change-feed.mdx#reading) what did.
+
+- **The first message has all of them.** The app compares its tokens then, so nothing is missed between two connections.
+- **At most one message a second** for each subscription. What happens in between comes together in the next one.
+- **Access is checked before every message**, because a connection stays open for hours. Something that can't be opened any more is named once, so that the app finds out, and isn't followed after that. When the user is signed out, the subscription ends.
+- **It follows drives.** Whoever follows a shared folder also hears when something else in that drive changed. The feed then has nothing new for them.
+
+## The Live Bus
+
+The engine that saves a change may not be the one that an app is connected to. So the broker tells all engines over the **live bus**.
+
+A bus isn't a [queue](../platrium-worker/queues.mdx): everybody hears every message, nobody confirms one, and one may get lost. If a driver may have missed something, it says so, and the engine treats everything as changed.
+
+`LIVE_BUS` chooses the driver:
+
+| Driver | Reaches | For |
+|---|---|---|
+| `memory` | This process | `standalone` |
+
+A driver implements `Bus` in `internal/infra/livebus`, and has to pass the tests in `livebustest`.
+
+## In the Apps
+
+All apps do the same:
+
+1. Read the roots with their tokens, and subscribe to them.
+2. When a root is named, read its changes since the last token.
+3. Save the new token once every page was read, and tell the pages that are open.
+4. If a root is gone or its token is too old, start again with the roots and refresh everything.
+
+| App | Where |
+|---|---|
+| Web | `liveUpdates.ts` and `LiveUpdatesContext` |
+| iPhone, iPad and Mac | `LiveUpdates` in `PlatriumCore`, run by `AccountStore` for every account |
+| Android | `LiveUpdates`, run while the app is on screen |
+
+A page refreshes only if a change touches what it shows.
