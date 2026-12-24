@@ -30,7 +30,7 @@ func (fcmDriver) Shareable() bool { return true }
 
 func (d fcmDriver) Check() []string {
 	if d.c.CredentialsFile == "" {
-		return []string{"FCM_CREDENTIALS_FILE is not set, and PUSH_DRIVERS=fcm needs it."}
+		return []string{"FCM_CREDENTIALS_FILE is not set, and DEVICEPUSH_DRIVERS=fcm needs it."}
 	}
 	if _, err := readServiceAccount(d.c.CredentialsFile); err != nil {
 		return []string{fmt.Sprintf("FCM_CREDENTIALS_FILE can't be used: %v.", err)}

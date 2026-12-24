@@ -9,9 +9,9 @@ import (
 	"platrium/internal/infra/db"
 	"platrium/internal/infra/db/ent"
 	"platrium/internal/infra/db/ent/device"
+	"platrium/internal/infra/db/ent/devicepushtarget"
 	"platrium/internal/infra/db/ent/drive"
 	"platrium/internal/infra/db/ent/drivefollower"
-	"platrium/internal/infra/db/ent/pushtarget"
 	"platrium/internal/infra/devicepush"
 )
 
@@ -136,7 +136,7 @@ func (d *Devices) behind(ctx context.Context, driveID string, generation int64) 
 	rows, err := d.db.DriveFollower.Query().
 		Where(
 			drivefollower.DriveID(driveID), drivefollower.SeenLT(generation),
-			drivefollower.HasDeviceWith(device.HasPushTargets()),
+			drivefollower.HasDeviceWith(device.HasDevicepushTargets()),
 		).
 		All(ctx)
 	if err != nil {
@@ -173,8 +173,8 @@ func (d *Devices) one(ctx context.Context, deviceID string) ([]Recipient, error)
 func (d *Devices) recipients(ctx context.Context, deviceIDs []string) ([]Recipient, error) {
 	var out []Recipient
 	for ids := range slices.Chunk(deviceIDs, idBatch) {
-		rows, err := d.db.PushTarget.Query().Where(pushtarget.DeviceIDIn(ids...)).
-			Order(pushtarget.ByDeviceID(), pushtarget.ByPurpose()).All(ctx)
+		rows, err := d.db.DevicepushTarget.Query().Where(devicepushtarget.DeviceIDIn(ids...)).
+			Order(devicepushtarget.ByDeviceID(), devicepushtarget.ByPurpose()).All(ctx)
 		if err != nil {
 			return nil, fmt.Errorf("failed to list push targets: %w", err)
 		}
@@ -200,15 +200,15 @@ func (d *Devices) SetTarget(ctx context.Context, deviceID string, t devicepush.T
 		if err != nil {
 			return fmt.Errorf("failed to load a device: %w", err)
 		}
-		_, err = tx.PushTarget.Delete().Where(
-			pushtarget.DeviceIDNEQ(deviceID), pushtarget.Purpose(string(t.Purpose)), pushtarget.Token(t.Token),
-			pushtarget.HasDeviceWith(device.UserID(owner)),
+		_, err = tx.DevicepushTarget.Delete().Where(
+			devicepushtarget.DeviceIDNEQ(deviceID), devicepushtarget.Purpose(string(t.Purpose)), devicepushtarget.Token(t.Token),
+			devicepushtarget.HasDeviceWith(device.UserID(owner)),
 		).Exec(ctx)
 		if err != nil {
 			return fmt.Errorf("failed to clear old push targets: %w", err)
 		}
-		n, err := tx.PushTarget.Update().
-			Where(pushtarget.DeviceID(deviceID), pushtarget.Purpose(string(t.Purpose))).
+		n, err := tx.DevicepushTarget.Update().
+			Where(devicepushtarget.DeviceID(deviceID), devicepushtarget.Purpose(string(t.Purpose))).
 			SetTransport(string(t.Transport)).SetToken(t.Token).SetDomain(t.Domain).Save(ctx)
 		if err != nil {
 			return fmt.Errorf("failed to save a push target: %w", err)
@@ -216,7 +216,7 @@ func (d *Devices) SetTarget(ctx context.Context, deviceID string, t devicepush.T
 		if n > 0 {
 			return nil
 		}
-		err = tx.PushTarget.Create().SetDeviceID(deviceID).SetPurpose(string(t.Purpose)).
+		err = tx.DevicepushTarget.Create().SetDeviceID(deviceID).SetPurpose(string(t.Purpose)).
 			SetTransport(string(t.Transport)).SetToken(t.Token).SetDomain(t.Domain).Exec(ctx)
 		if err != nil {
 			return fmt.Errorf("failed to save a push target: %w", err)
@@ -227,7 +227,7 @@ func (d *Devices) SetTarget(ctx context.Context, deviceID string, t devicepush.T
 
 // ClearTargets ends all pushes to a device.
 func (d *Devices) ClearTargets(ctx context.Context, deviceID string) error {
-	if _, err := d.db.PushTarget.Delete().Where(pushtarget.DeviceID(deviceID)).Exec(ctx); err != nil {
+	if _, err := d.db.DevicepushTarget.Delete().Where(devicepushtarget.DeviceID(deviceID)).Exec(ctx); err != nil {
 		return fmt.Errorf("failed to clear push targets: %w", err)
 	}
 	return nil
@@ -235,7 +235,7 @@ func (d *Devices) ClearTargets(ctx context.Context, deviceID string) error {
 
 // ForgetToken removes a target whose token no longer works, unless it has another by now.
 func (d *Devices) ForgetToken(ctx context.Context, t Target) error {
-	_, err := d.db.PushTarget.Delete().Where(pushtarget.ID(t.ID), pushtarget.Token(t.Token)).Exec(ctx)
+	_, err := d.db.DevicepushTarget.Delete().Where(devicepushtarget.ID(t.ID), devicepushtarget.Token(t.Token)).Exec(ctx)
 	if err != nil {
 		return fmt.Errorf("failed to forget a push token: %w", err)
 	}
@@ -246,7 +246,7 @@ func (d *Devices) ForgetToken(ctx context.Context, t Target) error {
 func (d *Devices) Reachable(ctx context.Context, deviceIDs []string) (map[string]bool, error) {
 	out := map[string]bool{}
 	for ids := range slices.Chunk(deviceIDs, idBatch) {
-		found, err := d.db.PushTarget.Query().Where(pushtarget.DeviceIDIn(ids...)).Select(pushtarget.FieldDeviceID).Strings(ctx)
+		found, err := d.db.DevicepushTarget.Query().Where(devicepushtarget.DeviceIDIn(ids...)).Select(devicepushtarget.FieldDeviceID).Strings(ctx)
 		if err != nil {
 			return nil, fmt.Errorf("failed to list push targets: %w", err)
 		}
