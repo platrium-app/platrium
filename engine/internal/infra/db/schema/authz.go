@@ -61,6 +61,8 @@ func (Grant) Indexes() []ent.Index {
 		index.Fields("tenant_id", "subject_type", "subject_id"),
 		// Drive teardown deletes every grant of a drive in one statement.
 		index.Fields("drive_id"),
+		// The change feed: which access ended by itself.
+		index.Fields("drive_id", "expires_at"),
 	}
 }
 

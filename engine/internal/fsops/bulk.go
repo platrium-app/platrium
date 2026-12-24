@@ -2,11 +2,11 @@ package fsops
 
 import (
 	"context"
-	"database/sql"
 	"fmt"
 	"slices"
 
 	"platrium/internal/authz"
+	"platrium/internal/infra/db"
 	"platrium/internal/infra/db/ent"
 	"platrium/internal/infra/db/ent/driveitem"
 )
@@ -28,8 +28,8 @@ func checkBulk(p authz.Principal, itemIDs []string) error {
 	return nil
 }
 
-// updateByDrive makes the same change to many items, in one transaction for each
-// drive they are in, holding that drive's lock. allowed is asked before that, and
+// updateByDrive puts many items in the trash or deletes them for good, in one
+// transaction for each drive they are in, holding that drive's lock. allowed is asked before that, and
 // check with each item as it is under the lock. An item that either refuses is
 // left out and doesn't hold up the others.
 func (f *FSOps) updateByDrive(
@@ -56,11 +56,8 @@ func (f *FSOps) updateByDrive(
 
 	for driveID, inDrive := range byDrive {
 		refused := BulkErrors{}
-		err := f.db.WithTxOpts(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted}, func(tx *ent.Tx) error {
+		err := f.db.ChangeDrive(ctx, driveID, func(ctx context.Context, tx *ent.Tx, gen int64) error {
 			clear(refused) // the transaction may be tried again
-			if err := f.lockDrive(ctx, tx, driveID); err != nil {
-				return err
-			}
 			rows, err := tx.DriveItem.Query().Where(driveitem.IDIn(inDrive...), driveitem.TenantID(p.TenantID)).All(ctx)
 			if err != nil {
 				return err
@@ -74,9 +71,9 @@ func (f *FSOps) updateByDrive(
 				}
 			}
 			if len(ok) == 0 {
-				return nil
+				return db.ErrNothingChanged
 			}
-			upd := tx.DriveItem.Update().Where(driveitem.IDIn(ok...))
+			upd := tx.DriveItem.Update().Where(driveitem.IDIn(ok...)).SetGeneration(gen).SetTreeGeneration(gen)
 			change(upd)
 			return upd.Exec(ctx)
 		})

@@ -1,0 +1,121 @@
+---
+title: The Change Feed
+description: How an app that keeps a copy of a drive finds out what changed, without a log of events.
+---
+
+An app that keeps files on a device asks the server one question again and again: **what changed since I last looked?** The change feed answers it.
+
+It doesn't record events. Every item remembers **when it last changed**, and the feed lists the items that changed since you last looked, as they are now. A file that was saved 500 times is still one row, and one entry.
+
+## One Number per Drive
+
+Each drive has a counter, its **generation**. It goes up by one in every transaction that changes something in the drive, and every item that was changed gets the new number.
+
+```mermaid
+flowchart TD
+    classDef source fill:#3b82f6,stroke:#2563eb,stroke-width:2px,color:#fff,rx:6px,ry:6px;
+    classDef core fill:#10b981,stroke:#059669,stroke-width:2px,color:#fff,rx:6px,ry:6px;
+    classDef store fill:#f59e0b,stroke:#d97706,stroke-width:2px,color:#fff,rx:6px,ry:6px;
+
+    A["Someone saves a file"]:::source
+    B["Raise the drive's generation\n from 41 to 42, which locks the drive"]:::core
+    C[("The file is marked with 42")]:::store
+    D["An app that has read up to 41 asks"]:::source
+    E["Everything in the drive\n above 41"]:::core
+
+    A --> B
+    B --> C
+    D --> E
+    E -->|"reads"| C
+```
+
+Raising the number locks the drive's row until the transaction ends. So changes in one drive are saved one after the other, and their numbers appear in order. An app that has read up to 42 has not missed anything before it. Times can't promise that: a slow transaction could show up late, with an older time than what was read already.
+
+Uploading the content isn't part of that transaction, and one transaction can save many files.
+
+| Column or table | Meaning |
+|---|---|
+| `drives.generation` | The drive's counter. |
+| `drive_items.generation` | When the item last changed in any way. |
+| `drive_items.tree_generation` | When it last moved, or who can reach it last changed. That also goes for everything in it, whose rows stay as they are. |
+| `deleted_items` | The IDs of what was deleted for good. |
+| `drives.feed_floor` | How far back the feed can still say what is gone. |
+
+## Changing Items in Code
+
+Every change goes through `db.ChangeDrive`. It locks the drive, raises the number and passes it on:
+
+```go
+err := f.db.ChangeDrive(ctx, driveID, func(ctx context.Context, tx *ent.Tx, gen int64) error {
+	return tx.DriveItem.UpdateOneID(id).SetName(name).SetGeneration(gen).Exec(ctx)
+})
+```
+
+- `SetTreeGeneration(gen)` is needed as well if the item moves, goes to the trash or comes back, or if who can reach it changes.
+- Return `db.ErrNothingChanged` if it turns out that there is nothing to do. The number then stays as it is.
+- `db.ChangeDrives` does the same for several drives, and locks them in the order of their IDs.
+- `db.LockDrive` takes the lock without raising the number. The purge uses it, because apps already know that those items are gone.
+
+**It can't be forgotten.** Writing an item, a version or a grant in any other way returns an error, and so does changing an item without its new number. The first test that runs a new operation fails until it does this right.
+
+## Reading
+
+| Request | Answer |
+|---|---|
+| `GET /sync/roots` | The drives you can open and the items shared with you, each with a **token** for how it is now. |
+| `GET /sync/roots/{id}/changes?since=<token>` | What changed in one of them since that token, and the next token. |
+
+A token is the same as long as nothing changed. So an app gets the roots, compares each token with the one it has, and only asks about those that differ.
+
+**The first time,** an app gets the roots, lists all folders, and then asks for the changes since the tokens it got. That way it also hears about what changed while it was listing.
+
+### What an Entry Says
+
+Access is checked when the feed is read, for the person who reads it:
+
+| The item | The entry |
+|---|---|
+| Can be reached | The item as it is now. |
+| Can be reached, but it is a folder that moved, or who can reach it changed | The item, with `relist`: list everything in it again. |
+| Can't be reached any more | Only its ID. Everything in it is gone as well. |
+
+One rule covers deleting, unsharing and moving something to a private place, and there is no list of who could see what. A change to something that was out of reach before and after isn't mentioned.
+
+### Applying the Entries
+
+An item can come before the folder it is in, and it can come again on a later page if it changes in between. So read all pages first, until `more` is false. Then:
+
+1. Keep only the last entry of each item.
+2. Add or update the items that are there.
+3. Remove those that are gone, with everything that is in them **now**, after step 2.
+4. List the folders with `relist` again.
+5. Save the last token.
+
+### When a Token Is Too Old
+
+The answer is then `410 Gone`, and the app starts over with the roots. That happens when:
+
+- it hasn't asked for so long that the feed has forgotten what was deleted,
+- the user joined or left a group, which can open and close any number of places at once,
+- the organization turned public sharing on or off,
+- the database was restored from a backup.
+
+## What Was Deleted for Good
+
+Once an item's row is gone, `deleted_items` remembers its ID. When a folder is purged, that is one row for the folder and usually none for what was in it, because that disappears with the folder. Only items that moved into it lately get a row of their own, since an app may still know them from another place.
+
+The `trim_change_feed` [job](../platrium-worker/scheduled-jobs) removes these rows after 90 days and raises `feed_floor`.
+
+## Shares That End
+
+A share with an end date stops working at that time, and nothing is written when it does. So a token also says up to when ended shares were reported, and the feed looks up the ones that ended since.
+
+## Restoring a Backup
+
+A restored database would give out numbers a second time, and an app could miss changes. Every token therefore contains the installation's `feed_epoch`. After restoring a backup, clear it before starting the server:
+
+```sql
+UPDATE cluster SET feed_epoch = NULL;
+```
+
+The server then chooses a new one, and all apps list everything again.

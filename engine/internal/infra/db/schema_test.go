@@ -34,7 +34,7 @@ var tables = []string{"scheduled_jobs", "purged_versions", "drive_items", "drive
 
 func resetTables(t *testing.T, d *DB, driver string) {
 	t.Helper()
-	ctx := context.Background()
+	ctx := Unguarded(context.Background())
 	switch driver {
 	case "postgres":
 		if _, err := d.sqlDB.ExecContext(ctx, "TRUNCATE "+strings.Join(tables, ", ")+" CASCADE"); err != nil {
@@ -71,7 +71,7 @@ type fixture struct {
 // seed creates a tenant with an IdP, a user, and a drive with its root folder.
 func seed(t *testing.T, d *DB, alias string) fixture {
 	t.Helper()
-	ctx := context.Background()
+	ctx := Unguarded(context.Background())
 	var f fixture
 	err := d.WithTx(ctx, func(tx *ent.Tx) error {
 		var err error
@@ -112,7 +112,7 @@ func TestSchemaDefaults(t *testing.T) {
 }
 
 func TestUpdatedAtBumpsOnUpdate(t *testing.T) {
-	ctx := context.Background()
+	ctx := Unguarded(context.Background())
 	d := newTestDB(t)
 	f := seed(t, d, "acme")
 
@@ -126,7 +126,7 @@ func TestUpdatedAtBumpsOnUpdate(t *testing.T) {
 }
 
 func TestConstraints(t *testing.T) {
-	ctx := context.Background()
+	ctx := Unguarded(context.Background())
 	d := newTestDB(t)
 	f := seed(t, d, "acme")
 
@@ -212,7 +212,7 @@ func TestConstraints(t *testing.T) {
 // MariaDB default to case-insensitive collations, which would reject the
 // second insert (or, worse, merge the two rows) without binary ID columns.
 func TestIDsAreCaseSensitive(t *testing.T) {
-	ctx := context.Background()
+	ctx := Unguarded(context.Background())
 	d := newTestDB(t)
 
 	for i, id := range []string{"aB", "Ab", "AB", "ab"} {
@@ -233,7 +233,7 @@ func TestIDsAreCaseSensitive(t *testing.T) {
 // A PRIVATE drive has an owner and no shared name; a SHARED drive has a shared
 // name and no owner. Never both, never neither.
 func TestDriveOwnerMatchesType(t *testing.T) {
-	ctx := context.Background()
+	ctx := Unguarded(context.Background())
 	d := newTestDB(t)
 	f := seed(t, d, "acme")
 

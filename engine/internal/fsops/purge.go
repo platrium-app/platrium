@@ -2,12 +2,12 @@ package fsops
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"time"
 
 	"platrium/internal/authz"
+	"platrium/internal/infra/db"
 	"platrium/internal/infra/db/ent"
 	"platrium/internal/infra/db/ent/driveitem"
 	"platrium/internal/infra/db/ent/fileversion"
@@ -106,11 +106,13 @@ func (f *FSOps) initiateExpired(ctx context.Context) error {
 	}
 	var failed []error
 	for _, driveID := range drives {
-		err := f.db.WithTxOpts(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted}, func(tx *ent.Tx) error {
-			if err := f.lockDrive(ctx, tx, driveID); err != nil {
-				return err
+		err := f.db.ChangeDrive(ctx, driveID, func(ctx context.Context, tx *ent.Tx, gen int64) error {
+			n, err := tx.DriveItem.Update().Where(driveitem.DriveID(driveID), expired).
+				SetDeleteInitiatedAt(now).SetGeneration(gen).Save(ctx)
+			if err == nil && n == 0 {
+				return db.ErrNothingChanged
 			}
-			return tx.DriveItem.Update().Where(driveitem.DriveID(driveID), expired).SetDeleteInitiatedAt(now).Exec(ctx)
+			return err
 		})
 		if err != nil {
 			failed = append(failed, fmt.Errorf("drive %s: %w", driveID, err))
@@ -123,12 +125,16 @@ func (f *FSOps) initiateExpired(ctx context.Context) error {
 // others point at it. Nothing gets out of it meanwhile: it is out of reach, and
 // RestoreItem refuses what is in a folder that is being deleted.
 func (f *FSOps) purgeItem(ctx context.Context, item *ent.DriveItem) error {
+	return f.purgeTree(ctx, item, item)
+}
+
+func (f *FSOps) purgeTree(ctx context.Context, top, item *ent.DriveItem) error {
 	self := driveitem.ID(item.ID)
 	if item.Kind == driveitem.KindFILE {
-		return f.purgeRows(ctx, item.DriveID, self)
+		return f.purgeRows(ctx, top, self)
 	}
 	inside := driveitem.ParentID(item.ID)
-	if err := f.purgeRows(ctx, item.DriveID, inside, driveitem.KindEQ(driveitem.KindFILE)); err != nil {
+	if err := f.purgeRows(ctx, top, inside, driveitem.KindEQ(driveitem.KindFILE)); err != nil {
 		return err
 	}
 	for {
@@ -138,7 +144,7 @@ func (f *FSOps) purgeItem(ctx context.Context, item *ent.DriveItem) error {
 			return err
 		}
 		for _, folder := range folders {
-			if err := f.purgeItem(ctx, folder); err != nil {
+			if err := f.purgeTree(ctx, top, folder); err != nil {
 				return err
 			}
 		}
@@ -146,22 +152,24 @@ func (f *FSOps) purgeItem(ctx context.Context, item *ent.DriveItem) error {
 			break
 		}
 	}
-	return f.purgeRows(ctx, item.DriveID, self)
+	return f.purgeRows(ctx, top, self)
 }
 
 // purgeRows deletes the items that match, with their versions and grants, in as
 // many transactions as it takes. Each holds the drive's lock, so two engines
-// purging the same items take turns.
-func (f *FSOps) purgeRows(ctx context.Context, driveID string, match ...predicate.DriveItem) error {
+// purging the same items take turns. top is the item from the trash that is being
+// purged.
+func (f *FSOps) purgeRows(ctx context.Context, top *ent.DriveItem, match ...predicate.DriveItem) error {
 	for more := true; more; {
-		err := f.db.WithTxOpts(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted}, func(tx *ent.Tx) error {
-			if err := f.lockDrive(ctx, tx, driveID); err != nil {
-				return err
-			}
-			ids, err := tx.DriveItem.Query().Where(match...).Order(driveitem.ByID()).Limit(purgeBatch).IDs(ctx)
-			if err != nil || len(ids) == 0 {
+		err := f.db.LockDrive(ctx, top.DriveID, func(ctx context.Context, tx *ent.Tx) error {
+			items, err := tx.DriveItem.Query().Where(match...).Order(driveitem.ByID()).Limit(purgeBatch).All(ctx)
+			if err != nil || len(items) == 0 {
 				more = false
 				return err
+			}
+			ids := make([]string, len(items))
+			for i, it := range items {
+				ids[i] = it.ID
 			}
 			versions, err := tx.FileVersion.Query().Where(fileversion.FileIDIn(ids...)).Limit(purgeBatch).All(ctx)
 			if err != nil {
@@ -172,6 +180,9 @@ func (f *FSOps) purgeRows(ctx context.Context, driveID string, match ...predicat
 			}
 			if len(versions) == purgeBatch {
 				return nil // there may be more versions, and the items wait for them
+			}
+			if err := recordDeleted(ctx, tx, top, items); err != nil {
+				return err
 			}
 			if _, err := tx.Grant.Delete().Where(grant.ResourceIDIn(ids...)).Exec(ctx); err != nil {
 				return err
@@ -185,6 +196,29 @@ func (f *FSOps) purgeRows(ctx context.Context, driveID string, match ...predicat
 		if err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// recordDeleted keeps the IDs of items that go for good, for clients that still know
+// them. What is in top disappears with it, so it needs no row of its own. The
+// exception is what moved there lately: a client may still know it somewhere else.
+func recordDeleted(ctx context.Context, tx *ent.Tx, top *ent.DriveItem, items []*ent.DriveItem) error {
+	d, err := tx.Drive.Get(ctx, top.DriveID)
+	if err != nil {
+		return err
+	}
+	var records []*ent.DeletedItemCreate
+	for _, it := range items {
+		if it.ID == top.ID || it.TreeGeneration > d.FeedFloor {
+			records = append(records, tx.DeletedItem.Create().SetID(it.ID).SetDriveID(it.DriveID).SetGeneration(it.Generation))
+		}
+	}
+	if len(records) == 0 {
+		return nil
+	}
+	if err := tx.DeletedItem.CreateBulk(records...).Exec(ctx); err != nil {
+		return fmt.Errorf("failed to record deleted items: %w", err)
 	}
 	return nil
 }

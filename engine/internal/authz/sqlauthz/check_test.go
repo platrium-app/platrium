@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"platrium/internal/authz"
+	"platrium/internal/infra/db"
 )
 
 // scene is a drive owned by alice with a small tree:
@@ -351,7 +352,7 @@ func TestUnknownCapabilityBitsSurvive(t *testing.T) {
 	future := authz.Capability(1) << 30
 	if err := e.db.Grant.Create().SetTenantID(s.tn.id).SetDriveID(s.drive).SetResourceID(s.docs).
 		SetSubjectType("USER").SetSubjectID(s.bob).SetRole("CUSTOM").SetCaps(int64(authz.CapView | authz.CapList | future)).
-		Exec(ctx); err != nil {
+		Exec(db.Unguarded(ctx)); err != nil {
 		t.Fatal(err)
 	}
 

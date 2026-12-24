@@ -341,3 +341,27 @@ func TestDisk(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+// Tokens of the change feed only work for the database they were made for.
+func TestFeedEpoch(t *testing.T) {
+	d, kv := dbtest.New(t), newKV(t)
+	join := func() string {
+		t.Helper()
+		c, err := Join(t.Context(), d, kv, settings)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c.FeedEpoch
+	}
+	first := join()
+	if first == "" || join() != first {
+		t.Fatal("every start has another epoch")
+	}
+	// What an administrator does after restoring a backup.
+	if err := d.Cluster.Update().ClearFeedEpoch().Exec(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if second := join(); second == "" || second == first {
+		t.Errorf("the epoch was cleared, but it is %q again", second)
+	}
+}

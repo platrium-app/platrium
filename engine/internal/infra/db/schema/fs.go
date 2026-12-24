@@ -35,6 +35,12 @@ func (Drive) Fields() []ent.Field {
 		field.Int64("storage_used").Default(0),
 		// NULL means unlimited.
 		field.Int64("storage_quota").Optional().Nillable(),
+		// Goes up by one in every transaction that changes something in the drive
+		// (see db.ChangeDrive). Readers of the change feed ask for what is newer than
+		// the number they know.
+		field.Int64("generation").Default(0),
+		// The oldest generation from which the feed can still say what is gone.
+		field.Int64("feed_floor").Default(0),
 	}
 }
 
@@ -102,6 +108,12 @@ func (DriveItem) Fields() []ent.Field {
 		// key because the version points back at its file; the application
 		// sets both in one transaction.
 		field.String("current_version_id").MaxLen(idLen).SchemaType(idType).Optional().Nillable(),
+
+		// The drive's generation in which the item last changed in any way.
+		field.Int64("generation").Default(0),
+		// The one in which the item last moved, or in which who can reach it last
+		// changed. That goes for everything in it too, whose rows stay as they are.
+		field.Int64("tree_generation").Default(0),
 	}
 }
 
@@ -122,9 +134,8 @@ func (DriveItem) Indexes() []ent.Index {
 	return []ent.Index{
 		// Folder listing and keyset pagination.
 		index.Fields("tenant_id", "parent_id", "id"),
-		// Change feeds.
-		index.Fields("tenant_id", "parent_id", "updated_at"),
-		index.Fields("drive_id"),
+		// The change feed.
+		index.Fields("drive_id", "generation", "id"),
 		// A drive's trash.
 		index.Fields("drive_id", "trashed_at"),
 		// What has been in the trash for too long.

@@ -5,12 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"testing"
-	"time"
 
 	"platrium/internal/authz"
 	"platrium/internal/fsops"
 	"platrium/internal/fstransfer"
 	"platrium/internal/fstransfer/transfertest"
+	"platrium/internal/infra/db"
 	"platrium/internal/infra/db/ent"
 )
 
@@ -216,7 +216,7 @@ func TestAnonymousCallersCannotWriteOrSeePrivateItems(t *testing.T) {
 		_, w4 := e.fs.RenameItem(ctx, p, s.file, "x")
 		_, w5 := e.fs.CopyFile(ctx, p, s.file, "", s.sub, "")
 		_, w6 := transfertest.CreateFile(ctx, e.tr, transfertest.FileParams{Actor: p, ParentID: s.docs, Name: "x"})
-		_, w7 := e.fs.GetFolderChanges(ctx, p, s.docs, time.Now().Add(-time.Hour))
+		_, w7 := e.fs.FeedRoots(ctx, p)
 		_, w8 := e.fs.GetItems(ctx, p, []string{s.docs})
 		for i, err := range []error{w1, w2, w3, w4, w5, w6, w7, w8} {
 			if !isForbidden(err) {
@@ -310,32 +310,6 @@ func TestRestrictedChildrenAreHiddenFromListings(t *testing.T) {
 	}
 }
 
-func TestChangeFeedHidesRestrictedItems(t *testing.T) {
-	ctx := context.Background()
-	e := newEnv(t)
-	s := newScene(t, e)
-	e.share(t, s.w, s.docs, s.bob, authz.RoleViewer)
-	since := time.Now().UTC().Add(-time.Minute)
-
-	secret := e.folder(t, s.w, s.docs, "secret").ID
-	if err := e.az.SetInheritance(ctx, s.w.p, secret, false); err != nil {
-		t.Fatal(err)
-	}
-
-	changes, err := e.fs.GetFolderChanges(ctx, s.bob, s.docs, since)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, c := range changes {
-		if c.ItemID == secret {
-			t.Fatal("a restricted item leaked through the change feed")
-		}
-	}
-	if len(changes) == 0 {
-		t.Fatal("visible changes must still appear")
-	}
-}
-
 func TestBreadcrumbsStartAtTheSharedFolder(t *testing.T) {
 	ctx := context.Background()
 	e := newEnv(t)
@@ -394,7 +368,7 @@ func TestSharedDrivesOwnedByTheTenant(t *testing.T) {
 	// Access comes from grants. Bootstrap a manager (no one can share yet).
 	managerCaps, _ := authz.RoleDriveAdmin.Caps()
 	if err := e.db.Grant.Create().SetTenantID(s.w.tenantID).SetDriveID(shared.ID).SetResourceID(shared.ID).
-		SetSubjectType("USER").SetSubjectID(s.w.userID).SetRole("DRIVE_ADMIN").SetCaps(int64(managerCaps)).Exec(ctx); err != nil {
+		SetSubjectType("USER").SetSubjectID(s.w.userID).SetRole("DRIVE_ADMIN").SetCaps(int64(managerCaps)).Exec(db.Unguarded(ctx)); err != nil {
 		t.Fatal(err)
 	}
 	if drives, _ := e.fs.GetUserDrives(ctx, s.w.p); len(drives) != 2 {

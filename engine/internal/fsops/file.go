@@ -2,7 +2,6 @@ package fsops
 
 import (
 	"context"
-	stdsql "database/sql"
 	"fmt"
 	"strings"
 	"time"
@@ -25,11 +24,23 @@ const maxVersionNameLen = 255
 type FSOps struct {
 	db        *db.DB
 	manifests *ManifestStore
-	authz     authz.Checker
+	authz     Access
 
 	// TrashRetention is how long an item stays in the trash before it is
 	// deleted for good.
 	TrashRetention time.Duration
+	// FeedRetention is how long the change feed remembers what was deleted for good.
+	FeedRetention time.Duration
+	// FeedEpoch is part of every token of the change feed (see cluster.Cluster).
+	FeedEpoch string
+}
+
+// Access is what the file system asks the authorization engine.
+type Access interface {
+	authz.Resolver
+	authz.Checker
+	// SharedWithMe is as in authz.Sharing.
+	SharedWithMe(ctx context.Context, p authz.Principal, limit int, after string) ([]authz.SharedItem, error)
 }
 
 // File is a file in a drive's tree as of one version: its current one unless
@@ -67,8 +78,8 @@ type FileVersion struct {
 	IsCurrent bool `json:"is_current"`
 }
 
-func NewFSOps(d *db.DB, m *ManifestStore, az authz.Checker) *FSOps {
-	return &FSOps{db: d, manifests: m, authz: az, TrashRetention: DefaultTrashRetention}
+func NewFSOps(d *db.DB, m *ManifestStore, az Access) *FSOps {
+	return &FSOps{db: d, manifests: m, authz: az, TrashRetention: DefaultTrashRetention, FeedRetention: DefaultFeedRetention}
 }
 
 // CheckGeometry rejects content whose chunk count cannot belong to its size.
@@ -132,7 +143,9 @@ func writeVersion(ctx context.Context, tx *ent.Tx, tenantID, fileID, versionID s
 // NewFile is one file to insert, with its first version.
 type NewFile struct {
 	FileID, VersionID, DriveID, ParentID, Name string
-	C                                          Content
+	// Generation is the new one of the drive.
+	Generation int64
+	C          Content
 }
 
 // CreateFilesTx inserts files and their first versions, however many, in two
@@ -150,7 +163,8 @@ func CreateFilesTx(ctx context.Context, tx *ent.Tx, tenantID, createdBy string, 
 			SetName(nf.Name).
 			SetSize(nf.C.Size).
 			SetMimeType(nf.C.MimeType).
-			SetCurrentVersionID(nf.VersionID)
+			SetCurrentVersionID(nf.VersionID).
+			SetGeneration(nf.Generation)
 		versions[i] = versionCreate(tx, tenantID, nf.FileID, nf.VersionID, nf.C, createdBy)
 	}
 	if err := tx.DriveItem.CreateBulk(items...).Exec(ctx); err != nil {
@@ -166,9 +180,9 @@ func CreateFilesTx(ctx context.Context, tx *ent.Tx, tenantID, createdBy string, 
 // set the swap only succeeds if base is still the current version.
 func (f *FSOps) appendVersion(ctx context.Context, actor authz.Principal, fileID, base string, c Content) (*FileVersion, error) {
 	var created *ent.FileVersion
-	err := f.db.WithTx(ctx, func(tx *ent.Tx) error {
+	err := f.changeAt(ctx, actor.TenantID, fileID, func(ctx context.Context, tx *ent.Tx, gen int64) error {
 		var err error
-		created, _, err = AppendVersionTx(ctx, tx, actor.TenantID, actor.UserID, fileID, nanoid.Must(), base, c)
+		created, _, err = AppendVersionTx(ctx, tx, gen, actor.TenantID, actor.UserID, fileID, nanoid.Must(), base, c)
 		return err
 	})
 	if err != nil {
@@ -179,16 +193,17 @@ func (f *FSOps) appendVersion(ctx context.Context, actor authz.Principal, fileID
 
 // AppendVersionTx is the compare-and-swap that makes a new version current. It
 // returns the version and the file's folder. With base set it fails with
-// ErrConflict unless base is still current.
-func AppendVersionTx(ctx context.Context, tx *ent.Tx, tenantID, userID, fileID, versionID, base string, c Content) (*ent.FileVersion, string, error) {
-	// The conditional update is the compare-and-swap. It also locks the file
-	// row, so concurrent commits to one file happen one at a time, and their
-	// versions' creation times follow commit order.
+// ErrConflict unless base is still current. gen is the new generation of the drive.
+func AppendVersionTx(ctx context.Context, tx *ent.Tx, gen int64, tenantID, userID, fileID, versionID, base string, c Content) (*ent.FileVersion, string, error) {
+	// The conditional update is the compare-and-swap. Under the drive's lock, commits
+	// to one file happen one at a time, and their versions' creation times follow
+	// commit order.
 	upd := tx.DriveItem.Update().
 		Where(driveitem.ID(fileID), driveitem.TenantID(tenantID), driveitem.KindEQ(driveitem.KindFILE)).
 		SetSize(c.Size).
 		SetMimeType(c.MimeType).
-		SetCurrentVersionID(versionID)
+		SetCurrentVersionID(versionID).
+		SetGeneration(gen)
 	if base != "" {
 		upd.Where(driveitem.CurrentVersionID(base))
 	}
@@ -354,7 +369,7 @@ func (f *FSOps) RenameFileVersion(ctx context.Context, p authz.Principal, fileID
 	}
 	var out *ent.FileVersion
 	var current bool
-	err = f.db.WithTx(ctx, func(tx *ent.Tx) error {
+	err = f.changeItem(ctx, p.TenantID, fileID, func(ctx context.Context, tx *ent.Tx, item *ent.DriveItem, gen int64) error {
 		v, err := tx.FileVersion.Query().
 			Where(fileversion.ID(versionID), fileversion.FileID(fileID), fileversion.TenantID(p.TenantID)).
 			Only(ctx)
@@ -373,12 +388,8 @@ func (f *FSOps) RenameFileVersion(ctx context.Context, p authz.Principal, fileID
 		if out, err = upd.Save(ctx); err != nil {
 			return err
 		}
-		item, err := tx.DriveItem.Get(ctx, fileID)
-		if err != nil {
-			return err
-		}
 		current = item.CurrentVersionID != nil && *item.CurrentVersionID == v.ID
-		return nil
+		return historyChanged(ctx, tx, item, gen)
 	})
 	if err != nil {
 		return nil, err
@@ -425,11 +436,7 @@ func (f *FSOps) DeleteFileVersion(ctx context.Context, p authz.Principal, fileID
 	if err := f.Require(ctx, p, fileID, authz.CapDelete); err != nil {
 		return err
 	}
-	return f.db.WithTxOpts(ctx, &stdsql.TxOptions{Isolation: stdsql.LevelReadCommitted}, func(tx *ent.Tx) error {
-		item, err := f.lockItem(ctx, tx, p.TenantID, fileID)
-		if err != nil {
-			return err
-		}
+	return f.changeItem(ctx, p.TenantID, fileID, func(ctx context.Context, tx *ent.Tx, item *ent.DriveItem, gen int64) error {
 		if item.CurrentVersionID != nil && *item.CurrentVersionID == versionID {
 			return fmt.Errorf("%w: the current version cannot be deleted", ErrInvalid)
 		}
@@ -442,8 +449,17 @@ func (f *FSOps) DeleteFileVersion(ctx context.Context, p authz.Principal, fileID
 			}
 			return err
 		}
-		return purgeVersions(ctx, tx, []*ent.FileVersion{version})
+		if err := purgeVersions(ctx, tx, []*ent.FileVersion{version}); err != nil {
+			return err
+		}
+		return historyChanged(ctx, tx, item, gen)
 	})
+}
+
+// historyChanged marks a file whose older versions or their names changed. The file
+// itself is as old as before.
+func historyChanged(ctx context.Context, tx *ent.Tx, item *ent.DriveItem, gen int64) error {
+	return tx.DriveItem.UpdateOneID(item.ID).SetGeneration(gen).SetUpdatedAt(item.UpdatedAt).Exec(ctx)
 }
 
 // CopyFile copies a file to a new parent folder as a new file at version 1.
@@ -467,7 +483,7 @@ func (f *FSOps) CopyFile(ctx context.Context, p authz.Principal, fileID, version
 	}
 
 	var copied *File
-	err = f.db.WithTx(ctx, func(tx *ent.Tx) error {
+	err = f.changeAt(ctx, p.TenantID, newParentID, func(ctx context.Context, tx *ent.Tx, gen int64) error {
 		src, err := tx.DriveItem.Query().
 			Where(driveitem.ID(fileID), driveitem.TenantID(p.TenantID), driveitem.KindEQ(driveitem.KindFILE)).
 			Only(ctx)
@@ -516,7 +532,7 @@ func (f *FSOps) CopyFile(ctx context.Context, p authz.Principal, fileID, version
 		}
 		fileID, newVersionID := nanoid.Must(), nanoid.Must()
 		if err := CreateFilesTx(ctx, tx, dest.TenantID, p.UserID, []NewFile{{
-			FileID: fileID, VersionID: newVersionID, DriveID: dest.DriveID, ParentID: dest.ID, Name: name,
+			FileID: fileID, VersionID: newVersionID, DriveID: dest.DriveID, ParentID: dest.ID, Name: name, Generation: gen,
 			C: Content{Size: sv.Size, MimeType: sv.MimeType, Ref: ref},
 		}}); err != nil {
 			return err

@@ -2,50 +2,61 @@ package sqlauthz
 
 import (
 	"context"
-	"database/sql"
 	"fmt"
 
 	"platrium/internal/authz"
 	"platrium/internal/infra/db/ent"
 	"platrium/internal/infra/db/ent/drive"
+	"platrium/internal/infra/db/ent/driveitem"
 	"platrium/internal/infra/db/ent/grant"
 )
 
-// Every write to an item's grants goes through the same four steps, so that
+// Every write to an item's grants goes through the same steps, so that
 // the rules in authz.CheckChange cannot be skipped by a writer that forgets
 // them:
 //
-//  1. changeTx opens a transaction,
-//  2. lockDrive serializes writers on the item's drive,
-//  3. checkChange loads the grants as they are, builds them as they would be,
+//  1. change opens a transaction that raises the generation of the item's drive,
+//     which also serializes writers on that drive,
+//  2. checkChange loads the grants as they are, builds them as they would be,
 //     and runs authz.CheckChange,
-//  4. the writer writes.
+//  3. the writer writes,
+//  4. change marks the item, so that the change feed tells who gained or lost it.
 //
 // The rules themselves live in package authz and know nothing of SQL.
 
-// changeTx runs a grant change in a transaction. READ COMMITTED so that reads
-// after the drive lock see other writers' committed work on MySQL and MariaDB
-// (see fsops.MoveItem).
-func (a *Authorizer) changeTx(ctx context.Context, fn func(tx *ent.Tx) error) error {
-	return a.db.WithTxOpts(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted}, fn)
-}
-
-// lockDrive takes the drive's row lock, which serializes every grant change in
-// the drive. Two admins removing each other at once cannot both pass the rules.
-// SQLite has no row locks and serializes writers anyway.
-func (a *Authorizer) lockDrive(ctx context.Context, tx *ent.Tx, driveID string) (*ent.Drive, error) {
-	q := tx.Drive.Query().Where(drive.ID(driveID))
-	if a.db.RowLocks() {
-		q = q.ForUpdate()
-	}
-	d, err := q.Only(ctx)
-	if err != nil {
+// change runs a change of who can reach an item. fn gets the item and its drive as
+// they are under the drive's lock, so two admins removing each other at once cannot
+// both pass the rules.
+func (a *Authorizer) change(ctx context.Context, tenantID, itemID string, fn func(ctx context.Context, tx *ent.Tx, item *ent.DriveItem, d *ent.Drive, gen int64) error) error {
+	load := func(items *ent.DriveItemClient) (*ent.DriveItem, error) {
+		item, err := items.Query().Where(driveitem.ID(itemID), driveitem.TenantID(tenantID)).Only(ctx)
 		if ent.IsNotFound(err) {
-			return nil, fmt.Errorf("%w: drive", authz.ErrNotFound)
+			return nil, fmt.Errorf("%w: item", authz.ErrNotFound)
 		}
-		return nil, err
+		return item, err
 	}
-	return d, nil
+	item, err := load(a.db.DriveItem) // only for its drive, which never changes
+	if err != nil {
+		return err
+	}
+	return a.db.ChangeDrive(ctx, item.DriveID, func(ctx context.Context, tx *ent.Tx, gen int64) error {
+		item, err := load(tx.DriveItem)
+		if err != nil {
+			return err
+		}
+		d, err := tx.Drive.Get(ctx, item.DriveID)
+		if err != nil {
+			return err
+		}
+		if err := fn(ctx, tx, item, d, gen); err != nil {
+			return err
+		}
+		return tx.DriveItem.UpdateOneID(item.ID).
+			SetGeneration(gen).
+			SetTreeGeneration(gen).
+			SetUpdatedAt(item.UpdatedAt). // its content is as old as before
+			Exec(ctx)
+	})
 }
 
 // pending is a change a writer is about to make.

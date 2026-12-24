@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"maps"
+	"strings"
 )
 
 // maxTreeDepth bounds the recursive ancestor walk. The tree is acyclic by
@@ -21,7 +23,7 @@ type rawQuerier interface {
 // starting with itemID itself (index 0) and ending at the root. It is empty if
 // the item does not exist in the tenant.
 //
-// This is the only raw SQL in the filesystem layer. It is a recursive CTE,
+// This and ancestorChains are the only raw SQL in the filesystem layer. It is a recursive CTE,
 // supported identically by Postgres, MySQL 8+, MariaDB 10.2+ and SQLite, and
 // every hop is tenant-scoped. It selects IDs only, so there is no
 // driver-specific timestamp scanning; rows are loaded through ent afterwards.
@@ -55,4 +57,44 @@ SELECT id FROM ancestors ORDER BY depth ASC`)
 		return nil, err
 	}
 	return ids, nil
+}
+
+// chainBatch is how many items ancestorChains takes at most, well under every
+// database's limit of parameters.
+const chainBatch = 500
+
+// ancestorChains is ancestorIDs for many items at once. It adds each item's path to
+// out.
+func (f *FSOps) ancestorChains(ctx context.Context, tenantID string, itemIDs []string, out map[string][]string) error {
+	query := f.db.Rebind(`
+WITH RECURSIVE ancestors(origin, id, parent_id, depth) AS (
+	SELECT id, id, parent_id, 0 FROM drive_items
+	WHERE tenant_id = ? AND id IN (?` + strings.Repeat(", ?", len(itemIDs)-1) + `)
+	UNION ALL
+	SELECT a.origin, p.id, p.parent_id, a.depth + 1
+	FROM drive_items p
+	JOIN ancestors a ON p.id = a.parent_id
+	WHERE p.tenant_id = ? AND a.depth < ?
+)
+SELECT origin, id FROM ancestors ORDER BY origin, depth`)
+
+	args := []any{tenantID}
+	for _, id := range itemIDs {
+		args = append(args, id)
+	}
+	rows, err := f.db.QueryContext(ctx, query, append(args, tenantID, maxTreeDepth)...)
+	if err != nil {
+		return fmt.Errorf("failed to walk ancestors: %w", err)
+	}
+	defer rows.Close()
+	chains := map[string][]string{}
+	for rows.Next() {
+		var origin, id string
+		if err := rows.Scan(&origin, &id); err != nil {
+			return fmt.Errorf("failed to scan ancestor: %w", err)
+		}
+		chains[origin] = append(chains[origin], id)
+	}
+	maps.Copy(out, chains) // whole, so an item in two batches has one path
+	return rows.Err()
 }

@@ -3,7 +3,6 @@ package fsops
 import (
 	"cmp"
 	"context"
-	"database/sql"
 	"fmt"
 	"maps"
 	"slices"
@@ -12,7 +11,6 @@ import (
 
 	"platrium/internal/authz"
 	"platrium/internal/infra/db/ent"
-	"platrium/internal/infra/db/ent/drive"
 	"platrium/internal/infra/db/ent/driveitem"
 )
 
@@ -61,27 +59,35 @@ type TrashedItem struct {
 	PurgeAfter time.Time
 }
 
-// lockItem takes the lock that structural changes to a drive share, and returns
-// the item as it is under that lock. The transaction must be READ COMMITTED, so
-// that it sees what the previous holder committed.
-func (f *FSOps) lockItem(ctx context.Context, tx *ent.Tx, tenantID, itemID string) (*ent.DriveItem, error) {
-	read := func() (*ent.DriveItem, error) {
-		item, err := tx.DriveItem.Query().
-			Where(driveitem.ID(itemID), driveitem.TenantID(tenantID)).
-			Only(ctx)
-		if ent.IsNotFound(err) {
-			return nil, fmt.Errorf("%w: item not found", ErrNotFound)
-		}
-		return item, err
+// changeAt runs a change in the drive that an item is in (see db.ChangeDrive).
+func (f *FSOps) changeAt(ctx context.Context, tenantID, itemID string, fn func(ctx context.Context, tx *ent.Tx, gen int64) error) error {
+	// The drive of an item never changes.
+	row, err := f.db.DriveItem.Query().
+		Where(driveitem.ID(itemID), driveitem.TenantID(tenantID)).
+		Select(driveitem.FieldDriveID).
+		Only(ctx)
+	if ent.IsNotFound(err) {
+		return fmt.Errorf("%w: item not found", ErrNotFound)
 	}
-	item, err := read()
 	if err != nil {
-		return nil, err
+		return err
 	}
-	if err := f.lockDrive(ctx, tx, item.DriveID); err != nil {
-		return nil, err
-	}
-	return read() // a concurrent change may have altered what we saw
+	return f.db.ChangeDrive(ctx, row.DriveID, fn)
+}
+
+// changeItem is changeAt for a change to the item itself. fn gets the item as it is
+// under the drive's lock.
+func (f *FSOps) changeItem(ctx context.Context, tenantID, itemID string, fn func(ctx context.Context, tx *ent.Tx, item *ent.DriveItem, gen int64) error) error {
+	return f.changeAt(ctx, tenantID, itemID, func(ctx context.Context, tx *ent.Tx, gen int64) error {
+		item, err := tx.DriveItem.Query().Where(driveitem.ID(itemID), driveitem.TenantID(tenantID)).Only(ctx)
+		if ent.IsNotFound(err) {
+			return fmt.Errorf("%w: item not found", ErrNotFound)
+		}
+		if err != nil {
+			return err
+		}
+		return fn(ctx, tx, item, gen)
+	})
 }
 
 // TrashItem is TrashItems for one item. It returns the folder it was in.
@@ -121,18 +127,6 @@ func (f *FSOps) TrashItems(ctx context.Context, p authz.Principal, itemIDs []str
 			upd.SetTrashedAt(time.Now().UTC()).SetTrashedBy(p.UserID)
 		})
 	return parents, failed, err
-}
-
-// lockDrive takes the lock that structural changes to a drive share.
-func (f *FSOps) lockDrive(ctx context.Context, tx *ent.Tx, driveID string) error {
-	q := tx.Drive.Query().Where(drive.ID(driveID))
-	if f.db.RowLocks() {
-		q = q.ForUpdate()
-	}
-	if _, err := q.Only(ctx); err != nil {
-		return fmt.Errorf("failed to lock drive: %w", err)
-	}
-	return nil
 }
 
 // ListTrash lists what is in a drive's trash and the actor could restore, with
@@ -294,11 +288,7 @@ func (f *FSOps) RestoreItem(ctx context.Context, p authz.Principal, itemID strin
 		}
 	}
 
-	err = f.db.WithTxOpts(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted}, func(tx *ent.Tx) error {
-		item, err := f.lockItem(ctx, tx, p.TenantID, itemID)
-		if err != nil {
-			return err
-		}
+	err = f.changeItem(ctx, p.TenantID, itemID, func(ctx context.Context, tx *ent.Tx, item *ent.DriveItem, gen int64) error {
 		if item.TrashedAt == nil || item.DeleteInitiatedAt != nil {
 			return fmt.Errorf("%w: item is not in the trash", ErrNotFound)
 		}
@@ -309,7 +299,7 @@ func (f *FSOps) RestoreItem(ctx context.Context, p authz.Principal, itemID strin
 		if target != planned {
 			return fmt.Errorf("%w: the folder this was in just changed, try again", ErrConflict)
 		}
-		upd := tx.DriveItem.UpdateOne(item).ClearTrashedAt().ClearTrashedBy()
+		upd := tx.DriveItem.UpdateOne(item).ClearTrashedAt().ClearTrashedBy().SetGeneration(gen).SetTreeGeneration(gen)
 		if target.moved {
 			upd.SetParentID(target.parentID)
 		}

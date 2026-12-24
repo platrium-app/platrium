@@ -19,6 +19,7 @@ import (
 	"platrium/internal/fsops"
 	"platrium/internal/fstransfer"
 	"platrium/internal/fstransfer/transfertest"
+	"platrium/internal/infra/db"
 	"platrium/internal/infra/db/dbtest"
 	"platrium/internal/infra/db/ent"
 	"platrium/internal/infra/db/ent/fileversion"
@@ -162,7 +163,7 @@ func (e *env) trash(t *testing.T, id string, ago time.Duration) {
 	if _, err := e.FSOps.TrashItem(t.Context(), e.user, id); err != nil {
 		t.Fatal(err)
 	}
-	if err := e.DB.DriveItem.UpdateOneID(id).SetTrashedAt(time.Now().UTC().Add(-e.FSOps.TrashRetention - ago)).Exec(t.Context()); err != nil {
+	if err := e.DB.DriveItem.UpdateOneID(id).SetTrashedAt(time.Now().UTC().Add(-e.FSOps.TrashRetention - ago)).Exec(db.Unguarded(t.Context())); err != nil {
 		t.Fatal(err)
 	}
 }

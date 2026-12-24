@@ -335,32 +335,6 @@ func (r *queryResolver) Trash(ctx context.Context, driveID string, first *int, a
 	return out, nil
 }
 
-// GetChanges is the resolver for the getChanges field.
-func (r *queryResolver) GetChanges(ctx context.Context, folderID string, since time.Time) ([]*DriveItemEvent, error) {
-	p, err := r.Actors.Principal(ctx)
-	if err != nil {
-		return nil, err
-	}
-
-	changes, err := r.FSOps.GetFolderChanges(ctx, p, folderID, since)
-	if err != nil {
-		return nil, err
-	}
-
-	var events []*DriveItemEvent
-	for _, item := range changes {
-		event := &DriveItemEvent{EventType: DriveItemEventTypeUpdated, ItemID: item.ItemID, DeletedIds: []string{}}
-		if item.Item == nil {
-			event.EventType, event.DeletedIds = DriveItemEventTypeDeleted, []string{item.ItemID}
-		} else {
-			event.Item = mapDriveItemRecord(item.Item)
-		}
-		events = append(events, event)
-	}
-
-	return events, nil
-}
-
 // DriveItemChanged is the resolver for the driveItemChanged field.
 func (r *subscriptionResolver) DriveItemChanged(ctx context.Context) (<-chan *DriveItemEvent, error) {
 	// A session that exists is not enough: the user must still be enabled and

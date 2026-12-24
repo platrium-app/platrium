@@ -8,7 +8,6 @@ import (
 
 	"platrium/internal/authz"
 	"platrium/internal/infra/db/ent"
-	"platrium/internal/infra/db/ent/driveitem"
 	"platrium/internal/infra/db/ent/grant"
 )
 
@@ -47,22 +46,9 @@ func (a *Authorizer) SetGeneralAccess(ctx context.Context, actor authz.Principal
 		}
 	}
 
-	return a.changeTx(ctx, func(tx *ent.Tx) error {
-		item, err := tx.DriveItem.Query().
-			Where(driveitem.ID(in.ItemID), driveitem.TenantID(actor.TenantID)).
-			Only(ctx)
-		if err != nil {
-			if ent.IsNotFound(err) {
-				return fmt.Errorf("%w: item", authz.ErrNotFound)
-			}
-			return err
-		}
-		d, err := a.lockDrive(ctx, tx, item.DriveID)
-		if err != nil {
-			return err
-		}
+	return a.change(ctx, actor.TenantID, in.ItemID, func(ctx context.Context, tx *ent.Tx, item *ent.DriveItem, d *ent.Drive, _ int64) error {
 
-		err = a.checkChange(ctx, tx, pending{
+		err := a.checkChange(ctx, tx, pending{
 			op: authz.OpGeneralAccess, actor: actor, actorCaps: actorCaps, item: item, drive: d,
 			after: func(before []authz.Grant) []authz.Grant {
 				out := make([]authz.Grant, 0, len(before)+1)

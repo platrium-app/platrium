@@ -65,6 +65,9 @@ type Settings struct {
 // Cluster is the installation that this process belongs to.
 type Cluster struct {
 	ID string
+	// FeedEpoch is part of every token of the change feed. Tokens from before the
+	// database was restored have another one.
+	FeedEpoch string
 
 	db    *db.DB
 	kv    kvstore.KVStore
@@ -160,9 +163,33 @@ func (j *joiner) check(ctx context.Context, row *ent.Cluster, kvID string) (*Clu
 			return nil, err
 		}
 	}
-	c := &Cluster{ID: row.ID, db: j.db, kv: j.kv}
+	epoch, err := j.feedEpoch(ctx, row)
+	if err != nil {
+		return nil, err
+	}
+	c := &Cluster{ID: row.ID, FeedEpoch: epoch, db: j.db, kv: j.kv}
 	c.ready.Store(State(row.State) == Ready)
 	return c, nil
+}
+
+// feedEpoch returns the epoch of the change feed, and chooses one if there is none.
+func (j *joiner) feedEpoch(ctx context.Context, row *ent.Cluster) (string, error) {
+	if row.FeedEpoch != nil {
+		return *row.FeedEpoch, nil
+	}
+	// Of engines that do this at once, the first one decides.
+	err := j.db.Cluster.Update().Where(entcluster.ID(row.ID), entcluster.FeedEpochIsNil()).
+		SetFeedEpoch(nanoid.Must()).Exec(ctx)
+	if err != nil {
+		return "", fmt.Errorf("failed to save the epoch of the change feed: %w", err)
+	}
+	if row, err = load(ctx, j.db); err != nil {
+		return "", err
+	}
+	if row == nil || row.FeedEpoch == nil {
+		return "", errors.New("the epoch of the change feed was cleared while this engine started, start it again")
+	}
+	return *row.FeedEpoch, nil
 }
 
 // changeType turns a standalone installation into a cluster. The settings were

@@ -5,7 +5,7 @@ description: The database entity map, drive tree representation, and tenant isol
 
 import { Accordion, Accordions } from 'fumadocs-ui/components/accordion';
 
-Every entity has an application-generated string ID and UTC `created_at` / `updated_at` timestamps. `updated_at` is bumped automatically on every update, which is what makes renames and moves show up in change feeds.
+Every entity has an application-generated string ID and UTC `created_at` / `updated_at` timestamps. `updated_at` is bumped automatically on every update.
 
 ## Entity Map
 
@@ -42,6 +42,7 @@ So does `scheduled_jobs`, with one row for each [background job](../platrium-wor
 | `drives` | A distinct container of files/folders. | Belongs to `tenants` (`tenant_id`), owned by `users` (`owner_id`). |
 | `drive_items` | Unified table for both FOLDERS and FILES. | Belongs to `drives` (`drive_id`), references itself (`parent_id`). |
 | `file_versions` | One row per committed upload of a file: its size, type and [manifest](../storage-engine/manifests). | Belongs to `drive_items` (`file_id`). See [File Versions](../storage-engine/versions). |
+| `deleted_items` | The ID of an item that was deleted for good, for apps that still know it. See [The Change Feed](../storage-engine/change-feed). | None. |
 | `purged_versions` | A version that was deleted for good, with its manifest, so its data can be freed later. See [Trash](../storage-engine/trash#the-purge). | None. It outlives the file, the drive and the tenant. |
 
 ## The Drive Tree
@@ -59,6 +60,7 @@ Files and folders share one table, `drive_items`, with a `kind` of `FOLDER` or `
 | `size`, `mime_type` | File-only. The **current** version's size and type, kept here so listing a folder never touches versions. `NULL` for folders. |
 | `current_version_id` | File-only. Which version is current. `NULL` for folders (all file-only columns are enforced by a `CHECK`). |
 | `trashed_at`, `trashed_by`, `delete_initiated_at` | Set only on an item that was deleted itself, not on what is inside it. See [Trash](../storage-engine/trash). |
+| `generation`, `tree_generation` | When the item last changed, and when who can reach it did, as numbers of the drive's counter. See [The Change Feed](../storage-engine/change-feed). |
 
 ```mermaid
 flowchart LR
@@ -85,7 +87,7 @@ A **drive is inherently a folder**. Its root is a `drive_items` row with no pare
     The trade-off is that reading a whole subtree, or the chain of ancestors, needs a recursive query. Alternatives that make subtree reads trivial (stored paths, closure tables) make every move rewrite the whole subtree, which is the wrong trade for a file system.
   </Accordion>
   <Accordion title="What is drive_id for?">
-    It is a shortcut telling every item which drive it lives in, so we never have to walk up to the root to find out. Moves lock the drive row, drive-wide lookups are one indexed query, and a foreign key guarantees the drive exists.
+    It is a shortcut telling every item which drive it lives in, so we never have to walk up to the root to find out. Every change locks the drive row, drive-wide lookups are one indexed query, and a foreign key guarantees the drive exists.
 
     The cost is that moving an item **between drives** would require rewriting `drive_id` across the whole subtree. For now, moves are only allowed within a drive.
   </Accordion>
@@ -93,7 +95,7 @@ A **drive is inherently a folder**. Its root is a `drive_items` row with no pare
 
 ## Ancestor Queries
 
-Breadcrumbs (`GetItemPath`) and the move cycle check both walk from an item up to its drive root with a single recursive CTE (`fsops/tree.go`). It is the only raw SQL in the filesystem layer. It works identically on Postgres, MySQL 8+, MariaDB and SQLite, scopes every hop to the tenant, and is depth-guarded. The query returns IDs only, and the rows are then loaded through ent.
+Breadcrumbs (`GetItemPath`) and the move cycle check both walk from an item up to its drive root with a single recursive CTE (`fsops/tree.go`). The change feed uses the same one for many items at once. They are the only raw SQL in the filesystem layer. The CTE works identically on Postgres, MySQL 8+, MariaDB and SQLite, scopes every hop to the tenant, and is depth-guarded. The query returns IDs only, and the rows are then loaded through ent.
 
 ## Integrity and Tenant Isolation
 

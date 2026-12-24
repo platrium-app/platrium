@@ -11,6 +11,7 @@ import (
 
 	"platrium/internal/authz"
 	"platrium/internal/fsops"
+	"platrium/internal/infra/db"
 	"platrium/internal/infra/db/ent"
 	"platrium/internal/infra/db/ent/driveitem"
 	"platrium/internal/infra/db/ent/fileversion"
@@ -133,9 +134,9 @@ func TestPurgeWorksInBatches(t *testing.T) {
 	const n = 450
 	for i := range n {
 		e.db.DriveItem.Create().SetTenantID(w.tenantID).SetDriveID(w.drive.ID).SetParentID(docs.ID).
-			SetKind(driveitem.KindFILE).SetName(fmt.Sprint(i)).SetSize(0).SetMimeType("text/plain").SaveX(ctx)
+			SetKind(driveitem.KindFILE).SetName(fmt.Sprint(i)).SetSize(0).SetMimeType("text/plain").SaveX(db.Unguarded(ctx))
 		e.db.FileVersion.Create().SetTenantID(w.tenantID).SetFileID(file).SetSize(v.Size).
-			SetMimeType(v.MimeType).SetChunkCount(v.ChunkCount).SetManifest(v.Manifest).SaveX(ctx)
+			SetMimeType(v.MimeType).SetChunkCount(v.ChunkCount).SetManifest(v.Manifest).SaveX(db.Unguarded(ctx))
 	}
 	e.trash(t, w.p, docs.ID)
 	if err := e.deleteForever(w.p, docs.ID); err != nil {
@@ -182,7 +183,7 @@ func TestPurgePagesThroughWhatIsDue(t *testing.T) {
 		}
 		e.db.DriveItem.Create().SetTenantID(w.tenantID).SetDriveID(w.drive.ID).SetParentID(w.drive.ID).
 			SetKind(driveitem.KindFILE).SetName(fmt.Sprint(i)).SetSize(0).SetMimeType("text/plain").
-			SetTrashedAt(at.Add(-time.Hour)).SetTrashedBy(w.userID).SetDeleteInitiatedAt(due).SaveX(ctx)
+			SetTrashedAt(at.Add(-time.Hour)).SetTrashedBy(w.userID).SetDeleteInitiatedAt(due).SaveX(db.Unguarded(ctx))
 	}
 
 	broken, tries := true, 0

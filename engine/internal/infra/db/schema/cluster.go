@@ -25,6 +25,10 @@ func (Cluster) Fields() []ent.Field {
 		field.String("deployment_type").MaxLen(32),
 		// Tells whether an engine has the same PLATRIUM_SECRET_KEY as the first one.
 		field.String("key_fingerprint").MaxLen(64).Immutable(),
+		// Random, and part of every change feed token. A database that was restored from
+		// a backup would hand out generations a second time. Clearing this makes the
+		// next engine that starts choose another, and every client list again.
+		field.String("feed_epoch").MaxLen(32).Optional().Nillable(),
 		field.Time("created_at").Default(utcNow).Immutable().SchemaType(timestampType),
 	}
 }

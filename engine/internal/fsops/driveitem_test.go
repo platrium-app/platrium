@@ -6,10 +6,10 @@ import (
 	"fmt"
 	"sync"
 	"testing"
-	"time"
 
 	"platrium/internal/authz"
 	"platrium/internal/fsops"
+	"platrium/internal/infra/db"
 )
 
 func TestGetItemAndTenantIsolation(t *testing.T) {
@@ -206,7 +206,7 @@ func TestMoveItemAcrossDrivesIsRejected(t *testing.T) {
 	// Give alice access to the second drive so the refusal is about drives, not visibility.
 	adminCaps, _ := authz.RoleDriveAdmin.Caps()
 	if err := e.db.Grant.Create().SetTenantID(w.tenantID).SetDriveID(second.ID).SetResourceID(second.ID).
-		SetSubjectType("USER").SetSubjectID(w.userID).SetRole("DRIVE_ADMIN").SetCaps(int64(adminCaps)).Exec(ctx); err != nil {
+		SetSubjectType("USER").SetSubjectID(w.userID).SetRole("DRIVE_ADMIN").SetCaps(int64(adminCaps)).Exec(db.Unguarded(ctx)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := e.fs.MoveItem(ctx, w.p, f.ID, second.ID); !errors.Is(err, fsops.ErrInvalid) {
@@ -242,31 +242,5 @@ func TestMoveItemConcurrentCycles(t *testing.T) {
 				t.Fatalf("round %d: %s does not reach the root: %+v %v", round, id, path, err)
 			}
 		}
-	}
-}
-
-func TestGetFolderChanges(t *testing.T) {
-	ctx := context.Background()
-	e := newEnv(t)
-	w := e.newWorld(t, "acme")
-	old := e.folder(t, w, w.drive.ID, "old")
-	time.Sleep(10 * time.Millisecond)
-	since := time.Now().UTC()
-	time.Sleep(10 * time.Millisecond)
-	fresh := e.folder(t, w, w.drive.ID, "fresh")
-
-	changes, err := e.fs.GetFolderChanges(ctx, w.p, w.drive.ID, since)
-	if err != nil || len(changes) != 1 || changes[0].ItemID != fresh.ID {
-		t.Fatalf("changes since: %+v %v", changes, err)
-	}
-
-	// A rename is a change, which the graph version silently missed.
-	time.Sleep(10 * time.Millisecond)
-	if _, err := e.fs.RenameItem(ctx, w.p, old.ID, "renamed"); err != nil {
-		t.Fatal(err)
-	}
-	changes, _ = e.fs.GetFolderChanges(ctx, w.p, w.drive.ID, since)
-	if len(changes) != 2 {
-		t.Fatalf("rename must appear in the change feed, got %d changes", len(changes))
 	}
 }

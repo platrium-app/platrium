@@ -3,13 +3,11 @@ package graphql
 import (
 	"slices"
 	"testing"
-	"time"
 )
 
 func TestTrashThroughGraphQL(t *testing.T) {
 	h := newHarness(t)
 	ctx := h.as(h.alice)
-	since := time.Now().Add(-time.Second)
 
 	if _, err := h.m().DeleteItems(anonymous(), []string{h.file}); code(err) != "UNAUTHENTICATED" {
 		t.Errorf("signed out: %v", err)
@@ -30,14 +28,6 @@ func TestTrashThroughGraphQL(t *testing.T) {
 	node := page.Edges[0].Node
 	if node.Item.GetID() != h.file || node.TrashedBy == nil || *node.TrashedBy != h.alice || !slices.Contains(node.Item.GetMyCapabilities(), "DELETE") {
 		t.Errorf("trashed item: %+v", node)
-	}
-
-	changes, err := h.q().GetChanges(ctx, h.docs, since)
-	if err != nil || len(changes) != 1 {
-		t.Fatalf("changes: %+v, %v", changes, err)
-	}
-	if c := changes[0]; c.EventType != DriveItemEventTypeDeleted || c.ItemID != h.file || !slices.Equal(c.DeletedIds, []string{h.file}) || c.Item != nil {
-		t.Errorf("change: %+v", c)
 	}
 
 	if failed, err := h.m().RestoreItems(ctx, []string{h.file}); err != nil || len(failed) != 0 {

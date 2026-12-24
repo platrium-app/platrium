@@ -160,7 +160,3 @@ type DriveItemEvent {
 type Subscription {
   driveItemChanged: DriveItemEvent!
 }
-
-extend type Query {
-  getChanges(folderId: ID!, since: DateTime!): [DriveItemEvent!]!
-}

@@ -88,6 +88,7 @@ func (s source) connect(ctx context.Context, driverName, dialectName string) (*D
 		drv = s.wrap(drv)
 	}
 	client := ent.NewClient(ent.Driver(drv))
+	guardDrives(client)
 	d := &DB{Client: client, sqlDB: sqlDB, dialect: dialectName}
 
 	if s.AutoMigrate {

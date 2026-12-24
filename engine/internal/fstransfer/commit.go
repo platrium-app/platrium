@@ -7,6 +7,7 @@ import (
 
 	"platrium/internal/authz"
 	"platrium/internal/fsops"
+	"platrium/internal/infra/db"
 	"platrium/internal/infra/db/ent"
 	"platrium/internal/infra/db/ent/driveitem"
 	"platrium/internal/infra/db/ent/fileversion"
@@ -136,33 +137,39 @@ func (f *Transfers) CommitUploads(ctx context.Context, actor authz.Principal, co
 		})
 	}
 
-	// The folders new files go into, and their drives.
-	driveOf := map[string]string{}
-	var parents []string
-	for _, i := range live {
-		if cl := commits[i].Claims; cl.Action == ActionCreate {
-			parents = append(parents, cl.ParentID)
+	// The drive each file is in or goes into.
+	target := func(i int) string {
+		if cl := commits[i].Claims; cl.Action == ActionNewVersion {
+			return cl.FileID
 		}
+		return commits[i].Claims.ParentID
 	}
-	if len(parents) > 0 {
+	kindOf := map[string]driveitem.Kind{}
+	driveOf := map[string]string{}
+	if len(live) > 0 {
+		targets := make([]string, len(live))
+		for k, i := range live {
+			targets[k] = target(i)
+		}
 		rows, err := f.db.DriveItem.Query().
-			Where(driveitem.IDIn(slices.Compact(slices.Sorted(slices.Values(parents)))...), driveitem.TenantID(actor.TenantID), driveitem.KindEQ(driveitem.KindFOLDER)).
-			Select(driveitem.FieldID, driveitem.FieldDriveID).
+			Where(driveitem.IDIn(slices.Compact(slices.Sorted(slices.Values(targets)))...), driveitem.TenantID(actor.TenantID)).
+			Select(driveitem.FieldID, driveitem.FieldDriveID, driveitem.FieldKind).
 			All(ctx)
 		if err != nil {
 			return nil, err
 		}
 		for _, r := range rows {
-			driveOf[r.ID] = r.DriveID
+			driveOf[r.ID], kindOf[r.ID] = r.DriveID, r.Kind
 		}
 	}
 	live = slices.DeleteFunc(live, func(i int) bool {
-		cl := commits[i].Claims
-		if cl.Action == ActionCreate && driveOf[cl.ParentID] == "" {
+		switch isCreate := commits[i].Claims.Action == ActionCreate; {
+		case isCreate && kindOf[target(i)] != driveitem.KindFOLDER:
 			out[i].Err = fmt.Errorf("%w: destination folder not found", fsops.ErrNotFound)
-			return true
+		case !isCreate && kindOf[target(i)] != driveitem.KindFILE:
+			out[i].Err = fmt.Errorf("%w: file not found", fsops.ErrNotFound)
 		}
-		return false
+		return out[i].Err != nil
 	})
 
 	// Manifests are written before any row refers to them. One left by a commit
@@ -185,8 +192,12 @@ func (f *Transfers) CommitUploads(ctx context.Context, actor authz.Principal, co
 		return out, nil
 	}
 
-	if err := f.db.WithTx(ctx, func(tx *ent.Tx) error {
-		return f.commitLive(ctx, tx, actor, commits, live, manifests, driveOf, out)
+	drives := make([]string, len(live))
+	for k, i := range live {
+		drives[k] = driveOf[target(i)]
+	}
+	if err := f.db.ChangeDrives(ctx, drives, func(ctx context.Context, tx *ent.Tx, gens map[string]int64) error {
+		return f.commitLive(ctx, tx, gens, actor, commits, live, manifests, driveOf, out)
 	}); err != nil {
 		return nil, err
 	}
@@ -195,14 +206,14 @@ func (f *Transfers) CommitUploads(ctx context.Context, actor authz.Principal, co
 
 // commitLive writes the given commits inside tx: new files in one bulk insert,
 // new versions one compare-and-swap each.
-func (f *Transfers) commitLive(ctx context.Context, tx *ent.Tx, actor authz.Principal, commits []UploadCommit, live []int, manifests map[int]fsops.Content, driveOf map[string]string, out []*CommitResult) error {
+func (f *Transfers) commitLive(ctx context.Context, tx *ent.Tx, gens map[string]int64, actor authz.Principal, commits []UploadCommit, live []int, manifests map[int]fsops.Content, driveOf map[string]string, out []*CommitResult) error {
 	var creates []fsops.NewFile
 	for _, i := range live {
 		cl := commits[i].Claims
 		if cl.Action == ActionCreate {
 			creates = append(creates, fsops.NewFile{
 				FileID: cl.FileID, VersionID: cl.VersionID, DriveID: driveOf[cl.ParentID], ParentID: cl.ParentID,
-				Name: cl.Name, C: manifests[i],
+				Name: cl.Name, Generation: gens[driveOf[cl.ParentID]], C: manifests[i],
 			})
 		}
 	}
@@ -212,6 +223,7 @@ func (f *Transfers) commitLive(ctx context.Context, tx *ent.Tx, actor authz.Prin
 		}
 	}
 
+	written := len(creates)
 	for _, i := range live {
 		cl := commits[i].Claims
 		if cl.Action != ActionNewVersion {
@@ -221,7 +233,7 @@ func (f *Transfers) commitLive(ctx context.Context, tx *ent.Tx, actor authz.Prin
 		if cl.Force {
 			base = ""
 		}
-		_, parent, err := fsops.AppendVersionTx(ctx, tx, actor.TenantID, actor.UserID, cl.FileID, cl.VersionID, base, manifests[i])
+		_, parent, err := fsops.AppendVersionTx(ctx, tx, gens[driveOf[cl.FileID]], actor.TenantID, actor.UserID, cl.FileID, cl.VersionID, base, manifests[i])
 		if err != nil {
 			if ent.IsConstraintError(err) {
 				return err
@@ -231,6 +243,10 @@ func (f *Transfers) commitLive(ctx context.Context, tx *ent.Tx, actor authz.Prin
 			continue
 		}
 		out[i].ParentID = parent
+		written++
+	}
+	if written == 0 {
+		return db.ErrNothingChanged
 	}
 	return nil
 }

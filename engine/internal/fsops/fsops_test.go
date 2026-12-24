@@ -166,7 +166,7 @@ func (e *env) shareOpts(t *testing.T, w world, itemID string, who authz.Principa
 		t.Fatal(err)
 	}
 	g, err := e.db.Grant.Create().SetTenantID(item.TenantID).SetDriveID(item.DriveID).SetResourceID(itemID).
-		SetSubjectType("USER").SetSubjectID(who.UserID).SetRole(string(role)).SetCaps(int64(caps)).Save(ctx)
+		SetSubjectType("USER").SetSubjectID(who.UserID).SetRole(string(role)).SetCaps(int64(caps)).Save(db.Unguarded(ctx))
 	if err != nil {
 		t.Fatalf("share %s as %s: %v", itemID, role, err)
 	}

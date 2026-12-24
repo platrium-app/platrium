@@ -78,6 +78,9 @@ func (User) Fields() []ent.Field {
 		// triggered it (a password reset, an identity provider's logout notice),
 		// so enforcing it needs no list of sessions. NULL means none was revoked.
 		field.Time("sessions_valid_after").SchemaType(timestampType).Optional().Nillable(),
+		// Goes up when the user joins or leaves a group, which can open or close any
+		// number of places at once. A client then lists everything again.
+		field.Int64("access_seq").Default(0),
 	}
 }
 
