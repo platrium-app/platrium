@@ -7,6 +7,7 @@ import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -110,6 +111,11 @@ class AppContainer(private val app: Application) {
                     createdUploads.resume()
                 }
         }
+    }
+
+    /** Tells the open lists, and other apps' file pickers, what changes on the server. Runs while the app is on screen. */
+    suspend fun followServer() {
+        accounts.session.collectLatest { session -> session?.live?.run { changes.heard(session.account.id, it) } }
     }
 
     /** The database with the lists an account last saw. */

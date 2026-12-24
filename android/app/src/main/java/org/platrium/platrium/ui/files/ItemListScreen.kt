@@ -67,7 +67,7 @@ import org.platrium.platrium.ui.navigation.LocalAppChrome
 @Composable
 fun ItemListScreen(session: AccountSession, source: ItemSource, onOpenFolder: (String) -> Unit, onBack: () -> Unit) {
     val container = rememberContainer()
-    val vm = appViewModel(key = "items-${session.key}-$source") { ItemListViewModel(session.files, source, it.changes.version) }
+    val vm = appViewModel(key = "items-${session.key}-$source") { ItemListViewModel(session.files, source, session.account.id, it.changes) }
     val state by vm.state.collectAsStateWithLifecycle()
     val version by container.changes.version.collectAsStateWithLifecycle()
     val sort by container.lists.sort.collectAsStateWithLifecycle()

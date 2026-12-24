@@ -13,6 +13,8 @@ import org.platrium.platrium.FakeFiles
 import org.platrium.platrium.MainDispatcherRule
 import org.platrium.platrium.R
 import org.platrium.platrium.data.files.Capability
+import org.platrium.platrium.data.files.Change
+import org.platrium.platrium.data.files.DriveChanges
 import org.platrium.platrium.data.files.DriveItem
 import org.platrium.platrium.data.files.FileChanges
 import org.platrium.platrium.data.files.FileVersion
@@ -40,7 +42,7 @@ class ViewModelsTest {
     @Test
     fun aListReadsAgainOnlyAfterAChange() = runTest {
         val files = FakeFiles(folder("root", parent = null), file("a"), file("b"), file("c"))
-        val vm = ItemListViewModel(files, ItemSource.Folder("root"), changes.version)
+        val vm = ItemListViewModel(files, ItemSource.Folder("root"), "me", changes)
         vm.refreshIfStale(changes.version.value)
         assertEquals(3, vm.state.value.items.size)
 
@@ -53,9 +55,34 @@ class ViewModelsTest {
     }
 
     @Test
+    fun aListReadsAgainWhenTheServerTellsOfItsItems() = runTest {
+        val files = FakeFiles(folder("root", parent = null), folder("in"), file("a", parent = "in"), file("b", parent = "in"))
+        val vm = ItemListViewModel(files, ItemSource.Folder("in"), "me", changes)
+        vm.refreshIfStale(0)
+        fun hear(vararg heard: Change, account: String = "me") = changes.heard(account, DriveChanges.Items(heard.toList()))
+        fun shown() = vm.state.value.items.map { it.id }
+
+        files.items["c"] = file("c", parent = "in")
+        hear(Change("x", "elsewhere"))
+        hear(Change("c", "in"), account = "other")
+        assertEquals("nothing of it changed", listOf("a", "b"), shown())
+        hear(Change("c", "in"))
+        assertEquals(listOf("a", "b", "c"), shown())
+        files.items.remove("a")
+        hear(Change("a"))
+        assertEquals(listOf("b", "c"), shown())
+        files.items["root"] = folder("root", "Renamed", parent = null)
+        hear(Change("root"))
+        assertEquals("Renamed", vm.state.value.folder?.path?.first()?.name)
+        files.items.remove("b")
+        changes.heard("me", DriveChanges.Anything)
+        assertEquals(listOf("c"), shown())
+    }
+
+    @Test
     fun theLastListShowsUntilTheNewOneIsHere() = runTest {
         val files = FakeFiles(folder("root", parent = null), file("a"), file("b"), file("c"))
-        fun open(source: ItemSource = ItemSource.Folder("root")) = ItemListViewModel(files, source, changes.version).also { it.refreshIfStale(0) }
+        fun open(source: ItemSource = ItemSource.Folder("root")) = ItemListViewModel(files, source, "me", changes).also { it.refreshIfStale(0) }
         open()
 
         files.failure = offline
@@ -81,7 +108,7 @@ class ViewModelsTest {
     @Test
     fun goneItemsLeaveTheSelection() = runTest {
         val files = FakeFiles(folder("root", parent = null), file("a"), file("b"))
-        val vm = ItemListViewModel(files, ItemSource.Folder("root"), changes.version)
+        val vm = ItemListViewModel(files, ItemSource.Folder("root"), "me", changes)
         vm.refreshIfStale(0)
         vm.selectAll()
         files.items.remove("a")
@@ -94,7 +121,7 @@ class ViewModelsTest {
     @Test
     fun aListSurvivesBeingOfflineButNotBeingDenied() = runTest {
         val files = FakeFiles(folder("root", parent = null), file("a"))
-        val vm = ItemListViewModel(files, ItemSource.Folder("root"), changes.version)
+        val vm = ItemListViewModel(files, ItemSource.Folder("root"), "me", changes)
         vm.refreshIfStale(0)
         files.failure = offline
         vm.refresh()
