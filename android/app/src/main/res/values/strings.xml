@@ -140,6 +140,7 @@
     <string name="version_history">Version history</string>
     <string name="version_current">Current</string>
     <string name="version_rename">Rename version</string>
+    <string name="version_replaced_unseen">The next save didn\'t include these changes</string>
     <string name="version_delete_title">Delete this version?</string>
     <string name="version_delete_body">“%1$s” is deleted for good. The file and its other versions stay.</string>
 

@@ -82,6 +82,10 @@ class CreatedFilesTest {
         val next = Run(this)
         next.write(checkNotNull(DocumentId.parse(id.toString())), "three")
         assertEquals(mapOf("made-1" to listOf("one", "two", "three")), server.versions)
+        assertEquals("each is made from the one before", listOf("made-1 v1", "made-1 v2"), server.bases)
+        next.created.seen(id, "somebody's")
+        next.write(id, "four")
+        assertEquals("somebody's", server.bases.last())
     }
 
     @Test

@@ -109,6 +109,8 @@ data class FileVersion(
     val createdAt: String,
     /** Whether it is what the file shows now. */
     val isCurrent: Boolean = false,
+    /** Whether the save after it was made without knowing about it. */
+    val isReplacedUnseen: Boolean = false,
 )
 
 /** Where a list of items comes from. */

@@ -168,7 +168,11 @@ class PlatriumDocumentsProvider : DocumentsProvider() {
         }
     }
 
+    /** The version of each file that another app last read or wrote, which it will save changes to. */
+    private val seen = java.util.concurrent.ConcurrentHashMap<String, String>()
+
     private suspend fun openToRead(session: AccountSession, item: DriveItem): ParcelFileDescriptor {
+        item.versionId?.let { seen[item.id] = it }
         container.kept.file(session.account.id, item)?.let {
             return ParcelFileDescriptor.open(it, ParcelFileDescriptor.MODE_READ_ONLY)
         }
@@ -204,6 +208,8 @@ class PlatriumDocumentsProvider : DocumentsProvider() {
         val folder = File(requireContext().cacheDir, "$EDITS/${java.util.UUID.randomUUID()}").apply { mkdirs() }
         val file = File(folder, Names.forDevice(item.name))
         val startsEmpty = 't' in mode || mode == "w"
+        // An app that replaces everything read the file before, maybe a while ago.
+        val base = if (startsEmpty) seen[item.id] ?: item.versionId else item.versionId
         try {
             if (startsEmpty) file.createNewFile()
             else container.kept.file(session.account.id, item)?.copyTo(file)
@@ -217,7 +223,7 @@ class PlatriumDocumentsProvider : DocumentsProvider() {
                 folder.deleteRecursively()
             } else {
                 container.transfers.write(session.account.id, item.name, release = { folder.deleteRecursively() }) {
-                    session.transfers.replaceContents(item.id, item.name, file)
+                    seen[item.id] = session.transfers.replaceContents(item.id, item.name, file, base).versionId
                 }
             }
         }
@@ -236,7 +242,9 @@ class PlatriumDocumentsProvider : DocumentsProvider() {
 
     private suspend fun openCreatedToRead(id: DocumentId, file: CreatedFile): ParcelFileDescriptor {
         val contents = container.created.waiting(id)
-        if (contents == null && file.itemId != null) return openToRead(session(id.accountId), item(id))
+        if (contents == null && file.itemId != null) {
+            return item(id).let { container.created.seen(id, it.versionId); openToRead(session(id.accountId), it) }
+        }
         // Nothing was written yet, so it reads as an empty file.
         val source = contents ?: container.created.draft(id)
         return ParcelFileDescriptor.open(source, ParcelFileDescriptor.MODE_READ_ONLY).also { if (contents == null) source.delete() }
@@ -251,7 +259,10 @@ class PlatriumDocumentsProvider : DocumentsProvider() {
         try {
             if (!startsEmpty && !isNew) {
                 contents?.copyTo(draft, overwrite = true)
-                    ?: item(id).let { session(id.accountId).transfers.download(it.id, it.versionId, draft) { _, _ -> } }
+                    ?: item(id).let {
+                        session(id.accountId).transfers.download(it.id, it.versionId, draft) { _, _ -> }
+                        container.created.seen(id, it.versionId)
+                    }
             }
         } catch (e: Exception) {
             draft.delete()

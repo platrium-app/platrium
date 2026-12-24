@@ -22,6 +22,8 @@ data class CreatedFile(
     val mimeType: String,
     /** The item on the server. Null until the first contents are uploaded. */
     val itemId: String? = null,
+    /** The version other apps last read or wrote, which their next contents are made from. */
+    val versionId: String? = null,
     /** The number of the last contents written, and of the last ones uploaded. */
     val written: Int = 0,
     val uploaded: Int = 0,
@@ -53,7 +55,7 @@ class CreatedFiles(private val root: File) {
         val values = Properties().apply { entry.inputStream().use(::load) }
         return CreatedFile(
             folderId = values.getProperty("folder"), name = values.getProperty("name"), mimeType = values.getProperty("type"),
-            itemId = values.getProperty("item"),
+            itemId = values.getProperty("item"), versionId = values.getProperty("version"),
             written = values.getProperty("written").toInt(), uploaded = values.getProperty("uploaded").toInt(),
         )
     }
@@ -90,14 +92,17 @@ class CreatedFiles(private val root: File) {
         if (file.itemId == null) {
             val taken = files.allItems(ItemSource.Folder(file.folderId)).map { it.name }.toSet()
             val name = Names.unique(file.name, taken)
-            val itemId = transfers.uploadFile(file.folderId, name, contents)
-            change(id) { it.copy(name = name, itemId = itemId, uploaded = number) }
+            val saved = transfers.uploadFile(file.folderId, name, contents)
+            change(id) { it.copy(name = name, itemId = saved.fileId, versionId = saved.versionId, uploaded = number) }
         } else {
-            transfers.replaceContents(file.itemId, file.name, contents)
-            change(id) { it.copy(uploaded = number) }
+            val saved = transfers.replaceContents(file.itemId, file.name, contents, file.versionId)
+            change(id) { it.copy(versionId = saved.versionId, uploaded = number) }
         }
         discard(id, number)
     }
+
+    /** Another app got this version of the file from the server. */
+    fun seen(id: DocumentId, versionId: String?) = change(id) { it.copy(versionId = versionId) }
 
     /** Drops contents up to [number], which were uploaded or given up. Newer ones stay. */
     @Synchronized
@@ -145,6 +150,7 @@ class CreatedFiles(private val root: File) {
         values.setProperty("name", file.name)
         values.setProperty("type", file.mimeType)
         file.itemId?.let { values.setProperty("item", it) }
+        file.versionId?.let { values.setProperty("version", it) }
         values.setProperty("written", file.written.toString())
         values.setProperty("uploaded", file.uploaded.toString())
         val next = File(folder(id), "$ENTRY.new")

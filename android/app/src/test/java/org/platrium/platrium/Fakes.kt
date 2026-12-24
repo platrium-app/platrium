@@ -12,6 +12,7 @@ import org.junit.runner.Description
 import org.platrium.platrium.core.transfer.FileTransfers
 import org.platrium.platrium.core.transfer.OnProgress
 import org.platrium.platrium.core.transfer.RangeReader
+import org.platrium.platrium.core.transfer.SavedVersion
 import org.platrium.platrium.core.transfer.TransferFailure
 import org.platrium.platrium.core.transfer.UploadAnswer
 import org.platrium.platrium.core.transfer.UploadJob
@@ -190,16 +191,23 @@ class FakeTransfers : FileTransfers {
     /** Runs before each write of a whole file, to fail or wait. */
     var onWrite: suspend () -> Unit = {}
 
-    override suspend fun uploadFile(parentId: String, name: String, file: File): String {
+    /** The versions that new contents were said to be made from. */
+    val bases = mutableListOf<String?>()
+
+    override suspend fun uploadFile(parentId: String, name: String, file: File): SavedVersion {
         val contents = file.readText()
         onWrite()
         names += name
-        return "made-${names.size}".also { versions[it] = mutableListOf(contents) }
+        val id = "made-${names.size}"
+        versions[id] = mutableListOf(contents)
+        return SavedVersion(id, "$id v1")
     }
 
-    override suspend fun replaceContents(fileId: String, name: String, file: File) {
+    override suspend fun replaceContents(fileId: String, name: String, file: File, base: String?): SavedVersion {
         val contents = file.readText()
         onWrite()
         versions.getValue(fileId) += contents
     }
 }
+        bases += base
+        return SavedVersion(fileId, "$fileId v${versions.getValue(fileId).size}")

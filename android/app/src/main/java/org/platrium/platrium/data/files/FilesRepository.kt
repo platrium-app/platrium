@@ -218,7 +218,9 @@ class GraphQLFilesRepository(private val apollo: ApolloClient) : FilesRepository
         change(CopyFileMutation(id, parentId, name)).copyFile.id
 
     override suspend fun versions(fileId: String): List<FileVersion> =
-        read(GetFileVersionsQuery(fileId)).item?.onFile?.versions?.map { FileVersion(it.id, it.name, it.size, it.createdAt, it.isCurrent) }
+        read(GetFileVersionsQuery(fileId)).item?.onFile?.versions?.map {
+            FileVersion(it.id, it.name, it.size, it.createdAt, it.isCurrent, it.replacedUnseen)
+        }
             ?: throw missing()
 
     override suspend fun restoreVersion(fileId: String, versionId: String) {

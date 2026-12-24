@@ -177,7 +177,7 @@ Several items and whole folders are one SDK batch. `TreeSink` creates the folder
 `PlatriumDocumentsProvider` is a storage access framework provider, the counterpart of the File Provider extension on iOS. Each account is a location in the system's file picker and Files app. A document's id is the account's id and the item's id, and its flags come from `myCapabilities`.
 
 - **Reading** gives the other app a descriptor whose reads go through `RangeReader`, so a large file opens without being downloaded first. A file kept on the device is read from there.
-- **Writing** gives it a file in the cache. When the app closes it, the contents are uploaded as a new version through `TransferManager`, where a failed upload can be tried again.
+- **Writing** gives it a file in the cache. When the app closes it, the contents are uploaded as a new version through `TransferManager`, with the version they were based on, where a failed upload can be tried again.
 - **Creating** a file gives the other app an id and nothing else yet. `CreatedFiles` remembers its folder, name and type inside the app, and the file is made on the server from what is first written into it, so its history starts with those contents. A file closed with nothing written is made empty, and one that is never opened is never made. The other app keeps using the id it was given, so `CreatedFiles` also stores which item it became. Contents wait inside the app until they are uploaded, and if the process ends first, they are uploaded when the app next runs.
 - Renaming, moving, copying and deleting, and creating folders, call the same repository as the app. Deleting puts the item in the trash.
 - A signed-out account asks the user to open the app and sign in.

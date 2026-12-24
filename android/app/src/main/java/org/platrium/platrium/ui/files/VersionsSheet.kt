@@ -2,6 +2,7 @@ package org.platrium.platrium.ui.files
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -128,7 +129,10 @@ private fun VersionRow(version: FileVersion, actions: List<VersionAction>, enabl
             }
         },
         supportingContent = {
-            Text(listOfNotNull(version.name?.let { formatDateTime(version.createdAt) }, formatBytes(version.size)).joinToString(" · "))
+            Column {
+                Text(listOfNotNull(version.name?.let { formatDateTime(version.createdAt) }, formatBytes(version.size)).joinToString(" · "))
+                if (version.isReplacedUnseen) Text(stringResource(R.string.version_replaced_unseen), color = MaterialTheme.colorScheme.error)
+            }
         },
         trailingContent = if (actions.isEmpty()) null else {
             {
