@@ -146,6 +146,7 @@ final class AccountStore {
         try repository.removeAccount(id: account.id)
         try? vault.deleteToken(for: account.id)
         reload()
+        SavedLists(accountId: account.id).delete()
         // It doesn't say whose files it holds, and it is only a cache.
         Task.detached { PreviewCache().prune(olderThan: 0) }
 
@@ -179,7 +180,9 @@ final class AccountStore {
         guard key != clientsKey else { return }
 
         do {
-            apollo = try ClientFactory.makeApollo(server: server, account: account, vault: vault) { [weak self] id in
+            apollo = try ClientFactory.makeApollo(
+                server: server, account: account, vault: vault, savedLists: SavedLists(accountId: account.id)
+            ) { [weak self] id in
                 Task { @MainActor in self?.markNeedsReauth(id) }
             }
             sdk = try ClientFactory.makeSDK(server: server, account: account, vault: vault)

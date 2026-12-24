@@ -2,6 +2,7 @@ package org.platrium.platrium
 
 import android.app.Application
 import android.os.Build
+import com.apollographql.cache.normalized.sql.SqlNormalizedCacheFactory
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -71,6 +72,7 @@ class AppContainer(private val app: Application) {
             // The server turned the token down (revoked or expired): ask the user to sign in again.
             onUnauthorized = { accountId -> scope.launch { repository.setStatus(accountId, AccountStatus.NEEDS_REAUTH) } },
             onSdkCreated = transfers::attach,
+            savedLists = { accountId -> SqlNormalizedCacheFactory(app, savedLists(accountId)) },
         ),
         signIn = SignInService(repository, vault, device),
         authenticator = authenticator,
@@ -79,6 +81,7 @@ class AppContainer(private val app: Application) {
         onRemoved = { accountId ->
             kept.removeAccount(accountId)
             created.removeAccount(accountId)
+            app.deleteDatabase(savedLists(accountId))
             // It doesn't say whose files it holds, and it is only a cache.
             previews.prune(0)
         },
@@ -108,6 +111,9 @@ class AppContainer(private val app: Application) {
                 }
         }
     }
+
+    /** The database with the lists an account last saw. */
+    private fun savedLists(accountId: String) = "lists-$accountId.db"
 
     private companion object {
         const val DRAFT_AGE_MILLIS = 24L * 60 * 60 * 1000

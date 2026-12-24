@@ -8,6 +8,8 @@ final class FolderViewModel {
     private(set) var items: [DriveEntry] = []
     private(set) var isLoading = true
     private(set) var errorMessage: String?
+    /// The server can't be reached, so this is the list as it was the last time.
+    private(set) var isOffline = false
     private(set) var nextCursor: String?
     /// The folder being shown. Nil in "Shared with me", or until it has loaded.
     private(set) var folder: DriveEntry?
@@ -29,8 +31,17 @@ final class FolderViewModel {
         folder = nil
         path = []
         errorMessage = nil
+        isOffline = false
         isLoading = true
-        await fetch(source, using: service, atLeast: 0)
+        generation += 1
+        let mine = generation
+        // Show the last list while the new one is on its way.
+        if let saved = try? await Self.read(source, using: service, atLeast: .max, saved: true), mine == generation {
+            show(saved)
+            isLoading = false
+        }
+        guard mine == generation else { return }
+        await fetch(source, using: service, atLeast: items.count)
     }
 
     /// Reads the list again but keeps showing the old one until the new one is here.
@@ -43,25 +54,47 @@ final class FolderViewModel {
         let mine = generation
         isLoadingMore = false
         do {
-            async let details = Self.folder(of: source, using: service)
-            var page = try await service.entries(in: source)
-            var loaded = page.entries
-            while loaded.count < count, let cursor = page.nextCursor {
-                page = try await service.entries(in: source, after: cursor)
-                loaded += page.entries
-            }
-            let folder = await details
+            let list = try await Self.read(source, using: service, atLeast: count, saved: false)
             guard mine == generation else { return }
-            items = Self.unique(loaded)
-            nextCursor = page.nextCursor
-            self.folder = folder?.entry
-            path = folder.map { $0.path + [.init(id: $0.entry.id, name: $0.entry.name)] } ?? []
+            show(list)
             errorMessage = nil
+            isOffline = false
         } catch {
             guard mine == generation, !Self.isCancellation(error) else { return }
             errorMessage = error.localizedDescription
+            isOffline = error is URLError
+            if (error as? SharingError)?.isDenied == true {
+                items = []
+                nextCursor = nil
+                await service.forgetSavedLists()
+            }
         }
         isLoading = false
+    }
+
+    private typealias List = (items: [DriveEntry], nextCursor: String?, folder: DriveEntryDetails?)
+
+    private static func read(
+        _ source: DriveEntrySource, using service: DriveService, atLeast count: Int, saved: Bool
+    ) async throws -> List {
+        async let folder = Self.folder(of: source, using: service, saved: saved)
+        var page = try await service.entries(in: source, saved: saved)
+        var loaded = page.entries
+        while loaded.count < count, let cursor = page.nextCursor {
+            do { page = try await service.entries(in: source, after: cursor, saved: saved) } catch where saved {
+                // The rest was never read. Without a cursor nobody asks for it.
+                return (loaded, nil, await folder)
+            }
+            loaded += page.entries
+        }
+        return (loaded, page.nextCursor, await folder)
+    }
+
+    private func show(_ list: List) {
+        items = Self.unique(list.items)
+        nextCursor = list.nextCursor
+        folder = list.folder?.entry
+        path = list.folder.map { $0.path + [.init(id: $0.entry.id, name: $0.entry.name)] } ?? []
     }
 
     func loadMore(_ source: DriveEntrySource, using service: DriveService) async {
@@ -81,9 +114,9 @@ final class FolderViewModel {
     }
 
     /// The contents are still worth showing when the folder's own details fail to load.
-    private static func folder(of source: DriveEntrySource, using service: DriveService) async -> DriveEntryDetails? {
+    private static func folder(of source: DriveEntrySource, using service: DriveService, saved: Bool) async -> DriveEntryDetails? {
         guard case .folder(let id) = source else { return nil }
-        return try? await service.details(id: id)
+        return try? await service.details(id: id, saved: saved)
     }
 
     private static func isCancellation(_ error: Error) -> Bool {

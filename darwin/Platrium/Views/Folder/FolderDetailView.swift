@@ -109,6 +109,9 @@ struct FolderDetailView: View {
                 contentView
             }
         }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if viewModel.isOffline, !viewModel.items.isEmpty { OfflineNotice() }
+        }
         .navigationTitle(source == .sharedWithMe ? "Shared with Me" : viewModel.folder?.name ?? "")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)

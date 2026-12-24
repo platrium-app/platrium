@@ -6,7 +6,12 @@ import com.apollographql.apollo.api.Mutation
 import com.apollographql.apollo.api.Operation
 import com.apollographql.apollo.api.Optional
 import com.apollographql.apollo.api.Query
+import com.apollographql.cache.normalized.FetchPolicy
+import com.apollographql.cache.normalized.apolloStore
+import com.apollographql.cache.normalized.doNotStore
+import com.apollographql.cache.normalized.fetchPolicy
 import com.apollographql.apollo.exception.ApolloNetworkException
+import kotlinx.coroutines.CancellationException
 import org.platrium.platrium.graphql.CopyFileMutation
 import org.platrium.platrium.graphql.CreateFolderMutation
 import org.platrium.platrium.graphql.CreateSharedDriveMutation
@@ -31,10 +36,15 @@ import org.platrium.platrium.graphql.type.DriveType
 
 /** Lists and changes files, folders and drives. Failures are [GraphQLException]s. */
 interface FilesRepository {
-    suspend fun drives(): DriveList
-    suspend fun items(source: ItemSource, after: String? = null): Page<DriveItem>
+    // With `saved`, these say what it was the last time. They fail if that isn't known.
+    suspend fun drives(saved: Boolean = false): DriveList
+    suspend fun items(source: ItemSource, after: String? = null, saved: Boolean = false): Page<DriveItem>
+    suspend fun details(id: String, saved: Boolean = false): ItemDetails
+
+    /** Forgets every saved list, because one had something the user may not see any more. */
+    suspend fun forgetSavedLists()
+
     suspend fun item(id: String): DriveItem
-    suspend fun details(id: String): ItemDetails
 
     /** Everything in a drive's trash that the user may restore, last deleted first. */
     suspend fun trash(driveId: String): List<TrashedItem>
@@ -67,12 +77,22 @@ interface FilesRepository {
     suspend fun deleteForever(ids: List<String>)
 }
 
+/** Does something that may fail without harm, such as reading a saved list. */
+internal suspend fun unlessCancelled(block: suspend () -> Unit) {
+    try {
+        block()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+    }
+}
+
 /** Everything in a folder, however many pages that takes. */
-suspend fun FilesRepository.allItems(source: ItemSource): List<DriveItem> {
+suspend fun FilesRepository.allItems(source: ItemSource, saved: Boolean = false): List<DriveItem> {
     val all = mutableListOf<DriveItem>()
     var cursor: String? = null
     do {
-        val page = items(source, cursor)
+        val page = items(source, cursor, saved)
         all += page.items
         cursor = page.nextCursor
     } while (cursor != null)
@@ -136,10 +156,19 @@ internal suspend fun inBulk(ids: List<String>, send: suspend (List<String>) -> G
 
 class GraphQLFilesRepository(private val apollo: ApolloClient) : FilesRepository {
     private suspend fun <D : Query.Data> read(query: Query<D>): D = apollo.query(query).execute().dataOrFail()
+
+    /** Saves the server's answer, or with [saved] gives the last one. */
+    private suspend fun <D : Query.Data> readList(query: Query<D>, saved: Boolean): D =
+        apollo.query(query).fetchPolicy(if (saved) FetchPolicy.CacheOnly else FetchPolicy.NetworkOnly).doNotStore(false).execute().dataOrFail()
+
+    override suspend fun forgetSavedLists() {
+        apollo.apolloStore.clearAll()
+    }
+
     private suspend fun <D : Mutation.Data> change(mutation: Mutation<D>): D = apollo.mutation(mutation).execute().dataOrFail()
 
-    override suspend fun drives(): DriveList {
-        val data = read(GetDrivesQuery())
+    override suspend fun drives(saved: Boolean): DriveList {
+        val data = readList(GetDrivesQuery(), saved)
         return DriveList(
             drives = data.drives.map {
                 Drive(
@@ -153,17 +182,17 @@ class GraphQLFilesRepository(private val apollo: ApolloClient) : FilesRepository
         )
     }
 
-    override suspend fun items(source: ItemSource, after: String?): Page<DriveItem> {
+    override suspend fun items(source: ItemSource, after: String?, saved: Boolean): Page<DriveItem> {
         val first = Optional.present(PAGE_SIZE)
         val cursor = Optional.presentIfNotNull(after)
         return when (source) {
-            is ItemSource.Folder -> read(GetFolderContentsQuery(source.id, first, cursor)).folderContents.let { page ->
+            is ItemSource.Folder -> readList(GetFolderContentsQuery(source.id, first, cursor), saved).folderContents.let { page ->
                 Page(
                     items = page.edges.map { it.node.itemFields.toDriveItem() },
                     nextCursor = page.pageInfo.endCursor?.takeIf { page.pageInfo.hasNextPage },
                 )
             }
-            ItemSource.SharedWithMe -> read(SharedWithMeQuery(first, cursor)).sharedWithMe.let { page ->
+            ItemSource.SharedWithMe -> readList(SharedWithMeQuery(first, cursor), saved).sharedWithMe.let { page ->
                 Page(
                     items = page.edges.map { it.node.item.itemFields.toDriveItem(sharedRole = it.node.role) },
                     nextCursor = page.pageInfo.endCursor?.takeIf { page.pageInfo.hasNextPage },
@@ -175,8 +204,8 @@ class GraphQLFilesRepository(private val apollo: ApolloClient) : FilesRepository
     override suspend fun item(id: String): DriveItem =
         read(GetItemQuery(id)).item?.itemFields?.toDriveItem() ?: throw missing()
 
-    override suspend fun details(id: String): ItemDetails {
-        val data = read(GetItemDetailsQuery(id))
+    override suspend fun details(id: String, saved: Boolean): ItemDetails {
+        val data = readList(GetItemDetailsQuery(id), saved)
         val item = data.item ?: throw missing()
         val versions = item.onFile?.versions
         return ItemDetails(

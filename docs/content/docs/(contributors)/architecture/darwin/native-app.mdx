@@ -14,7 +14,7 @@ To keep the native app lightweight, all heavy lifting is delegated to dedicated 
 
 1. **Platrium SDK (Rust/WASM):** The core business logic, cryptography, and high-speed network streaming are handled by our Rust SDK. The internals of how we compile this into an Apple `XCFramework` with UniFFI bindings are detailed in the [Apple Darwin SDK Internals](../../sdk-internals/supported-platforms/apple-darwin).
 2. **Platrium GraphQL Package:** All API requests and schema definitions are encapsulated in a generated Swift package.
-3. **Apollo iOS:** We use the Apollo iOS GraphQL client to execute queries, manage normalized caching, and handle network transport for the API.
+3. **Apollo iOS:** We use the Apollo iOS GraphQL client to execute queries and handle network transport for the API. It also [saves the lists](#saved-lists) that were read.
 4. **SwiftUI Host:** The actual user interface (for login, settings, and status) is built using SwiftUI, which simply observes state from the underlying packages.
 
 ## Servers and Accounts
@@ -87,6 +87,16 @@ The Mac and iPhone apps are one SwiftUI target. Screens, sheets, view models and
 - **Trash** (`TrashView`) lists what was deleted, one drive at a time, and restores it or deletes it for good. On iPhone and iPad, *Select* picks several or all of them, with the actions at the bottom. *Delete* is in the item menu and in the swipe from the right, always asks first, and only appears where the user has `TRASH`.
 
 To add an item action, put the call in `DriveService`, the state in `FolderViewModel`, and the button in the shared item menu. Actions for several items at once go in `fileActions(for:)`.
+
+### Saved Lists
+
+The app saves the folders, the drives and Shared with Me as it reads them. When one is opened again, the saved list shows at once and is replaced when the server answers. Without a connection it stays, under a line that says so.
+
+- Apollo's cache keeps the answers in SQLite, one file for each account in the Caches folder (`SavedLists`). Removing the account deletes it.
+- Only `apollo.read()` writes to it, and only `apollo.saved()` reads from it. All other requests go past it.
+- If the server says that a folder is gone or not for this user, all saved lists of the account are deleted.
+
+The File Provider extension doesn't use this cache. It has [its own database](./fsextension.mdx#changes-made-elsewhere).
 
 ### Devices and App Tokens
 

@@ -77,7 +77,7 @@ fun BrowseScreen(
             onOpenFolder(it)
         }
     }
-    LaunchedEffect(state.error) { state.error?.takeIf { state.drives.isNotEmpty() }?.let { chrome.snackbar.showSnackbar(it) } }
+    LaunchedEffect(state.error) { state.error?.takeIf { state.drives.isNotEmpty() && !state.offline }?.let { chrome.snackbar.showSnackbar(it) } }
 
     Scaffold(
         snackbarHost = { SnackbarHost(LocalAppChrome.current.snackbar) },
@@ -107,6 +107,7 @@ fun BrowseScreen(
                     // The user's own drives come first.
                     val drives = state.drives.sortedBy { it.isShared }
                     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 88.dp)) {
+                        if (state.offline && drives.isNotEmpty()) item { OfflineNotice() }
                         item { SectionHeader(stringResource(R.string.drives)) }
                         if (drives.isEmpty()) {
                             item {

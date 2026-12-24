@@ -77,7 +77,7 @@ fun ItemListScreen(session: AccountSession, source: ItemSource, onOpenFolder: (S
 
     LaunchedEffect(version) { vm.refreshIfStale(version) }
     // An empty list shows the error itself.
-    LaunchedEffect(state.error) { state.error?.takeIf { state.items.isNotEmpty() }?.let { chrome.snackbar.showSnackbar(it) } }
+    LaunchedEffect(state.error) { state.error?.takeIf { state.items.isNotEmpty() && !state.offline }?.let { chrome.snackbar.showSnackbar(it) } }
 
     val items = remember(state.items, sort) { sort.sort(state.items) }
     val keptIds = remember(kept, session.account.id) { kept[session.account.id].orEmpty().map { it.itemId }.toSet() }
@@ -164,6 +164,7 @@ fun ItemListScreen(session: AccountSession, source: ItemSource, onOpenFolder: (S
                     EmptyState(icon, state.error.orEmpty(), actionLabel = stringResource(R.string.retry), onAction = vm::retry)
                 items.isEmpty() -> EmptyState(icon, stringResource(if (inFolder) R.string.folder_empty else R.string.shared_empty))
                 else -> Column {
+                    if (state.offline) OfflineNotice()
                     Row(
                         Modifier.fillMaxWidth().padding(start = 8.dp, end = 4.dp),
                         horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically,

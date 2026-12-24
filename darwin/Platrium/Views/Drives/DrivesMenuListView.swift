@@ -32,7 +32,20 @@ final class DrivesViewModel {
         errorMessage = nil
         canCreateSharedDrive = false
         isLoading = true
+        generation += 1
+        let mine = generation
+        // Show the last drives while the new ones are on their way.
+        if let saved = try? await apollo.saved(PlatriumGraphQL.GetDrivesListQuery()), mine == generation {
+            show(saved.driveNodes)
+            isLoading = false
+        }
+        guard mine == generation else { return }
         await refresh(apollo: apollo)
+    }
+
+    private func show(_ drives: [DriveNode]) {
+        privateDrives = drives.filter { $0.driveMetadata?.driveType.value == .private }
+        sharedDrives = drives.filter { $0.driveMetadata?.driveType.value == .shared }
     }
 
     /// Reads the drives again, keeping the old list on screen meanwhile.
@@ -41,17 +54,12 @@ final class DrivesViewModel {
         let mine = generation
         async let mayCreate = try? DriveService(apollo: apollo).canCreateSharedDrive()
         do {
-            let response = try await apollo.fetch(query: PlatriumGraphQL.GetDrivesListQuery(), cachePolicy: .networkOnly)
+            let drives = try await apollo.read(PlatriumGraphQL.GetDrivesListQuery()).driveNodes
             let allowed = await mayCreate ?? false
             guard mine == generation else { return }
             canCreateSharedDrive = allowed
-            if let drives = response.data?.driveNodes {
-                privateDrives = drives.filter { $0.driveMetadata?.driveType.value == .private }
-                sharedDrives = drives.filter { $0.driveMetadata?.driveType.value == .shared }
-                errorMessage = nil
-            } else {
-                errorMessage = response.errors?.first?.message ?? "Something went wrong. Try again."
-            }
+            show(drives)
+            errorMessage = nil
         } catch {
             guard mine == generation, !(error is CancellationError) else { return }
             errorMessage = error.localizedDescription

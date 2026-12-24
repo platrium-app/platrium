@@ -53,6 +53,32 @@ class ViewModelsTest {
     }
 
     @Test
+    fun theLastListShowsUntilTheNewOneIsHere() = runTest {
+        val files = FakeFiles(folder("root", parent = null), file("a"), file("b"), file("c"))
+        fun open(source: ItemSource = ItemSource.Folder("root")) = ItemListViewModel(files, source, changes.version).also { it.refreshIfStale(0) }
+        open()
+
+        files.failure = offline
+        var state = open().state.value
+        assertEquals(listOf("a", "b", "c"), state.items.map { it.id })
+        assertEquals("root", state.folder?.item?.id)
+        assertTrue(state.offline && !state.loading)
+        assertTrue("nothing was saved", open(ItemSource.SharedWithMe).state.value.run { items.isEmpty() && error != null })
+
+        files.failure = null
+        files.items.remove("b")
+        state = open().state.value
+        assertEquals(listOf("a", "c"), state.items.map { it.id })
+        assertFalse(state.offline)
+
+        // Somebody took the folder away: nothing of it may stay.
+        files.failure = GraphQLException("", "NOT_FOUND")
+        assertTrue(open().state.value.items.isEmpty())
+        files.failure = offline
+        assertTrue(open().state.value.items.isEmpty())
+    }
+
+    @Test
     fun goneItemsLeaveTheSelection() = runTest {
         val files = FakeFiles(folder("root", parent = null), file("a"), file("b"))
         val vm = ItemListViewModel(files, ItemSource.Folder("root"), changes.version)

@@ -62,26 +62,36 @@ class FakeFiles(vararg items: DriveItem) : FilesRepository {
     var pageSize = 2
     private var made = 0
 
+    /** What each list was the last time, like the real cache. */
+    private val savedLists = mutableMapOf<Any, Any>()
+
+    @Suppress("UNCHECKED_CAST")
+    private fun <T : Any> list(key: Any, saved: Boolean, read: () -> T): T {
+        if (saved) return savedLists[key] as T? ?: throw GraphQLException("not saved")
+        check()
+        return read().also { savedLists[key] = it }
+    }
+
+    override suspend fun forgetSavedLists() = savedLists.clear()
+
     private fun check() {
         failure?.let { throw it }
     }
 
     private fun get(id: String) = items[id] ?: throw GraphQLException("", "NOT_FOUND")
 
-    override suspend fun drives(): DriveList {
-        check()
-        return DriveList(items.values.filter { it.isDriveRoot }.map { Drive(it, isShared = it.id != "root", 0, null) }, true)
+    override suspend fun drives(saved: Boolean): DriveList = list("drives", saved) {
+        DriveList(items.values.filter { it.isDriveRoot }.map { Drive(it, isShared = it.id != "root", 0, null) }, true)
     }
 
-    override suspend fun items(source: ItemSource, after: String?): Page<DriveItem> {
-        check()
+    override suspend fun items(source: ItemSource, after: String?, saved: Boolean): Page<DriveItem> = list(source to after, saved) {
         val all = when (source) {
             is ItemSource.Folder -> items.values.filter { it.parentId == get(source.id).id }
             ItemSource.SharedWithMe -> shared
         }
         val start = after?.toInt() ?: 0
         val end = start + pageSize
-        return Page(all.drop(start).take(pageSize), if (end < all.size) "$end" else null)
+        Page(all.drop(start).take(pageSize), if (end < all.size) "$end" else null)
     }
 
     override suspend fun item(id: String): DriveItem {
@@ -89,10 +99,9 @@ class FakeFiles(vararg items: DriveItem) : FilesRepository {
         return get(id)
     }
 
-    override suspend fun details(id: String): ItemDetails {
-        check()
+    override suspend fun details(id: String, saved: Boolean): ItemDetails = list(id, saved) {
         val path = generateSequence(get(id).parentId) { items[it]?.parentId }.map { Breadcrumb(it, get(it).name) }.toList()
-        return ItemDetails(get(id), path.reversed())
+        ItemDetails(get(id), path.reversed())
     }
 
     override suspend fun trash(driveId: String): List<TrashedItem> {
@@ -206,8 +215,8 @@ class FakeTransfers : FileTransfers {
     override suspend fun replaceContents(fileId: String, name: String, file: File, base: String?): SavedVersion {
         val contents = file.readText()
         onWrite()
+        bases += base
         versions.getValue(fileId) += contents
+        return SavedVersion(fileId, "$fileId v${versions.getValue(fileId).size}")
     }
 }
-        bases += base
-        return SavedVersion(fileId, "$fileId v${versions.getValue(fileId).size}")

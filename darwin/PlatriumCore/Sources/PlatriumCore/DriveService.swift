@@ -15,21 +15,22 @@ public struct DriveService: Sendable {
 
     // MARK: Reading
 
+    /// With `saved`, what it was the last time. Fails if that isn't known.
     public func entries(
-        in source: DriveEntrySource, after cursor: String? = nil, pageSize: Int32 = Self.pageSize
+        in source: DriveEntrySource, after cursor: String? = nil, pageSize: Int32 = Self.pageSize, saved: Bool = false
     ) async throws -> DriveEntryPage {
         let after: GraphQLNullable<String> = cursor.map { .some($0) } ?? .none
         switch source {
         case .folder(let id):
             let query = GetFolderContentsQuery(folderId: id, first: .some(pageSize), after: after)
-            let page = try SharingService.data(from: try await apollo.fetch(query: query, cachePolicy: .networkOnly)).folderContents
+            let page = try await (saved ? apollo.saved(query) : apollo.read(query)).folderContents
             return DriveEntryPage(
                 entries: page.edges.map { Self.entry($0.node.fragments.driveEntryFields) },
                 nextCursor: page.pageInfo.hasNextPage ? page.pageInfo.endCursor : nil
             )
         case .sharedWithMe:
             let query = GetSharedWithMeQuery(first: .some(pageSize), after: after)
-            let page = try SharingService.data(from: try await apollo.fetch(query: query, cachePolicy: .networkOnly)).sharedWithMe
+            let page = try await (saved ? apollo.saved(query) : apollo.read(query)).sharedWithMe
             return DriveEntryPage(
                 entries: page.edges.map { Self.entry($0.node.item.fragments.driveEntryFields, role: $0.node.role) },
                 nextCursor: page.pageInfo.hasNextPage ? page.pageInfo.endCursor : nil
@@ -88,9 +89,9 @@ public struct DriveService: Sendable {
         return Self.entry(item.fragments.driveEntryFields)
     }
 
-    public func details(id: String) async throws -> DriveEntryDetails {
-        let response = try await apollo.fetch(query: GetItemDetailsQuery(id: id), cachePolicy: .networkOnly)
-        let data = try SharingService.data(from: response)
+    public func details(id: String, saved: Bool = false) async throws -> DriveEntryDetails {
+        let query = GetItemDetailsQuery(id: id)
+        let data = try await saved ? apollo.saved(query) : apollo.read(query)
         guard let item = data.item else {
             throw SharingError(code: "NOT_FOUND", serverMessage: nil)
         }
@@ -122,6 +123,11 @@ public struct DriveService: Sendable {
                 createdAt: SharingFormat.parseDate($0.createdAt), isCurrent: $0.isCurrent, isReplacedUnseen: $0.replacedUnseen
             )
         }
+    }
+
+    /// Forgets every saved list, because one had something the user may not see any more.
+    public func forgetSavedLists() async {
+        try? await apollo.clearCache()
     }
 
     public func canCreateSharedDrive() async throws -> Bool {
