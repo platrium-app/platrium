@@ -32,6 +32,9 @@ func TestCreateSharedDriveResolver(t *testing.T) {
 	if d.Name != "Finance" || d.DriveMetadata == nil || d.DriveMetadata.DriveType != DriveTypeShared || !slices.Contains(d.MyCapabilities, "DELETE_DRIVE") {
 		t.Fatalf("drive = %+v", d)
 	}
+	if shared, err := h.q().RecentlyShared(h.as(h.admin), nil); err != nil || len(shared) != 0 {
+		t.Errorf("nobody shared their own drive with them: %v, %v", shared, err)
+	}
 	if _, err := h.m().CreateSharedDrive(h.as(h.admin), "finance"); code(err) != "CONFLICT" {
 		t.Fatalf("duplicate: %v", err)
 	}

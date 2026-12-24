@@ -52,16 +52,18 @@ func (a *Authorizer) SharedWithMe(ctx context.Context, p authz.Principal, limit 
 	return a.sharedItems(ctx, p, ids)
 }
 
-// RecentlyShared lists what SharedWithMe does, but the latest first and without pages.
+// RecentlyShared lists what SharedWithMe does, but the latest first, without pages, and
+// without what users gave themselves, such as a shared drive they created.
 func (a *Authorizer) RecentlyShared(ctx context.Context, p authz.Principal, limit int) ([]authz.SharedItem, error) {
 	if p.IsAnonymous() || limit <= 0 {
 		return nil, nil
 	}
 	limit = min(limit, maxSharedPage)
+	byOthers := append(sharedWith(p), grant.Or(grant.CreatedByIsNil(), grant.CreatedByNEQ(p.UserID)))
 	var ids []string
 	// An item can have several grants, so this may take more than one round.
 	for offset, batch := 0, 2*limit; len(ids) < limit; offset += batch {
-		found, err := a.db.Grant.Query().Where(sharedWith(p)...).
+		found, err := a.db.Grant.Query().Where(byOthers...).
 			Order(grant.ByCreatedAt(sql.OrderDesc()), grant.ByID()).
 			Offset(offset).Limit(batch).
 			Select(grant.FieldResourceID).Strings(ctx)
