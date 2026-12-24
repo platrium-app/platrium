@@ -130,12 +130,23 @@ struct TrashView: View {
     private var drivePicker: some ToolbarContent {
         if places.count > 1 {
             ToolbarItem(placement: .primaryAction) {
-                Picker("Drive", selection: Binding(get: { driveId }, set: { chosenDrive = $0 })) {
-                    ForEach(places, id: \.id) { Text($0.name).tag(Optional($0.id)) }
-                }
-                .pickerStyle(.menu)
+                #if os(iOS)
+                // A picker gets wider here than its text, and a long name covers the back button.
+                let name = places.first { $0.id == driveId }?.name ?? "Drive"
+                Menu(name.count > 18 ? name.prefix(17) + "…" : name) { choice(.inline) }
+                    .accessibilityLabel(name)
+                #else
+                choice(.menu)
+                #endif
             }
         }
+    }
+
+    private func choice(_ style: some PickerStyle) -> some View {
+        Picker("Drive", selection: Binding(get: { driveId }, set: { chosenDrive = $0 })) {
+            ForEach(places, id: \.id) { Text($0.name).tag(Optional($0.id)) }
+        }
+        .pickerStyle(style)
     }
 
     private var title: String {
