@@ -32,9 +32,21 @@ public enum FileProviderErrors {
     /// True when the item is gone, or the user can no longer see it.
     public static func isMissing(_ error: Error) -> Bool { reason(for: error) == .missing }
 
-    /// True when the server answered and said no, as opposed to not being reached.
-    public static func isServerAnswer(_ error: Error) -> Bool {
-        error is SharingError && reason(for: error) != .signedOut
+    /// True when the server said no, and will say so again.
+    static func isRefused(_ error: Error) -> Bool { reason(for: error) == .refused }
+
+    /// True when somebody else saved a newer version.
+    public static func isConflict(_ error: Error) -> Bool {
+        if case PlatriumError.Conflict = error { true } else { false }
+    }
+
+    /// Why the server refused, for the user to read.
+    static func explanation(of error: Error) -> String {
+        switch error {
+        case PlatriumError.Forbidden: SharingFormat.friendlyMessage(code: "FORBIDDEN", message: nil)
+        case PlatriumError.BadRequest(let message), PlatriumError.Conflict(let message): SharingFormat.friendlyMessage(code: nil, message: message)
+        default: error.localizedDescription
+        }
     }
 
     /// True when the item is gone or the user may not open it any more.

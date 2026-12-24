@@ -10,5 +10,6 @@ enum SidebarSelection: Hashable {
     case settings
     case devices
     case appTokens
+    case syncStatus
     case folder(id: String)
 }

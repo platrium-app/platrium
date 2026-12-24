@@ -26,6 +26,8 @@ struct DetailView: View {
                 SignedInClientsView(kind: .device)
             case .appTokens:
                 SignedInClientsView(kind: .app)
+            case .syncStatus:
+                SyncStatusView()
             case .folder(let id):
                 FolderDetailView(source: .folder(id: id))
             }

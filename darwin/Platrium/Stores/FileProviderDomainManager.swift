@@ -61,7 +61,7 @@ enum FileProviderDomainManager {
             #else
             try await NSFileProviderManager.remove(domain)
             #endif
-            try? FileManager.default.removeItem(at: AppDatabase.syncStateFile(forAccount: account.id))
+            try? FileManager.default.removeItem(at: AppDatabase.syncDirectory(forAccount: account.id))
         } catch {
             logger.error("Could not remove File Provider domain: \(error.localizedDescription, privacy: .public)")
         }

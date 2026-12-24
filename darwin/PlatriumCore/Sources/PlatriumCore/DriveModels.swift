@@ -1,7 +1,7 @@
 import Foundation
 
 /// A file or folder as the lists show it, whichever query it came from.
-public struct DriveEntry: Identifiable, Hashable, Sendable {
+public struct DriveEntry: Identifiable, Hashable, Codable, Sendable {
     public var id: String
     /// Nil for a drive's root.
     public var parentId: String?
@@ -84,13 +84,16 @@ public struct FileVersion: Identifiable, Hashable, Sendable {
     public var createdAt: Date?
     /// Whether it is what the file shows now.
     public var isCurrent: Bool
+    /// Whether the save after it was made without knowing about it.
+    public var isReplacedUnseen: Bool
 
-    public init(id: String, name: String? = nil, size: Int64, createdAt: Date? = nil, isCurrent: Bool = false) {
+    public init(id: String, name: String? = nil, size: Int64, createdAt: Date? = nil, isCurrent: Bool = false, isReplacedUnseen: Bool = false) {
         self.id = id
         self.name = name
         self.size = size
         self.createdAt = createdAt
         self.isCurrent = isCurrent
+        self.isReplacedUnseen = isReplacedUnseen
     }
 }
 

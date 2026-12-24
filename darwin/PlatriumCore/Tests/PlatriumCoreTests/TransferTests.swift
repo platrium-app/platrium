@@ -191,9 +191,9 @@ final class FileVersionLiveTests: ScratchTestCase {
         let root = try await drives.driveRoots()[0]
         let url = scratch.appending(path: "notes.txt")
         try Data("one".utf8).write(to: url)
-        let id = try await transfers.upload(url, named: "notes.txt", to: root.id, progress: Progress(totalUnitCount: -1))
+        let id = try await transfers.upload(url, named: "notes.txt", to: root.id, progress: Progress(totalUnitCount: -1)).fileId
         try Data("second".utf8).write(to: url)
-        let second = try await transfers.replaceContents(of: id, with: url, named: "notes.txt", progress: Progress(totalUnitCount: -1))
+        let second = try await transfers.save(url, to: id, base: nil, progress: Progress(totalUnitCount: -1)).versionId
 
         var versions = try await drives.versions(ofFile: id)
         XCTAssertEqual(versions.map(\.size), [6, 3])
@@ -239,7 +239,7 @@ final class MediaStreamLiveTests: ScratchTestCase {
             buffer.frameLength = buffer.frameCapacity
             for _ in 0..<seconds { try file.write(from: buffer) }
         }
-        let id = try await FileTransfers(client: session.sdk).upload(url, named: "tone.wav", to: root.id, progress: Progress(totalUnitCount: -1))
+        let id = try await FileTransfers(client: session.sdk).upload(url, named: "tone.wav", to: root.id, progress: Progress(totalUnitCount: -1)).fileId
         try await Task.sleep(for: .seconds(2)) // the server checks new chunks in the background
         let entry = try await DriveService(apollo: session.apollo).entry(id: id)
         XCTAssertTrue(MediaStream.canPlay(entry))

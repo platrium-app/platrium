@@ -1,28 +1,38 @@
 import FileProvider
 import os
 import PlatriumCore
-import UniformTypeIdentifiers
 
 private let logger = Logger(subsystem: "org.platrium.FSExtension", category: "Enumerator")
 
-/// Lists one folder while the user looks at it, or the drives at the top of the domain.
+/// Lists one folder while the user looks at it, the drives at the top of the domain, or
+/// the trash.
 final class FolderEnumerator: NSObject, NSFileProviderEnumerator {
     private let folder: NSFileProviderItemIdentifier
     private let session: DomainSession
+    private let watching: Task<Void, Never>
 
-    init(folder: NSFileProviderItemIdentifier, session: DomainSession) {
+    init(folder: NSFileProviderItemIdentifier, session: DomainSession, manager: NSFileProviderManager?) {
         self.folder = folder
         self.session = session
+        // The server can't wake us. The system keeps this enumerator while the folder is on
+        // screen, so until then look for changes ourselves.
+        watching = Task {
+            while true {
+                do { try await Task.sleep(for: .seconds(20)) } catch { return }
+                try? await manager?.signalEnumerator(for: .workingSet)
+            }
+        }
     }
 
-    func invalidate() {}
+    deinit { watching.cancel() }
+
+    func invalidate() { watching.cancel() }
 
     func enumerateItems(for observer: NSFileProviderEnumerationObserver, startingAt page: NSFileProviderPage) {
         Task {
             do {
                 let (entries, next) = try await entries(at: page)
-                try? await session.tracker.note(entries)
-                observer.didEnumerate(entries.map(FileProviderItem.init))
+                observer.didEnumerate(entries.map { FileProviderItem($0) })
                 observer.finishEnumerating(upTo: next.map { NSFileProviderPage(Data($0.utf8)) })
             } catch {
                 logger.error("Listing \(self.folder.rawValue, privacy: .public) failed: \(String(describing: error), privacy: .public)")
@@ -32,14 +42,18 @@ final class FolderEnumerator: NSObject, NSFileProviderEnumerator {
     }
 
     private func entries(at page: NSFileProviderPage) async throws -> ([DriveEntry], next: String?) {
-        if folder == .rootContainer { return (try await session.drives.driveRoots(), nil) }
-        // The system's two starting pages mean "from the top"; any other page is a cursor we returned.
-        let isFirst = page == NSFileProviderPage.initialPageSortedByName as NSFileProviderPage
-            || page == NSFileProviderPage.initialPageSortedByDate as NSFileProviderPage
-        let result = try await session.drives.entries(
-            in: .folder(id: folder.rawValue), after: isFirst ? nil : String(data: page.rawValue, encoding: .utf8)
-        )
-        return (result.entries, result.nextCursor)
+        switch folder {
+        case .rootContainer: return (try await session.sync.drives(), nil)
+        case .trashContainer: return (try await session.sync.trash(), nil)
+        default:
+            // The system's two starting pages mean "from the top"; any other page is a cursor we returned.
+            let isFirst = page == NSFileProviderPage.initialPageSortedByName as NSFileProviderPage
+                || page == NSFileProviderPage.initialPageSortedByDate as NSFileProviderPage
+            let result = try await session.sync.contents(
+                of: folder.rawValue, after: isFirst ? nil : String(data: page.rawValue, encoding: .utf8)
+            )
+            return (result.entries, result.nextCursor)
+        }
     }
 
     // Changes reach the system through the working set. Asked about a single folder,
@@ -70,8 +84,11 @@ final class WorkingSetEnumerator: NSObject, NSFileProviderEnumerator {
     func enumerateItems(for observer: NSFileProviderEnumerationObserver, startingAt page: NSFileProviderPage) {
         Task {
             do {
-                let entries = try await session.tracker.everything(in: try await foldersOnDisk())
-                Self.inBatches(entries) { observer.didEnumerate($0.map(FileProviderItem.init)) }
+                let folders = try await manager?.materializedItemIds(foldersOnly: true) ?? []
+                let entries = try await session.sync.everything(onDisk: Array(folders))
+                for start in stride(from: 0, to: entries.count, by: Self.batchSize) {
+                    observer.didEnumerate(entries[start..<min(start + Self.batchSize, entries.count)].map { FileProviderItem($0) })
+                }
                 observer.finishEnumerating(upTo: nil)
             } catch {
                 logger.error("Listing the working set failed: \(String(describing: error), privacy: .public)")
@@ -81,73 +98,30 @@ final class WorkingSetEnumerator: NSObject, NSFileProviderEnumerator {
     }
 
     func currentSyncAnchor(completionHandler: @escaping (NSFileProviderSyncAnchor?) -> Void) {
-        Task { completionHandler((try? await session.tracker.currentAnchor()).map { NSFileProviderSyncAnchor($0) }) }
+        Task {
+            do {
+                completionHandler(NSFileProviderSyncAnchor(try await session.sync.currentAnchor()))
+            } catch {
+                logger.error("No sync anchor: \(String(describing: error), privacy: .public)")
+                completionHandler(nil)
+            }
+        }
     }
 
     func enumerateChanges(for observer: NSFileProviderChangeObserver, from anchor: NSFileProviderSyncAnchor) {
         Task {
             do {
-                guard let changes = try await session.tracker.changes(since: anchor.rawValue, in: try await foldersOnDisk()) else {
+                guard let changes = try await session.sync.changes(since: anchor.rawValue, limit: Self.batchSize) else {
                     throw NSFileProviderError(.syncAnchorExpired)
                 }
                 logger.info("\(changes.updated.count) changed, \(changes.deleted.count) deleted")
-                Self.inBatches(changes.updated) { observer.didUpdate($0.map(FileProviderItem.init)) }
-                Self.inBatches(changes.deleted) { observer.didDeleteItems(withIdentifiers: $0.map { .init($0) }) }
-                observer.finishEnumeratingChanges(upTo: NSFileProviderSyncAnchor(changes.anchor), moreComing: false)
+                observer.didUpdate(changes.updated.map { FileProviderItem($0) })
+                observer.didDeleteItems(withIdentifiers: changes.deleted.map { .init($0) })
+                observer.finishEnumeratingChanges(upTo: NSFileProviderSyncAnchor(changes.anchor), moreComing: changes.more)
             } catch {
                 logger.error("Looking for changes failed: \(String(describing: error), privacy: .public)")
                 observer.finishEnumeratingWithError(FileProviderErrors.reading(error, id: .workingSet))
             }
         }
-    }
-
-    private func foldersOnDisk() async throws -> [String] {
-        guard let manager else { return [] }
-        return try await withCheckedThrowingContinuation { continuation in
-            FolderCollector(manager.enumeratorForMaterializedItems(), continuation).start()
-        }
-    }
-
-    private static func inBatches<Element>(_ elements: [Element], _ body: (ArraySlice<Element>) -> Void) {
-        for start in stride(from: 0, to: elements.count, by: batchSize) {
-            body(elements[start..<min(start + batchSize, elements.count)])
-        }
-    }
-}
-
-/// Reads the ids of the folders out of the system's list of what is on disk.
-private final class FolderCollector: NSObject, NSFileProviderEnumerationObserver {
-    private let enumerator: NSFileProviderEnumerator
-    private let continuation: CheckedContinuation<[String], Error>
-    private var folders: [String] = []
-
-    init(_ enumerator: NSFileProviderEnumerator, _ continuation: CheckedContinuation<[String], Error>) {
-        self.enumerator = enumerator
-        self.continuation = continuation
-    }
-
-    func start() {
-        enumerator.enumerateItems(for: self, startingAt: NSFileProviderPage.initialPageSortedByName as NSFileProviderPage)
-    }
-
-    func didEnumerate(_ items: [NSFileProviderItem]) {
-        let system: [NSFileProviderItemIdentifier] = [.rootContainer, .trashContainer, .workingSet]
-        folders += items
-            .filter { $0.contentType?.conforms(to: .directory) == true && !system.contains($0.itemIdentifier) }
-            .map(\.itemIdentifier.rawValue)
-    }
-
-    func finishEnumerating(upTo nextPage: NSFileProviderPage?) {
-        if let nextPage {
-            enumerator.enumerateItems(for: self, startingAt: nextPage)
-        } else {
-            enumerator.invalidate()
-            continuation.resume(returning: folders)
-        }
-    }
-
-    func finishEnumeratingWithError(_ error: Error) {
-        enumerator.invalidate()
-        continuation.resume(throwing: error)
     }
 }

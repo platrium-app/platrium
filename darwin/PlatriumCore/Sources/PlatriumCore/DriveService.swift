@@ -119,7 +119,7 @@ public struct DriveService: Sendable {
         return file.versions.map {
             FileVersion(
                 id: $0.id, name: $0.name, size: Swift.Int64($0.size) ?? 0,
-                createdAt: SharingFormat.parseDate($0.createdAt), isCurrent: $0.isCurrent
+                createdAt: SharingFormat.parseDate($0.createdAt), isCurrent: $0.isCurrent, isReplacedUnseen: $0.replacedUnseen
             )
         }
     }

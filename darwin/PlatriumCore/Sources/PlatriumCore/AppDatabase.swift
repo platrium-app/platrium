@@ -43,9 +43,9 @@ public final class AppDatabase: Sendable {
         return directory
     }
 
-    /// Where the extension's `ChangeTracker` keeps its state for an account.
-    public static func syncStateFile(forAccount id: String, appGroup: String = defaultAppGroup) throws -> URL {
-        try sharedDirectory(appGroup: appGroup).appending(path: "Sync/\(id).json")
+    /// The folder with the `SyncStore` of an account.
+    public static func syncDirectory(forAccount id: String, appGroup: String = defaultAppGroup) throws -> URL {
+        try sharedDirectory(appGroup: appGroup).appending(path: "Sync/\(id)", directoryHint: .isDirectory)
     }
 
     /// A private in-memory database, for tests and previews.

@@ -1,6 +1,12 @@
 import Foundation
 import PlatriumSDK
 
+/// What an upload made.
+public struct SavedVersion: Equatable, Sendable {
+    public var fileId: String
+    public var versionId: String
+}
+
 /// Moves file contents for one account, reporting into a `Progress`.
 public struct FileTransfers: Sendable {
     let client: PlatriumClient
@@ -50,32 +56,51 @@ public struct FileTransfers: Sendable {
         return (url, lastByte)
     }
 
-    /// Uploads a new file and returns its id.
-    public func upload(_ url: URL, named name: String, to parentId: String, progress: Progress) async throws -> String {
-        let files = client.files()
-        let handle = try open(url, progress: progress)
-        defer { try? handle.close() }
-        let listening = files.onTransferEvent(listener: ProgressListener(progress: progress) {
+    /// Uploads a new file.
+    public func upload(_ url: URL, named name: String, to parentId: String, progress: Progress) async throws -> SavedVersion {
+        try await send(url, named: name, progress: progress) {
             if case .fileUploadEvent(parentId, name) = $0 { true } else { false }
-        })
-        defer { listening.cancel() }
-        let source = UploadSource(fileName: name, fd: try Self.descriptorForSDK(handle))
-        return try await files.upload(parentId: parentId, source: source, versionName: nil).fileId
+        } with: { files, source in
+            try await files.upload(parentId: parentId, source: source, versionName: nil)
+        }
     }
 
-    /// Uploads new contents for a file and returns the id of the version this made. It
-    /// becomes the current version, whatever was current before; that one stays in the
-    /// file's history, so two people saving at once lose nothing.
-    public func replaceContents(of fileId: String, with url: URL, named name: String, progress: Progress) async throws -> String {
+    /// Saves new contents of a file. `base` is the version they were made from.
+    ///
+    /// They become the current version, whatever was current before. If that wasn't `base`,
+    /// it stays in the file's history, marked, so two people saving at once lose nothing.
+    /// With `failOnConflict` the server refuses instead.
+    public func save(
+        _ url: URL, to fileId: String, base: String?, failOnConflict: Bool = false, progress: Progress
+    ) async throws -> SavedVersion {
+        try await send(url, named: url.lastPathComponent, progress: progress) {
+            if case .fileVersionUploadEvent(fileId, _) = $0 { true } else { false }
+        } with: { files, source in
+            if failOnConflict, let base {
+                return try await files.uploadVersion(fileId: fileId, baseVersionId: base, source: source, versionName: nil)
+            }
+            return try await files.overwrite(fileId: fileId, source: source, versionName: nil, baseVersionId: base)
+        }
+    }
+
+    private func send(
+        _ url: URL, named name: String, progress: Progress, isMine: @escaping @Sendable (TransferMetadata) -> Bool,
+        with request: @Sendable (Api, UploadSource) async throws -> UploadResult
+    ) async throws -> SavedVersion {
         let files = client.files()
         let handle = try open(url, progress: progress)
         defer { try? handle.close() }
-        let listening = files.onTransferEvent(listener: ProgressListener(progress: progress) {
-            if case .fileVersionUploadEvent(fileId, _) = $0 { true } else { false }
-        })
+        let listener = ProgressListener(progress: progress, isMine: isMine)
+        let listening = files.onTransferEvent(listener: listener)
         defer { listening.cancel() }
         let source = UploadSource(fileName: name, fd: try Self.descriptorForSDK(handle))
-        return try await files.overwrite(fileId: fileId, source: source, versionName: nil).versionId
+        // Cancelling a Swift task doesn't reach into the SDK.
+        let result = try await withTaskCancellationHandler {
+            try await request(files, source)
+        } onCancel: {
+            if let id = listener.transferId { Task { await cancel(id: id) } }
+        }
+        return SavedVersion(fileId: result.fileId, versionId: result.versionId)
     }
 
     private func open(_ url: URL, progress: Progress) throws -> FileHandle {
