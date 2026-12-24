@@ -231,6 +231,8 @@ type FileVersion struct {
 	CreatedAt time.Time `json:"createdAt"`
 	// True for the version the file shows today.
 	IsCurrent bool `json:"isCurrent"`
+	// True if a save replaced it that wasn't based on it, as when two people save at once.
+	ReplacedUnseen bool `json:"replacedUnseen"`
 }
 
 type Folder struct {

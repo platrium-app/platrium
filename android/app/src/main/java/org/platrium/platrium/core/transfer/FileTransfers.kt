@@ -43,15 +43,20 @@ interface FileTransfers {
     /** Opens a file to read parts of it as they are needed. */
     suspend fun openRanges(fileId: String, versionId: String?): RangeReader
 
-    /** Uploads a new file and returns its id. */
-    suspend fun uploadFile(parentId: String, name: String, file: File): String
+    /** Uploads a new file. */
+    suspend fun uploadFile(parentId: String, name: String, file: File): SavedVersion
 
     /**
-     * Uploads new contents for a file. They become the current version, whatever was
-     * current before; that one stays in the file's history.
+     * Uploads new contents for a file. [base] is the version they were made from, if known.
+     *
+     * They become the current version, whatever was current before. If that wasn't [base], it
+     * stays in the file's history, marked, so two people saving at once lose nothing.
      */
-    suspend fun replaceContents(fileId: String, name: String, file: File)
+    suspend fun replaceContents(fileId: String, name: String, file: File, base: String?): SavedVersion
 }
+
+/** What an upload made. */
+data class SavedVersion(val fileId: String, val versionId: String)
 
 class SdkFileTransfers(private val client: PlatriumClient) : FileTransfers {
     override suspend fun upload(job: UploadJob, opener: FileOpener, transferId: String): UploadAnswer {
@@ -107,12 +112,11 @@ class SdkFileTransfers(private val client: PlatriumClient) : FileTransfers {
         return RangeReader(session.fileSize().toLong()) { start, end -> session.readRange(start.toULong(), end.toULong()) }
     }
 
-    override suspend fun uploadFile(parentId: String, name: String, file: File): String =
-        client.files().upload(parentId, source(name, file), versionName = null).fileId
+    override suspend fun uploadFile(parentId: String, name: String, file: File): SavedVersion =
+        client.files().upload(parentId, source(name, file), versionName = null).let { SavedVersion(it.fileId, it.versionId) }
 
-    override suspend fun replaceContents(fileId: String, name: String, file: File) {
-        client.files().overwrite(fileId, source(name, file), versionName = null)
-    }
+    override suspend fun replaceContents(fileId: String, name: String, file: File, base: String?): SavedVersion =
+        client.files().overwrite(fileId, source(name, file), versionName = null, baseVersionId = base).let { SavedVersion(it.fileId, it.versionId) }
 
     /** The SDK takes the descriptor over and closes it. */
     private fun source(name: String, file: File) =

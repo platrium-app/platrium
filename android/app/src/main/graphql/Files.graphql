@@ -81,6 +81,7 @@ query GetFileVersions($id: ID!) {
         size
         createdAt
         isCurrent
+        replacedUnseen
       }
     }
   }

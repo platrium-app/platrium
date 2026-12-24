@@ -32,7 +32,9 @@ struct TrashView: View {
     }
 
     var body: some View {
-        Group {
+        // Always there, for the toolbar's sake: see FolderDetailView.
+        list
+        .overlay {
             if isLoading {
                 ProgressView("Loading…")
             } else if let loadError, items.isEmpty {
@@ -48,8 +50,6 @@ struct TrashView: View {
                     "The Trash Is Empty", systemImage: "trash",
                     description: Text("Files and folders deleted from this drive appear here.")
                 )
-            } else {
-                list
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

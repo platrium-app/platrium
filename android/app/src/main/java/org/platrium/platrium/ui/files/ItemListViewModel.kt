@@ -15,6 +15,7 @@ import org.platrium.platrium.data.files.GraphQLException
 import org.platrium.platrium.data.files.ItemDetails
 import org.platrium.platrium.data.files.ItemSource
 import org.platrium.platrium.data.files.allItems
+import org.platrium.platrium.data.files.unlessCancelled
 import org.platrium.platrium.data.userMessage
 
 data class ItemListState(
@@ -26,6 +27,8 @@ data class ItemListState(
     /** The user pulled to refresh. */
     val refreshing: Boolean = false,
     val error: String? = null,
+    /** The server can't be reached, so this is the list as it was the last time. */
+    val offline: Boolean = false,
     val selectedIds: Set<String> = emptySet(),
 ) {
     val selected: List<DriveItem> get() = items.filter { it.id in selectedIds }
@@ -62,25 +65,33 @@ class ItemListViewModel(
         loadedAt = changes.value
         loading?.cancel()
         loading = viewModelScope.launch {
+            // Show the last list while the new one is on its way.
+            if (_state.value.loading) unlessCancelled { read(saved = true) }
             try {
-                val folder = (source as? ItemSource.Folder)?.let { files.details(it.id) }
-                val items = files.allItems(source)
-                val ids = items.map { it.id }.toSet()
-                _state.update { ItemListState(items, folder, loading = false, selectedIds = it.selectedIds intersect ids) }
+                read(saved = false)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 loadedAt = -1
                 // What was already there stays readable without a connection, but not when it is gone.
+                val gone = (e as? GraphQLException)?.isDenied == true
+                if (gone) files.forgetSavedLists()
                 _state.update {
-                    val gone = (e as? GraphQLException)?.isDenied == true
                     it.copy(
                         items = if (gone) emptyList() else it.items, folder = it.folder.takeIf { !gone },
                         loading = false, refreshing = false, error = userMessage(e),
+                        offline = (e as? GraphQLException)?.isNetwork == true,
                     )
                 }
             }
         }
+    }
+
+    private suspend fun read(saved: Boolean) {
+        val folder = (source as? ItemSource.Folder)?.let { files.details(it.id, saved) }
+        val items = files.allItems(source, saved)
+        val ids = items.map { it.id }.toSet()
+        _state.update { ItemListState(items, folder, loading = false, selectedIds = it.selectedIds intersect ids) }
     }
 
     fun toggle(item: DriveItem) = _state.update {

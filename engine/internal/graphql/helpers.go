@@ -173,6 +173,8 @@ func mapFileVersion(v *fsops.FileVersion) *FileVersion {
 		MimeType:  v.MimeType,
 		CreatedAt: v.CreatedAt,
 		IsCurrent: v.IsCurrent,
+
+		ReplacedUnseen: v.ReplacedUnseen,
 	}
 	if v.Name != "" {
 		out.Name = &v.Name

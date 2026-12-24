@@ -15,6 +15,8 @@ For the protocol this engine speaks, see [Upload Sessions](/e2e-flows/upload-ses
 
 `upload()`, `uploadVersion()` and `overwrite()` (one file) and `uploadBatch()` (many files and folders) all run the same engine. A single file is a batch of one: the extra cost is nothing, and there's only one code path to get right.
 
+`uploadVersion()` fails with a `Conflict` if somebody else saved in the meantime. `overwrite()` saves anyway. Given the version that the new contents were based on, it lets the server [mark what it replaced](../../architecture/storage-engine/versions#concurrent-edits-dont-overwrite-each-other).
+
 ```mermaid
 flowchart TD
     classDef api fill:#3b82f6,stroke:#1d4ed8,stroke-width:2px,color:#fff,rx:6px,ry:6px;

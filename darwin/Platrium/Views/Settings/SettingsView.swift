@@ -25,6 +25,9 @@ struct SettingsView: View {
             }
 
             Section("This Device") {
+                if store.activeAccount != nil {
+                    NavigationLink(value: SidebarSelection.syncStatus) { Text("Sync Status") }
+                }
                 LabeledContent("Name", value: DeviceDescriptor.current.name)
                 LabeledContent("Version", value: DeviceDescriptor.current.appVersion)
             }

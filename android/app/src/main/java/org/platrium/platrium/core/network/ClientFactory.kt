@@ -3,6 +3,11 @@ package org.platrium.platrium.core.network
 import com.apollographql.apollo.ApolloClient
 import com.apollographql.apollo.api.http.HttpRequest
 import com.apollographql.apollo.api.http.HttpResponse
+import com.apollographql.cache.normalized.FetchPolicy
+import com.apollographql.cache.normalized.api.NormalizedCacheFactory
+import com.apollographql.cache.normalized.doNotStore
+import com.apollographql.cache.normalized.fetchPolicy
+import com.apollographql.cache.normalized.memory.MemoryCacheFactory
 import com.apollographql.apollo.network.http.HttpInterceptor
 import com.apollographql.apollo.network.http.HttpInterceptorChain
 import java.util.concurrent.ConcurrentHashMap
@@ -15,6 +20,7 @@ import org.platrium.platrium.core.transfer.TransferContext
 import org.platrium.platrium.data.files.FilesRepository
 import org.platrium.platrium.data.files.GraphQLFilesRepository
 import org.platrium.platrium.graphql.GetServerInfoQuery
+import org.platrium.platrium.graphql.cache.Cache.cache
 import uniffi.platrium_sdk.PlatriumClient
 
 /** An account with the authenticated clients to talk to its server. */
@@ -43,6 +49,8 @@ class ClientFactory(
     private val vault: TokenVault,
     private val onUnauthorized: (accountId: String) -> Unit,
     private val onSdkCreated: (PlatriumClient) -> Unit = {},
+    /** Where the lists that an account last saw are kept, so that they show at once and without a connection. */
+    private val savedLists: (accountId: String) -> NormalizedCacheFactory = { MemoryCacheFactory() },
 ) {
     private data class Key(val accountId: String, val tokenId: String, val url: String)
 
@@ -64,6 +72,10 @@ class ClientFactory(
                 apollo = ApolloClient.Builder()
                     .serverUrl(server.graphqlUrl)
                     .addHttpInterceptor(BearerInterceptor(account.id, vault, onUnauthorized))
+                    .cache(savedLists(account.id))
+                    // Only lists are saved, not everything that was ever read.
+                    .fetchPolicy(FetchPolicy.NetworkOnly)
+                    .doNotStore(true)
                     .build(),
                 sdk = PlatriumClient.withToken(server.restBaseUrl, token).also(onSdkCreated),
             )

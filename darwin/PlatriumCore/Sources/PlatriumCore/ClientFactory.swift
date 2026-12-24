@@ -51,23 +51,25 @@ struct AccountInterceptorProvider: InterceptorProvider {
 }
 
 public enum ClientFactory {
-    /// A GraphQL client for one account. Each account gets its own client and
-    /// cache: Apollo's store supports one endpoint only.
+    /// A GraphQL client for one account. With `savedLists` it keeps the lists it reads in
+    /// that folder; see `ApolloClient.saved`.
     public static func makeApollo(
         server: Server,
         account: Account,
         vault: any TokenVault,
+        savedLists: SavedLists? = nil,
         onUnauthorized: @escaping @Sendable (String) -> Void
     ) throws -> ApolloClient {
         guard let endpoint = server.graphQLURL else { throw ClientError.invalidServerURL }
-        let store = ApolloStore(cache: InMemoryNormalizedCache())
+        let store = ApolloStore(cache: savedLists?.open() ?? NoCache())
         let transport = RequestChainNetworkTransport(
             urlSession: URLSession(configuration: .default),
             interceptorProvider: AccountInterceptorProvider(accountId: account.id, vault: vault, onUnauthorized: onUnauthorized),
             store: store,
             endpointURL: endpoint
         )
-        return ApolloClient(networkTransport: transport, store: store)
+        // Only lists are saved, not everything that was ever read.
+        return ApolloClient(networkTransport: transport, store: store, defaultRequestConfiguration: .init(writeResultsToCache: false))
     }
 
     /// Ends the credential on the server, so a token that was signed out can't be used again.

@@ -9,6 +9,7 @@ activityCompose = "1.13.0"
 kotlin = "2.0.21"
 composeBom = "2026.03.01"
 apollo = "5.2.0"
+apolloCache = "1.0.9"
 ksp = "2.3.12"
 room = "2.8.5"
 navigation = "2.9.8"
@@ -45,6 +46,8 @@ androidx-compose-ui-test-junit4 = { group = "androidx.compose.ui", name = "ui-te
 androidx-compose-material3 = { group = "androidx.compose.material3", name = "material3" }
 androidx-media3-exoplayer = { group = "androidx.media3", name = "media3-exoplayer", version.ref = "media3" }
 androidx-media3-ui = { group = "androidx.media3", name = "media3-ui", version.ref = "media3" }
+apollo-cache-plugin = { module = "com.apollographql.cache:normalized-cache-apollo-compiler-plugin", version.ref = "apolloCache" }
+apollo-cache-sqlite = { module = "com.apollographql.cache:normalized-cache-sqlite", version.ref = "apolloCache" }
 apollo-runtime = { module = "com.apollographql.apollo:apollo-runtime", version.ref = "apollo" }
 
 [plugins]

@@ -74,6 +74,7 @@ dependencies {
     // Platrium SDK (UniFFI Kotlin bindings) and Apollo GraphQL
     implementation(project(":platrium-sdk"))
     implementation(libs.apollo.runtime)
+    implementation(libs.apollo.cache.sqlite)
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
@@ -99,6 +100,9 @@ apollo {
     service("service") {
         packageName.set("org.platrium.platrium.graphql")
         generateKotlinModels.set(true)
+        plugin(libs.apollo.cache.plugin) {
+            argument("com.apollographql.cache.packageName", packageName.get())
+        }
         mapScalar("DateTime", "kotlin.String")
         mapScalar("Int64", "kotlin.Long")
         schemaFiles.from(fileTree(layout.buildDirectory.dir("graphql-schema")) {

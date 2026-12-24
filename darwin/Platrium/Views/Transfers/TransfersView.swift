@@ -9,8 +9,9 @@ struct TransfersToolbarItem: ToolbarContent {
     var hidesWhenEmpty = false
 
     var body: some ToolbarContent {
-        ToolbarItem(placement: .primaryAction) {
-            if !hidesWhenEmpty || !store.transfers.transfers.isEmpty { TransfersButton() }
+        // Around the item, not in it: an item with nothing in it still gets a glass background.
+        if !hidesWhenEmpty || !store.transfers.transfers.isEmpty {
+            ToolbarItem(placement: .primaryAction) { TransfersButton() }
         }
     }
 }

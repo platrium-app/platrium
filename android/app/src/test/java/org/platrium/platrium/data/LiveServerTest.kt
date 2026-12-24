@@ -1,6 +1,10 @@
 package org.platrium.platrium.data
 
 import com.apollographql.apollo.ApolloClient
+import com.apollographql.cache.normalized.FetchPolicy
+import com.apollographql.cache.normalized.doNotStore
+import com.apollographql.cache.normalized.fetchPolicy
+import com.apollographql.cache.normalized.memory.MemoryCacheFactory
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -15,6 +19,7 @@ import org.platrium.platrium.data.files.GraphQLFilesRepository
 import org.platrium.platrium.data.files.ItemSource
 import org.platrium.platrium.data.files.allItems
 import org.platrium.platrium.data.sharing.SharingRepository
+import org.platrium.platrium.graphql.cache.Cache.cache
 
 /**
  * Runs the repositories against a real engine. Skipped unless one is given, as
@@ -29,7 +34,8 @@ class LiveServerTest {
         val url = System.getenv("PLATRIUM_E2E_URL").orEmpty()
         val token = System.getenv("PLATRIUM_E2E_TOKEN")
         assumeNotNull(token)
-        apollo = ApolloClient.Builder().serverUrl(url.removeSuffix("/api") + "/graphql").addHttpHeader("Authorization", "Bearer $token").build()
+        apollo = ApolloClient.Builder().serverUrl(url.removeSuffix("/api") + "/graphql").addHttpHeader("Authorization", "Bearer $token")
+            .cache(MemoryCacheFactory()).fetchPolicy(FetchPolicy.NetworkOnly).doNotStore(true).build()
     }
 
     @After
@@ -76,6 +82,27 @@ class LiveServerTest {
         // More than the server takes in one call.
         files.moveToTrash(all.map { it.id })
         assertEquals(0, files.allItems(ItemSource.Folder(top)).size)
+    }
+
+    @Test
+    fun listsAreSaved() = runBlocking {
+        val top = files.createFolder(files.drives().drives.first { !it.isShared }.id, "Saved ${System.nanoTime()}")
+        repeat(105) { files.createFolder(top, "Folder $it") }
+        val source = ItemSource.Folder(top)
+        assertTrue("never read", runCatching { files.allItems(source, saved = true) }.isFailure)
+        val all = files.allItems(source)
+        val details = files.details(top)
+
+        files.createFolder(top, "Later")
+        assertEquals(all, files.allItems(source, saved = true))
+        assertEquals(details, files.details(top, saved = true))
+        assertEquals(files.drives().drives.map { it.id }, files.drives(saved = true).drives.map { it.id })
+        assertEquals(106, files.allItems(source).size)
+        assertEquals(106, files.allItems(source, saved = true).size)
+
+        files.forgetSavedLists()
+        assertTrue(runCatching { files.allItems(source, saved = true) }.isFailure)
+        files.moveToTrash(listOf(top))
     }
 
     /** Files are only made by uploading, so this one has to be there: its id is in `PLATRIUM_E2E_FILE`. */

@@ -12,6 +12,7 @@ import org.junit.runner.Description
 import org.platrium.platrium.core.transfer.FileTransfers
 import org.platrium.platrium.core.transfer.OnProgress
 import org.platrium.platrium.core.transfer.RangeReader
+import org.platrium.platrium.core.transfer.SavedVersion
 import org.platrium.platrium.core.transfer.TransferFailure
 import org.platrium.platrium.core.transfer.UploadAnswer
 import org.platrium.platrium.core.transfer.UploadJob
@@ -61,26 +62,36 @@ class FakeFiles(vararg items: DriveItem) : FilesRepository {
     var pageSize = 2
     private var made = 0
 
+    /** What each list was the last time, like the real cache. */
+    private val savedLists = mutableMapOf<Any, Any>()
+
+    @Suppress("UNCHECKED_CAST")
+    private fun <T : Any> list(key: Any, saved: Boolean, read: () -> T): T {
+        if (saved) return savedLists[key] as T? ?: throw GraphQLException("not saved")
+        check()
+        return read().also { savedLists[key] = it }
+    }
+
+    override suspend fun forgetSavedLists() = savedLists.clear()
+
     private fun check() {
         failure?.let { throw it }
     }
 
     private fun get(id: String) = items[id] ?: throw GraphQLException("", "NOT_FOUND")
 
-    override suspend fun drives(): DriveList {
-        check()
-        return DriveList(items.values.filter { it.isDriveRoot }.map { Drive(it, isShared = it.id != "root", 0, null) }, true)
+    override suspend fun drives(saved: Boolean): DriveList = list("drives", saved) {
+        DriveList(items.values.filter { it.isDriveRoot }.map { Drive(it, isShared = it.id != "root", 0, null) }, true)
     }
 
-    override suspend fun items(source: ItemSource, after: String?): Page<DriveItem> {
-        check()
+    override suspend fun items(source: ItemSource, after: String?, saved: Boolean): Page<DriveItem> = list(source to after, saved) {
         val all = when (source) {
             is ItemSource.Folder -> items.values.filter { it.parentId == get(source.id).id }
             ItemSource.SharedWithMe -> shared
         }
         val start = after?.toInt() ?: 0
         val end = start + pageSize
-        return Page(all.drop(start).take(pageSize), if (end < all.size) "$end" else null)
+        Page(all.drop(start).take(pageSize), if (end < all.size) "$end" else null)
     }
 
     override suspend fun item(id: String): DriveItem {
@@ -88,10 +99,9 @@ class FakeFiles(vararg items: DriveItem) : FilesRepository {
         return get(id)
     }
 
-    override suspend fun details(id: String): ItemDetails {
-        check()
+    override suspend fun details(id: String, saved: Boolean): ItemDetails = list(id, saved) {
         val path = generateSequence(get(id).parentId) { items[it]?.parentId }.map { Breadcrumb(it, get(it).name) }.toList()
-        return ItemDetails(get(id), path.reversed())
+        ItemDetails(get(id), path.reversed())
     }
 
     override suspend fun trash(driveId: String): List<TrashedItem> {
@@ -190,16 +200,23 @@ class FakeTransfers : FileTransfers {
     /** Runs before each write of a whole file, to fail or wait. */
     var onWrite: suspend () -> Unit = {}
 
-    override suspend fun uploadFile(parentId: String, name: String, file: File): String {
+    /** The versions that new contents were said to be made from. */
+    val bases = mutableListOf<String?>()
+
+    override suspend fun uploadFile(parentId: String, name: String, file: File): SavedVersion {
         val contents = file.readText()
         onWrite()
         names += name
-        return "made-${names.size}".also { versions[it] = mutableListOf(contents) }
+        val id = "made-${names.size}"
+        versions[id] = mutableListOf(contents)
+        return SavedVersion(id, "$id v1")
     }
 
-    override suspend fun replaceContents(fileId: String, name: String, file: File) {
+    override suspend fun replaceContents(fileId: String, name: String, file: File, base: String?): SavedVersion {
         val contents = file.readText()
         onWrite()
+        bases += base
         versions.getValue(fileId) += contents
+        return SavedVersion(fileId, "$fileId v${versions.getValue(fileId).size}")
     }
 }

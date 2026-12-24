@@ -37,7 +37,7 @@ pub struct FilesUploadEntry {
     /// The version the new content was made from. The commit fails with a conflict if the file has moved on since.
     #[serde(rename = "base_version_id", skip_serializing_if = "Option::is_none")]
     pub base_version_id: Option<String>,
-    /// With file_id: replace whatever version is current, even if it is not base_version_id.
+    /// With file_id: replace whatever version is current, even if it is not base_version_id. That version stays in the history, marked as replaced without having been seen.
     #[serde(rename = "force", skip_serializing_if = "Option::is_none")]
     pub force: Option<bool>,
     /// Optional label for the version this upload creates, such as 'Sent to client'. Up to 255 characters.

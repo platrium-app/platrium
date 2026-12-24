@@ -1,5 +1,11 @@
 import { useMutation, useQuery } from "@apollo/client/react"
-import { MoreHorizontal, Pencil, RotateCcw, Trash2 } from "lucide-react"
+import {
+  MoreHorizontal,
+  Pencil,
+  RotateCcw,
+  Trash2,
+  TriangleAlert,
+} from "lucide-react"
 import { useState } from "react"
 import { dialogLayout } from "@/components/custom/dialogLayout"
 import { Badge } from "@/components/ui/badge"
@@ -44,6 +50,7 @@ const GET_FILE_VERSIONS = graphql(`
           size
           createdAt
           isCurrent
+          replacedUnseen
         }
       }
     }
@@ -246,6 +253,12 @@ function VersionRow({
             ? `${formatDateTime(version.createdAt)} · ${size}`
             : size}
         </p>
+        {version.replacedUnseen && (
+          <p className="flex items-center gap-1 text-xs text-amber-700 dark:text-amber-400">
+            <TriangleAlert className="size-3 shrink-0" />
+            The next save didn't include these changes
+          </p>
+        )}
       </div>
       {(onRestore || onRename || onDelete) && (
         <DropdownMenu>

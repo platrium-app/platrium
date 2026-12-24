@@ -52,6 +52,7 @@ These are all the jobs:
 | `purge_expired_trash` | Every hour | Deletes for good what was deleted forever or was in the trash for too long. |
 | `trim_change_feed` | Every day | Forgets what was deleted for good more than 90 days ago. See [The Change Feed](../storage-engine/change-feed.mdx). |
 | `chunkgc` | Every day | Deletes stored data that no file uses. |
+| `thin_versions` | Every saved file | Deletes old [versions](../storage-engine/versions.mdx#thinning-out) that are close to newer ones. |
 | `storage_events` | Uploads | Records the chunks that storage has received. |
 
 ## Starting a Job

@@ -318,12 +318,19 @@ async fn new_versions_name_the_file_and_surface_conflicts_as_typed_errors() {
         assert_eq!(sent["version_name"], "Second");
     }
 
-    h.api.overwrite(file_id.clone(), &src(b"three"), None).await.unwrap();
+    h.api.overwrite(file_id.clone(), &src(b"three"), None, None).await.unwrap();
     {
         let d = h.drive.lock().unwrap();
         let sent = d.inits.last().unwrap()["entries"][0].clone();
         assert_eq!(sent["force"], true);
         assert!(sent["base_version_id"].is_null(), "{sent}");
+    }
+
+    h.api.overwrite(file_id.clone(), &src(b"3b"), None, Some(version_id.clone())).await.unwrap();
+    {
+        let d = h.drive.lock().unwrap();
+        let sent = d.inits.last().unwrap()["entries"][0].clone();
+        assert_eq!((sent["force"].as_bool(), sent["base_version_id"].as_str()), (Some(true), Some(version_id.as_str())));
     }
 
     h.drive.lock().unwrap().conflict_commits = true;

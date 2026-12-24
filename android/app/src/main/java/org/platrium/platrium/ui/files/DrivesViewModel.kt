@@ -10,8 +10,11 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.platrium.platrium.data.files.Drive
+import org.platrium.platrium.data.files.DriveList
 import org.platrium.platrium.data.files.FileChanges
 import org.platrium.platrium.data.files.FilesRepository
+import org.platrium.platrium.data.files.GraphQLException
+import org.platrium.platrium.data.files.unlessCancelled
 import org.platrium.platrium.data.userMessage
 
 data class DrivesState(
@@ -21,6 +24,8 @@ data class DrivesState(
     val refreshing: Boolean = false,
     val creating: Boolean = false,
     val error: String? = null,
+    /** The server can't be reached, so these are the drives of the last time. */
+    val offline: Boolean = false,
     /** A drive that was just created, to open. */
     val created: String? = null,
 )
@@ -54,21 +59,26 @@ class DrivesViewModel(
         loadedAt = changes.version.value
         loading?.cancel()
         loading = viewModelScope.launch {
+            // Show the last drives while the new ones are on their way.
+            if (_state.value.loading) unlessCancelled { show(files.drives(saved = true)) }
             try {
-                val list = files.drives()
-                _state.update {
-                    it.copy(
-                        drives = list.drives, canCreateSharedDrive = list.canCreateSharedDrive,
-                        loading = false, refreshing = false, error = null,
-                    )
-                }
+                show(files.drives())
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 loadedAt = -1
-                _state.update { it.copy(loading = false, refreshing = false, error = userMessage(e)) }
+                _state.update {
+                    it.copy(loading = false, refreshing = false, error = userMessage(e), offline = (e as? GraphQLException)?.isNetwork == true)
+                }
             }
         }
+    }
+
+    private fun show(list: DriveList) = _state.update {
+        it.copy(
+            drives = list.drives, canCreateSharedDrive = list.canCreateSharedDrive,
+            loading = false, refreshing = false, error = null, offline = false,
+        )
     }
 
     fun createSharedDrive(name: String) {

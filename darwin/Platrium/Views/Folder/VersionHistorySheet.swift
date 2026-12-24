@@ -110,6 +110,11 @@ struct VersionHistorySheet: View {
                 Text(version.subtitle)
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                if version.isReplacedUnseen {
+                    Label("The next save didn't include these changes", systemImage: "exclamationmark.triangle")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                }
             }
             Spacer(minLength: 0)
             if canEdit || (canDelete && !version.isCurrent) {

@@ -138,6 +138,12 @@ func main() {
 	if err != nil {
 		log.Fatalf("failed to set up the background jobs: %v", err)
 	}
+	fsOps.VersionAdded = func(ctx context.Context, fileID string) {
+		// If this is lost, the next save of the file asks again.
+		if err := jobController.Request(ctx, jobs.ThinVersionsArgs{FileID: fileID}); err != nil {
+			log.Printf("failed to request the thinning of versions: %v", err)
+		}
+	}
 
 	storageManager.RegisterBackendType(storageType, storage.AttachedFSBackendFactory(attachedfsStore, queues, cfg.AppURL, keys))
 	mount, err := json.Marshal(storage.AttachedFSConfig{MountPath: storagePath})

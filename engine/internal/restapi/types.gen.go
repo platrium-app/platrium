@@ -524,7 +524,7 @@ type FilesUploadEntry struct {
 	// FileSize Size of the file in bytes. Zero is allowed. Max size 2TiB. Required for files.
 	FileSize *int64 `json:"file_size,omitempty"`
 
-	// Force With file_id: replace whatever version is current, even if it is not base_version_id.
+	// Force With file_id: replace whatever version is current, even if it is not base_version_id. That version stays in the history, marked as replaced without having been seen.
 	Force *bool `json:"force,omitempty"`
 
 	// Kind What an entry of an upload is.

@@ -417,8 +417,8 @@ func TestEveryItemReportsCapabilities(t *testing.T) {
 		t.Fatalf("drive caps: %+v %v", drives, err)
 	}
 	owner := drives[0].MyCapabilities
-	if !slices.Contains(owner, "DELETE_DRIVE") || !slices.Contains(owner, "SHARE") {
-		t.Fatalf("an owner holds everything: %v", owner)
+	if !slices.Contains(owner, "DELETE_DRIVE") || slices.Contains(owner, "SHARE") {
+		t.Fatalf("an owner can do everything with a private drive but share it: %v", owner)
 	}
 }
 

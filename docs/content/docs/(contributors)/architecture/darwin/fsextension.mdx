@@ -3,8 +3,6 @@ title: File Provider Extension (VFS)
 description: How Platrium mounts an impossibly fast Virtual File System natively into macOS Finder.
 ---
 
-import { Callout } from 'fumadocs-ui/components/callout';
-
 The magic of Platrium on macOS is that you never have to download files before using them. Through Apple's `NSFileProviderReplicatedExtension` API, we project the entire Platrium cloud directly into the native macOS Finder as a **Virtual File System (VFS)**.
 
 ## One Domain Per Account
@@ -40,10 +38,12 @@ The extension itself is thin: it receives the system's calls and answers them. E
 |---|---|
 | `FileProviderItem` | Turns a `DriveEntry` into what the system shows: type, size, capabilities and version. |
 | `FileTransfers` | Downloads a version (or part of one), uploads new files and new contents through the SDK. The app uses it too. |
-| `ChangeTracker` | Works out what changed on the server since the system last asked. |
+| `SyncEngine` | Reads what changed on the server, and carries out what the user changes here. |
+| `SyncStore` | Its memory: an SQLite database for each account, next to the app's. |
+| `SyncServer` | What the engine needs from a server. Tests have one of their own that refuses, stalls and loses answers. |
 | `FileProviderErrors` | Maps failures to the codes the system understands. |
 
-Listing, renaming, moving and creating folders use the same `DriveService` as the app.
+`SyncEngine` uses the same `DriveService` as the app.
 
 ## Capabilities
 
@@ -55,7 +55,8 @@ Each `NSFileProviderItem` has `capabilities`, which tell Finder and Files which 
 | `EDIT` | Saving changes to a file, renaming |
 | `CREATE` | Adding items to a folder |
 | `MOVE` | Moving to another folder |
-| `TRASH` | Deleting, which moves it to the trash |
+| `TRASH` | Moving to the trash, and out of it |
+| `DELETE` | Deleting for good, from the trash |
 
 Two places have fixed rules. The domain root is read-only, because drives are created in the app. A drive can be opened and added to, but not renamed, moved or deleted here.
 
@@ -70,33 +71,68 @@ The system compares an item's version with the one it has. It has two parts:
 
 A download always asks for the exact version its item describes. If somebody saves in between, the system never gets new contents labelled as old ones.
 
-## Saving Changes
+## Changes Made Here
 
-When a file is edited in Finder or Files, `modifyItem` uploads the new contents as the file's **newest version**, using the SDK's `overwrite`. Nothing checks whether somebody else saved first: the last save is the current version and the earlier one stays in the file's history.
+macOS and iOS show a change at once and tell the extension afterwards. That can't be turned off, so the two sides differ for a moment. What matters is that they always come back together. Every change has one of three ends:
 
-A rename, a move and new contents can arrive in one call. Contents go last, because the system repeats the whole call after a failure and repeating an upload would add another version.
+```mermaid
+flowchart TD
+    classDef source fill:#3b82f6,stroke:#2563eb,stroke-width:2px,color:#fff,rx:6px,ry:6px;
+    classDef core fill:#10b981,stroke:#059669,stroke-width:2px,color:#fff,rx:6px,ry:6px;
+    classDef store fill:#f59e0b,stroke:#d97706,stroke-width:2px,color:#fff,rx:6px,ry:6px;
+    classDef failed fill:#ed1a38,stroke:#b91c1c,stroke-width:2px,color:#fff,rx:6px,ry:6px;
 
-If the server refuses a change, the system keeps the user's copy and stops retrying until the item changes again. If the server can't be reached, it retries by itself.
+    U["Change in Finder or Files"]:::source
+    L["Look at the Item\n on the Server"]:::core
+    D["Do What Is\n Still Missing"]:::core
+    S["Saved"]:::core
+    W["Waiting"]:::store
+    R["Refused"]:::failed
 
-## Noticing Changes Made Elsewhere
+    U --> L
+    L --> D
+    D -->|"It worked"| S
+    D -->|"Not reachable"| W
+    D -->|"Not allowed"| R
+    W -->|"The system\n tries again"| L
+```
 
-The system learns about changes through the **working set**, a list of everything it keeps on disk. `ChangeTracker` produces it:
+- **Saved.** The system gets the item as the server has it now.
+- **Waiting.** The server couldn't be reached or had a problem. The system keeps the change and repeats it by itself.
+- **Refused.** A new name or place is put back to what the server has. New contents are never thrown away: they stay on this device until they can be saved.
 
-1. The extension asks the system which folders are on disk.
-2. It lists those folders, and the drives, from the server.
-3. It compares the result with the previous listing. New and changed items are reported as updates.
-4. Items that disappeared are looked up one by one. Found means moved, not found means deleted or no longer shared.
+**Repeating is safe.** The system repeats a change until it hears how it went, also after the extension was stopped in the middle. So each try first looks at what the server has. The start of every new file is written down, so a file that arrived without an answer is found again and not uploaded twice.
 
-Each listing is saved as a numbered snapshot, and the number is the **sync anchor** the system hands back next time. The last two are kept, because the system may repeat a question whose answer it lost. If a request fails, nothing is reported, so being offline never looks like everything was deleted.
+**Settings → Sync Status** in the app lists what is waiting and what was refused, with the reason.
 
-The extension can't start this itself. The app signals it once a minute while it runs, when it comes to the foreground, and after every change made in the app.
+### When Two People Change the Same Thing
 
-## Known Limitations
+| What happens | Result |
+|---|---|
+| Two people save a file | Two versions. The later one is current, and the earlier one is [marked](../storage-engine/versions#concurrent-edits-dont-overwrite-each-other) if it wasn't seen. |
+| Somebody deletes a file while it is edited here | The edit wins. The file comes back from the trash, or becomes a new file if it was deleted for good. |
+| Somebody moves or renames a file while it is edited here | Both happen. |
+| An item is moved to another drive | It goes back, because items stay in their drive. |
 
-<Callout type="warn">
-**Changes made elsewhere only arrive while the app is running.** The server has no way to wake the extension, and no feed of changes for an account, so every check lists all folders on disk again.
-</Callout>
+An app on macOS or iOS 26 may ask for a save to fail when somebody else saved first, to merge the two itself. The extension supports that (`NSExtensionFileProviderSupportsFailingUploadOnConflict`).
 
-- **The trash** isn't shown. Deleting in Finder or Files moves an item to its drive's [trash](../storage-engine/trash), and restoring it is done in the app or on the web.
-- **Shared with me** is not shown. The domain only lists drives.
-- **Tags** and similar Finder details stay on the device.
+## Changes Made Elsewhere
+
+The system learns about changes through the **working set**, a list of everything it keeps on disk. `SyncEngine` produces it from the server's [change feed](../storage-engine/change-feed):
+
+1. It asks for the drives. Each comes with a token that is the same as long as nothing changed, so if all is quiet, this one request is all.
+2. For a drive that changed, it reads what is new since the last time. It takes note of items in folders that the system has opened, and leaves out the rest.
+3. If access to a folder changed, it lists what it has of that folder again.
+4. `SyncStore` numbers every change it takes note of. That number is the **sync anchor**, so the system can ask from any earlier point, also after an answer got lost.
+
+The drive's token is saved last. If anything fails on the way, the next run reads the same changes once more.
+
+**An old answer never undoes a newer one.** Several requests run at the same time, so a listing may have been made before a rename and arrive after it. The engine notes when it learned something about an item. If an answer was asked for before that, it looks the item up again.
+
+The app has the system ask once a minute while it runs, when it comes to the foreground, and after every change made in the app. While a folder is open in Finder or Files, the extension does so every 20 seconds.
+
+## The Trash
+
+Deleting an item moves it to its drive's [trash](../storage-engine/trash). The trash of all drives together is shown as the location's own: in Finder's Trash, and as Recently Deleted in Files (iOS 18 and later). Moving an item out of it restores it, and deleting it there deletes it for good.
+
+A folder in the trash is shown without its contents. They are back when it is restored.

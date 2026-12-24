@@ -31,6 +31,8 @@ type FSOps struct {
 	TrashRetention time.Duration
 	// FeedRetention is how long the change feed remembers what was deleted for good.
 	FeedRetention time.Duration
+	// VersionAdded is called after a file got a new version, if it is set.
+	VersionAdded func(ctx context.Context, fileID string)
 	// FeedEpoch is part of every token of the change feed (see cluster.Cluster).
 	FeedEpoch string
 }
@@ -76,6 +78,8 @@ type FileVersion struct {
 	CreatedAt time.Time   `json:"created_at"`
 	// IsCurrent is true for the version the file shows today.
 	IsCurrent bool `json:"is_current"`
+	// ReplacedUnseen is true if it was replaced by a save that wasn't based on it.
+	ReplacedUnseen bool `json:"replaced_unseen,omitempty"`
 }
 
 func NewFSOps(d *db.DB, m *ManifestStore, az Access) *FSOps {
@@ -135,11 +139,6 @@ func versionCreate(tx *ent.Tx, tenantID, fileID, versionID string, c Content, cr
 	return create
 }
 
-// writeVersion inserts a version row for an existing file.
-func writeVersion(ctx context.Context, tx *ent.Tx, tenantID, fileID, versionID string, c Content, createdBy string) (*ent.FileVersion, error) {
-	return versionCreate(tx, tenantID, fileID, versionID, c, createdBy).Save(ctx)
-}
-
 // NewFile is one file to insert, with its first version.
 type NewFile struct {
 	FileID, VersionID, DriveID, ParentID, Name string
@@ -173,58 +172,71 @@ func CreateFilesTx(ctx context.Context, tx *ent.Tx, tenantID, createdBy string, 
 	return nil
 }
 
-// appendVersion adds a version to a file and makes it current. When base is
-// set the swap only succeeds if base is still the current version.
-func (f *FSOps) appendVersion(ctx context.Context, actor authz.Principal, fileID, base string, c Content) (*FileVersion, error) {
+// appendVersion adds a version to a file and makes it current.
+func (f *FSOps) appendVersion(ctx context.Context, actor authz.Principal, fileID string, c Content) (*FileVersion, error) {
 	var created *ent.FileVersion
 	err := f.changeAt(ctx, actor.TenantID, fileID, func(ctx context.Context, tx *ent.Tx) error {
 		var err error
-		created, _, err = AppendVersionTx(ctx, tx, actor.TenantID, actor.UserID, fileID, nanoid.Must(), base, c)
+		created, _, err = AppendVersionTx(ctx, tx, actor.TenantID, actor.UserID, NewVersion{FileID: fileID, VersionID: nanoid.Must(), Force: true, C: c})
 		return err
 	})
 	if err != nil {
 		return nil, err
 	}
+	f.NoteVersion(ctx, fileID)
 	return versionFromEnt(created, true), nil
 }
 
-// AppendVersionTx is the compare-and-swap that makes a new version current. It
-// returns the version and the file's folder. With base set it fails with
-// ErrConflict unless base is still current.
-func AppendVersionTx(ctx context.Context, tx *ent.Tx, tenantID, userID, fileID, versionID, base string, c Content) (*ent.FileVersion, string, error) {
-	// The conditional update is the compare-and-swap. Under the drive's lock, commits
-	// to one file happen one at a time, and their versions' creation times follow
-	// commit order.
-	upd := tx.DriveItem.Update().
-		Where(driveitem.ID(fileID), driveitem.TenantID(tenantID), driveitem.KindEQ(driveitem.KindFILE)).
-		SetSize(c.Size).
-		SetMimeType(c.MimeType).
-		SetCurrentVersionID(versionID)
-	if base != "" {
-		upd.Where(driveitem.CurrentVersionID(base))
+// NoteVersion says that a file got a new version. Call it after the commit.
+func (f *FSOps) NoteVersion(ctx context.Context, fileID string) {
+	if f.VersionAdded != nil {
+		f.VersionAdded(ctx, fileID)
 	}
-	n, err := upd.Save(ctx)
-	if err != nil {
-		return nil, "", err
-	}
-	if n == 0 {
-		exists, err := tx.DriveItem.Query().
-			Where(driveitem.ID(fileID), driveitem.TenantID(tenantID), driveitem.KindEQ(driveitem.KindFILE)).
-			Exist(ctx)
-		if err != nil {
-			return nil, "", err
-		}
-		if !exists {
-			return nil, "", fmt.Errorf("%w: file not found", ErrNotFound)
-		}
-		return nil, "", fmt.Errorf("%w: the file changed since version %s", ErrConflict, base)
-	}
+}
 
-	item, err := tx.DriveItem.Get(ctx, fileID)
+// NewVersion is a version to add to an existing file.
+type NewVersion struct {
+	FileID, VersionID string
+	// Base is the version the content was made from. Empty if that isn't known.
+	Base string
+	// Force replaces the current version even if it isn't Base. It is then marked as
+	// replaced without having been seen.
+	Force bool
+	C     Content
+}
+
+// AppendVersionTx makes a new version current. It returns the version and the file's
+// folder. Without Force it fails with ErrConflict unless Base is still current.
+func AppendVersionTx(ctx context.Context, tx *ent.Tx, tenantID, userID string, nv NewVersion) (*ent.FileVersion, string, error) {
+	// Under the drive's lock, commits to one file happen one at a time, and their
+	// versions' creation times follow commit order.
+	item, err := tx.DriveItem.Query().
+		Where(driveitem.ID(nv.FileID), driveitem.TenantID(tenantID), driveitem.KindEQ(driveitem.KindFILE)).
+		Only(ctx)
+	if ent.IsNotFound(err) {
+		return nil, "", fmt.Errorf("%w: file not found", ErrNotFound)
+	}
 	if err != nil {
 		return nil, "", err
 	}
-	created, err := writeVersion(ctx, tx, tenantID, fileID, versionID, c, userID)
+	if current := item.CurrentVersionID; current != nil && *current != nv.Base {
+		if !nv.Force {
+			return nil, "", fmt.Errorf("%w: the file changed since version %s", ErrConflict, nv.Base)
+		}
+		if nv.Base != "" {
+			if err := tx.FileVersion.UpdateOneID(*current).SetReplacedUnseen(true).Exec(ctx); err != nil {
+				return nil, "", fmt.Errorf("failed to mark the replaced version: %w", err)
+			}
+		}
+	}
+	if err := tx.DriveItem.UpdateOne(item).
+		SetSize(nv.C.Size).
+		SetMimeType(nv.C.MimeType).
+		SetCurrentVersionID(nv.VersionID).
+		Exec(ctx); err != nil {
+		return nil, "", err
+	}
+	created, err := versionCreate(tx, tenantID, nv.FileID, nv.VersionID, nv.C, userID).Save(ctx)
 	parent := ""
 	if item.ParentID != nil {
 		parent = *item.ParentID
@@ -266,6 +278,8 @@ func versionFromEnt(v *ent.FileVersion, current bool) *FileVersion {
 		Manifest:  ref,
 		CreatedAt: v.CreatedAt,
 		IsCurrent: current,
+
+		ReplacedUnseen: v.ReplacedUnseen,
 	}
 	if v.Name != nil {
 		out.Name = *v.Name
@@ -417,7 +431,7 @@ func (f *FSOps) RestoreFileVersion(ctx context.Context, p authz.Principal, fileI
 	if err != nil {
 		return nil, err
 	}
-	return f.appendVersion(ctx, p, fileID, "", Content{Size: src.Size, MimeType: src.MimeType, Ref: ref, Name: label})
+	return f.appendVersion(ctx, p, fileID, Content{Size: src.Size, MimeType: src.MimeType, Ref: ref, Name: label})
 }
 
 // DeleteFileVersion permanently removes one version from a file's history.

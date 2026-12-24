@@ -16,21 +16,25 @@ public final class FileProviderItem: NSObject, NSFileProviderItem, @unchecked Se
     public let itemVersion: NSFileProviderItemVersion
 
     /// The top of the domain. It only holds the drives.
-    public static let root = FileProviderItem()
+    public static let root = FileProviderItem(container: .rootContainer, named: "Platrium", [.allowsContentEnumerating])
+    /// One for all drives. What is in it can be dragged out again.
+    public static let trash = FileProviderItem(container: .trashContainer, named: "Trash", [.allowsContentEnumerating, .allowsAddingSubItems])
 
-    private override init() {
-        itemIdentifier = .rootContainer
+    private init(container: NSFileProviderItemIdentifier, named name: String, _ capabilities: NSFileProviderItemCapabilities) {
+        itemIdentifier = container
         parentItemIdentifier = .rootContainer
-        filename = "Platrium"
+        filename = name
         contentType = .folder
         documentSize = nil
         creationDate = nil
         contentModificationDate = nil
-        capabilities = [.allowsReading]
+        self.capabilities = capabilities
         itemVersion = NSFileProviderItemVersion(contentVersion: Data("root".utf8), metadataVersion: Data("root".utf8))
     }
 
-    public init(_ entry: DriveEntry) {
+    /// `modified` is when a file that was just saved here changed. Apps compare it with the
+    /// date on disk to tell whether somebody else changed their open file, so it has to stay.
+    public init(_ entry: DriveEntry, modified: Date? = nil) {
         itemIdentifier = NSFileProviderItemIdentifier(entry.id)
         parentItemIdentifier = entry.parentId.map { NSFileProviderItemIdentifier($0) } ?? .rootContainer
         filename = entry.name
@@ -38,7 +42,7 @@ public final class FileProviderItem: NSObject, NSFileProviderItem, @unchecked Se
         // The system does not show a file that has no size, so never leave it out.
         documentSize = entry.isFolder ? nil : NSNumber(value: entry.size ?? 0)
         creationDate = entry.createdAt
-        contentModificationDate = entry.isDriveRoot ? nil : entry.updatedAt
+        contentModificationDate = entry.isDriveRoot ? nil : modified ?? entry.updatedAt
         capabilities = entry.systemCapabilities
         itemVersion = NSFileProviderItemVersion(
             contentVersion: Data((entry.versionId ?? "folder").utf8),
@@ -54,6 +58,12 @@ extension DriveEntry {
     /// Only what the server would let the user do, so Finder and Files don't offer the rest.
     var systemCapabilities: NSFileProviderItemCapabilities {
         var result: NSFileProviderItemCapabilities = []
+        if parentId == SyncStore.trash {
+            // Only those who may restore it see it. Its contents are out of reach until then.
+            result.insert(.allowsReparenting)
+            if capabilities.can(Capability.delete) { result.insert(.allowsDeleting) }
+            return result
+        }
         if isFolder {
             result.insert(.allowsContentEnumerating)
             if capabilities.can(Capability.create) { result.insert(.allowsAddingSubItems) }
@@ -65,7 +75,7 @@ extension DriveEntry {
         }
         if capabilities.can(Capability.edit) { result.insert(.allowsRenaming) }
         if capabilities.can(Capability.move) { result.insert(.allowsReparenting) }
-        if capabilities.can(Capability.trash) { result.insert(.allowsDeleting) }
+        if capabilities.can(Capability.trash) { result.formUnion([.allowsTrashing, .allowsDeleting]) }
         return result
     }
 

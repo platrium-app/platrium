@@ -87,6 +87,14 @@ struct LiveSession {
     let apollo: ApolloClient
     let sdk: PlatriumClient
     let browser: FakeBrowser
+    let vault: InMemoryTokenVault
+
+    var drives: DriveService { DriveService(apollo: apollo) }
+    var transfers: FileTransfers { FileTransfers(client: sdk) }
+    var remote: RemoteSyncServer {
+        let feed = ChangeFeed(server: server, token: { try vault.token(for: account.id) ?? "" }, onUnauthorized: {})
+        return RemoteSyncServer(drives: drives, feed: feed) { transfers }
+    }
 
     static func signIn(_ cfg: LiveConfig, email: String? = nil, password: String? = nil) async throws -> LiveSession {
         let normalized = try ServerURL.normalize(cfg.server)
@@ -102,6 +110,6 @@ struct LiveSession {
         let result = try await service.signIn(to: server) { url, _ in try await browser.approve(authorizeURL: url) }
         let apollo = try ClientFactory.makeApollo(server: server, account: result.account, vault: vault) { _ in }
         let sdk = try ClientFactory.makeSDK(server: server, account: result.account, vault: vault)
-        return LiveSession(server: server, account: result.account, apollo: apollo, sdk: sdk, browser: browser)
+        return LiveSession(server: server, account: result.account, apollo: apollo, sdk: sdk, browser: browser, vault: vault)
     }
 }

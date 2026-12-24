@@ -48,6 +48,8 @@ struct FolderDetailView: View {
     @State private var editMode: EditMode = .inactive
     #endif
     let source: DriveEntrySource
+    /// The folder as the list before had it.
+    var known: DriveEntry?
 
     @State private var viewModel = FolderViewModel()
     @State private var selection = Set<String>()
@@ -63,9 +65,17 @@ struct FolderDetailView: View {
     @State private var trashing: [DriveEntry] = []
 
     private var service: DriveService? { store.apollo.map { DriveService(apollo: $0) } }
-    private var canCreate: Bool { viewModel.folder?.capabilities.can(Capability.create) == true }
+    /// The folder being shown. What is known of it already counts until it has loaded, so
+    /// that the title and the toolbar don't change while the page slides in.
+    private var folder: DriveEntry? {
+        guard case .folder(let id) = source else { return nil }
+        if let loaded = viewModel.folder, loaded.id == id { return loaded }
+        return known ?? drives.root(driveId: id)
+    }
 
-    private var folderId: String? { viewModel.folder?.id }
+    private var canCreate: Bool { folder?.capabilities.can(Capability.create) == true }
+
+    private var folderId: String? { folder?.id }
 
     /// Whether Finder and Files show this place. They show the user's drives, not what others shared.
     private var isInFinder: Bool {
@@ -92,24 +102,17 @@ struct FolderDetailView: View {
     }
 
     var body: some View {
-        Group {
+        // The list is always there and the rest goes over it. Swapping one for the other makes
+        // the system build the toolbar again, which empties it for a moment.
+        contentView
+        .overlay {
             if viewModel.isLoading {
                 ProgressView("Loading…")
-            } else if let error = viewModel.errorMessage, viewModel.items.isEmpty {
-                ContentUnavailableView {
-                    Label("Couldn't Load Files", systemImage: "exclamationmark.triangle")
-                } description: {
-                    Text(error)
-                } actions: {
-                    Button("Try Again") { Task { await load() } }
-                }
             } else if viewModel.items.isEmpty {
-                emptyView
-            } else {
-                contentView
+                if let error = viewModel.errorMessage { errorView(error) } else { emptyView }
             }
         }
-        .navigationTitle(source == .sharedWithMe ? "Shared with Me" : viewModel.folder?.name ?? "")
+        .navigationTitle(source == .sharedWithMe ? "Shared with Me" : folder?.name ?? "")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
@@ -200,6 +203,16 @@ struct FolderDetailView: View {
         }
     }
 
+    private func errorView(_ message: String) -> some View {
+        ContentUnavailableView {
+            Label("Couldn't Load Files", systemImage: "exclamationmark.triangle")
+        } description: {
+            Text(message)
+        } actions: {
+            Button("Try Again") { Task { await load() } }
+        }
+    }
+
     @ViewBuilder
     private var emptyView: some View {
         if source == .sharedWithMe {
@@ -228,7 +241,7 @@ struct FolderDetailView: View {
         if canCreate {
             AddToolbarItem(actions: addActions)
         }
-        if let folder = viewModel.folder, folder.capabilities.can(Capability.share) {
+        if let folder, folder.capabilities.can(Capability.share) {
             ToolbarItem(placement: .primaryAction) {
                 Button {
                     sheet = .share(folder.shareTarget)
@@ -264,7 +277,7 @@ struct FolderDetailView: View {
                 } label: {
                     Label("Sort by", systemImage: "arrow.up.arrow.down")
                 }
-                if let folder = viewModel.folder {
+                if let folder {
                     Divider()
                     Button {
                         sheet = .info(folder)
@@ -284,54 +297,64 @@ struct FolderDetailView: View {
     @ViewBuilder
     private var contentView: some View {
         #if os(macOS)
-        Table(sortedItems, selection: $selection, sortOrder: $sortOrder) {
-            TableColumn("Name", value: \.name, comparator: .localizedStandard) { item in
-                if item.isFolder {
-                    NavigationLink(value: SidebarSelection.folder(id: item.id)) {
-                        nameView(for: item)
+        VStack(spacing: 0) {
+            // A table can't have a row that isn't an item.
+            if viewModel.isOffline, !viewModel.items.isEmpty { OfflineNotice() }
+            Table(sortedItems, selection: $selection, sortOrder: $sortOrder) {
+                TableColumn("Name", value: \.name, comparator: .localizedStandard) { item in
+                    if item.isFolder {
+                        NavigationLink(value: SidebarSelection.folder(item)) {
+                            nameView(for: item)
+                        }
+                        .buttonStyle(.plain)
+                    } else {
+                        HStack {
+                            nameView(for: item)
+                            downloadedBadge(for: item)
+                        }
                     }
-                    .buttonStyle(.plain)
-                } else {
-                    HStack {
-                        nameView(for: item)
-                        downloadedBadge(for: item)
+                }
+
+                TableColumn("Last Modified", value: \.sortableDate) { item in
+                    Text(item.modifiedText).foregroundStyle(.secondary)
+                }
+
+                TableColumn("Size", value: \.sortableSize) { item in
+                    Text(item.sizeText).foregroundStyle(.secondary)
+                }
+
+                if source == .sharedWithMe {
+                    TableColumn("Shared as") { item in
+                        Text(item.sharedRole.map(SharingFormat.humanizeRole) ?? "").foregroundStyle(.secondary)
                     }
                 }
             }
-
-            TableColumn("Last Modified", value: \.sortableDate) { item in
-                Text(item.modifiedText).foregroundStyle(.secondary)
+            .alternatingRowBackgrounds(.enabled)
+            .contextMenu(forSelectionType: String.self) { ids in
+                contextMenuOptions(for: ids)
+            } primaryAction: { ids in
+                // Double click. Folders open with a click already.
+                if ids.count == 1, let item = ids.first.flatMap(viewModel.item(id:)), !item.isFolder { open(item) }
             }
-
-            TableColumn("Size", value: \.sortableSize) { item in
-                Text(item.sizeText).foregroundStyle(.secondary)
+            .onKeyPress(.space) {
+                guard selection.count == 1, let item = selection.first.flatMap(viewModel.item(id:)), !item.isFolder else { return .ignored }
+                open(item)
+                return .handled
             }
-
-            if source == .sharedWithMe {
-                TableColumn("Shared as") { item in
-                    Text(item.sharedRole.map(SharingFormat.humanizeRole) ?? "").foregroundStyle(.secondary)
-                }
-            }
+            .overlay(alignment: .bottom) { loadMoreView }
         }
-        .alternatingRowBackgrounds(.enabled)
-        .contextMenu(forSelectionType: String.self) { ids in
-            contextMenuOptions(for: ids)
-        } primaryAction: { ids in
-            // Double click. Folders open with a click already.
-            if ids.count == 1, let item = ids.first.flatMap(viewModel.item(id:)), !item.isFolder { open(item) }
-        }
-        .onKeyPress(.space) {
-            guard selection.count == 1, let item = selection.first.flatMap(viewModel.item(id:)), !item.isFolder else { return .ignored }
-            open(item)
-            return .handled
-        }
-        .overlay(alignment: .bottom) { loadMoreView }
         #else
         List(selection: $selection) {
+            if viewModel.isOffline, !viewModel.items.isEmpty {
+                OfflineNotice()
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Color.clear)
+                    .selectionDisabled()
+            }
             ForEach(sortedItems) { item in
                 Group {
                     if item.isFolder {
-                        NavigationLink(value: SidebarSelection.folder(id: item.id)) {
+                        NavigationLink(value: SidebarSelection.folder(item)) {
                             iosRowView(for: item)
                         }
                     } else {
