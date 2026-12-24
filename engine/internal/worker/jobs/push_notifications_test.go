@@ -7,9 +7,9 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
-	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"platrium/internal/infra/db"
 	"platrium/internal/infra/db/ent/drive"
@@ -20,11 +20,11 @@ import (
 	"platrium/internal/worker"
 )
 
-// fakeSender remembers who it sent to, and fails for the tokens in fail.
+// fakeSender remembers who it sent to, and fails as fail says.
 type fakeSender struct {
 	mu   sync.Mutex
 	sent []string
-	fail map[string]error
+	fail func(token string) error
 }
 
 func (*fakeSender) Transports() []push.Transport { return []push.Transport{push.APNS, push.FCM} }
@@ -32,8 +32,10 @@ func (*fakeSender) Transports() []push.Transport { return []push.Transport{push.
 func (f *fakeSender) Send(_ context.Context, to push.Target, p push.Push) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if err := f.fail[to.Token]; err != nil {
-		return err
+	if f.fail != nil {
+		if err := f.fail(to.Token); err != nil {
+			return err
+		}
 	}
 	f.sent = append(f.sent, to.Token)
 	return nil
@@ -68,7 +70,7 @@ type pushEnv struct {
 }
 
 func newPushEnv(t *testing.T) *pushEnv {
-	e := &pushEnv{env: newEnv(t), sender: &fakeSender{fail: map[string]error{}}}
+	e := &pushEnv{env: newEnv(t), sender: &fakeSender{}}
 	e.devices = notifications.NewDevices(e.DB, func(n notifications.Notification) { e.again = append(e.again, n) })
 	e.job = &PushNotifications{Devices: e.devices, Sender: e.sender}
 	d := e.DB.Drive.Query().Where(drive.TenantID(e.user.TenantID)).FirstX(t.Context())
@@ -158,25 +160,40 @@ func TestPushReachesWhoIsBehind(t *testing.T) {
 }
 
 func TestPushFailures(t *testing.T) {
+	defer func(old []time.Duration) { pushPauses = old }(pushPauses)
+	pushPauses = []time.Duration{time.Millisecond, time.Millisecond}
 	e := newPushEnv(t)
-	e.device(t, "a", push.Target{Transport: push.FCM, Purpose: push.App, Token: "a"})
-	e.device(t, "b", push.Target{Transport: push.FCM, Purpose: push.App, Token: "b"})
-	e.device(t, "c", push.Target{Transport: push.FCM, Purpose: push.App, Token: "c"})
-	e.sender.fail["b"] = errors.New("busy")
-	e.sender.fail["c"] = fmt.Errorf("%w (test)", push.ErrGone)
-
-	if err := e.change(t, e.at+1); err == nil || !strings.Contains(err.Error(), "busy") {
-		t.Errorf("a failure: %v", err)
+	for _, name := range []string{"works", "busy", "broken", "gone"} {
+		e.device(t, name, push.Target{Transport: push.FCM, Purpose: push.App, Token: name})
 	}
-	e.expect(t, "the first try", "a")
-	if e.DB.PushTarget.Query().Where(pushtarget.Token("c")).ExistX(t.Context()) {
+	busy := 0
+	e.sender.fail = func(token string) error {
+		switch token {
+		case "busy":
+			if busy++; busy < 3 {
+				return errors.New("busy")
+			}
+		case "broken":
+			return errors.New("broken")
+		case "gone":
+			return fmt.Errorf("%w (test)", push.ErrGone)
+		}
+		return nil
+	}
+	if err := e.change(t, e.at+1); err != nil {
+		t.Errorf("the queue would repeat it: %v", err)
+	}
+	e.expect(t, "a change", "busy", "works")
+	if e.DB.PushTarget.Query().Where(pushtarget.Token("gone")).ExistX(t.Context()) {
 		t.Error("kept a token that is gone")
 	}
-	delete(e.sender.fail, "b")
-	if err := e.change(t, e.at+1); err != nil {
+
+	// Who got nothing isn't taken for told.
+	e.sender.fail = nil
+	if err := e.change(t, e.at+2); err != nil {
 		t.Error(err)
 	}
-	e.expect(t, "the retry", "b")
+	e.expect(t, "the next change", "broken")
 }
 
 func TestPushKeepsTheNewest(t *testing.T) {
