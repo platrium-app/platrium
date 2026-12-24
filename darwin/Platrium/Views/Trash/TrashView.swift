@@ -73,6 +73,7 @@ struct TrashView: View {
         } message: { _ in
             Text("This can't be undone. Everything inside a folder is deleted with it.")
         }
+        .onReceive(store.changes) { _ in Task { await load() } }
         .task(id: [driveId ?? "", store.activeAccount?.id ?? "", String(drives.isLoading)]) {
             if shownDrive != driveId {
                 items = []

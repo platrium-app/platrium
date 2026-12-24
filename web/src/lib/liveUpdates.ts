@@ -48,6 +48,8 @@ export class LiveUpdates {
   private due: Set<string> | "all" = "all"
   private reading = false
   private readAllAt = 0
+  /** A root is gone, or its token was too old. */
+  private lost = false
 
   start() {
     this.stopped = false
@@ -114,34 +116,40 @@ export class LiveUpdates {
     const before = this.tokens
     // A root that is known keeps its token until what changed since was read.
     this.tokens = new Map(roots.map(({ item, token }) => [item.id, before.get(item.id) ?? token]))
-    const same = before.size === this.tokens.size && [...before.keys()].every((id) => this.tokens.has(id))
+    const same = !this.lost && before.size === this.tokens.size && [...before.keys()].every((id) => this.tokens.has(id))
+    this.lost = false
     if (!same || !this.subscription) this.subscribe()
     if (first) return []
     const changes = await this.readRoots(roots.filter((r) => this.tokens.get(r.item.id) !== r.token).map((r) => r.item.id))
     return same ? changes : "anything"
   }
 
-  private async readRoots(ids: string[]): Promise<Changes> {
+  private async readRoots(ids: string[]): Promise<Change[]> {
     const changes: Change[] = []
+    const read = new Map<string, string>()
     for (const rootId of ids) {
-      for (let more = true; more; ) {
-        const since = this.tokens.get(rootId)
-        if (!since) break
+      let since = this.tokens.get(rootId)
+      for (let more = since !== undefined; more; ) {
         let page: { changes: Omit<Change, "rootId">[]; next: string; more: boolean }
         try {
-          page = await get(`/api/sync/roots/${rootId}/changes?since=${encodeURIComponent(since)}`)
+          page = await get(`/api/sync/roots/${rootId}/changes?since=${encodeURIComponent(since!)}`)
         } catch (err) {
           if (!(err instanceof HttpError) || ![403, 404, 410].includes(err.status)) throw err
-          // It is gone, or this token is too old.
+          // It is gone, or this token is too old. The pages are told once the roots were
+          // read again, or what happens until then would be missed.
           this.tokens.delete(rootId)
-          this.due = "all"
-          return "anything"
+          this.lost = true
+          window.setTimeout(() => this.look("all"), 1000)
+          return []
         }
         changes.push(...page.changes.map((c) => ({ ...c, rootId })))
-        this.tokens.set(rootId, page.next)
+        since = page.next
         more = page.more
       }
+      if (since) read.set(rootId, since)
     }
+    // Only now, so that nothing is lost if a page can't be read.
+    read.forEach((token, rootId) => this.tokens.set(rootId, token))
     return changes
   }
 

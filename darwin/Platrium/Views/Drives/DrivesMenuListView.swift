@@ -18,9 +18,8 @@ final class DrivesViewModel {
     /// Shows the "New Shared Drive" sheet, which several places can ask for.
     var isCreatingSharedDrive = false
 
-    func contains(driveId: String) -> Bool {
-        (privateDrives + sharedDrives).contains { $0.id == driveId }
-    }
+    var ids: [String] { (privateDrives + sharedDrives).map(\.id) }
+    func contains(driveId: String) -> Bool { ids.contains(driveId) }
 
     /// The top folder of a drive.
     func root(driveId: String) -> DriveEntry? {

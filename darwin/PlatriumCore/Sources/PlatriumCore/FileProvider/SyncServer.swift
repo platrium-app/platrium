@@ -26,15 +26,17 @@ protocol SyncServer: Sendable {
 
 struct SyncRoot: Sendable {
     var entry: DriveEntry
+    /// The drive it is in, which is itself for a drive.
+    var driveId: String
     var token: String
 }
 
-struct SyncChange: Sendable {
-    var id: String
+public struct SyncChange: Sendable {
+    public var id: String
     /// Nil if the user can't reach it any more.
-    var entry: DriveEntry?
+    public var entry: DriveEntry?
     /// Everything in this folder has to be listed again.
-    var relist = false
+    public var relist = false
 }
 
 struct SyncPage: Sendable {
@@ -95,15 +97,19 @@ public struct ChangeFeed: Sendable {
         self.onUnauthorized = onUnauthorized
     }
 
+    /// The drives. Finder and Files don't show what others shared yet.
     func drives() async throws -> [SyncRoot] {
+        try await roots().filter { $0.entry.id == $0.driveId }
+    }
+
+    /// The drives, and what is shared with the user.
+    func roots() async throws -> [SyncRoot] {
         struct Answer: Decodable {
             struct Root: Decodable { var item: Item, drive_id: String, token: String }
             var roots: [Root]
         }
-        // What is shared with the user comes too, but only drives are shown for now.
         return try await get(base, as: Answer.self).roots
-            .filter { $0.item.id == $0.drive_id }
-            .map { SyncRoot(entry: $0.item.entry, token: $0.token) }
+            .map { SyncRoot(entry: $0.item.entry, driveId: $0.drive_id, token: $0.token) }
     }
 
     func changes(in rootId: String, since token: String) async throws -> SyncPage {

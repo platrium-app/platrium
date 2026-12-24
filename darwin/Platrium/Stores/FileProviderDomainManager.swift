@@ -76,7 +76,6 @@ enum FileProviderDomainManager {
     }
 
     /// Asks the system to look for changes: the app just made one, or somebody else may have.
-    /// The server can't wake the extension, so nothing is noticed without this.
     static func signalChanges(for accounts: [Account]) async {
         let ids = Set(accounts.filter { $0.status == .active }.map(\.id))
         for domain in (try? await NSFileProviderManager.domains()) ?? [] where ids.contains(domain.identifier.rawValue) {

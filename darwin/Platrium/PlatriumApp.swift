@@ -16,7 +16,7 @@ struct PlatriumApp: App {
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
                 store.reload()
-                store.filesChanged()
+                store.lookForChanges()
             }
         }
         .commands {

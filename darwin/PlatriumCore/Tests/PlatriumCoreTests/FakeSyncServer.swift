@@ -154,7 +154,7 @@ actor FakeSyncServer: SyncServer {
     func roots() async throws -> [SyncRoot] {
         try await request("roots") {
             items.values.filter { $0.entry.parentId == nil }.map { drive in
-                SyncRoot(entry: drive.entry, token: String(latest(drive.entry.id)))
+                SyncRoot(entry: drive.entry, driveId: drive.entry.id, token: String(latest(drive.entry.id)))
             }
         }
     }
