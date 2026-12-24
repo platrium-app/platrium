@@ -4,6 +4,7 @@
         "local-users",
         "oidc",
         "native-clients",
+        "file-tokens",
         "requests-and-sessions"
     ]
 }

@@ -1,0 +1,49 @@
+---
+title: File Tokens
+description: A credential that opens a single file.
+---
+
+A **file token** lets a tool open one file as the user who made it, without giving it that user's own token. [Conduit](../conduit/index.mdx) takes nothing else.
+
+It is a random secret, `plf_` followed by 256 bits, stored as a SHA-256 hash in `file_tokens`. The secret is shown exactly once.
+
+## Making One
+
+`POST /api/files/token` with a browser session or the [token of a device or app](./native-clients.mdx):
+
+```json
+{ "file_id": "...", "may_write": true, "lifetime": 3600 }
+```
+
+| Field | Meaning |
+|---|---|
+| `file_id` | The file. The user must be allowed to download it. |
+| `may_write` | Whether the token can save new versions. The user must be allowed to edit the file. Off if left out. |
+| `lifetime` | Seconds until it ends, from a minute to 12 hours. An hour if left out. |
+
+A file token can't make another one. `GET /api/files/token` with a file token says what it is for.
+
+## What It Opens
+
+`session.Bearer` accepts only `plt_` tokens, so the whole REST API and GraphQL refuse a file token without having to know about it. A route that is added later does too.
+
+`AcceptFileTokens` in `internal/restapi/file_tokens.go` lists the few routes that take one: the download and upload sessions, and `GET /files/token`. It runs before the session middleware and takes the `Authorization` and `Cookie` headers off the request. What it puts in the context is no session, so a handler that doesn't ask for the file token sees a visitor.
+
+Each of these handlers compares the file of the request with the token's:
+
+- A download opens exactly that file in its current version. Any other file is `404`, even one that is shared with everyone.
+- An upload has to be exactly one new version of that file, and needs `may_write`.
+- [Tickets](../storage-engine/chunks.mdx) for another file are refused.
+
+A test sends a file token to every route of the router and expects `401` from all but the listed ones.
+
+## When It Ends
+
+A file token never allows more than its user may do at that moment, because the usual access check runs as well. It stops working when:
+
+- its time is up,
+- the user loses access to the file, or the file is deleted,
+- the user is disabled or signed out everywhere,
+- the device or app that made it is revoked.
+
+The [job](../platrium-worker/index.mdx) `delete_ended_file_tokens` deletes the ones whose time is up every day.

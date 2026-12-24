@@ -9,6 +9,7 @@
         "authn",
         "authz",
         "notifications-broker",
+        "conduit",
         "web-interface",
         "darwin",
         "android"

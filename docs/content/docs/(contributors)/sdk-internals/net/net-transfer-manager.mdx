@@ -47,12 +47,14 @@ When a file upload starts, we spin up to **500 concurrent async tasks** for the 
 
 Because the semaphore only has 5 slots available, 495 tasks sit frozen in a zero-memory state. Only 5 tasks will pull their 4MB chunk into memory at any given time. This guarantees that our upload pipeline will never exceed ~20MB of RAM, even if you are uploading a massive 50GB file!
 
+A program that serves many people passes its own numbers as `Limits` to `PlatriumClient::with_limits`, which is only there for Rust. The apps use the defaults and share one manager.
+
 ## Cross-Platform Cancellation
 
 Building an SDK that targets iOS, Android, and WebAssembly means dealing with very different async lifecycles. 
 
 :::info
-On native platforms (Swift/Kotlin), cancelling a UI Task instantly drops the underlying Rust `Future`. Thanks to Rust's ownership model, the moment the future is dropped, the local `SemaphorePermit` is automatically released back to the manager. Zero leaks, zero cleanup!
+On native platforms (Swift/Kotlin), cancelling a UI Task instantly drops the underlying Rust `Future`. Thanks to Rust's ownership model, the moment the future is dropped, the local `SemaphorePermit` is automatically released back to the manager. `init_transfer` returns a guard that does the same for the transfer itself: dropping it before the end takes the transfer off the list and reports it as cancelled.
 :::
 
 If native cancellation is so magical, why do we manually track `tokio_util::sync::CancellationToken`s in a HashMap?
