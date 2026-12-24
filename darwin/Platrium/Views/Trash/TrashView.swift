@@ -56,6 +56,7 @@ struct TrashView: View {
         .navigationTitle(title)
         .toolbar { toolbarContent }
         #if os(iOS)
+        .modifier(Subtitle(text: driveName))
         .navigationBarBackButtonHidden(editMode.isEditing)
         // The actions take its place.
         .toolbar(editMode.isEditing ? .hidden : .automatic, for: .tabBar)
@@ -131,10 +132,9 @@ struct TrashView: View {
         if places.count > 1 {
             ToolbarItem(placement: .primaryAction) {
                 #if os(iOS)
-                // A picker gets wider here than its text, and a long name covers the back button.
-                let name = places.first { $0.id == driveId }?.name ?? "Drive"
-                Menu(name.count > 18 ? name.prefix(17) + "…" : name) { choice(.inline) }
-                    .accessibilityLabel(name)
+                // Only an icon, since names can be too long for here. The subtitle has the name.
+                Menu("Choose a Drive", systemImage: "externaldrive") { choice(.inline) }
+                    .accessibilityValue(driveName ?? "")
                 #else
                 choice(.menu)
                 #endif
@@ -149,9 +149,16 @@ struct TrashView: View {
         .pickerStyle(style)
     }
 
+    /// The drive on screen, if there are others to choose from.
+    private var driveName: String? {
+        places.count > 1 ? places.first { $0.id == driveId }?.name : nil
+    }
+
     private var title: String {
         #if os(iOS)
         if editMode.isEditing { return selection.isEmpty ? "Select Items" : "\(selection.count) Selected" }
+        // Subtitles came with iOS 26.
+        if #unavailable(iOS 26), let driveName { return "Trash – \(driveName)" }
         #endif
         return "Trash"
     }
@@ -248,6 +255,20 @@ struct TrashView: View {
         }
     }
 }
+
+#if os(iOS)
+private struct Subtitle: ViewModifier {
+    let text: String?
+
+    func body(content: Content) -> some View {
+        if #available(iOS 26, *) {
+            content.navigationSubtitle(text ?? "")
+        } else {
+            content
+        }
+    }
+}
+#endif
 
 private struct TrashRow: View {
     let item: TrashedEntry
