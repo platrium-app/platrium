@@ -2,6 +2,7 @@ import { useMutation } from "@apollo/client/react"
 import { graphql } from "@/graphql"
 import type { DriveItemNode, DriveOperation } from "@/pages/folder/FolderViewTypes"
 import { inBulk } from "@/lib/utils"
+import { ConfidentialityModal } from "./ConfidentialityModal"
 import { ConfirmModal } from "./ConfirmModal"
 import { NamePromptModal } from "./NamePromptModal"
 import { TargetPickerModal } from "./TargetPickerModal"
@@ -181,6 +182,12 @@ export function DriveOperationManager({
       <ItemInfoModal
         item={mode === "INFO" ? (items[0] ?? null) : null}
         onClose={onClose}
+      />
+
+      <ConfidentialityModal
+        item={mode === "CONFIDENTIALITY" ? (items[0] ?? null) : null}
+        onClose={onClose}
+        onSuccess={onSuccess}
       />
 
       <VersionHistoryModal

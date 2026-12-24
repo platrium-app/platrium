@@ -13,6 +13,7 @@ import { NavSection } from "./NavSection"
 import { usePermissions } from "@/hooks/usePermissions"
 import {
   ADMIN_CLUSTER_NAV_ITEMS,
+  ADMIN_FILES_NAV_ITEMS,
   ADMIN_NAV_ITEMS,
   ADMIN_SIGN_IN_NAV_ITEMS,
 } from "./nav-config"
@@ -49,6 +50,13 @@ export function AdminSidebarPanel() {
         <SidebarGroupLabel>Auth & Directory Sync</SidebarGroupLabel>
         <SidebarGroupContent>
           <NavSection items={ADMIN_SIGN_IN_NAV_ITEMS} />
+        </SidebarGroupContent>
+      </SidebarGroup>
+
+      <SidebarGroup>
+        <SidebarGroupLabel>Files</SidebarGroupLabel>
+        <SidebarGroupContent>
+          <NavSection items={ADMIN_FILES_NAV_ITEMS} />
         </SidebarGroupContent>
       </SidebarGroup>
 

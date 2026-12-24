@@ -9,6 +9,8 @@ import {
 } from "@/components/ui/context-menu"
 import type { DriveItemNode, DriveOperation } from "./FolderViewTypes"
 import { allCan, canTrash, isSharedDriveRoot } from "@/lib/capabilities"
+import { ConfidentialityMenuItem } from "./ConfidentialityMenuItem"
+import { FolderColorMenu } from "./FolderColorMenu"
 import { canDownloadItems, downloadItems } from "@/lib/utils"
 
 export interface ItemContextMenuProps {
@@ -68,6 +70,11 @@ export function ItemContextMenu({ children, item, selectedItems = [item], onOper
             <span>Make a copy</span>
           </ContextMenuItem>
         )}
+
+        {allCan(selectedItems, "EDIT") && selectedItems.every((i) => i.type === "FOLDER" && i.parentId) && (
+          <FolderColorMenu folders={selectedItems} />
+        )}
+        {canRename && <ConfidentialityMenuItem onClick={() => onOperation?.("CONFIDENTIALITY", selectedItems)} />}
 
         <ContextMenuSeparator />
         {!isMulti && (

@@ -27,6 +27,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { useUpload } from "@/contexts/UploadContext"
+import { FolderConfidentiality } from "./FolderConfidentiality"
 import type { SortField, SortDirection, ViewMode, DriveItemNode, DriveOperation } from "./FolderViewTypes"
 import { allCan, canTrash, hasCapability, isSharedDriveRoot } from "@/lib/capabilities"
 import { cn, canDownloadItems, downloadItems } from "@/lib/utils"
@@ -132,6 +133,12 @@ export function FolderHeaderToolbar({
               {sharedDriveRoot ? <UserCog className="size-4" /> : <Share2 className="size-4" />}
               <span className="hidden sm:inline">{sharedDriveRoot ? "Manage access" : "Share"}</span>
             </Button>
+          )}
+          {currentFolder && (
+            <FolderConfidentiality
+              tag={currentFolder.confidentiality}
+              onChange={hasCapability(folderCapabilities, "EDIT") ? () => onOperation?.("CONFIDENTIALITY", [currentFolder]) : undefined}
+            />
           )}
           {trashDriveId && (
             <Button

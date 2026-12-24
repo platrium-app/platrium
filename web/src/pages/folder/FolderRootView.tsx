@@ -15,6 +15,7 @@ import { FolderContentGridView } from "./FolderContentGridView"
 import { SelectionArea } from "@/components/custom/SelectionArea"
 import { FilePreviewDialog } from "./FilePreviewDialog"
 import { useItemSelection, useItemSort } from "./itemListState"
+import { toItemNode } from "./itemNode"
 import type { DriveItemNode, ViewMode } from "./FolderViewTypes"
 import { GET_DRIVES } from "../drives/driveQueries"
 import { DriveOperationManager, type OperationMode } from "@/components/modals/DriveOperationManager"
@@ -30,6 +31,15 @@ const GET_FOLDER_INFO = graphql(`
       name
       type
       myCapabilities
+      confidentiality {
+        id
+        name
+        description
+        color
+      }
+      ownConfidentiality {
+        id
+      }
       path {
         id
         name
@@ -56,9 +66,21 @@ const GET_FOLDER_CONTENTS = graphql(`
           myCapabilities
           createdAt
           updatedAt
+          confidentiality {
+            id
+            name
+            description
+            color
+          }
+          ownConfidentiality {
+            id
+          }
           ... on File {
             size
             mimeType
+          }
+          ... on Folder {
+            color
           }
         }
       }
@@ -100,21 +122,7 @@ export default function FolderRootView() {
   // Map GraphQL nodes into DriveItemNode[]
   const rawItems = React.useMemo<DriveItemNode[]>(() => {
     const edges = contentsQuery.data?.folderContents?.edges || []
-    return edges.map((edge) => {
-      const node = edge.node as any
-      return {
-        id: node.id,
-        parentId: node.parentId ?? null,
-        name: node.name,
-        type: node.type === "FILE" ? "FILE" : "FOLDER",
-        size: node.size ?? null,
-        mimeType: node.mimeType ?? null,
-        createdAt: node.createdAt,
-        updatedAt: node.updatedAt,
-        owner: "me",
-        capabilities: node.myCapabilities ?? [],
-      }
-    })
+    return edges.map((edge) => ({ ...toItemNode(edge.node), owner: "me" }))
   }, [contentsQuery.data])
 
   useLiveUpdates((changes) => {
@@ -296,6 +304,8 @@ export default function FolderRootView() {
             createdAt: "",
             updatedAt: "",
             capabilities: item.myCapabilities,
+            confidentiality: item.confidentiality,
+            ownTagId: item.ownConfidentiality?.id,
           }}
         />
 

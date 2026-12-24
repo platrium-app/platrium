@@ -1,37 +1,12 @@
 import {
-  Folder,
-  FileText,
-  FileImage,
-  FileCode,
-  FileArchive,
-  File,
   MoreVertical,
 } from "lucide-react"
 import type { FolderViewProps } from "./FolderViewTypes"
 import { ItemContextMenu } from "./ItemContextMenu"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
-
-function getItemIcon(type: string, mimeType?: string | null) {
-  if (type === "FOLDER") {
-    return <Folder className="size-10 text-blue-500 fill-blue-500/20" />
-  }
-
-  if (mimeType?.startsWith("image/")) {
-    return <FileImage className="size-10 text-purple-500" />
-  }
-  if (mimeType?.includes("json") || mimeType?.includes("javascript") || mimeType?.includes("go")) {
-    return <FileCode className="size-10 text-amber-500" />
-  }
-  if (mimeType?.includes("zip") || mimeType?.includes("tar")) {
-    return <FileArchive className="size-10 text-amber-600" />
-  }
-  if (mimeType?.includes("text") || mimeType?.includes("pdf")) {
-    return <FileText className="size-10 text-blue-600" />
-  }
-
-  return <File className="size-10 text-muted-foreground" />
-}
+import { ConfidentialityBadge } from "@/components/custom/ConfidentialityBadge"
+import { ItemIcon } from "@/components/custom/ItemIcon"
 
 function formatDate(dateStr?: string): string {
   if (!dateStr) return ""
@@ -98,7 +73,7 @@ export function FolderContentGridView({
                 </div>
 
                 <div className="mb-2 mt-1 flex size-14 items-center justify-center rounded-lg bg-muted/30 group-hover:bg-muted/60 transition-colors">
-                  {getItemIcon(item.type, item.mimeType)}
+                  <ItemIcon type={item.type} mimeType={item.mimeType} color={item.color} className="size-10" />
                 </div>
 
                 <div className="w-full">
@@ -108,6 +83,7 @@ export function FolderContentGridView({
                   <p className="mt-0.5 text-[10px] text-muted-foreground">
                     {formatDate(item.updatedAt)}
                   </p>
+                  <ConfidentialityBadge tag={item.confidentiality} className="mt-1 max-w-full text-[10px]" />
                 </div>
               </div>
             </ItemContextMenu>

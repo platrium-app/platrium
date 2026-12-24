@@ -9,6 +9,7 @@ import {
     MenubarTrigger,
 } from "@/components/ui/menubar";
 import { Download, Info, X, ScanBarcode, QrCode, Share2 } from "lucide-react";
+import { ConfidentialityBadge } from "@/components/custom/ConfidentialityBadge";
 import { Button } from "@/components/ui/button";
 import { triggerFileDownload } from "@/lib/utils";
 import { getFileIcon } from "@/lib/fileIcons";
@@ -140,6 +141,7 @@ export const FilePreviewMenuBar: React.FC<FilePreviewMenuBarProps> = ({
                             >
                                 {info.fileName}
                             </span>
+                            <ConfidentialityBadge tag={info.confidentiality} />
                         </div>
 
                         <div className="h-4 w-px bg-border/60 mx-0.5 shrink-0" />

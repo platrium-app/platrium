@@ -18,3 +18,16 @@ export function formatDateTime(value: unknown): string {
     timeStyle: "short",
   })
 }
+
+/** "5 minutes ago", or the date if that was more than a week ago. */
+export function formatAgo(value: unknown): string {
+  const date = new Date(typeof value === "string" ? value : NaN)
+  const seconds = (Date.now() - date.getTime()) / 1000
+  if (isNaN(seconds)) return ""
+  if (seconds < 60) return "just now"
+  const format = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" })
+  if (seconds < 3600) return format.format(-Math.floor(seconds / 60), "minute")
+  if (seconds < 86_400) return format.format(-Math.floor(seconds / 3600), "hour")
+  if (seconds < 7 * 86_400) return format.format(-Math.floor(seconds / 86_400), "day")
+  return `on ${date.toLocaleDateString(undefined, { dateStyle: "medium" })}`
+}

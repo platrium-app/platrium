@@ -10,7 +10,9 @@ import { CloudAlertIcon } from "lucide-react";
 import { constructRawContentUrl, parseFilenameFromContentDisposition } from "@/lib/utils";
 
 import { useServiceWorkerReady } from "@/hooks/useServiceWorkerReady";
-import { useQuery } from "@apollo/client/react";
+import { useMutation, useQuery } from "@apollo/client/react";
+import { useAuth } from "@/contexts/AuthContext";
+import { NOTE_OPENED } from "../recent/recentQueries";
 import { graphql } from "@/graphql";
 
 import { FilePreviewMenuProvider } from "./FilePreviewMenuContext";
@@ -21,6 +23,12 @@ const PREVIEW_ITEM = graphql(`
       id
       parentId
       myCapabilities
+      confidentiality {
+        id
+        name
+        description
+        color
+      }
     }
   }
 `);
@@ -42,6 +50,12 @@ const FilePreviewInner: React.FC<FilePreviewCoreProps> = ({ fileId, isModal, onC
     // What the user may do with the file (for Share). A visitor without a session gets
     // nothing here, and then the actions that need access simply do not appear.
     const { data: itemData } = useQuery(PREVIEW_ITEM, { variables: { id: fileId }, errorPolicy: "ignore" });
+    const signedIn = !!useAuth().user;
+    const [noteOpened] = useMutation(NOTE_OPENED);
+    useEffect(() => {
+        // Only a list for the user, so nothing is lost if it fails.
+        if (signedIn) noteOpened({ variables: { fileId } }).catch(() => {});
+    }, [signedIn, fileId, noteOpened]);
     const [metadata, setMetadata] = useState<FileMetadata | null>(null);
     const [error, setError] = useState<Error | null>(null);
     const [features, setFeatures] = useState<PreviewFeatures>({});
@@ -102,6 +116,7 @@ const FilePreviewInner: React.FC<FilePreviewCoreProps> = ({ fileId, isModal, onC
         sizeBytes: metadata.sizeBytes,
         capabilities: itemData?.item?.myCapabilities,
         parentId: itemData?.item?.parentId,
+        confidentiality: itemData?.item?.confidentiality,
     } : null;
 
     const PluginComponent = pluginDefinition?.component;

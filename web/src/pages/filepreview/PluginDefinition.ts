@@ -1,4 +1,5 @@
 import { type ComponentType } from "react";
+import type { Tag } from "@/components/custom/ConfidentialityBadge";
 
 export interface FilePreviewInfo {
   fileId: string;
@@ -8,6 +9,8 @@ export interface FilePreviewInfo {
   /** What the signed-in user may do with the file, when the server told us. */
   capabilities?: readonly string[];
   parentId?: string | null;
+  /** How confidential it is. */
+  confidentiality?: Tag | null;
 }
 
 export type MenuCategory = "File" | "Edit" | "View" | "Tools" | (string & {});
