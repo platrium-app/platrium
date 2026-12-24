@@ -26,7 +26,7 @@ struct SettingsView: View {
 
             Section("This Device") {
                 if store.activeAccount != nil {
-                    NavigationLink(value: SidebarSelection.syncStatus) { Label("Sync Status", systemImage: "arrow.triangle.2.circlepath") }
+                    NavigationLink(value: SidebarSelection.syncStatus) { Text("Sync Status") }
                 }
                 LabeledContent("Name", value: DeviceDescriptor.current.name)
                 LabeledContent("Version", value: DeviceDescriptor.current.appVersion)

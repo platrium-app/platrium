@@ -1,14 +1,14 @@
 import SwiftUI
 
-/// Says that a list is a saved one.
+/// Says that a list is a saved one. Quiet and centered above the items, like the notes
+/// between messages.
 struct OfflineNotice: View {
     var body: some View {
-        Label("You're offline. This is what was here the last time.", systemImage: "wifi.slash")
+        Text("\(Image(systemName: "network.slash")) Server unreachable. Downloaded files are available.")
             .font(.caption)
             .foregroundStyle(.secondary)
+            .multilineTextAlignment(.center)
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 6)
-            .padding(.horizontal)
-            .background(.bar)
+            .padding(.vertical, 8)
     }
 }

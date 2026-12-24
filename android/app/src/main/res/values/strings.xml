@@ -137,7 +137,7 @@
     <string name="can_trash">Delete</string>
 
     <!-- Versions -->
-    <string name="offline_saved_list">You\'re offline. This is what was here the last time.</string>
+    <string name="offline_saved_list">Server unreachable. Downloaded files are available.</string>
     <string name="version_history">Version history</string>
     <string name="version_current">Current</string>
     <string name="version_replaced_unseen">The next save didn\'t include these changes</string>

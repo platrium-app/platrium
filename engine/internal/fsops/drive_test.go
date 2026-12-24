@@ -161,3 +161,25 @@ func TestDiscardNewDrive(t *testing.T) {
 		t.Fatalf("a non-empty drive must be refused: %v", err)
 	}
 }
+
+// The list and the folder page have to agree on what can be done with a drive.
+func TestGetUserDrivesReportsTheRootsCapabilities(t *testing.T) {
+	e := newEnv(t)
+	w := e.newWorld(t, "acme")
+	drives, err := e.fs.GetUserDrives(t.Context(), w.p)
+	if err != nil || len(drives) == 0 {
+		t.Fatalf("drives = %v, %v", drives, err)
+	}
+	for _, d := range drives {
+		root, err := e.fs.GetItem(t.Context(), w.p, d.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if d.Caps != root.Caps {
+			t.Errorf("%s: the list says %v, the root %v", d.Name, d.Caps.Verbs(), root.Caps.Verbs())
+		}
+		if d.Type == fsops.DriveTypePrivate && d.Caps.Has(authz.CapShare) {
+			t.Errorf("%s: a private drive can't be shared", d.Name)
+		}
+	}
+}

@@ -1,3 +1,4 @@
+import PlatriumCore
 import SwiftUI
 
 enum SidebarSelection: Hashable {
@@ -11,5 +12,6 @@ enum SidebarSelection: Hashable {
     case devices
     case appTokens
     case syncStatus
-    case folder(id: String)
+    /// With the folder as the list had it, so that its page is complete from the start.
+    case folder(DriveEntry)
 }

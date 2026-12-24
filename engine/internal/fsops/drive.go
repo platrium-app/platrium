@@ -176,49 +176,32 @@ func (f *FSOps) GetUserDrives(ctx context.Context, p authz.Principal) ([]*Drive,
 		return nil, err
 	}
 
-	owned, err := f.db.Drive.Query().
-		Where(drive.TenantID(p.TenantID), drive.OwnerID(p.UserID)).
+	rows, err := f.db.Drive.Query().
+		Where(drive.TenantID(p.TenantID), drive.Or(drive.OwnerID(p.UserID), drive.TypeEQ(drive.TypeSHARED))).
 		All(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("failed to fetch user drives: %w", err)
+		return nil, fmt.Errorf("failed to fetch drives: %w", err)
 	}
-	driveCaps := make(map[string]authz.Capability, len(owned))
-	for _, d := range owned {
-		driveCaps[d.ID] = authz.AllCaps // the owner holds everything
+	ids := make([]string, len(rows))
+	for i, d := range rows {
+		ids[i] = d.ID // a drive's root item shares its ID
 	}
-
-	tenantOwned, err := f.db.Drive.Query().
-		Where(drive.TenantID(p.TenantID), drive.TypeEQ(drive.TypeSHARED)).
-		All(ctx)
+	// Owned drives too: even an owner can't do everything with a private one.
+	caps, err := f.authz.CapsMany(ctx, p, ids)
 	if err != nil {
-		return nil, fmt.Errorf("failed to fetch shared drives: %w", err)
+		return nil, err
 	}
-	if len(tenantOwned) > 0 {
-		ids := make([]string, len(tenantOwned))
-		for i, d := range tenantOwned {
-			ids[i] = d.ID // a drive's root item shares its ID
-		}
-		caps, err := f.authz.CapsMany(ctx, p, ids)
-		if err != nil {
-			return nil, err
-		}
-		for _, d := range tenantOwned {
-			if caps[d.ID] != 0 && caps[d.ID].Has(authz.CapList) {
-				owned = append(owned, d)
-				driveCaps[d.ID] = caps[d.ID]
-			}
-		}
-	}
+	rows = slices.DeleteFunc(rows, func(d *ent.Drive) bool { return !caps[d.ID].Has(authz.CapList) })
 
-	slices.SortFunc(owned, func(a, b *ent.Drive) int {
+	slices.SortFunc(rows, func(a, b *ent.Drive) int {
 		if c := a.CreatedAt.Compare(b.CreatedAt); c != 0 {
 			return c
 		}
 		return strings.Compare(a.ID, b.ID)
 	})
-	drives := make([]*Drive, 0, len(owned))
-	for _, d := range owned {
-		drives = append(drives, driveFromEnt(d, driveCaps[d.ID]))
+	drives := make([]*Drive, 0, len(rows))
+	for _, d := range rows {
+		drives = append(drives, driveFromEnt(d, caps[d.ID]))
 	}
 	return drives, nil
 }

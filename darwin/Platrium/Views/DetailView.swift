@@ -28,8 +28,8 @@ struct DetailView: View {
                 SignedInClientsView(kind: .app)
             case .syncStatus:
                 SyncStatusView()
-            case .folder(let id):
-                FolderDetailView(source: .folder(id: id))
+            case .folder(let folder):
+                FolderDetailView(source: .folder(id: folder.id), known: folder)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

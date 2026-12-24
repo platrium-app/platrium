@@ -2,6 +2,7 @@ query GetDrivesList {
   driveNodes: drives {
     id
     name
+    myCapabilities
     driveMetadata {
       driveType
     }

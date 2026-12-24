@@ -22,6 +22,13 @@ final class DrivesViewModel {
         (privateDrives + sharedDrives).contains { $0.id == driveId }
     }
 
+    /// The top folder of a drive.
+    func root(driveId: String) -> DriveEntry? {
+        (privateDrives + sharedDrives).first { $0.id == driveId }.map {
+            DriveEntry(id: $0.id, parentId: nil, name: $0.name, isFolder: true, capabilities: $0.myCapabilities)
+        }
+    }
+
     /// Bumped by every load, so another account's late answer is dropped.
     private var generation = 0
 
