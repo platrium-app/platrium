@@ -66,7 +66,7 @@ final class DrivesViewModel {
         do {
             let drives = try await apollo.read(PlatriumGraphQL.GetDrivesListQuery()).driveNodes
             let allowed = await mayCreate ?? false
-            let hasTags = await tags?.isEmpty == false
+            let hasTags = await tags.map { !$0.isEmpty } ?? self.hasTags
             guard mine == generation else { return }
             canCreateSharedDrive = allowed
             self.hasTags = hasTags
@@ -77,6 +77,13 @@ final class DrivesViewModel {
             errorMessage = error.localizedDescription
         }
         isLoading = false
+    }
+
+    /// Looks again whether there are tags, since an administrator can add the first one at any time.
+    func refreshTags(apollo: ApolloClient) async {
+        let mine = generation
+        guard let tags = try? await DriveService(apollo: apollo).confidentialityTags(), mine == generation else { return }
+        hasTags = !tags.isEmpty
     }
 }
 

@@ -8,6 +8,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -85,6 +86,8 @@ fun SignedInApp(session: AccountSession, openAccounts: () -> Unit) {
 
     val backStack by nav.currentBackStackEntryAsState()
     val currentRoute = backStack?.destination?.route
+    // On every page that is opened, for its menus.
+    LaunchedEffect(backStack?.id) { operations.refreshTags() }
 
     CompositionLocalProvider(LocalAppChrome provides chrome) {
         NavigationSuiteScaffold(

@@ -46,16 +46,17 @@ class OperationsViewModel(
 
     init {
         viewModelScope.launch {
-            unlessCancelled { tags = files.confidentialityTags(saved = true) }
-            readTags()
+            unlessCancelled { files.confidentialityTags(saved = true).let { if (tags.isEmpty()) tags = it } }
         }
     }
 
-    private suspend fun readTags() = unlessCancelled { tags = files.confidentialityTags() }
+    /** Reads the tags again, since an administrator can change them at any time. */
+    fun refreshTags() {
+        viewModelScope.launch { unlessCancelled { tags = files.confidentialityTags() } }
+    }
 
-    // An administrator may have changed them since the app was started.
     fun askConfidentiality(item: DriveItem) {
-        viewModelScope.launch { readTags() }
+        refreshTags()
         prompt = Prompt.Confidentiality(item)
     }
 

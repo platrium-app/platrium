@@ -165,6 +165,7 @@ struct FolderDetailView: View {
             selection = []
             await load()
         }
+        .task(id: store.activeAccount?.id) { await refreshTags() }
         .sheet(item: $sheet) { sheet in
             if let service { sheetContent(sheet, service: service) }
         }
@@ -196,6 +197,12 @@ struct FolderDetailView: View {
 
     private func reread() async {
         if let service { await viewModel.refresh(source, using: service) }
+        await refreshTags()
+    }
+
+    /// For the item menu, which offers tags only if there are some.
+    private func refreshTags() async {
+        if let apollo = store.apollo { await drives.refreshTags(apollo: apollo) }
     }
 
     @ViewBuilder
