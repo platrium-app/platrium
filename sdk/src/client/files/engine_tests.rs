@@ -7,6 +7,7 @@ use super::testutil::{self, Shared};
 use super::upload::*;
 use crate::errors::PlatriumError;
 use crate::fs::chunks::CHUNK_SIZE_BYTES;
+use crate::net::manager::Limits;
 use crate::net::transfers::{NetTransferEvent, TransferStatus};
 use std::collections::{BTreeMap, HashSet};
 use std::io::Read;
@@ -706,7 +707,7 @@ async fn streaming_to_the_end_of_a_file_only_looks_a_few_chunks_ahead() {
     assert!(err.is_err(), "the failed write must stop the download");
 
     let fetched = h.drive.lock().unwrap().gets.len();
-    assert!(fetched <= super::download::STREAM_WINDOW_FOR_TESTS + 1, "{fetched} of {chunks} chunks were fetched after the reader left");
+    assert!(fetched <= Limits::default().download_window + 1, "{fetched} of {chunks} chunks were fetched after the reader left");
 }
 
 #[tokio::test]
@@ -759,4 +760,201 @@ async fn the_caller_can_name_a_transfer_and_stop_listening() {
     tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     let seen = seen.lock().unwrap();
     assert!(!seen.is_empty() && seen.iter().all(|id| id == "one"), "{seen:?}");
+}
+
+// ---------------------------------------------------------------------------
+// Streams, for Rust programs
+// ---------------------------------------------------------------------------
+
+const MIB: usize = 1024 * 1024;
+
+/// `data` as a body that arrives in pieces of `piece` bytes.
+fn body(data: &[u8], piece: usize) -> impl futures::Stream<Item = Result<bytes::Bytes, String>> + Send + 'static {
+    let pieces: Vec<_> = data.chunks(piece).map(|p| Ok(bytes::Bytes::copy_from_slice(p))).collect();
+    futures::stream::iter(pieces)
+}
+
+/// Downloads bytes `from..=to` of a file through a stream.
+async fn streamed(api: &super::Api, file_id: &str, from: u64, to: u64) -> Vec<u8> {
+    use futures::StreamExt;
+    let session = api.create_download_session(file_id.to_string(), None).await.unwrap();
+    let (destination, stream) = DownloadDestination::stream();
+    let download = async move { session.stream_range_to(&destination, from, to).await };
+    let (result, pieces) = tokio::join!(download, stream.collect::<Vec<_>>());
+    result.unwrap();
+    pieces.concat()
+}
+
+async fn wait_until(what: &str, done: impl Fn() -> bool) {
+    for _ in 0..500 {
+        if done() {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    panic!("{what}");
+}
+
+#[tokio::test]
+async fn a_stream_uploads_and_downloads_like_a_file() {
+    let h = Harness::new().await;
+    let chunk = CHUNK_SIZE_BYTES as usize;
+    for (i, len) in [0, 1, chunk, chunk + 1, 3 * chunk + 77].into_iter().enumerate() {
+        let data = bytes(i as u64 + 1, len);
+        let name = format!("{i}.bin");
+        let source = UploadSource::from_stream(name.clone(), len as u64, body(&data, 700_001));
+        let up = h.api.upload("ROOT".into(), &source, None).await.unwrap();
+        assert!(h.drive.lock().unwrap().content(&name).unwrap() == data, "{len} bytes changed on their way");
+        if len > 0 {
+            assert!(streamed(&h.api, &up.file_id, 0, len as u64 - 1).await == data);
+        }
+        if len > chunk + 1 {
+            let (from, to) = (chunk - 5, 2 * chunk + 9);
+            assert!(streamed(&h.api, &up.file_id, from as u64, to as u64).await == data[from..=to]);
+        }
+    }
+    // Only two chunks of the last one were in memory at a time, so it took two windows.
+    assert_eq!(h.calls(CHUNKS), 1 + 1 + 1 + 2);
+}
+
+#[tokio::test]
+async fn a_stream_of_another_length_saves_nothing() {
+    let h = Harness::new().await;
+    let data = bytes(1, 5 * MIB);
+    let cases: Vec<(u64, UploadSource)> = [(5 * MIB + 1, 5 * MIB), (5 * MIB - 1, 5 * MIB), (4 * MIB, 5 * MIB), (0, 1)]
+        .into_iter()
+        .map(|(said, sent)| (said as u64, UploadSource::from_stream("a".into(), said as u64, body(&data[..sent], MIB))))
+        .collect();
+    for (said, source) in &cases {
+        assert!(h.api.upload("ROOT".into(), source, None).await.is_err(), "{said} bytes were announced");
+    }
+    let broken = futures::stream::iter([Ok(bytes::Bytes::from_static(b"abc")), Err("the client left")]);
+    let err = h.api.upload("ROOT".into(), &UploadSource::from_stream("a".into(), 6, broken), None).await.unwrap_err();
+    assert!(err.to_string().contains("the client left"), "{err}");
+    assert_eq!((h.calls(COMMIT), h.drive.lock().unwrap().files.len()), (0, 0));
+}
+
+#[tokio::test]
+async fn a_zip_can_be_written_to_a_stream() {
+    use futures::StreamExt;
+    let h = Harness::new().await;
+    let batch = h.batch();
+    h.add(&batch, "Trip/a.bin", &bytes(1, 5 * MIB));
+    h.add(&batch, "Trip/b.txt", b"hello");
+    let folder = h.upload(&batch).await.folders[0].folder_id.clone();
+
+    let (file, mut content) = crate::xplat::file::XPlatFile::new_write_stream();
+    let destination = DownloadDestination { kind: super::download::DestKind::Zip(file) };
+    let request = DownloadRequest { items: vec![DownloadItem { id: folder, version_id: None }], label: None, transfer_id: None };
+    let api = h.api.clone();
+    let download = async move { api.download_batch(request, &destination).await };
+    let read = futures::stream::poll_fn(move |cx| content.poll_recv(cx)).collect::<Vec<_>>();
+    let (result, pieces) = tokio::join!(download, read);
+    assert_eq!(result.unwrap().files_downloaded, 2);
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(pieces.concat())).unwrap();
+    let mut out = Vec::new();
+    archive.by_name("Trip/a.bin").unwrap().read_to_end(&mut out).unwrap();
+    assert!(out == bytes(1, 5 * MIB));
+}
+
+#[tokio::test]
+async fn a_reader_that_stops_keeps_nobody_waiting() {
+    let mut h = Harness::new().await;
+    let data = bytes(1, 6 * CHUNK_SIZE_BYTES as usize);
+    let id = h.api.upload("ROOT".into(), &UploadSource::from_stream("a".into(), data.len() as u64, body(&data, MIB)), None).await.unwrap().file_id;
+
+    let base = h.drive.lock().unwrap().base.clone();
+    h.api = testutil::api_with(base, Limits { transfers: 1, download_window: 3, ..Default::default() });
+    let mut stopped = Vec::new();
+    for _ in 0..4 {
+        let session = h.api.create_download_session(id.clone(), None).await.unwrap();
+        let (destination, stream) = DownloadDestination::stream();
+        let task = tokio::spawn(async move { session.stream_to(&destination).await });
+        stopped.push((stream, task));
+    }
+    // Each has its three chunks and waits. The only slot is free for others.
+    wait_until("the slot was not given back", || h.drive.lock().unwrap().gets.len() == 12).await;
+    let rest = tokio::time::timeout(std::time::Duration::from_secs(10), streamed(&h.api, &id, 0, data.len() as u64 - 1));
+    assert!(rest.await.expect("blocked by the others") == data);
+    assert_eq!(h.drive.lock().unwrap().gets.len(), 12 + 6, "a stopped reader got more than its window");
+
+    // When the readers leave, the downloads end.
+    for (stream, task) in stopped {
+        drop(stream);
+        assert!(task.await.unwrap().is_err());
+    }
+    assert_eq!((h.api.0.transfer_manager.running(), h.api.0.transfer_manager.free_slots()), (0, 1));
+}
+
+#[tokio::test]
+async fn a_slow_sender_keeps_nobody_waiting() {
+    let mut h = Harness::new().await;
+    let base = h.drive.lock().unwrap().base.clone();
+    h.api = testutil::api_with(base, Limits { transfers: 1, hashes: 1, ..Default::default() });
+    use futures::StreamExt;
+    let never_ends = body(&bytes(1, MIB), MIB).chain(futures::stream::pending());
+    let api = h.api.clone();
+    let slow = tokio::spawn(async move { api.upload("ROOT".into(), &UploadSource::from_stream("slow".into(), 2 * MIB as u64, never_ends), None).await });
+    wait_until("the upload did not start", || h.calls(INIT) == 1).await;
+
+    let data = bytes(2, 5 * MIB);
+    let quick = UploadSource::from_stream("quick".into(), data.len() as u64, body(&data, MIB));
+    let upload = h.api.upload("ROOT".into(), &quick, None);
+    tokio::time::timeout(std::time::Duration::from_secs(10), upload).await.expect("blocked by the other").unwrap();
+
+    // Dropping an upload half way leaves nothing behind.
+    slow.abort();
+    assert!(slow.await.unwrap_err().is_cancelled());
+    assert_eq!((h.api.0.transfer_manager.running(), h.drive.lock().unwrap().files.len()), (0, 1));
+}
+
+#[tokio::test]
+async fn a_dropped_transfer_counts_as_cancelled() {
+    use crate::net::manager::NetworkTransferManager;
+    use crate::net::transfers::{TransferDirection, TransferMetadata};
+    let manager = Arc::new(NetworkTransferManager::new(Limits::default()));
+    let mut events = manager.subscribe_events();
+    let start = || manager.init_transfer("t", TransferDirection::Download, 1, TransferMetadata::FileDownloadEvent { file_id: "f".into() });
+
+    let first = start();
+    // The same file is read again before the first read is over, as a player does when it seeks.
+    let second = start();
+    drop(first);
+    assert_eq!((manager.running(), second.cancel.is_cancelled()), (1, false));
+    let token = second.cancel.clone();
+    drop(second);
+    assert_eq!((manager.running(), token.is_cancelled()), (0, true));
+
+    // One that completed is only reported once.
+    let third = start();
+    manager.complete_transfer("t");
+    drop(third);
+    let mut seen = Vec::new();
+    while let Ok(e) = events.try_recv() {
+        seen.push(format!("{:?}", e.status));
+    }
+    assert_eq!(seen, ["Preparing", "Preparing", "Cancelled", "Preparing", "Completed"]);
+}
+
+#[tokio::test]
+async fn tokens_go_to_the_api_and_never_to_storage() {
+    let h = Harness::new().await;
+    let base = h.drive.lock().unwrap().base.clone();
+    let shared = crate::client::PlatriumClient::with_limits(&base, Limits::default()).unwrap();
+    let data = bytes(1, 100);
+    for who in ["one", "two"] {
+        let api = shared.for_token(who).unwrap().files();
+        h.drive.lock().unwrap().credentials.clear();
+        h.drive.lock().unwrap().chunks.clear();
+        let source = UploadSource::from_stream("a".into(), 100, body(&data, 100));
+        let id = api.upload("ROOT".into(), &source, None).await.unwrap().file_id;
+        streamed(&api, &id, 0, 99).await;
+
+        let requests = h.drive.lock().unwrap().credentials.clone();
+        let (chunks, calls): (Vec<_>, Vec<_>) = requests.into_iter().partition(|(route, _)| route.contains(" /up/") || route.contains(" /dl/"));
+        assert_eq!((chunks.len(), calls.len()), (2, 5));
+        assert!(chunks.iter().all(|(_, auth)| auth.is_none()), "{chunks:?}");
+        assert!(calls.iter().all(|(_, auth)| *auth == Some(format!("Bearer {who}"))), "{calls:?}");
+    }
+    assert!(shared.for_token("two\nlines").is_err());
 }

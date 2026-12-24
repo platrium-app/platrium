@@ -15,6 +15,7 @@
 
 use crate::errors::PlatriumError;
 use crate::fs::chunks::{CHUNK_SIZE_BYTES, ChunkProcessor};
+use crate::net::manager::Limits;
 use crate::net::transfers::{TransferDirection, TransferMetadata};
 use crate::xplat::file::XPlatFile;
 use futures::stream::{FuturesUnordered, StreamExt};
@@ -216,6 +217,16 @@ pub(crate) enum FileSource {
 }
 
 impl FileSource {
+    /// How many chunks to hash before their presign call. Those of a stream stay in memory
+    /// until they are sent, because it can't be read again.
+    fn window(&self, _limits: &Limits) -> usize {
+        match self {
+            #[cfg(not(target_arch = "wasm32"))]
+            FileSource::Ready(f) if f.is_stream() => _limits.upload_window.clamp(1, WINDOW_CHUNKS),
+            _ => WINDOW_CHUNKS,
+        }
+    }
+
     async fn open(&self) -> Result<XPlatFile, String> {
         match self {
             #[cfg(not(target_arch = "wasm32"))]
@@ -306,6 +317,20 @@ impl UploadSource {
     pub fn new(file_name: String, fd: i32) -> Self {
         let file = unsafe { std::os::unix::io::FromRawFd::from_raw_fd(fd) };
         Self { file_name, xplat: XPlatFile::new(file) }
+    }
+}
+
+/// For Rust programs. The apps upload files.
+#[cfg(not(target_arch = "wasm32"))]
+impl UploadSource {
+    /// A file whose content arrives as a stream of exactly `size` bytes. If it turns out shorter
+    /// or longer, or fails, the upload fails and nothing is saved. It can be uploaded once.
+    pub fn from_stream<S, E>(file_name: String, size: u64, content: S) -> Self
+    where
+        S: futures::Stream<Item = Result<bytes::Bytes, E>> + Send + 'static,
+        E: std::fmt::Display,
+    {
+        Self { file_name, xplat: XPlatFile::new_read_stream(size, content) }
     }
 }
 
@@ -418,18 +443,17 @@ impl ApiInner {
             Target::Folder(_) => TransferMetadata::BatchUploadEvent { folder_id: folder_id.clone(), label },
         };
         let transfer_id = options.transfer_id.clone().unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
-        let cancel = self
+        let transfer = self
             .transfer_manager
-            .init_batch_transfer(&transfer_id, TransferDirection::Upload, total_bytes, files_total.max(1), metadata)
-            .await;
+            .init_batch_transfer(&transfer_id, TransferDirection::Upload, total_bytes, files_total.max(1), metadata);
 
-        match self.run_upload_inner(&transfer_id, &cancel, &target, items, options).await {
+        match self.run_upload_inner(&transfer_id, &transfer.cancel, &target, items, options).await {
             Ok(result) => {
-                self.transfer_manager.complete_transfer(&transfer_id).await;
+                self.transfer_manager.complete_transfer(&transfer_id);
                 Ok(result)
             }
             Err(e) => {
-                self.transfer_manager.emit_error(&transfer_id, e.to_string()).await;
+                self.transfer_manager.emit_error(&transfer_id, e.to_string());
                 Err(e)
             }
         }
@@ -528,12 +552,12 @@ impl ApiInner {
                 }
             }
         }
-        self.transfer_manager.start_transfer(transfer_id).await;
+        self.transfer_manager.start_transfer(transfer_id);
 
         // Files that were planned but fail before upload still count as finished.
         for (i, o) in outcomes.iter().enumerate() {
             if o.is_some() && items[i].kind == Kind::File {
-                self.transfer_manager.file_finished(transfer_id).await;
+                self.transfer_manager.file_finished(transfer_id);
             }
         }
 
@@ -566,8 +590,14 @@ impl ApiInner {
     ) -> Result<(), PlatriumError> {
         let mut queue: VecDeque<usize> = VecDeque::new();
         let mut ready: Vec<usize> = Vec::new();
-        for (j, job) in jobs.iter().enumerate() {
+        for (j, job) in jobs.iter_mut().enumerate() {
             if job.total_chunks == 0 {
+                #[cfg(not(target_arch = "wasm32"))]
+                if let FileSource::Ready(file) = &job.source {
+                    if let Err(e) = file.load(0).await {
+                        job.fail(FailureKind::Io, e);
+                    }
+                }
                 ready.push(j); // an empty file has nothing to upload
             } else {
                 queue.push_back(j);
@@ -587,7 +617,7 @@ impl ApiInner {
                     break;
                 }
                 let job = &jobs[j];
-                let count = (job.total_chunks - job.next_chunk).min(WINDOW_CHUNKS).min(PRESIGN_HASHES - budget);
+                let count = (job.total_chunks - job.next_chunk).min(job.source.window(&self.transfer_manager.limits)).min(PRESIGN_HASHES - budget);
                 group.push(Window { job: j, start: job.next_chunk, count, hashes: Vec::new() });
                 budget += count;
                 queue.pop_front();
@@ -621,7 +651,7 @@ impl ApiInner {
         for job in jobs.iter() {
             if outcomes[job.item].is_none() {
                 outcomes[job.item] = Some(UploadOutcome::failed(&items[job.item].path, FailureKind::Internal, "the file was not uploaded"));
-                self.transfer_manager.file_finished(transfer_id).await;
+                self.transfer_manager.file_finished(transfer_id);
             }
         }
         Ok(())
@@ -656,7 +686,7 @@ impl ApiInner {
             }
             let file = job.handle.as_ref().expect("opened above");
             let processor = ChunkProcessor::new(file);
-            match processor.scan_chunk_hashes(w.start, w.count).await {
+            match processor.scan_chunk_hashes(w.start, w.count, &self.transfer_manager).await {
                 Ok(scanned) => w.hashes = scanned.into_iter().map(|c| c.hash).collect(),
                 Err(e) => job.fail(FailureKind::Io, e),
             }
@@ -710,7 +740,8 @@ impl ApiInner {
                 source_of.entry(h.as_str()).or_insert((w.job, w.start + i));
             }
         }
-        let client = &self.api_config.client;
+        // Not the API's client: the URL is the permission, and storage must not see a token.
+        let client = &self.http_client;
         let manager = &self.transfer_manager;
         let mut uploads = FuturesUnordered::new();
         for (hash, url) in &resp.upload_urls {
@@ -728,14 +759,14 @@ impl ApiInner {
                     let put = client.put(url).body(bytes).send();
                     let res = tokio::select! {
                         _ = cancel.cancelled() => return Err((FailureKind::Cancelled, "Transfer cancelled".to_string())),
-                        r = put => r.map_err(|e| (FailureKind::Network, format!("chunk PUT failed: {e}")))?,
+                        r = put => r.map_err(|e| (FailureKind::Network, format!("chunk PUT failed: {}", e.without_url())))?,
                     };
                     if !res.status().is_success() {
                         let status = res.status();
                         let body = res.text().await.unwrap_or_default();
                         return Err((FailureKind::Network, format!("chunk PUT HTTP {status}: {body}")));
                     }
-                    manager.add_transferred_bytes(transfer_id, len).await;
+                    manager.add_transferred_bytes(transfer_id, len);
                     Ok(())
                 };
                 one.await.map_err(|(kind, msg)| (hash, kind, msg))
@@ -760,7 +791,7 @@ impl ApiInner {
             for (i, h) in w.hashes.iter().enumerate() {
                 if !missing(h) && jobs[w.job].failure.is_none() {
                     let len = jobs[w.job].chunk_len(w.start + i);
-                    self.transfer_manager.add_transferred_bytes(transfer_id, len).await;
+                    self.transfer_manager.add_transferred_bytes(transfer_id, len);
                 }
             }
         }
@@ -780,6 +811,10 @@ impl ApiInner {
                 job.receipts.push((h.clone(), r.receipts[h].clone()));
             }
             job.next_chunk = w.start + w.count;
+            #[cfg(not(target_arch = "wasm32"))]
+            if let Some(file) = &job.handle {
+                file.release(job.next_chunk as u64 * CHUNK_SIZE_BYTES).await;
+            }
         }
         Ok(())
     }
@@ -797,7 +832,7 @@ impl ApiInner {
         for j in ready.drain(..) {
             if let Some((kind, msg)) = jobs[j].failure.clone() {
                 outcomes[jobs[j].item] = Some(UploadOutcome::failed(&items[jobs[j].item].path, kind, msg));
-                self.transfer_manager.file_finished(transfer_id).await;
+                self.transfer_manager.file_finished(transfer_id);
             } else {
                 pending.push(j);
             }
@@ -846,7 +881,7 @@ impl ApiInner {
                     for &j in &batch {
                         let item_idx = jobs[j].item;
                         outcomes[item_idx] = Some(UploadOutcome::failed(&items[item_idx].path, FailureKind::Network, err.to_string()));
-                        self.transfer_manager.file_finished(transfer_id).await;
+                        self.transfer_manager.file_finished(transfer_id);
                     }
                     continue;
                 }
@@ -873,7 +908,7 @@ impl ApiInner {
                 };
                 outcomes[item_idx] = Some(outcome);
                 jobs[j].receipts = Vec::new(); // done with them
-                self.transfer_manager.file_finished(transfer_id).await;
+                self.transfer_manager.file_finished(transfer_id);
             }
         }
         Ok(())
@@ -1017,6 +1052,6 @@ impl Api {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = cancelUpload))]
     pub async fn cancel_upload(&self, client_file_id: String) {
         let inner = self.0.clone();
-        inner.transfer_manager.cancel_transfer(&client_file_id).await;
+        inner.transfer_manager.cancel_transfer(&client_file_id);
     }
 }

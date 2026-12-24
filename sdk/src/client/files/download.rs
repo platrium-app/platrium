@@ -17,14 +17,12 @@ use crate::fs::chunks::CHUNK_SIZE_BYTES;
 use crate::net::manager::NetworkTransferManager;
 use crate::net::transfers::{TransferDirection, TransferMetadata};
 use crate::xplat::file::XPlatFile;
-use futures::stream::{FuturesOrdered, StreamExt};
-#[cfg(not(target_arch = "wasm32"))]
-use futures::stream::FuturesUnordered;
+use futures::stream::{FuturesOrdered, FuturesUnordered, StreamExt};
 use platrium_restapi::apis::configuration::Configuration;
 use platrium_restapi::apis::files_api;
 use platrium_restapi::models;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
 
 use super::zip::{self, ZipWriter};
@@ -39,10 +37,6 @@ type BoxFut<'a, T> = std::pin::Pin<Box<dyn std::future::Future<Output = T> + 'a>
 
 /// Chunk fetches in flight at once during a bulk download: 8 x 4 MiB of memory at most.
 const WINDOW: usize = 8;
-/// Chunks in flight at once when streaming one file: 8 x 4 MiB of memory at most.
-const STREAM_WINDOW: usize = if cfg!(test) { 3 } else { 8 };
-#[cfg(test)]
-pub(crate) const STREAM_WINDOW_FOR_TESTS: usize = STREAM_WINDOW;
 /// Entries per listing page.
 const LIST_PAGE: i32 = 500;
 /// A presigned URL with less than this left is treated as expired.
@@ -128,6 +122,18 @@ impl DownloadDestination {
     }
 }
 
+/// For Rust programs. The apps download to files.
+#[cfg(not(target_arch = "wasm32"))]
+impl DownloadDestination {
+    /// One file, or a range of it, handed on in order as it arrives. The stream ends when the
+    /// destination is dropped, so whoever reads it has to ask the download whether it worked.
+    /// A slow reader slows the download down.
+    pub fn stream() -> (Self, impl futures::Stream<Item = bytes::Bytes> + Send + Unpin + 'static) {
+        let (file, mut content) = XPlatFile::new_write_stream();
+        (Self { kind: DestKind::File(file) }, futures::stream::poll_fn(move |cx| content.poll_recv(cx)))
+    }
+}
+
 #[cfg(target_arch = "wasm32")]
 #[wasm_bindgen::prelude::wasm_bindgen]
 impl DownloadDestination {
@@ -159,26 +165,23 @@ impl SeqWriter {
         }
     }
 
-    async fn write(&mut self, bytes: &[u8]) -> Result<(), PlatriumError> {
+    async fn write(&mut self, bytes: bytes::Bytes) -> Result<(), PlatriumError> {
         if bytes.is_empty() {
             return Ok(());
         }
         #[cfg(not(target_arch = "wasm32"))]
-        {
+        if !self.file.is_stream() {
             self.file
-                .write_exact_at(self.offset, bytes)
+                .write_exact_at(self.offset, &bytes)
                 .await
                 .map_err(|e| PlatriumError::InternalError(format!("Failed to write: {e}")))?;
             self.offset += bytes.len() as u64;
-            Ok(())
+            return Ok(());
         }
-        #[cfg(target_arch = "wasm32")]
-        {
-            self.file
-                .write_sequentially(bytes)
-                .await
-                .map_err(|e| PlatriumError::InternalError(format!("Failed to write: {e}")))
-        }
+        self.file
+            .write_sequentially(bytes)
+            .await
+            .map_err(|e| PlatriumError::InternalError(format!("Failed to write: {e}")))
     }
 }
 
@@ -200,7 +203,7 @@ async fn fetch_range(client: &reqwest::Client, url: &str, start: u64, end: u64) 
         .header("Range", format!("bytes={start}-{end}"))
         .send()
         .await
-        .map_err(|e| FetchError::Other(PlatriumError::ApiError(format!("Chunk GET failed: {e:?}"))))?;
+        .map_err(|e| FetchError::Other(PlatriumError::ApiError(format!("Chunk GET failed: {:?}", e.without_url()))))?;
     let status = res.status();
     if status == reqwest::StatusCode::UNAUTHORIZED || status == reqwest::StatusCode::FORBIDDEN {
         return Err(FetchError::UrlExpired);
@@ -208,7 +211,7 @@ async fn fetch_range(client: &reqwest::Client, url: &str, start: u64, end: u64) 
     let body = res
         .bytes()
         .await
-        .map_err(|e| FetchError::Other(PlatriumError::ApiError(format!("Failed to read chunk bytes: {e:?}"))))?;
+        .map_err(|e| FetchError::Other(PlatriumError::ApiError(format!("Failed to read chunk bytes: {:?}", e.without_url()))))?;
     match status {
         reqwest::StatusCode::PARTIAL_CONTENT => Ok(body),
         reqwest::StatusCode::OK => {
@@ -394,24 +397,23 @@ impl DownloadSessionInner {
         }
 
         let total_bytes_to_transfer = range_end_byte.saturating_sub(range_start_byte) + 1;
-        let cancel_token = self
+        let transfer = self
             .transfer_manager
             .init_transfer(
                 &self.session_id,
                 TransferDirection::Download,
                 total_bytes_to_transfer,
                 TransferMetadata::FileDownloadEvent { file_id: self.file_id.clone() },
-            )
-            .await;
-        self.transfer_manager.start_transfer(&self.session_id).await;
+            );
+        self.transfer_manager.start_transfer(&self.session_id);
 
-        match self.stream_chunks(target, range_start_byte, range_end_byte, &cancel_token).await {
+        match self.stream_chunks(target, range_start_byte, range_end_byte, &transfer.cancel).await {
             Ok(()) => {
-                self.transfer_manager.complete_transfer(&self.session_id).await;
+                self.transfer_manager.complete_transfer(&self.session_id);
                 Ok(())
             }
             Err(e) => {
-                self.transfer_manager.emit_error(&self.session_id, format!("{e:?}")).await;
+                self.transfer_manager.emit_error(&self.session_id, format!("{e:?}"));
                 Err(e)
             }
         }
@@ -429,25 +431,28 @@ impl DownloadSessionInner {
         // Only a few chunks are ever in flight. A player asks for "from here to the end" and then
         // reads as it plays, so fetching the whole range at once would buffer the file ahead of it
         // (in a browser, in memory), compete with the next seek for bandwidth, and be wasted when
-        // the player cancels. Natively the target takes writes anywhere, so chunks are written as
-        // they finish; a browser stream needs order, so they are drained in order.
-        #[cfg(not(target_arch = "wasm32"))]
-        let mut downloads = FuturesUnordered::new();
-        #[cfg(target_arch = "wasm32")]
-        let mut downloads = FuturesOrdered::new();
+        // the player cancels. A file takes writes anywhere, so its chunks are written as they
+        // arrive; a stream needs them in order.
+        let in_order = target.is_stream();
+        let window = self.transfer_manager.limits.download_window.max(1);
+        let mut fetches = FuturesUnordered::new();
+        // What arrived and isn't written yet, by its place in `indices`.
+        let mut arrived: BTreeMap<usize, Result<bytes::Bytes, PlatriumError>> = BTreeMap::new();
+        let mut written = 0;
 
         let mut urls: HashMap<usize, String> = HashMap::new();
         let mut next = 0;
         loop {
-            while downloads.len() < STREAM_WINDOW && next < indices.len() {
+            while fetches.len() + arrived.len() < window && next < indices.len() {
                 if cancel_token.is_cancelled() {
                     return Err(PlatriumError::InternalError("Transfer cancelled".to_string()));
                 }
-                let chunk_idx = indices[next];
+                let place = next;
+                let chunk_idx = indices[place];
                 next += 1;
                 if !urls.contains_key(&chunk_idx) {
                     // URLs for the next stretch of chunks, in one call.
-                    let upcoming = &indices[next - 1..(next - 1 + PRESIGN_INDICES).min(indices.len())];
+                    let upcoming = &indices[place..(place + PRESIGN_INDICES).min(indices.len())];
                     urls = self.urls_for(upcoming).await?;
                 }
                 let url = urls
@@ -457,43 +462,53 @@ impl DownloadSessionInner {
                 let transfer_manager = self.transfer_manager.clone();
                 let cancel_token = cancel_token.clone();
                 let this = self;
-                let fut = async move {
+                fetches.push(async move {
                     let _slot = transfer_manager.acquire_slot().await;
                     let payload = tokio::select! {
-                        _ = cancel_token.cancelled() => {
-                            return Err(PlatriumError::InternalError("Transfer cancelled".to_string()));
-                        }
-                        r = this.fetch_chunk(chunk_idx, &url, start_off, end_off) => r?,
+                        _ = cancel_token.cancelled() => Err(PlatriumError::InternalError("Transfer cancelled".to_string())),
+                        r = this.fetch_chunk(chunk_idx, &url, start_off, end_off) => r,
                     };
-                    Ok::<_, PlatriumError>((chunk_idx, start_off, payload))
-                };
-                #[cfg(not(target_arch = "wasm32"))]
-                downloads.push(fut);
-                #[cfg(target_arch = "wasm32")]
-                downloads.push_back(fut);
+                    (place, payload)
+                });
             }
 
-            let Some(res) = downloads.next().await else { break };
-            let (_chunk_idx, _chunk_start_offset, payload) = res?;
+            let ready = if in_order { arrived.remove_entry(&written) } else { arrived.pop_first() };
+            #[cfg_attr(target_arch = "wasm32", allow(unused_variables))] // a browser has only streams here
+            let Some((place, payload)) = ready else {
+                let Some((place, payload)) = fetches.next().await else { break };
+                arrived.insert(place, payload);
+                continue;
+            };
+            let payload = payload?;
+            written += 1;
             if payload.is_empty() {
                 continue;
             }
-            #[cfg(not(target_arch = "wasm32"))]
-            {
-                let write_offset = (_chunk_idx as u64 * CHUNK_SIZE_BYTES) + _chunk_start_offset;
-                target
-                    .write_exact_at(write_offset, &payload)
-                    .await
-                    .map_err(|e| PlatriumError::InternalError(format!("Failed to write chunk: {e}")))?;
+
+            let len = payload.len() as u64;
+            let write = async {
+                #[cfg(not(target_arch = "wasm32"))]
+                if !in_order {
+                    let chunk_idx = indices[place];
+                    let (start_off, _) = crate::fs::chunks::get_chunk_local_range(range_start_byte, range_end_byte, chunk_idx);
+                    return target.write_exact_at(chunk_idx as u64 * CHUNK_SIZE_BYTES + start_off, &payload).await;
+                }
+                target.write_sequentially(payload).await
+            };
+            let mut write = std::pin::pin!(write);
+            loop {
+                // The fetches go on meanwhile. Otherwise they would keep their slots, which
+                // everyone shares, for as long as this reader takes.
+                tokio::select! {
+                    biased;
+                    r = &mut write => {
+                        r.map_err(|e| PlatriumError::InternalError(format!("Failed to write chunk: {e}")))?;
+                        break;
+                    }
+                    Some((place, payload)) = fetches.next() => { arrived.insert(place, payload); }
+                }
             }
-            #[cfg(target_arch = "wasm32")]
-            {
-                target
-                    .write_sequentially(&payload)
-                    .await
-                    .map_err(|e| PlatriumError::InternalError(format!("Failed to write chunk sequentially: {e}")))?;
-            }
-            self.transfer_manager.add_transferred_bytes(&self.session_id, payload.len() as u64).await;
+            self.transfer_manager.add_transferred_bytes(&self.session_id, len);
         }
         Ok(())
     }
@@ -758,17 +773,16 @@ impl super::ApiInner {
             if request.items.len() == 1 { "download".to_string() } else { format!("{} items", request.items.len()) }
         });
         let transfer_id = request.transfer_id.clone().unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
-        let cancel = self
+        let transfer = self
             .transfer_manager
-            .init_batch_transfer(&transfer_id, TransferDirection::Download, 0, 0, TransferMetadata::BatchDownloadEvent { label })
-            .await;
-        match self.run_download_inner(&transfer_id, &cancel, request, destination).await {
+            .init_batch_transfer(&transfer_id, TransferDirection::Download, 0, 0, TransferMetadata::BatchDownloadEvent { label });
+        match self.run_download_inner(&transfer_id, &transfer.cancel, request, destination).await {
             Ok(r) => {
-                self.transfer_manager.complete_transfer(&transfer_id).await;
+                self.transfer_manager.complete_transfer(&transfer_id);
                 Ok(r)
             }
             Err(e) => {
-                self.transfer_manager.emit_error(&transfer_id, e.to_string()).await;
+                self.transfer_manager.emit_error(&transfer_id, e.to_string());
                 Err(e)
             }
         }
@@ -803,14 +817,12 @@ impl super::ApiInner {
             })
             .collect();
 
-        // One connection pool for every chunk of the download.
-        let http = reqwest::Client::new();
         let mut result = BatchDownloadResult { files_downloaded: 0, files_failed: 0, folders: 0, skipped: 0, bytes: 0, failures: Vec::new() };
         let mut cursor: Option<String> = None;
         // Names are not unique on the server, but a destination holds one thing per path.
         let mut used_paths: std::collections::HashSet<String> = std::collections::HashSet::new();
         let mut seen_dirs: std::collections::HashSet<String> = std::collections::HashSet::new();
-        self.transfer_manager.start_transfer(transfer_id).await;
+        self.transfer_manager.start_transfer(transfer_id);
 
         loop {
             if cancel.is_cancelled() {
@@ -851,9 +863,9 @@ impl super::ApiInner {
                     }
                 }
             }
-            self.transfer_manager.grow_transfer(transfer_id, page_bytes, state.files.len() as u32).await;
+            self.transfer_manager.grow_transfer(transfer_id, page_bytes, state.files.len() as u32);
 
-            self.download_page(transfer_id, cancel, &mut state, steps, &mut writer, &mut result, &http).await?;
+            self.download_page(transfer_id, cancel, &mut state, steps, &mut writer, &mut result).await?;
 
             match page.next_cursor {
                 Some(c) => cursor = Some(c),
@@ -865,7 +877,7 @@ impl super::ApiInner {
         #[allow(irrefutable_let_patterns)] // a browser build has only the zip writer
         if let Writer::Zip { out, zip } = &mut writer {
             let tail = zip.finish().map_err(|e| PlatriumError::InternalError(e.to_string()))?;
-            out.write(&tail).await?;
+            out.write(tail.into()).await?;
         }
         Ok(result)
     }
@@ -879,9 +891,9 @@ impl super::ApiInner {
         steps: Vec<Step>,
         writer: &mut Writer,
         result: &mut BatchDownloadResult,
-        client: &reqwest::Client,
     ) -> Result<(), PlatriumError> {
         let manager = &self.transfer_manager;
+        let client = &self.http_client;
         let zip_mode = matches!(writer, Writer::Zip { .. });
 
         // Each chunk is fetched in a future; futures finish in the order they were started,
@@ -961,7 +973,7 @@ impl super::ApiInner {
                         }
                         Writer::Zip { out, zip } => {
                             let bytes = zip.add_directory(path).map_err(|e| PlatriumError::InternalError(e.to_string()))?;
-                            out.write(&bytes).await?;
+                            out.write(bytes.into()).await?;
                         }
                     }
                 }
@@ -986,10 +998,10 @@ impl super::ApiInner {
                             }
                             Writer::Zip { out, zip } => {
                                 zip.write_data(&bytes).map_err(|e| PlatriumError::InternalError(e.to_string()))?;
-                                out.write(&bytes).await?;
+                                out.write(bytes.clone()).await?;
                             }
                         }
-                        manager.add_transferred_bytes(transfer_id, bytes.len() as u64).await;
+                        manager.add_transferred_bytes(transfer_id, bytes.len() as u64);
                         result.bytes += bytes.len() as u64;
                     }
                     let left = remaining_chunks.get_mut(&f).expect("counted above");
@@ -1046,7 +1058,7 @@ impl super::ApiInner {
             }
             Writer::Zip { out, zip } => {
                 let header = zip.begin_file(&file.path, file.size).map_err(|e| PlatriumError::InternalError(e.to_string()))?;
-                out.write(&header).await?;
+                out.write(header.into()).await?;
             }
         }
         Ok(())
@@ -1064,7 +1076,7 @@ impl super::ApiInner {
             }
             Writer::Zip { out, zip } => {
                 let descriptor = zip.end_file().map_err(|e| PlatriumError::InternalError(e.to_string()))?;
-                out.write(&descriptor).await?;
+                out.write(descriptor.into()).await?;
             }
         }
         match failed {
@@ -1074,7 +1086,7 @@ impl super::ApiInner {
                 result.failures.push(DownloadFailure { path, message });
             }
         }
-        self.transfer_manager.file_finished(transfer_id).await;
+        self.transfer_manager.file_finished(transfer_id);
         Ok(())
     }
 }
@@ -1115,7 +1127,7 @@ impl Api {
             urls: Mutex::new(HashMap::new()),
             api_config: inner.api_config.clone(),
             transfer_manager: inner.transfer_manager.clone(),
-            http_client: reqwest::Client::new(),
+            http_client: inner.http_client.clone(),
         })))
     }
 

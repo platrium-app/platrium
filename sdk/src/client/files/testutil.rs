@@ -16,7 +16,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 
 use super::Api;
-use crate::net::manager::NetworkTransferManager;
+use crate::net::manager::{Limits, NetworkTransferManager};
 
 pub struct Req {
     pub method: String,
@@ -24,6 +24,7 @@ pub struct Req {
     pub json: serde_json::Value,
     pub raw: Vec<u8>,
     pub range: Option<String>,
+    pub authorization: Option<String>,
 }
 
 pub struct Resp {
@@ -85,13 +86,13 @@ pub async fn serve(handler: Arc<Handler>) -> String {
                 let method = first.next().unwrap_or("").to_string();
                 let target = first.next().unwrap_or("").to_string();
                 let path = target.split('?').next().unwrap_or("").to_string();
-                let range = head.lines().find_map(|l| {
-                    let lower = l.to_lowercase();
-                    lower.strip_prefix("range:").map(|v| v.trim().to_string())
-                });
+                let header = |name: &str| {
+                    head.lines().find_map(|l| l.split_once(':').filter(|(k, _)| k.eq_ignore_ascii_case(name)).map(|(_, v)| v.trim().to_string()))
+                };
+                let (range, authorization) = (header("range"), header("authorization"));
                 let raw = buf[head_end..].to_vec();
                 let json = serde_json::from_slice(&raw).unwrap_or(serde_json::Value::Null);
-                let resp = handler(&Req { method, path, json, raw, range });
+                let resp = handler(&Req { method, path, json, raw, range, authorization });
 
                 let reason = if resp.status < 300 { "OK" } else { "Error" };
                 let mut out = format!("HTTP/1.1 {} {reason}\r\ncontent-length: {}\r\nconnection: close\r\n", resp.status, resp.body.len());
@@ -109,9 +110,13 @@ pub async fn serve(handler: Arc<Handler>) -> String {
 
 /// An `Api` pointed at `base`.
 pub fn api(base: String) -> Api {
+    api_with(base, Limits::default())
+}
+
+pub fn api_with(base: String, limits: Limits) -> Api {
     let mut cfg = Configuration::new();
     cfg.base_path = base;
-    Api::new(Arc::new(cfg), Arc::new(NetworkTransferManager::new(5)))
+    Api::new(Arc::new(cfg), Arc::new(NetworkTransferManager::new(limits)), reqwest::Client::new())
 }
 
 // ---------------------------------------------------------------------------
@@ -152,6 +157,8 @@ pub struct Drive {
     /// Every init request body, in order.
     pub inits: Vec<serde_json::Value>,
     pub gets: Vec<(String, Option<String>)>,
+    /// The route and the credentials of every request, in order.
+    pub credentials: Vec<(String, Option<String>)>,
     next: u64,
     pub base: String,
 }
@@ -196,6 +203,7 @@ fn handle(state: &Shared, req: &Req) -> Resp {
     let mut d = state.lock().unwrap();
     let route = format!("{} {}", req.method, req.path);
     *d.calls.entry(route.clone()).or_default() += 1;
+    d.credentials.push((route.clone(), req.authorization.clone()));
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64;
 
     match route.as_str() {

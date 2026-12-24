@@ -1,7 +1,6 @@
 use crate::xplat::file::XPlatFile;
+use crate::net::manager::NetworkTransferManager;
 use sha2::{Digest, Sha256};
-#[cfg(not(target_arch = "wasm32"))]
-use tokio::sync::Semaphore;
 
 pub const CHUNK_SIZE_BYTES: u64 = 4 * 1024 * 1024; // 4MB
 
@@ -34,11 +33,6 @@ pub fn get_chunk_local_range(
 
     (chunk_start_offset, chunk_end_offset)
 }
-
-// Allow at most 5 concurrent chunking tasks to limit memory footprint (5 * 4MB = 20MB max overhead)
-// WASM is single threaded so, we don't need the semaphore.
-#[cfg(not(target_arch = "wasm32"))]
-static CHUNK_SEMAPHORE: Semaphore = Semaphore::const_new(5);
 
 #[derive(Debug, Clone)]
 pub struct ChunkMetadata {
@@ -76,16 +70,22 @@ impl<'a> ChunkProcessor<'a> {
 
     /// Scans a window of chunks starting from `start_index` up to `batch_size`.
     /// Reads 1 chunk at a time into memory, calculates SHA-256 hash, and immediately drops the byte buffer.
-    /// Peak memory footprint: ~20MB MAX regardless of file size.
+    /// The manager's limits bound the memory this takes, whatever the size of the file.
+    /// A stream keeps its chunks, so that they can be read again to be sent.
     pub async fn scan_chunk_hashes(
         &self,
         start_index: usize,
         batch_size: usize,
+        _manager: &NetworkTransferManager,
     ) -> Result<Vec<ChunkMetadata>, String> {
         let end_index = (start_index + batch_size).min(self.total_chunks);
 
         #[cfg(not(target_arch = "wasm32"))]
         {
+            // Before anything is limited: a stream can take long to arrive, and must not keep
+            // others from hashing.
+            self.xplat_file.load((end_index as u64 * CHUNK_SIZE_BYTES).min(self.file_size)).await?;
+
             let mut handles = Vec::with_capacity(end_index - start_index);
 
             for idx in start_index..end_index {
@@ -97,9 +97,10 @@ impl<'a> ChunkProcessor<'a> {
                 };
 
                 let xplat_file = self.xplat_file.clone();
+                let permits = _manager.hash_semaphore.clone();
 
                 handles.push(tokio::spawn(async move {
-                    let _permit = CHUNK_SEMAPHORE.acquire().await.map_err(|e| e.to_string())?;
+                    let _permit = permits.acquire().await.map_err(|e| e.to_string())?;
                     let buffer = xplat_file.read_exact_at(offset, size as usize).await?;
 
                     let hash = tokio::task::spawn_blocking(move || {

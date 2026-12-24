@@ -18,6 +18,8 @@ use std::sync::Arc;
 pub(crate) struct ApiInner {
     pub(crate) api_config: Arc<Configuration>,
     pub(crate) transfer_manager: Arc<NetworkTransferManager>,
+    /// For chunks. It has no token.
+    pub(crate) http_client: reqwest::Client,
 }
 
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen::prelude::wasm_bindgen)]
@@ -28,10 +30,12 @@ impl Api {
     pub(crate) fn new(
         api_config: Arc<Configuration>,
         transfer_manager: Arc<NetworkTransferManager>,
+        http_client: reqwest::Client,
     ) -> Self {
         Self(Arc::new(ApiInner {
             api_config,
             transfer_manager,
+            http_client,
         }))
     }
 }

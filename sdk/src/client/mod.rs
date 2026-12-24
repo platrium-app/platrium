@@ -3,6 +3,7 @@ pub mod auth;
 pub mod files;
 
 use crate::net::manager::NetworkTransferManager;
+pub use crate::net::manager::Limits;
 use crate::xplat;
 use platrium_restapi::apis::configuration::Configuration;
 use std::sync::Arc;
@@ -11,6 +12,7 @@ struct PlatriumClientInner {
     #[allow(dead_code)]
     api_config: Arc<Configuration>,
     transfer_manager: Arc<NetworkTransferManager>,
+    http_client: reqwest::Client,
 }
 
 /// The main entrypoint for the Platrium SDK
@@ -23,6 +25,7 @@ impl PlatriumClient {
         files::Api::new(
             self.0.api_config.clone(),
             self.0.transfer_manager.clone(),
+            self.0.http_client.clone(),
         )
     }
 }
@@ -38,33 +41,30 @@ fn root_certificates() -> Vec<api_reqwest::Certificate> {
         .collect()
 }
 
-fn initialize_client_core(
-    base_url: &str,
-    bearer_token: Option<&str>,
-) -> Result<(Arc<Configuration>, Arc<NetworkTransferManager>), crate::errors::PlatriumError> {
+/// The token goes with every call of the API, and nowhere else.
+fn check_token(token: &str) -> Result<String, crate::errors::PlatriumError> {
+    reqwest::header::HeaderValue::from_str(token).map_err(|e| crate::errors::PlatriumError::InternalError(e.to_string()))?;
+    Ok(token.to_string())
+}
+
+fn api_configuration(base_url: &str, bearer_token: Option<&str>) -> Result<Configuration, crate::errors::PlatriumError> {
     let mut api_config = Configuration::new();
     api_config.base_path = base_url.to_string();
-
-    let mut headers = reqwest::header::HeaderMap::new();
-    if let Some(token) = bearer_token {
-        // Sent on every request, including the raw chunk transfers that do not
-        // go through the generated API functions.
-        let mut value = reqwest::header::HeaderValue::from_str(&format!("Bearer {token}"))
-            .map_err(|e| crate::errors::PlatriumError::InternalError(e.to_string()))?;
-        value.set_sensitive(true);
-        headers.insert(reqwest::header::AUTHORIZATION, value);
-    }
-    let builder = platrium_restapi::apis::configuration::Client::builder().default_headers(headers);
+    api_config.bearer_access_token = bearer_token.map(check_token).transpose()?;
     #[cfg(target_os = "android")]
-    let builder = builder.tls_certs_only(root_certificates());
-    api_config.client = builder
-        .build()
-        .map_err(|e| crate::errors::PlatriumError::InternalError(e.to_string()))?;
-    
+    {
+        api_config.client = platrium_restapi::apis::configuration::Client::builder()
+            .tls_certs_only(root_certificates())
+            .build()
+            .map_err(|e| crate::errors::PlatriumError::InternalError(e.to_string()))?;
+    }
+    Ok(api_config)
+}
+
+/// What the clients of an app share.
+fn shared_transfer_manager() -> Arc<NetworkTransferManager> {
     static MANAGER: std::sync::OnceLock<Arc<NetworkTransferManager>> = std::sync::OnceLock::new();
-    let transfer_manager = MANAGER.get_or_init(|| Arc::new(NetworkTransferManager::new(5))).clone();
-    
-    Ok((Arc::new(api_config), transfer_manager))
+    MANAGER.get_or_init(|| Arc::new(NetworkTransferManager::new(Limits::default()))).clone()
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), uniffi::export)]
@@ -74,7 +74,7 @@ impl PlatriumClient {
     #[cfg_attr(not(target_arch = "wasm32"), uniffi::constructor)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen(constructor))]
     pub fn new(base_url: &str) -> Result<PlatriumClient, crate::errors::PlatriumError> {
-        Self::build(base_url, None)
+        Self::build(base_url, None, shared_transfer_manager())
     }
 
     /// Access the Files API module
@@ -85,16 +85,15 @@ impl PlatriumClient {
 }
 
 impl PlatriumClient {
-    fn build(base_url: &str, bearer_token: Option<&str>) -> Result<PlatriumClient, crate::errors::PlatriumError> {
+    fn build(base_url: &str, bearer_token: Option<&str>, transfer_manager: Arc<NetworkTransferManager>) -> Result<PlatriumClient, crate::errors::PlatriumError> {
         /* Initialize Cross Platform Logging */
         xplat::logging::init_xplat_logging();
 
         // Plain, synchronous setup: it needs no runtime, so a client can be made from async code too.
-        let (api_config, transfer_manager) = initialize_client_core(base_url, bearer_token)?;
-
         Ok(Self(Arc::new(PlatriumClientInner {
-            api_config,
+            api_config: Arc::new(api_configuration(base_url, bearer_token)?),
             transfer_manager,
+            http_client: reqwest::Client::new(),
         })))
     }
 }
@@ -108,7 +107,27 @@ impl PlatriumClient {
     /// obtained from the sign-in flow (`/auth/authorize` then `/auth/token`).
     #[uniffi::constructor]
     pub fn with_token(base_url: &str, token: &str) -> Result<PlatriumClient, crate::errors::PlatriumError> {
-        Self::build(base_url, Some(token))
+        Self::build(base_url, Some(token), shared_transfer_manager())
+    }
+}
+
+/// For Rust programs that act for many people at once.
+#[cfg(not(target_arch = "wasm32"))]
+impl PlatriumClient {
+    /// Creates a client without a token and with limits of its own.
+    pub fn with_limits(base_url: &str, limits: Limits) -> Result<PlatriumClient, crate::errors::PlatriumError> {
+        Self::build(base_url, None, Arc::new(NetworkTransferManager::new(limits)))
+    }
+
+    /// The same client for another token. It shares the connections and the limits, and nothing else.
+    pub fn for_token(&self, token: &str) -> Result<PlatriumClient, crate::errors::PlatriumError> {
+        let mut api_config = (*self.0.api_config).clone();
+        api_config.bearer_access_token = Some(check_token(token)?);
+        Ok(Self(Arc::new(PlatriumClientInner {
+            api_config: Arc::new(api_config),
+            transfer_manager: self.0.transfer_manager.clone(),
+            http_client: self.0.http_client.clone(),
+        })))
     }
 }
 
