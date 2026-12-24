@@ -39,6 +39,10 @@ type DB struct {
 	*ent.Client
 	sqlDB   *sql.DB
 	dialect string
+	// DriveChanged, if set, is told about every change in a drive after it was committed,
+	// with the drive's new generation. It must not wait for anything: whoever made the
+	// change does.
+	DriveChanged func(driveID string, generation int64)
 }
 
 // Option adjusts how Open builds the client.

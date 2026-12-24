@@ -18,7 +18,8 @@ import { useItemSelection, useItemSort } from "./itemListState"
 import type { DriveItemNode, ViewMode } from "./FolderViewTypes"
 import { GET_DRIVES } from "../drives/driveQueries"
 import { DriveOperationManager, type OperationMode } from "@/components/modals/DriveOperationManager"
-import { useDriveEventSubscription } from "@/hooks/useDriveEventSubscription"
+import { useLiveUpdates } from "@/contexts/LiveUpdatesContext"
+import { touchesFolder } from "@/lib/liveUpdates"
 import { hasCapability } from "@/lib/capabilities"
 
 const GET_FOLDER_INFO = graphql(`
@@ -91,14 +92,6 @@ export default function FolderRootView() {
     skip: !id,
   })
 
-  // Real-time synchronization
-  useDriveEventSubscription(() => {
-    // When a file is modified/created/moved anywhere, we check if we need to refresh.
-    // Apollo merges the new data cleanly without jumping scroll position.
-    contentsQuery.refetch()
-    infoQuery.refetch()
-  }, !!user)
-
   const item = infoQuery.data?.item
   const isSharedDrive = drivesQuery.data?.drives.some(
     (d) => d.id === id && d.driveMetadata?.driveType === "SHARED"
@@ -123,6 +116,14 @@ export default function FolderRootView() {
       }
     })
   }, [contentsQuery.data])
+
+  useLiveUpdates((changes) => {
+    const above = item?.path?.map((f) => f.id) ?? []
+    if (!id || !touchesFolder(changes, id, above, rawItems.map((i) => i.id))) return
+    // Apollo merges the new data without jumping the scroll position.
+    contentsQuery.refetch()
+    infoQuery.refetch()
+  })
 
   const { items, sortField, sortDirection, handleSortChange } = useItemSort(rawItems)
   const {

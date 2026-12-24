@@ -103,12 +103,18 @@ func (d *DB) LockDrive(ctx context.Context, driveID string, fn func(ctx context.
 // COMMITTED, so that reads after the lock see what its previous holder committed: the
 // default of MySQL and MariaDB would keep showing what was there before.
 func (d *DB) inDrives(ctx context.Context, fn func(context.Context, *ent.Tx, *driveChange) error) error {
+	var c *driveChange
 	err := d.WithTxOpts(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted}, func(tx *ent.Tx) error {
-		c := newDriveChange()
+		c = newDriveChange()
 		return fn(context.WithValue(ctx, driveScopeKey{}, driveScope{driveChange: c}), tx, c)
 	})
 	if errors.Is(err, ErrNothingChanged) {
 		return nil
+	}
+	if err == nil && d.DriveChanged != nil {
+		for id, generation := range c.gens { // none if the drive was only locked
+			d.DriveChanged(id, generation)
+		}
 	}
 	return err
 }

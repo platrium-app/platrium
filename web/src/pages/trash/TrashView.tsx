@@ -18,7 +18,7 @@ import {
 import { Spinner } from "@/components/ui/spinner"
 import { useSetBreadcrumbs } from "@/contexts/BreadcrumbContext"
 import type { GetTrashQuery } from "@/graphql/graphql"
-import { useDriveEventSubscription } from "@/hooks/useDriveEventSubscription"
+import { useLiveUpdates } from "@/contexts/LiveUpdatesContext"
 import { errorMessage } from "@/lib/errors"
 import { getFileIcon } from "@/lib/fileIcons"
 import { inBulk } from "@/lib/utils"
@@ -133,9 +133,9 @@ function DriveTrash({ driveId }: { driveId: string }) {
     if (nextCursor) fetchMore({ variables: { after: nextCursor } })
   }, [nextCursor, fetchMore])
 
-  useDriveEventSubscription(() => {
-    refetch()
-  }, true)
+  useLiveUpdates((changes) => {
+    if (changes === "anything" || changes.some((c) => c.rootId === driveId)) refetch()
+  })
 
   const nodes = React.useMemo(
     () =>

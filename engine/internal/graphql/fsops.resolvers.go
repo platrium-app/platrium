@@ -7,8 +7,6 @@ package graphql
 
 import (
 	"context"
-	"platrium/internal/notifications/events"
-	"time"
 )
 
 // Versions is the resolver for the versions field.
@@ -55,13 +53,6 @@ func (r *mutationResolver) CreateFolder(ctx context.Context, parentID string, na
 	}
 
 	res := mapFolderRecord(folder)
-	r.Broker.Publish(ctx, []string{p.UserID}, events.DriveEvent{
-		EventType: events.EventUpdated,
-		ItemID:    res.ID,
-		ParentID:  res.ParentID,
-		Timestamp: time.Now(),
-	})
-
 	return res, nil
 }
 
@@ -78,13 +69,6 @@ func (r *mutationResolver) RenameItem(ctx context.Context, id string, newName st
 	}
 
 	res := mapDriveItemRecord(item)
-	r.Broker.Publish(ctx, []string{p.UserID}, events.DriveEvent{
-		EventType: events.EventUpdated,
-		ItemID:    id,
-		ParentID:  res.GetParentID(),
-		Timestamp: time.Now(),
-	})
-
 	return res, nil
 }
 
@@ -101,13 +85,6 @@ func (r *mutationResolver) MoveItem(ctx context.Context, id string, newParentID 
 	}
 
 	res := mapDriveItemRecord(item)
-	r.Broker.Publish(ctx, []string{p.UserID}, events.DriveEvent{
-		EventType: events.EventUpdated,
-		ItemID:    id,
-		ParentID:  res.GetParentID(),
-		Timestamp: time.Now(),
-	})
-
 	return res, nil
 }
 
@@ -124,13 +101,6 @@ func (r *mutationResolver) CopyFile(ctx context.Context, fileID string, newParen
 	}
 
 	res := mapFileRecord(file)
-	r.Broker.Publish(ctx, []string{p.UserID}, events.DriveEvent{
-		EventType: events.EventUpdated,
-		ItemID:    res.ID,
-		ParentID:  &res.ParentID,
-		Timestamp: time.Now(),
-	})
-
 	return res, nil
 }
 
@@ -144,7 +114,6 @@ func (r *mutationResolver) RenameFileVersion(ctx context.Context, fileID string,
 	if err != nil {
 		return nil, err
 	}
-	r.publishFileUpdated(ctx, p, fileID)
 	return mapFileVersion(v), nil
 }
 
@@ -158,7 +127,6 @@ func (r *mutationResolver) RestoreFileVersion(ctx context.Context, fileID string
 	if err != nil {
 		return nil, err
 	}
-	r.publishFileUpdated(ctx, p, fileID)
 	return mapFileVersion(v), nil
 }
 
@@ -171,7 +139,6 @@ func (r *mutationResolver) DeleteFileVersion(ctx context.Context, fileID string,
 	if err := r.FSOps.DeleteFileVersion(ctx, p, fileID, versionID); err != nil {
 		return false, err
 	}
-	r.publishFileUpdated(ctx, p, fileID)
 	return true, nil
 }
 
@@ -185,7 +152,6 @@ func (r *mutationResolver) DeleteItems(ctx context.Context, ids []string) ([]*It
 	if err != nil {
 		return nil, err
 	}
-	r.publishBulk(ctx, p, events.EventDeleted, ids, failed)
 	return itemFailures(ids, failed), nil
 }
 
@@ -199,7 +165,6 @@ func (r *mutationResolver) RestoreItems(ctx context.Context, ids []string) ([]*I
 	if err != nil {
 		return nil, err
 	}
-	r.publishBulk(ctx, p, events.EventUpdated, ids, failed)
 	return itemFailures(ids, failed), nil
 }
 
@@ -214,7 +179,6 @@ func (r *mutationResolver) DeleteForever(ctx context.Context, ids []string) ([]*
 		return nil, err
 	}
 	// Other open pages may be showing them in the trash.
-	r.publishBulk(ctx, p, events.EventDeleted, ids, failed)
 	return itemFailures(ids, failed), nil
 }
 
@@ -335,26 +299,9 @@ func (r *queryResolver) Trash(ctx context.Context, driveID string, first *int, a
 	return out, nil
 }
 
-// DriveItemChanged is the resolver for the driveItemChanged field.
-func (r *subscriptionResolver) DriveItemChanged(ctx context.Context) (<-chan *DriveItemEvent, error) {
-	// A session that exists is not enough: the user must still be enabled and
-	// not signed out everywhere. This is checked when the subscription opens; an
-	// already open connection is not cut when that later changes.
-	p, err := r.Actors.Principal(ctx)
-	if err != nil {
-		return nil, err
-	}
-
-	// Subscribe to GraphQL WebSocket transport for the active User
-	ch, unsub := r.SubsManager.Subscribe(p.UserID)
-
-	// Unsubscribe when connection closes
-	go func() {
-		<-ctx.Done()
-		unsub()
-	}()
-
-	return ch, nil
+// RootsChanged is the resolver for the rootsChanged field.
+func (r *subscriptionResolver) RootsChanged(ctx context.Context, rootIds []string) (<-chan []string, error) {
+	return r.followRoots(ctx, rootIds)
 }
 
 // File returns FileResolver implementation.

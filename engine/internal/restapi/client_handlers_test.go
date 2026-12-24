@@ -51,7 +51,7 @@ func newEnv(t *testing.T) *env {
 	tokens := token.NewStore(d, devices, 0)
 	sm := session.NewManager()
 	users := identity.NewUserStore(d)
-	api := restapi.NewRestAPI(restapi.AuthConfig{}, secrets.New("test-secret-key"), nil, actor.NewResolver(sqlauthz.New(d), users), nil, nil, nil, nil, users, nil, sm, tokens, token.NewCodeStore(kv), devices)
+	api := restapi.NewRestAPI(restapi.AuthConfig{}, secrets.New("test-secret-key"), nil, actor.NewResolver(sqlauthz.New(d), users), nil, nil, nil, users, nil, sm, tokens, token.NewCodeStore(kv), devices)
 
 	e := &env{t: t, db: d, tokens: tokens}
 	err = d.WithTx(ctx, func(tx *ent.Tx) error {

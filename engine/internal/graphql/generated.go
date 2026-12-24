@@ -126,13 +126,6 @@ type ComplexityRoot struct {
 		Node   func(childComplexity int) int
 	}
 
-	DriveItemEvent struct {
-		DeletedIds func(childComplexity int) int
-		EventType  func(childComplexity int) int
-		Item       func(childComplexity int) int
-		ItemID     func(childComplexity int) int
-	}
-
 	DriveMetadata struct {
 		DriveType    func(childComplexity int) int
 		StorageQuota func(childComplexity int) int
@@ -364,7 +357,7 @@ type ComplexityRoot struct {
 	}
 
 	Subscription struct {
-		DriveItemChanged func(childComplexity int) int
+		RootsChanged func(childComplexity int, rootIds []string) int
 	}
 
 	TenantAuthConfig struct {
@@ -468,7 +461,7 @@ type QueryResolver interface {
 	TenantAuthConfig(ctx context.Context) (*TenantAuthConfig, error)
 }
 type SubscriptionResolver interface {
-	DriveItemChanged(ctx context.Context) (<-chan *DriveItemEvent, error)
+	RootsChanged(ctx context.Context, rootIds []string) (<-chan []string, error)
 }
 
 // endregion ************************** generated!.gotpl **************************
@@ -822,31 +815,6 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.DriveItemEdge.Node(childComplexity), true
-
-	case "DriveItemEvent.deletedIds":
-		if e.ComplexityRoot.DriveItemEvent.DeletedIds == nil {
-			break
-		}
-
-		return e.ComplexityRoot.DriveItemEvent.DeletedIds(childComplexity), true
-	case "DriveItemEvent.eventType":
-		if e.ComplexityRoot.DriveItemEvent.EventType == nil {
-			break
-		}
-
-		return e.ComplexityRoot.DriveItemEvent.EventType(childComplexity), true
-	case "DriveItemEvent.item":
-		if e.ComplexityRoot.DriveItemEvent.Item == nil {
-			break
-		}
-
-		return e.ComplexityRoot.DriveItemEvent.Item(childComplexity), true
-	case "DriveItemEvent.itemId":
-		if e.ComplexityRoot.DriveItemEvent.ItemID == nil {
-			break
-		}
-
-		return e.ComplexityRoot.DriveItemEvent.ItemID(childComplexity), true
 
 	case "DriveMetadata.driveType":
 		if e.ComplexityRoot.DriveMetadata.DriveType == nil {
@@ -2006,12 +1974,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.SharedItemEdge.Node(childComplexity), true
 
-	case "Subscription.driveItemChanged":
-		if e.ComplexityRoot.Subscription.DriveItemChanged == nil {
+	case "Subscription.rootsChanged":
+		if e.ComplexityRoot.Subscription.RootsChanged == nil {
 			break
 		}
 
-		return e.ComplexityRoot.Subscription.DriveItemChanged(childComplexity), true
+		args, err := ec.field_Subscription_rootsChanged_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Subscription.RootsChanged(childComplexity, args["rootIds"].([]string)), true
 
 	case "TenantAuthConfig.alias":
 		if e.ComplexityRoot.TenantAuthConfig.Alias == nil {
@@ -2527,21 +2500,15 @@ type Mutation {
   deleteForever(ids: [ID!]!): [ItemFailure!]!
 }
 
-enum DriveItemEventType {
-  UPDATED
-  DELETED
-}
-
-type DriveItemEvent {
-  eventType: DriveItemEventType!
-  itemId: ID!
-  item: DriveItem
-  "What was deleted. One event covers everything deleted at once, and itemId is then the first of them."
-  deletedIds: [ID!]!
-}
-
 type Subscription {
-  driveItemChanged: DriveItemEvent!
+  """
+  Follows drives and shared items, up to 1000. Each message has those that may have
+  changed, and the change feed knows what did. The first message has all of them, so
+  that nothing is missed between two connections.
+
+  One that can't be opened any more comes once and is not followed after that.
+  """
+  rootsChanged(rootIds: [ID!]!): [ID!]!
 }
 `, BuiltIn: false},
 	{Name: "../../../api/graphql/core/idp.graphql", Input: `# Administration of an organization's identity providers: where its users sign
@@ -3164,20 +3131,6 @@ func (ec *executionContext) childFields_DriveItemEdge(ctx context.Context, field
 		return ec.fieldContext_DriveItemEdge_node(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type DriveItemEdge", field.Name)
-}
-
-func (ec *executionContext) childFields_DriveItemEvent(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-	switch field.Name {
-	case "eventType":
-		return ec.fieldContext_DriveItemEvent_eventType(ctx, field)
-	case "itemId":
-		return ec.fieldContext_DriveItemEvent_itemId(ctx, field)
-	case "item":
-		return ec.fieldContext_DriveItemEvent_item(ctx, field)
-	case "deletedIds":
-		return ec.fieldContext_DriveItemEvent_deletedIds(ctx, field)
-	}
-	return nil, fmt.Errorf("no field named %q was found under type DriveItemEvent", field.Name)
 }
 
 func (ec *executionContext) childFields_DriveMetadata(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
@@ -4483,6 +4436,20 @@ func (ec *executionContext) field_Query_trash_args(ctx context.Context, rawArgs 
 		return nil, err
 	}
 	args["after"] = arg2
+	return args, nil
+}
+
+func (ec *executionContext) field_Subscription_rootsChanged_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "rootIds",
+		func(ctx context.Context, v any) ([]string, error) {
+			return ec.unmarshalNID2ᚕstringᚄ(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["rootIds"] = arg0
 	return args, nil
 }
 
@@ -5867,107 +5834,6 @@ func (ec *executionContext) fieldContext_DriveItemEdge_node(_ context.Context, f
 		},
 	}
 	return fc, nil
-}
-
-func (ec *executionContext) _DriveItemEvent_eventType(ctx context.Context, field graphql.CollectedField, obj *DriveItemEvent) (ret graphql.Marshaler) {
-	return graphql.ResolveField(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_DriveItemEvent_eventType(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			return obj.EventType, nil
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v DriveItemEventType) graphql.Marshaler {
-			return ec.marshalNDriveItemEventType2platriumᚋinternalᚋgraphqlᚐDriveItemEventType(ctx, selections, v)
-		},
-		true,
-		true,
-	)
-}
-func (ec *executionContext) fieldContext_DriveItemEvent_eventType(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	return graphql.NewScalarFieldContext("DriveItemEvent", field, false, false, errors.New("field of type DriveItemEventType does not have child fields"))
-}
-
-func (ec *executionContext) _DriveItemEvent_itemId(ctx context.Context, field graphql.CollectedField, obj *DriveItemEvent) (ret graphql.Marshaler) {
-	return graphql.ResolveField(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_DriveItemEvent_itemId(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			return obj.ItemID, nil
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
-			return ec.marshalNID2string(ctx, selections, v)
-		},
-		true,
-		true,
-	)
-}
-func (ec *executionContext) fieldContext_DriveItemEvent_itemId(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	return graphql.NewScalarFieldContext("DriveItemEvent", field, false, false, errors.New("field of type ID does not have child fields"))
-}
-
-func (ec *executionContext) _DriveItemEvent_item(ctx context.Context, field graphql.CollectedField, obj *DriveItemEvent) (ret graphql.Marshaler) {
-	return graphql.ResolveField(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_DriveItemEvent_item(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			return obj.Item, nil
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v DriveItem) graphql.Marshaler {
-			return ec.marshalODriveItem2platriumᚋinternalᚋgraphqlᚐDriveItem(ctx, selections, v)
-		},
-		true,
-		false,
-	)
-}
-func (ec *executionContext) fieldContext_DriveItemEvent_item(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	fc = &graphql.FieldContext{
-		Object:     "DriveItemEvent",
-		Field:      field,
-		IsMethod:   false,
-		IsResolver: false,
-		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return nil, errors.New("FieldContext.Child cannot be called on type INTERFACE")
-		},
-	}
-	return fc, nil
-}
-
-func (ec *executionContext) _DriveItemEvent_deletedIds(ctx context.Context, field graphql.CollectedField, obj *DriveItemEvent) (ret graphql.Marshaler) {
-	return graphql.ResolveField(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_DriveItemEvent_deletedIds(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			return obj.DeletedIds, nil
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v []string) graphql.Marshaler {
-			return ec.marshalNID2ᚕstringᚄ(ctx, selections, v)
-		},
-		true,
-		true,
-	)
-}
-func (ec *executionContext) fieldContext_DriveItemEvent_deletedIds(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	return graphql.NewScalarFieldContext("DriveItemEvent", field, false, false, errors.New("field of type ID does not have child fields"))
 }
 
 func (ec *executionContext) _DriveMetadata_driveType(ctx context.Context, field graphql.CollectedField, obj *DriveMetadata) (ret graphql.Marshaler) {
@@ -10997,34 +10863,46 @@ func (ec *executionContext) fieldContext_SharedItemEdge_node(_ context.Context, 
 	return fc, nil
 }
 
-func (ec *executionContext) _Subscription_driveItemChanged(ctx context.Context, field graphql.CollectedField) (ret func(ctx context.Context) graphql.Marshaler) {
+func (ec *executionContext) _Subscription_rootsChanged(ctx context.Context, field graphql.CollectedField) (ret func(ctx context.Context) graphql.Marshaler) {
 	return graphql.ResolveFieldStream(
 		ctx,
 		ec.OperationContext,
 		field,
 		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_Subscription_driveItemChanged(ctx, field)
+			return ec.fieldContext_Subscription_rootsChanged(ctx, field)
 		},
 		func(ctx context.Context) (any, error) {
-			return ec.Resolvers.Subscription().DriveItemChanged(ctx)
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Subscription().RootsChanged(ctx, fc.Args["rootIds"].([]string))
 		},
 		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v *DriveItemEvent) graphql.Marshaler {
-			return ec.marshalNDriveItemEvent2ᚖplatriumᚋinternalᚋgraphqlᚐDriveItemEvent(ctx, selections, v)
+		func(ctx context.Context, selections ast.SelectionSet, v []string) graphql.Marshaler {
+			return ec.marshalNID2ᚕstringᚄ(ctx, selections, v)
 		},
 		true,
 		true,
 	)
 }
-func (ec *executionContext) fieldContext_Subscription_driveItemChanged(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+func (ec *executionContext) fieldContext_Subscription_rootsChanged(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	fc = &graphql.FieldContext{
 		Object:     "Subscription",
 		Field:      field,
 		IsMethod:   true,
 		IsResolver: true,
 		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.childFields_DriveItemEvent(ctx, field)
+			return nil, errors.New("field of type ID does not have child fields")
 		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Subscription_rootsChanged_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
 	}
 	return fc, nil
 }
@@ -13859,59 +13737,6 @@ func (ec *executionContext) _DriveItemEdge(ctx context.Context, sel ast.Selectio
 	return out
 }
 
-var driveItemEventImplementors = []string{"DriveItemEvent"}
-
-func (ec *executionContext) _DriveItemEvent(ctx context.Context, sel ast.SelectionSet, obj *DriveItemEvent) graphql.Marshaler {
-	fields := graphql.CollectFields(ec.OperationContext, sel, driveItemEventImplementors)
-
-	out := graphql.NewFieldSet(fields)
-	deferredFieldSet := graphql.NewFieldSet(nil)
-	deferLabelToView := make(map[string]*graphql.FieldSetView)
-	for i, field := range fields {
-		switch field.Name {
-		case "__typename":
-			out.Values[i] = graphql.MarshalString("DriveItemEvent")
-		case "eventType":
-			out.Values[i] = ec._DriveItemEvent_eventType(ctx, field, obj)
-			if out.Values[i] == graphql.Null {
-				out.Invalids++
-			}
-		case "itemId":
-			out.Values[i] = ec._DriveItemEvent_itemId(ctx, field, obj)
-			if out.Values[i] == graphql.Null {
-				out.Invalids++
-			}
-		case "item":
-			out.Values[i] = ec._DriveItemEvent_item(ctx, field, obj)
-			if out.Values[i] == graphql.RequiredNull {
-				out.Invalids++
-			}
-		case "deletedIds":
-			out.Values[i] = ec._DriveItemEvent_deletedIds(ctx, field, obj)
-			if out.Values[i] == graphql.Null {
-				out.Invalids++
-			}
-		default:
-			panic("unknown field " + strconv.Quote(field.Name))
-		}
-	}
-	out.Dispatch(ctx)
-	if out.Invalids > 0 {
-		return graphql.Null
-	}
-
-	atomic.AddInt32(&ec.Deferred, int32(min(len(deferLabelToView), math.MaxInt32)))
-
-	ec.ProcessDeferredGroup(graphql.DeferredGroup{
-		Defers:   deferLabelToView,
-		Path:     graphql.GetPath(ctx),
-		FieldSet: deferredFieldSet,
-		Context:  ctx,
-	})
-
-	return out
-}
-
 var driveMetadataImplementors = []string{"DriveMetadata"}
 
 func (ec *executionContext) _DriveMetadata(ctx context.Context, sel ast.SelectionSet, obj *DriveMetadata) graphql.Marshaler {
@@ -16030,8 +15855,8 @@ func (ec *executionContext) _Subscription(ctx context.Context, sel ast.Selection
 	}
 
 	switch fields[0].Name {
-	case "driveItemChanged":
-		return ec._Subscription_driveItemChanged(ctx, fields[0])
+	case "rootsChanged":
+		return ec._Subscription_rootsChanged(ctx, fields[0])
 	default:
 		panic("unknown field " + strconv.Quote(fields[0].Name))
 	}
@@ -16971,26 +16796,6 @@ func (ec *executionContext) marshalNDriveItemEdge2ᚖplatriumᚋinternalᚋgraph
 		return graphql.Null
 	}
 	return ec._DriveItemEdge(ctx, sel, v)
-}
-
-func (ec *executionContext) marshalNDriveItemEvent2ᚖplatriumᚋinternalᚋgraphqlᚐDriveItemEvent(ctx context.Context, sel ast.SelectionSet, v *DriveItemEvent) graphql.Marshaler {
-	if v == nil {
-		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
-			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
-		}
-		return graphql.Null
-	}
-	return ec._DriveItemEvent(ctx, sel, v)
-}
-
-func (ec *executionContext) unmarshalNDriveItemEventType2platriumᚋinternalᚋgraphqlᚐDriveItemEventType(ctx context.Context, v any) (DriveItemEventType, error) {
-	var res DriveItemEventType
-	err := res.UnmarshalGQL(v)
-	return res, graphql.ErrorOnPath(ctx, err)
-}
-
-func (ec *executionContext) marshalNDriveItemEventType2platriumᚋinternalᚋgraphqlᚐDriveItemEventType(ctx context.Context, sel ast.SelectionSet, v DriveItemEventType) graphql.Marshaler {
-	return v
 }
 
 func (ec *executionContext) unmarshalNDriveItemType2platriumᚋinternalᚋgraphqlᚐDriveItemType(ctx context.Context, v any) (DriveItemType, error) {

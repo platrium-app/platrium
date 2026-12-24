@@ -9,6 +9,7 @@ import (
 	"platrium/internal/infra/db"
 	"platrium/internal/infra/driver"
 	"platrium/internal/infra/kvstore"
+	"platrium/internal/infra/livebus"
 	"platrium/internal/infra/queue"
 )
 
@@ -29,6 +30,7 @@ func parts(c Config) []part {
 		{setting: "DB_DRIVER", chosen: c.DB.DriverName(), kinds: db.Drivers(), required: true},
 		{setting: "KV_BACKEND", chosen: c.KV.Driver(), kinds: kvstore.Drivers()},
 		{setting: "QUEUE_BACKEND", chosen: c.Queue.Driver(), kinds: queue.Drivers()},
+		{setting: "LIVE_BUS", chosen: c.Live.Driver(), kinds: livebus.Drivers()},
 	}
 }
 

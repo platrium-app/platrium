@@ -18,7 +18,6 @@ import (
 	"platrium/internal/infra/kvstore"
 	"platrium/internal/infra/storage"
 	"platrium/internal/infra/storage/storagetest"
-	"platrium/internal/notifications"
 	"platrium/internal/restapi"
 	"platrium/internal/secrets"
 )
@@ -81,7 +80,7 @@ func newFilesEnv(t *testing.T) *filesEnv {
 	}
 
 	users := identity.NewUserStore(d)
-	api := restapi.NewRestAPI(restapi.AuthConfig{}, secrets.New("test-secret-key"), fs, actor.NewResolver(az, users), chunkStore, sm, notifications.NewBroker(), nil, users, nil, session.NewManager(), nil, nil, nil)
+	api := restapi.NewRestAPI(restapi.AuthConfig{}, secrets.New("test-secret-key"), fs, actor.NewResolver(az, users), chunkStore, sm, nil, users, nil, session.NewManager(), nil, nil, nil)
 	api.Transfers = fstransfer.New(d, ms, az, fs)
 
 	e := &filesEnv{api: api, chunks: chunkStore}

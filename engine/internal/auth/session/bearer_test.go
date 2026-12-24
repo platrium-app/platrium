@@ -128,3 +128,53 @@ func TestNoBearerPassesThroughAnonymous(t *testing.T) {
 		t.Fatalf("basic: code %d", rec.Code)
 	}
 }
+
+func TestSignedInEndsWithTheCredential(t *testing.T) {
+	f, _ := newBearerFixture(t)
+	ctx := t.Context()
+	sm := session.NewManager()
+	signedIn := session.SignedIn(sm, f.store)
+
+	app, err := f.store.Issue(ctx, token.IssueReq{TenantID: f.tenantA, UserID: f.userA, Name: "cli"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	bearer, err := session.WithBearer(ctx, f.store, app.Secret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := signedIn(bearer); err != nil {
+		t.Errorf("a good token: %v", err)
+	}
+	if err := f.store.Delete(ctx, f.tenantA, f.userA, app.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := signedIn(bearer); err == nil {
+		t.Error("a deleted token still counts")
+	}
+
+	browser, err := sm.Load(ctx, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sm.Put(browser, session.StoreKey, &session.PlatriumSession{UserID: f.userA, TenantID: f.tenantA})
+	cookie, _, err := sm.Commit(browser)
+	if err != nil {
+		t.Fatal(err)
+	}
+	open, _ := sm.Load(ctx, cookie)
+	open = session.WithSession(open, &session.PlatriumSession{UserID: f.userA, TenantID: f.tenantA})
+	if err := signedIn(open); err != nil {
+		t.Errorf("a good session: %v", err)
+	}
+	elsewhere, _ := sm.Load(ctx, cookie)
+	if err := sm.Destroy(elsewhere); err != nil {
+		t.Fatal(err)
+	}
+	if err := signedIn(open); err == nil {
+		t.Error("a session that was signed out still counts")
+	}
+	if err := signedIn(ctx); err == nil {
+		t.Error("nobody is signed in")
+	}
+}

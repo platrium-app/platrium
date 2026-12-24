@@ -12,7 +12,9 @@ const httpLink = new HttpLink({
 const wsLink = new GraphQLWsLink(
   createClient({
     url: getGraphQLWSEndpoint(),
-    // Optional: connectionParams for auth if needed later
+    // The server may be away for a while, as during an update.
+    retryAttempts: Infinity,
+    shouldRetry: () => true,
   })
 );
 

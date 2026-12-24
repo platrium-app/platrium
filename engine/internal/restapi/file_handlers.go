@@ -16,7 +16,6 @@ import (
 	"platrium/internal/fsops"
 	"platrium/internal/fstransfer"
 	"platrium/internal/infra/storage"
-	"platrium/internal/notifications/events"
 	"platrium/internal/ticket"
 )
 
@@ -50,7 +49,7 @@ type downloadClaims struct {
 
 func claimsFor(f *fsops.File) downloadClaims {
 	return downloadClaims{
-		TenantID: f.TenantID, FileID: f.ID, VersionID: f.VersionID, 
+		TenantID: f.TenantID, FileID: f.ID, VersionID: f.VersionID,
 		Manifest: f.Manifest.Bytes(), Size: f.Size, MimeType: f.MimeType,
 	}
 }
@@ -94,20 +93,6 @@ func entryError(err error) (FilesEntryErrorCode, string) {
 	return Internal, "internal error"
 }
 
-// publishChanged tells the user's clients which folders changed, once each,
-// however many files were added to them. Clients refetch a folder on any
-// event, so one per folder is all they need.
-func (api *RestAPI) publishChanged(ctx context.Context, userID string, folderToItem map[string]string) {
-	for parent, item := range folderToItem {
-		api.NotificationsBroker.Publish(ctx, []string{userID}, events.DriveEvent{
-			EventType: events.EventUpdated,
-			ItemID:    item,
-			ParentID:  ptr(parent),
-			Timestamp: time.Now(),
-		})
-	}
-}
-
 // UploadSessionInitialize handles POST /files/uploadsession/init: plan a batch.
 func (api *RestAPI) UploadSessionInitialize(ctx context.Context, request UploadSessionInitializeRequestObject) (UploadSessionInitializeResponseObject, error) {
 	if request.Body == nil {
@@ -143,7 +128,6 @@ func (api *RestAPI) UploadSessionInitialize(ctx context.Context, request UploadS
 	}
 
 	resp := UploadSessionInitialize200JSONResponse{Entries: make([]FilesUploadEntryPlan, len(planned))}
-	changed := map[string]string{} // existing folders that gained a new subfolder
 	for i, pe := range planned {
 		out := FilesUploadEntryPlan{
 			Ref: pe.Ref, Kind: FilesUploadEntryKind(pe.Kind), Status: Ok,
@@ -157,9 +141,6 @@ func (api *RestAPI) UploadSessionInitialize(ctx context.Context, request UploadS
 			code, msg := entryError(pe.Err)
 			out.Status, out.ErrorCode, out.Error, out.Name = Error, &code, &msg, nil
 		case pe.Kind == fstransfer.EntryFolder:
-			if entries[i].ParentID != "" {
-				changed[entries[i].ParentID] = pe.ID
-			}
 		case pe.Claims != nil:
 			tok, err := api.Tickets.Seal(ticket.KindUpload, uploadTicketTTL, pe.Claims)
 			if err != nil {
@@ -169,7 +150,6 @@ func (api *RestAPI) UploadSessionInitialize(ctx context.Context, request UploadS
 		}
 		resp.Entries[i] = out
 	}
-	api.publishChanged(ctx, principal.UserID, changed)
 	return resp, nil
 }
 
@@ -312,7 +292,6 @@ func (api *RestAPI) UploadSessionCommit(ctx context.Context, request UploadSessi
 			}
 			return nil, err
 		}
-		changed := map[string]string{}
 		for k, r := range res {
 			i := at[k]
 			if r.Err != nil {
@@ -324,11 +303,7 @@ func (api *RestAPI) UploadSessionCommit(ctx context.Context, request UploadSessi
 				Ref: r.Ref, Ok: true, FileId: ptr(r.FileID), VersionId: ptr(r.VersionID),
 				Replayed: ptr(r.Replayed),
 			}
-			if !r.Replayed && r.ParentID != "" {
-				changed[r.ParentID] = r.FileID
-			}
 		}
-		api.publishChanged(ctx, holder.UserID, changed)
 	}
 	return UploadSessionCommit200JSONResponse{Results: results}, nil
 }

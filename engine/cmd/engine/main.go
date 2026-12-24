@@ -32,10 +32,10 @@ import (
 	"platrium/internal/identity"
 	"platrium/internal/infra/db"
 	"platrium/internal/infra/kvstore"
+	"platrium/internal/infra/livebus"
 	"platrium/internal/infra/queue"
 	"platrium/internal/infra/storage"
 	"platrium/internal/notifications"
-	"platrium/internal/notifications/transports"
 	"platrium/internal/orchestrator"
 	"platrium/internal/restapi"
 	"platrium/internal/secrets"
@@ -117,6 +117,19 @@ func main() {
 		log.Fatalf("failed to open the queues: %v", err)
 	}
 
+	// Live updates
+	bus, err := livebus.Open(context.Background(), cfg.Live)
+	if err != nil {
+		log.Fatalf("failed to open the live bus: %v", err)
+	}
+	broker := notifications.NewBroker(bus)
+	if err := broker.Start(context.Background()); err != nil {
+		log.Fatalf("failed to listen to the live bus: %v", err)
+	}
+	database.DriveChanged = func(driveID string, generation int64) {
+		broker.Publish(&notifications.DriveChanged{DriveID: driveID, Generation: generation})
+	}
+
 	// Initialize Chunk Store
 	chunkStore := fsops.NewChunkStore(kvStore)
 
@@ -193,12 +206,8 @@ func main() {
 	// Setup HTTP Routers
 	attachedFsHandler := api.NewAttachedFSHandler(storageManager) // we should give it storageManager isntead.
 
-	// Setup Notifications & WebSockets
-	gqlTransport := transports.NewGraphQLTransport()
-	notifBroker := notifications.NewBroker(gqlTransport)
-
 	actors := actor.NewResolver(authorizer, userStore)
-	restAPI := restapi.NewRestAPI(cfg.Auth, keys, fsOps, actors, chunkStore, storageManager, notifBroker, idpStore, userStore, localUserStore, sessionManager, tokenStore, codeStore, deviceStore)
+	restAPI := restapi.NewRestAPI(cfg.Auth, keys, fsOps, actors, chunkStore, storageManager, idpStore, userStore, localUserStore, sessionManager, tokenStore, codeStore, deviceStore)
 	restAPI.Transfers = fstransfer.New(database, manifests, authorizer, fsOps)
 	restAPI.Setup = setupService
 
@@ -234,8 +243,8 @@ func main() {
 		Authz:       authorizer,
 		Actors:      actors,
 		DriveOrch:   orchestrator.NewDriveOrchestrator(database, fsOps, authorizer, userStore, policyStore),
-		Broker:      notifBroker,
-		SubsManager: gqlTransport,
+		Broker:      broker,
+		SignedIn:    session.SignedIn(sessionManager, tokenStore),
 		TenantStore: tenantStore,
 		UserStore:   userStore,
 		GroupStore:  groupStore,

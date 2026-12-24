@@ -11,7 +11,7 @@ import {
 } from "@/components/modals/DriveOperationManager"
 import { Spinner } from "@/components/ui/spinner"
 import { useSetBreadcrumbs } from "@/contexts/BreadcrumbContext"
-import { useDriveEventSubscription } from "@/hooks/useDriveEventSubscription"
+import { useLiveUpdates } from "@/contexts/LiveUpdatesContext"
 import { roleLabel } from "@/lib/roles"
 import { FilePreviewDialog } from "../folder/FilePreviewDialog"
 import { FolderContentGridView } from "../folder/FolderContentGridView"
@@ -78,11 +78,6 @@ export default function SharedWithMeView() {
     if (nextCursor) fetchMore({ variables: { after: nextCursor } })
   }, [nextCursor, fetchMore])
 
-  // Shares, unshares and moves anywhere change what this page shows.
-  useDriveEventSubscription(() => {
-    refetch()
-  }, true)
-
   const rawItems = React.useMemo<DriveItemNode[]>(
     () =>
       (connection?.edges ?? []).map(({ node }) => {
@@ -104,6 +99,9 @@ export default function SharedWithMeView() {
       }),
     [connection]
   )
+  useLiveUpdates((changes) => {
+    if (changes === "anything" || changes.some((c) => rawItems.some((i) => i.id === c.id))) refetch()
+  })
 
   const { items, sortField, sortDirection, handleSortChange } =
     useItemSort(rawItems)

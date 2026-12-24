@@ -149,16 +149,8 @@ func (s *Store) Validate(ctx context.Context, secret string) (*Principal, error)
 		return nil, fmt.Errorf("failed to look up token: %w", err)
 	}
 
-	now := s.now()
-	if row.ExpiresAt != nil && !now.Before(*row.ExpiresAt) {
-		return nil, ErrInvalidToken
-	}
-	if now.Sub(row.LastUsedAt) > s.idleTimeout {
-		return nil, ErrInvalidToken
-	}
-	if now.Sub(row.LastUsedAt) > touchInterval {
-		// Best effort: failing to record use must not fail the request.
-		_ = s.db.AuthToken.UpdateOneID(row.ID).SetLastUsedAt(now).Exec(ctx)
+	if err := s.use(ctx, row); err != nil {
+		return nil, err
 	}
 
 	// A disabled user's tokens stop working at once, without being deleted, so
@@ -175,6 +167,32 @@ func (s *Store) Validate(ctx context.Context, secret string) (*Principal, error)
 		p.Email = u.Email
 	}
 	return p, nil
+}
+
+// StillValid returns ErrInvalidToken if a token that was valid isn't any more. It counts
+// as use.
+func (s *Store) StillValid(ctx context.Context, tokenID string) error {
+	row, err := s.db.AuthToken.Get(ctx, tokenID)
+	if ent.IsNotFound(err) {
+		return ErrInvalidToken
+	}
+	if err != nil {
+		return fmt.Errorf("failed to look up token: %w", err)
+	}
+	return s.use(ctx, row)
+}
+
+// use checks how old a token is and records that it was used.
+func (s *Store) use(ctx context.Context, row *ent.AuthToken) error {
+	now := s.now()
+	if row.ExpiresAt != nil && !now.Before(*row.ExpiresAt) || now.Sub(row.LastUsedAt) > s.idleTimeout {
+		return ErrInvalidToken
+	}
+	if now.Sub(row.LastUsedAt) > touchInterval {
+		// Best effort: failing to record use must not fail the request.
+		_ = s.db.AuthToken.UpdateOneID(row.ID).SetLastUsedAt(now).Exec(ctx)
+	}
+	return nil
 }
 
 // List returns a user's signed-in devices and apps, newest first.

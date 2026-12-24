@@ -3,12 +3,9 @@ package graphql
 import (
 	"context"
 	"log"
-	"time"
 
-	"platrium/internal/authz"
 	"platrium/internal/fsops"
 	"platrium/internal/identity"
-	"platrium/internal/notifications/events"
 )
 
 // TODO: Too many helpers, organize this!
@@ -183,40 +180,6 @@ func mapFileVersion(v *fsops.FileVersion) *FileVersion {
 		out.CreatedBy = &v.CreatedBy
 	}
 	return out
-}
-
-// publishFileUpdated tells the caller's clients that a file changed, so they
-// refresh it. It is best effort: the change has already been made.
-func (r *Resolver) publishFileUpdated(ctx context.Context, p authz.Principal, fileID string) {
-	item, err := r.FSOps.GetItem(ctx, p, fileID)
-	if err != nil {
-		return
-	}
-	r.Broker.Publish(ctx, []string{p.UserID}, events.DriveEvent{
-		EventType: events.EventUpdated,
-		ItemID:    fileID,
-		ParentID:  item.ParentID,
-		Timestamp: time.Now(),
-	})
-}
-
-// publishBulk tells the caller's clients about every item that a bulk call did
-// change, in one event, so that they read their lists again once.
-func (r *Resolver) publishBulk(ctx context.Context, p authz.Principal, what events.DriveEventType, ids []string, failed fsops.BulkErrors) {
-	var changed []string
-	for _, id := range ids {
-		if failed[id] == nil {
-			changed = append(changed, id)
-		}
-	}
-	if len(changed) == 0 {
-		return
-	}
-	event := events.DriveEvent{EventType: what, ItemID: changed[0], Timestamp: time.Now()}
-	if what == events.EventDeleted {
-		event.DeletedIDs = changed
-	}
-	r.Broker.Publish(ctx, []string{p.UserID}, event)
 }
 
 // itemFailures lists what went wrong in a bulk call, in the order it was asked.

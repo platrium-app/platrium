@@ -20,6 +20,7 @@ import (
 	"platrium/internal/infra/db/dbtest"
 	"platrium/internal/infra/db/ent"
 	"platrium/internal/infra/kvstore"
+	"platrium/internal/infra/livebus"
 	"platrium/internal/notifications"
 	"platrium/internal/orchestrator"
 )
@@ -50,13 +51,20 @@ func newHarness(t *testing.T) *harness {
 	fs := fsops.NewFSOps(d, ms, az)
 	tr := fstransfer.New(d, ms, az, fs)
 
-	broker := notifications.NewBroker()
+	broker := notifications.NewBroker(livebus.NewMemory())
+	if err := broker.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	d.DriveChanged = func(driveID string, generation int64) {
+		broker.Publish(&notifications.DriveChanged{DriveID: driveID, Generation: generation})
+	}
 	users := identity.NewUserStore(d)
 	h := &harness{db: d, tr: tr, r: &Resolver{
 		Actors:      actor.NewResolver(az, users),
 		DriveOrch:   orchestrator.NewDriveOrchestrator(d, fs, az, identity.NewUserStore(d), identity.NewPolicyStore(d)),
 		FSOps:       fs,
 		Broker:      broker,
+		SignedIn:    func(context.Context) error { return nil },
 		Authz:       az,
 		UserStore:   users,
 		GroupStore:  identity.NewGroupStore(d),
