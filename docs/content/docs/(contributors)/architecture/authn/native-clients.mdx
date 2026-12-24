@@ -122,7 +122,7 @@ Authorization: Bearer plt_...
 - **`purpose`** says what it reaches. Apple gives the app (`APP`) and the extension behind Finder and Files (`FILE_PROVIDER`) a token each. Android only has `APP`.
 - **`domain`** is only for a file provider: which of the accounts on the device to wake.
 
-A device has one token for each purpose, in `push_targets`. The device is the one that owns the calling token, so a client can only ever set its own. [Push Notifications](/architecture/notifications-broker/push-notifications) says how they are used.
+A device has one token for each purpose, in `devicepush_targets`. The device is the one that owns the calling token, so a client can only ever set its own. [Push Notifications](/architecture/notifications-broker/push-notifications) says how they are used.
 
 ## Good to Know
 

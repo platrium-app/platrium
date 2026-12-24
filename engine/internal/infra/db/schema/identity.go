@@ -208,7 +208,7 @@ func (Device) Edges() []ent.Edge {
 		// The token cascades with its device, so deleting a device signs it out.
 		edge.To("token", AuthToken.Type).Unique().
 			Annotations(entsql.OnDelete(entsql.Cascade)),
-		edge.To("push_targets", PushTarget.Type).
+		edge.To("devicepush_targets", DevicepushTarget.Type).
 			Annotations(entsql.OnDelete(entsql.Cascade)),
 		edge.To("followed", DriveFollower.Type).
 			Annotations(entsql.OnDelete(entsql.Cascade)),

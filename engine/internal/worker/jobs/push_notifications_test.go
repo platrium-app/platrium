@@ -12,9 +12,9 @@ import (
 	"time"
 
 	"platrium/internal/infra/db"
+	"platrium/internal/infra/db/ent/devicepushtarget"
 	"platrium/internal/infra/db/ent/drive"
 	"platrium/internal/infra/db/ent/drivefollower"
-	"platrium/internal/infra/db/ent/pushtarget"
 	"platrium/internal/infra/devicepush"
 	"platrium/internal/notifications"
 	"platrium/internal/worker"
@@ -156,7 +156,7 @@ func TestPushReachesWhoIsBehind(t *testing.T) {
 	if n := e.DB.DriveFollower.Query().Where(drivefollower.HasDeviceWith()).CountX(ctx); n != 1 {
 		t.Errorf("%d followers are left", n)
 	}
-	if n := e.DB.PushTarget.Query().CountX(ctx); n != 1 {
+	if n := e.DB.DevicepushTarget.Query().CountX(ctx); n != 1 {
 		t.Errorf("%d targets are left", n)
 	}
 }
@@ -186,7 +186,7 @@ func TestPushFailures(t *testing.T) {
 		t.Errorf("the queue would repeat it: %v", err)
 	}
 	e.expect(t, "a change", "busy", "works")
-	if e.DB.PushTarget.Query().Where(pushtarget.Token("gone")).ExistX(t.Context()) {
+	if e.DB.DevicepushTarget.Query().Where(devicepushtarget.Token("gone")).ExistX(t.Context()) {
 		t.Error("kept a token that is gone")
 	}
 
@@ -217,7 +217,7 @@ func TestPushTestAndSignInAgain(t *testing.T) {
 	e := newPushEnv(t)
 	e.device(t, "before", devicepush.Target{Transport: devicepush.APNS, Purpose: devicepush.App, Token: "same"})
 	id := e.device(t, "after", devicepush.Target{Transport: devicepush.APNS, Purpose: devicepush.App, Token: "same"})
-	if n := e.DB.PushTarget.Query().CountX(t.Context()); n != 1 {
+	if n := e.DB.DevicepushTarget.Query().CountX(t.Context()); n != 1 {
 		t.Errorf("the token is saved %d times", n)
 	}
 	m, _ := notifications.Pack(&notifications.Test{DeviceID: id})

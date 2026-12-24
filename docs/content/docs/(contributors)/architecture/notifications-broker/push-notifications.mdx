@@ -42,7 +42,7 @@ Working out everybody who can see a change would be slow. Instead, a device that
 
 | Table | Holds |
 |---|---|
-| `push_targets` | What can be reached on a device: a token for each purpose. |
+| `devicepush_targets` | What can be reached on a device: a token for each purpose. |
 | `drive_followers` | How far a device has read a drive, and what it was last told. |
 
 Both go when the device is removed, so a device that is signed out gets no more pushes.
@@ -63,7 +63,7 @@ The job takes up to 100 requests together, and keeps the newest one of each driv
 
 ## Drivers
 
-A driver talks to the service of one company. `PUSH_DRIVERS` lists the ones to use, such as `apns,fcm`. Without it, nothing is pushed and nobody is remembered as a follower.
+A driver talks to the service of one company. `DEVICEPUSH_DRIVERS` lists the ones to use, such as `apns,fcm`. Without it, nothing is pushed and nobody is remembered as a follower.
 
 | Driver | Settings |
 |---|---|

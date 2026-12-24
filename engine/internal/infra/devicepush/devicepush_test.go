@@ -208,7 +208,7 @@ func TestConfig(t *testing.T) {
 		names []string
 		want  string
 	}{
-		{[]string{"pigeon"}, "PUSH_DRIVERS=pigeon isn't known"},
+		{[]string{"pigeon"}, "DEVICEPUSH_DRIVERS=pigeon isn't known"},
 		{[]string{"apns"}, "APNS_KEY_FILE is not set"},
 		{[]string{"apns", " FCM "}, "FCM_CREDENTIALS_FILE is not set"},
 	} {

@@ -7,16 +7,16 @@ import (
 	"entgo.io/ent/schema/index"
 )
 
-// PushTarget is something on a device that push notifications reach. Apple gives the app
+// DevicepushTarget is something on a device that push notifications reach. Apple gives the app
 // and the part that shows our files in Finder a token each.
-type PushTarget struct{ ent.Schema }
+type DevicepushTarget struct{ ent.Schema }
 
-func (PushTarget) Mixin() []ent.Mixin { return []ent.Mixin{IDMixin{}, TimeMixin{}} }
+func (DevicepushTarget) Mixin() []ent.Mixin { return []ent.Mixin{IDMixin{}, TimeMixin{}} }
 
-func (PushTarget) Fields() []ent.Field {
+func (DevicepushTarget) Fields() []ent.Field {
 	return []ent.Field{
 		field.String("device_id").MaxLen(idLen).SchemaType(idType).Immutable(),
-		// See the push package for both.
+		// See the devicepush package for both.
 		field.String("purpose").MaxLen(32).NotEmpty().Immutable(),
 		field.String("transport").MaxLen(32).NotEmpty(),
 		field.String("token").MaxLen(1024).NotEmpty().Sensitive(),
@@ -25,14 +25,14 @@ func (PushTarget) Fields() []ent.Field {
 	}
 }
 
-func (PushTarget) Edges() []ent.Edge {
+func (DevicepushTarget) Edges() []ent.Edge {
 	return []ent.Edge{
-		edge.From("device", Device.Type).Ref("push_targets").
+		edge.From("device", Device.Type).Ref("devicepush_targets").
 			Field("device_id").Unique().Required().Immutable(),
 	}
 }
 
-func (PushTarget) Indexes() []ent.Index {
+func (DevicepushTarget) Indexes() []ent.Index {
 	return []ent.Index{index.Fields("device_id", "purpose").Unique()}
 }
 

@@ -76,7 +76,7 @@ type Sender interface {
 
 // Config chooses how devices are reached.
 type Config struct {
-	Drivers []string `env:"PUSH_DRIVERS" help:"How to reach apps that aren't open: apns, fcm or both, with a comma between them. Without it no push notifications are sent."`
+	Drivers []string `env:"DEVICEPUSH_DRIVERS" help:"How to reach apps that aren't open: apns, fcm or both, with a comma between them. Without it no push notifications are sent."`
 
 	APNs APNsConfig
 	FCM  FCMConfig
@@ -105,7 +105,7 @@ func (c Config) Check() []string {
 	var problems []string
 	for _, n := range c.names() {
 		if drivers[n] == nil {
-			problems = append(problems, fmt.Sprintf("PUSH_DRIVERS=%s isn't known. Use apns, fcm or both.", n))
+			problems = append(problems, fmt.Sprintf("DEVICEPUSH_DRIVERS=%s isn't known. Use apns, fcm or both.", n))
 		}
 		problems = append(problems, drivers.Check(n, c)...)
 	}

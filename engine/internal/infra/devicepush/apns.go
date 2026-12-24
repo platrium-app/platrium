@@ -55,11 +55,11 @@ func (d apnsDriver) Check() []string {
 		{"APNS_KEY_ID", d.c.KeyID}, {"APNS_TEAM_ID", d.c.TeamID}, {"APNS_TOPIC", d.c.Topic},
 	} {
 		if s.value == "" {
-			problems = append(problems, s.name+" is not set, and PUSH_DRIVERS=apns needs it.")
+			problems = append(problems, s.name+" is not set, and DEVICEPUSH_DRIVERS=apns needs it.")
 		}
 	}
 	if d.c.KeyFile == "" {
-		problems = append(problems, "APNS_KEY_FILE is not set, and PUSH_DRIVERS=apns needs it.")
+		problems = append(problems, "APNS_KEY_FILE is not set, and DEVICEPUSH_DRIVERS=apns needs it.")
 	} else if _, err := readAPNsKey(d.c.KeyFile); err != nil {
 		problems = append(problems, fmt.Sprintf("APNS_KEY_FILE can't be used: %v.", err))
 	}
