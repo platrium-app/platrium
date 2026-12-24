@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"math"
 	"platrium/internal/authz"
+	"platrium/internal/fsops"
 	"platrium/internal/worker"
 	"strconv"
 	"sync/atomic"
@@ -107,6 +108,13 @@ type ComplexityRoot struct {
 		State           func(childComplexity int) int
 	}
 
+	ConfidentialityTag struct {
+		Color       func(childComplexity int) int
+		Description func(childComplexity int) int
+		ID          func(childComplexity int) int
+		Name        func(childComplexity int) int
+	}
+
 	DirectorySubject struct {
 		Email func(childComplexity int) int
 		ID    func(childComplexity int) int
@@ -133,18 +141,20 @@ type ComplexityRoot struct {
 	}
 
 	File struct {
-		CreatedAt      func(childComplexity int) int
-		ID             func(childComplexity int) int
-		MimeType       func(childComplexity int) int
-		MyCapabilities func(childComplexity int) int
-		Name           func(childComplexity int) int
-		ParentID       func(childComplexity int) int
-		Path           func(childComplexity int) int
-		Size           func(childComplexity int) int
-		Type           func(childComplexity int) int
-		UpdatedAt      func(childComplexity int) int
-		VersionID      func(childComplexity int) int
-		Versions       func(childComplexity int) int
+		Confidentiality    func(childComplexity int) int
+		CreatedAt          func(childComplexity int) int
+		ID                 func(childComplexity int) int
+		MimeType           func(childComplexity int) int
+		MyCapabilities     func(childComplexity int) int
+		Name               func(childComplexity int) int
+		OwnConfidentiality func(childComplexity int) int
+		ParentID           func(childComplexity int) int
+		Path               func(childComplexity int) int
+		Size               func(childComplexity int) int
+		Type               func(childComplexity int) int
+		UpdatedAt          func(childComplexity int) int
+		VersionID          func(childComplexity int) int
+		Versions           func(childComplexity int) int
 	}
 
 	FileVersion struct {
@@ -159,15 +169,18 @@ type ComplexityRoot struct {
 	}
 
 	Folder struct {
-		CreatedAt      func(childComplexity int) int
-		DriveMetadata  func(childComplexity int) int
-		ID             func(childComplexity int) int
-		MyCapabilities func(childComplexity int) int
-		Name           func(childComplexity int) int
-		ParentID       func(childComplexity int) int
-		Path           func(childComplexity int) int
-		Type           func(childComplexity int) int
-		UpdatedAt      func(childComplexity int) int
+		Color              func(childComplexity int) int
+		Confidentiality    func(childComplexity int) int
+		CreatedAt          func(childComplexity int) int
+		DriveMetadata      func(childComplexity int) int
+		ID                 func(childComplexity int) int
+		MyCapabilities     func(childComplexity int) int
+		Name               func(childComplexity int) int
+		OwnConfidentiality func(childComplexity int) int
+		ParentID           func(childComplexity int) int
+		Path               func(childComplexity int) int
+		Type               func(childComplexity int) int
+		UpdatedAt          func(childComplexity int) int
 	}
 
 	GeneralAccess struct {
@@ -242,15 +255,19 @@ type ComplexityRoot struct {
 
 	Mutation struct {
 		CopyFile                   func(childComplexity int, fileID string, newParentID string, newName string, versionID *string) int
+		CreateConfidentialityTag   func(childComplexity int, input ConfidentialityTagInput) int
 		CreateFolder               func(childComplexity int, parentID string, name string) int
 		CreateIdentityProvider     func(childComplexity int, input CreateIdentityProviderInput) int
 		CreateLocalUser            func(childComplexity int, input CreateLocalUserInput) int
 		CreateSharedDrive          func(childComplexity int, name string) int
+		DeleteConfidentialityTag   func(childComplexity int, id string) int
 		DeleteFileVersion          func(childComplexity int, fileID string, versionID string) int
 		DeleteForever              func(childComplexity int, ids []string) int
 		DeleteIdentityProvider     func(childComplexity int, id string) int
 		DeleteItems                func(childComplexity int, ids []string) int
 		MoveItem                   func(childComplexity int, id string, newParentID string) int
+		NoteOpened                 func(childComplexity int, fileID string) int
+		OrderConfidentialityTags   func(childComplexity int, ids []string) int
 		RenameFileVersion          func(childComplexity int, fileID string, versionID string, name *string) int
 		RenameItem                 func(childComplexity int, id string, newName string) int
 		RequestJob                 func(childComplexity int, id string, args map[string]any) int
@@ -258,6 +275,8 @@ type ComplexityRoot struct {
 		RestoreFileVersion         func(childComplexity int, fileID string, versionID string, name *string) int
 		RestoreItems               func(childComplexity int, ids []string) int
 		RevokeAccess               func(childComplexity int, grantID string) int
+		SetConfidentiality         func(childComplexity int, itemID string, tagID *string) int
+		SetFolderColor             func(childComplexity int, id string, color *fsops.Color) int
 		SetGeneralAccess           func(childComplexity int, input GeneralAccessInput) int
 		SetIdentityProviderEnabled func(childComplexity int, id string, enabled bool) int
 		SetInheritance             func(childComplexity int, itemID string, inherit bool) int
@@ -265,6 +284,7 @@ type ComplexityRoot struct {
 		SetUserDisabled            func(childComplexity int, id string, disabled bool) int
 		ShareItem                  func(childComplexity int, input ShareInput) int
 		TestOidcDiscovery          func(childComplexity int, issuer string) int
+		UpdateConfidentialityTag   func(childComplexity int, id string, input ConfidentialityTagInput) int
 		UpdateIdentityProvider     func(childComplexity int, id string, input UpdateIdentityProviderInput) int
 		UpdateOidcConfig           func(childComplexity int, id string, input UpdateOidcConfigInput) int
 		UpdateUser                 func(childComplexity int, id string, input UpdateUserInput) int
@@ -303,6 +323,7 @@ type ComplexityRoot struct {
 		AdminUsers           func(childComplexity int, first *int, after *string, search *string, sourceID *string, status *UserStatus) int
 		BackgroundJobs       func(childComplexity int) int
 		CanCreateSharedDrive func(childComplexity int) int
+		ConfidentialityTags  func(childComplexity int) int
 		Drives               func(childComplexity int) int
 		FolderContents       func(childComplexity int, folderID string, first *int, after *string) int
 		GeneralAccessOptions func(childComplexity int, itemID string) int
@@ -311,6 +332,8 @@ type ComplexityRoot struct {
 		Item                 func(childComplexity int, id string) int
 		ItemAccess           func(childComplexity int, itemID string) int
 		Me                   func(childComplexity int) int
+		RecentFiles          func(childComplexity int, first *int, after *string) int
+		RecentlyShared       func(childComplexity int, first *int) int
 		SearchDirectory      func(childComplexity int, query string, first *int, excludeAccessToItemID *string) int
 		ServerInfo           func(childComplexity int) int
 		ShareRoles           func(childComplexity int, itemID string) int
@@ -324,6 +347,22 @@ type ComplexityRoot struct {
 	QueueAttribute struct {
 		Name  func(childComplexity int) int
 		Value func(childComplexity int) int
+	}
+
+	RecentFile struct {
+		At     func(childComplexity int) int
+		Edited func(childComplexity int) int
+		File   func(childComplexity int) int
+	}
+
+	RecentFileConnection struct {
+		Edges    func(childComplexity int) int
+		PageInfo func(childComplexity int) int
+	}
+
+	RecentFileEdge struct {
+		Cursor func(childComplexity int) int
+		Node   func(childComplexity int) int
 	}
 
 	RoleOption struct {
@@ -344,6 +383,7 @@ type ComplexityRoot struct {
 		Capabilities func(childComplexity int) int
 		Item         func(childComplexity int) int
 		Role         func(childComplexity int) int
+		SharedAt     func(childComplexity int) int
 	}
 
 	SharedItemConnection struct {
@@ -412,6 +452,7 @@ type FolderResolver interface {
 type MutationResolver interface {
 	CreateFolder(ctx context.Context, parentID string, name string) (*Folder, error)
 	RenameItem(ctx context.Context, id string, newName string) (DriveItem, error)
+	SetFolderColor(ctx context.Context, id string, color *fsops.Color) (*Folder, error)
 	MoveItem(ctx context.Context, id string, newParentID string) (DriveItem, error)
 	CopyFile(ctx context.Context, fileID string, newParentID string, newName string, versionID *string) (*File, error)
 	RenameFileVersion(ctx context.Context, fileID string, versionID string, name *string) (*FileVersion, error)
@@ -424,6 +465,11 @@ type MutationResolver interface {
 	UpdateUser(ctx context.Context, id string, input UpdateUserInput) (*AdminUser, error)
 	ResetLocalUserPassword(ctx context.Context, id string, password string) (bool, error)
 	SetUserDisabled(ctx context.Context, id string, disabled bool) (*AdminUser, error)
+	SetConfidentiality(ctx context.Context, itemID string, tagID *string) (DriveItem, error)
+	CreateConfidentialityTag(ctx context.Context, input ConfidentialityTagInput) (*ConfidentialityTag, error)
+	UpdateConfidentialityTag(ctx context.Context, id string, input ConfidentialityTagInput) (*ConfidentialityTag, error)
+	OrderConfidentialityTags(ctx context.Context, ids []string) ([]*ConfidentialityTag, error)
+	DeleteConfidentialityTag(ctx context.Context, id string) (bool, error)
 	CreateSharedDrive(ctx context.Context, name string) (*Folder, error)
 	SetSharedDriveCreators(ctx context.Context, groupIds []string) ([]*DirectorySubject, error)
 	CreateIdentityProvider(ctx context.Context, input CreateIdentityProviderInput) (*IdentityProvider, error)
@@ -433,6 +479,7 @@ type MutationResolver interface {
 	DeleteIdentityProvider(ctx context.Context, id string) (bool, error)
 	TestOidcDiscovery(ctx context.Context, issuer string) (*OidcDiscoveryResult, error)
 	RequestJob(ctx context.Context, id string, args map[string]any) (*BackgroundJob, error)
+	NoteOpened(ctx context.Context, fileID string) (bool, error)
 	ShareItem(ctx context.Context, input ShareInput) (*AccessGrant, error)
 	RevokeAccess(ctx context.Context, grantID string) (bool, error)
 	SetGeneralAccess(ctx context.Context, input GeneralAccessInput) (*GeneralAccess, error)
@@ -445,6 +492,7 @@ type QueryResolver interface {
 	Trash(ctx context.Context, driveID string, first *int, after *string) (*TrashedItemConnection, error)
 	AdminUsers(ctx context.Context, first *int, after *string, search *string, sourceID *string, status *UserStatus) (*AdminUserConnection, error)
 	AdminIdentitySources(ctx context.Context) ([]*IdentitySource, error)
+	ConfidentialityTags(ctx context.Context) ([]*ConfidentialityTag, error)
 	CanCreateSharedDrive(ctx context.Context) (bool, error)
 	SharedDriveCreators(ctx context.Context) ([]*DirectorySubject, error)
 	IdentityProviders(ctx context.Context) ([]*IdentityProvider, error)
@@ -452,6 +500,8 @@ type QueryResolver interface {
 	BackgroundJobs(ctx context.Context) ([]*BackgroundJob, error)
 	Me(ctx context.Context) (*Me, error)
 	WorkerQueues(ctx context.Context) ([]*WorkerQueue, error)
+	RecentFiles(ctx context.Context, first *int, after *string) (*RecentFileConnection, error)
+	RecentlyShared(ctx context.Context, first *int) ([]*SharedItem, error)
 	ServerInfo(ctx context.Context) (*ServerInfo, error)
 	ShareRoles(ctx context.Context, itemID string) ([]*RoleOption, error)
 	GeneralAccessOptions(ctx context.Context, itemID string) ([]*AccessLevelOption, error)
@@ -753,6 +803,31 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.BackgroundJob.State(childComplexity), true
 
+	case "ConfidentialityTag.color":
+		if e.ComplexityRoot.ConfidentialityTag.Color == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ConfidentialityTag.Color(childComplexity), true
+	case "ConfidentialityTag.description":
+		if e.ComplexityRoot.ConfidentialityTag.Description == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ConfidentialityTag.Description(childComplexity), true
+	case "ConfidentialityTag.id":
+		if e.ComplexityRoot.ConfidentialityTag.ID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ConfidentialityTag.ID(childComplexity), true
+	case "ConfidentialityTag.name":
+		if e.ComplexityRoot.ConfidentialityTag.Name == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ConfidentialityTag.Name(childComplexity), true
+
 	case "DirectorySubject.email":
 		if e.ComplexityRoot.DirectorySubject.Email == nil {
 			break
@@ -835,6 +910,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.DriveMetadata.StorageUsed(childComplexity), true
 
+	case "File.confidentiality":
+		if e.ComplexityRoot.File.Confidentiality == nil {
+			break
+		}
+
+		return e.ComplexityRoot.File.Confidentiality(childComplexity), true
 	case "File.createdAt":
 		if e.ComplexityRoot.File.CreatedAt == nil {
 			break
@@ -865,6 +946,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.File.Name(childComplexity), true
+	case "File.ownConfidentiality":
+		if e.ComplexityRoot.File.OwnConfidentiality == nil {
+			break
+		}
+
+		return e.ComplexityRoot.File.OwnConfidentiality(childComplexity), true
 	case "File.parentId":
 		if e.ComplexityRoot.File.ParentID == nil {
 			break
@@ -957,6 +1044,18 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.FileVersion.Size(childComplexity), true
 
+	case "Folder.color":
+		if e.ComplexityRoot.Folder.Color == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Folder.Color(childComplexity), true
+	case "Folder.confidentiality":
+		if e.ComplexityRoot.Folder.Confidentiality == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Folder.Confidentiality(childComplexity), true
 	case "Folder.createdAt":
 		if e.ComplexityRoot.Folder.CreatedAt == nil {
 			break
@@ -987,6 +1086,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Folder.Name(childComplexity), true
+	case "Folder.ownConfidentiality":
+		if e.ComplexityRoot.Folder.OwnConfidentiality == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Folder.OwnConfidentiality(childComplexity), true
 	case "Folder.parentId":
 		if e.ComplexityRoot.Folder.ParentID == nil {
 			break
@@ -1290,6 +1395,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.CopyFile(childComplexity, args["fileId"].(string), args["newParentId"].(string), args["newName"].(string), args["versionId"].(*string)), true
+	case "Mutation.createConfidentialityTag":
+		if e.ComplexityRoot.Mutation.CreateConfidentialityTag == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_createConfidentialityTag_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.CreateConfidentialityTag(childComplexity, args["input"].(ConfidentialityTagInput)), true
 	case "Mutation.createFolder":
 		if e.ComplexityRoot.Mutation.CreateFolder == nil {
 			break
@@ -1334,6 +1450,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.CreateSharedDrive(childComplexity, args["name"].(string)), true
+	case "Mutation.deleteConfidentialityTag":
+		if e.ComplexityRoot.Mutation.DeleteConfidentialityTag == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_deleteConfidentialityTag_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.DeleteConfidentialityTag(childComplexity, args["id"].(string)), true
 	case "Mutation.deleteFileVersion":
 		if e.ComplexityRoot.Mutation.DeleteFileVersion == nil {
 			break
@@ -1389,6 +1516,28 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.MoveItem(childComplexity, args["id"].(string), args["newParentId"].(string)), true
+	case "Mutation.noteOpened":
+		if e.ComplexityRoot.Mutation.NoteOpened == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_noteOpened_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.NoteOpened(childComplexity, args["fileId"].(string)), true
+	case "Mutation.orderConfidentialityTags":
+		if e.ComplexityRoot.Mutation.OrderConfidentialityTags == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_orderConfidentialityTags_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.OrderConfidentialityTags(childComplexity, args["ids"].([]string)), true
 	case "Mutation.renameFileVersion":
 		if e.ComplexityRoot.Mutation.RenameFileVersion == nil {
 			break
@@ -1466,6 +1615,28 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.RevokeAccess(childComplexity, args["grantId"].(string)), true
+	case "Mutation.setConfidentiality":
+		if e.ComplexityRoot.Mutation.SetConfidentiality == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_setConfidentiality_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.SetConfidentiality(childComplexity, args["itemId"].(string), args["tagId"].(*string)), true
+	case "Mutation.setFolderColor":
+		if e.ComplexityRoot.Mutation.SetFolderColor == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_setFolderColor_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.SetFolderColor(childComplexity, args["id"].(string), args["color"].(*fsops.Color)), true
 	case "Mutation.setGeneralAccess":
 		if e.ComplexityRoot.Mutation.SetGeneralAccess == nil {
 			break
@@ -1543,6 +1714,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.TestOidcDiscovery(childComplexity, args["issuer"].(string)), true
+	case "Mutation.updateConfidentialityTag":
+		if e.ComplexityRoot.Mutation.UpdateConfidentialityTag == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_updateConfidentialityTag_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.UpdateConfidentialityTag(childComplexity, args["id"].(string), args["input"].(ConfidentialityTagInput)), true
 	case "Mutation.updateIdentityProvider":
 		if e.ComplexityRoot.Mutation.UpdateIdentityProvider == nil {
 			break
@@ -1723,6 +1905,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Query.CanCreateSharedDrive(childComplexity), true
+	case "Query.confidentialityTags":
+		if e.ComplexityRoot.Query.ConfidentialityTags == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Query.ConfidentialityTags(childComplexity), true
 	case "Query.drives":
 		if e.ComplexityRoot.Query.Drives == nil {
 			break
@@ -1797,6 +1985,28 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Query.Me(childComplexity), true
+	case "Query.recentFiles":
+		if e.ComplexityRoot.Query.RecentFiles == nil {
+			break
+		}
+
+		args, err := ec.field_Query_recentFiles_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Query.RecentFiles(childComplexity, args["first"].(*int), args["after"].(*string)), true
+	case "Query.recentlyShared":
+		if e.ComplexityRoot.Query.RecentlyShared == nil {
+			break
+		}
+
+		args, err := ec.field_Query_recentlyShared_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Query.RecentlyShared(childComplexity, args["first"].(*int)), true
 	case "Query.searchDirectory":
 		if e.ComplexityRoot.Query.SearchDirectory == nil {
 			break
@@ -1879,6 +2089,51 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.QueueAttribute.Value(childComplexity), true
 
+	case "RecentFile.at":
+		if e.ComplexityRoot.RecentFile.At == nil {
+			break
+		}
+
+		return e.ComplexityRoot.RecentFile.At(childComplexity), true
+	case "RecentFile.edited":
+		if e.ComplexityRoot.RecentFile.Edited == nil {
+			break
+		}
+
+		return e.ComplexityRoot.RecentFile.Edited(childComplexity), true
+	case "RecentFile.file":
+		if e.ComplexityRoot.RecentFile.File == nil {
+			break
+		}
+
+		return e.ComplexityRoot.RecentFile.File(childComplexity), true
+
+	case "RecentFileConnection.edges":
+		if e.ComplexityRoot.RecentFileConnection.Edges == nil {
+			break
+		}
+
+		return e.ComplexityRoot.RecentFileConnection.Edges(childComplexity), true
+	case "RecentFileConnection.pageInfo":
+		if e.ComplexityRoot.RecentFileConnection.PageInfo == nil {
+			break
+		}
+
+		return e.ComplexityRoot.RecentFileConnection.PageInfo(childComplexity), true
+
+	case "RecentFileEdge.cursor":
+		if e.ComplexityRoot.RecentFileEdge.Cursor == nil {
+			break
+		}
+
+		return e.ComplexityRoot.RecentFileEdge.Cursor(childComplexity), true
+	case "RecentFileEdge.node":
+		if e.ComplexityRoot.RecentFileEdge.Node == nil {
+			break
+		}
+
+		return e.ComplexityRoot.RecentFileEdge.Node(childComplexity), true
+
 	case "RoleOption.capabilities":
 		if e.ComplexityRoot.RoleOption.Capabilities == nil {
 			break
@@ -1947,6 +2202,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.SharedItem.Role(childComplexity), true
+	case "SharedItem.sharedAt":
+		if e.ComplexityRoot.SharedItem.SharedAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.SharedItem.SharedAt(childComplexity), true
 
 	case "SharedItemConnection.edges":
 		if e.ComplexityRoot.SharedItemConnection.Edges == nil {
@@ -2132,6 +2393,7 @@ func (e *executableSchema) Exec(ctx context.Context) graphql.ResponseHandler {
 	ec := newExecutionContext(opCtx, e, make(chan graphql.DeferredResult))
 	inputUnmarshalMap := graphql.BuildUnmarshalerMap(
 		ec.unmarshalInputAuthParamInput,
+		ec.unmarshalInputConfidentialityTagInput,
 		ec.unmarshalInputCreateIdentityProviderInput,
 		ec.unmarshalInputCreateLocalUserInput,
 		ec.unmarshalInputGeneralAccessInput,
@@ -2335,6 +2597,45 @@ extend type Mutation {
   setUserDisabled(id: ID!, disabled: Boolean!): AdminUser! @requires(permission: USERS_DISABLE)
 }
 `, BuiltIn: false},
+	{Name: "../../../api/graphql/core/confidentiality.graphql", Input: `# How confidential files and folders are. The tags are tenant-scoped, and each tenant's
+# administrators decide which there are. They only inform: a tag doesn't stop anybody from
+# doing anything.
+
+type ConfidentialityTag {
+  id: ID!
+  name: String!
+  "What it means, in the organization's own words. Can be empty."
+  description: String!
+  color: ItemColor!
+}
+
+input ConfidentialityTagInput {
+  "Unique in the organization, whatever its case."
+  name: String!
+  description: String
+  color: ItemColor!
+}
+
+extend type Query {
+  "The organization's tags, the least confidential first."
+  confidentialityTags: [ConfidentialityTag!]!
+}
+
+extend type Mutation {
+  """
+  Set the tag of an item itself, or clear it. Requires EDIT. Setting a less confidential
+  one, or none, requires MANAGE.
+  """
+  setConfidentiality(itemId: ID!, tagId: ID): DriveItem!
+  "Add a tag, as the most confidential one."
+  createConfidentialityTag(input: ConfidentialityTagInput!): ConfidentialityTag! @requires(permission: TAGS_MANAGE)
+  updateConfidentialityTag(id: ID!, input: ConfidentialityTagInput!): ConfidentialityTag! @requires(permission: TAGS_MANAGE)
+  "Put the tags in order, the least confidential first. Takes the IDs of all of them."
+  orderConfidentialityTags(ids: [ID!]!): [ConfidentialityTag!]! @requires(permission: TAGS_MANAGE)
+  "Delete a tag, and take it off everything that has it."
+  deleteConfidentialityTag(id: ID!): Boolean! @requires(permission: TAGS_MANAGE)
+}
+`, BuiltIn: false},
 	{Name: "../../../api/graphql/core/drives.graphql", Input: `# Shared drives. A shared drive belongs to the organization, not to a person.
 # People get access to it through the sharing API (shareItem on the drive's ID).
 
@@ -2365,6 +2666,18 @@ enum DriveItemType {
   FOLDER
 }
 
+enum ItemColor {
+  RED
+  ORANGE
+  YELLOW
+  GREEN
+  TEAL
+  BLUE
+  PURPLE
+  PINK
+  GRAY
+}
+
 interface DriveItem {
   id: ID!
   parentId: ID
@@ -2373,6 +2686,10 @@ interface DriveItem {
   path: [Folder!]!
   "What the signed-in user (or an anonymous visitor) may do with this item."
   myCapabilities: [String!]!
+  "How confidential it is: the most confidential of its own tag and those of the folders it is in, even ones the user can't open."
+  confidentiality: ConfidentialityTag
+  "The tag set on the item itself."
+  ownConfidentiality: ConfidentialityTag
   createdAt: DateTime!
   updatedAt: DateTime!
 }
@@ -2406,6 +2723,10 @@ type File implements DriveItem {
   versions: [FileVersion!]!
   path: [Folder!]!
   myCapabilities: [String!]!
+  "How confidential it is: the most confidential of its own tag and those of the folders it is in, even ones the user can't open."
+  confidentiality: ConfidentialityTag
+  "The tag set on the item itself."
+  ownConfidentiality: ConfidentialityTag
   createdAt: DateTime!
   updatedAt: DateTime!
 }
@@ -2422,8 +2743,14 @@ type Folder implements DriveItem {
   name: String!
   type: DriveItemType!
   driveMetadata: DriveMetadata
+  "The same for everyone. Null for a drive."
+  color: ItemColor
   path: [Folder!]!
   myCapabilities: [String!]!
+  "How confidential it is: the most confidential of its own tag and those of the folders it is in, even ones the user can't open."
+  confidentiality: ConfidentialityTag
+  "The tag set on the item itself."
+  ownConfidentiality: ConfidentialityTag
   createdAt: DateTime!
   updatedAt: DateTime!
 }
@@ -2483,8 +2810,11 @@ type ItemFailure {
 type Mutation {
   createFolder(parentId: ID!, name: String!): Folder!
   renameItem(id: ID!, newName: String!): DriveItem!
+  "Give a folder a color, or none. Requires EDIT."
+  setFolderColor(id: ID!, color: ItemColor): Folder!
+  "Stays as confidential as it was: if the new folder is less so, the item gets the tag itself."
   moveItem(id: ID!, newParentId: ID!): DriveItem!
-  "Copy a file as a new file. Starts from versionId, or the current version when omitted."
+  "Copy a file as a new file. Starts from versionId, or the current version when omitted. The copy is as confidential as the file."
   copyFile(fileId: ID!, newParentId: ID!, newName: String!, versionId: ID): File!
   "Set or clear (blank name) the label of a version."
   renameFileVersion(fileId: ID!, versionId: ID!, name: String): FileVersion!
@@ -2731,6 +3061,7 @@ enum Permission {
   ROLES_ASSIGN
   SHARED_DRIVES_CREATE
   POLICIES_MANAGE
+  TAGS_MANAGE
   IDP_MANAGE
   TENANTS_MANAGE
   JOBS_MANAGE
@@ -2783,6 +3114,37 @@ type WorkerQueue {
 extend type Query {
   "Every queue that workers read, by name. Only what is registered: how full a queue is isn't part of it."
   workerQueues: [WorkerQueue!]! @requires(permission: QUEUES_READ)
+}
+`, BuiltIn: false},
+	{Name: "../../../api/graphql/core/recent.graphql", Input: `# What the signed-in user opened or edited lately. Nobody else can see it.
+
+type RecentFile {
+  file: File!
+  at: DateTime!
+  "True if the user last saved a new version, false if they last opened it."
+  edited: Boolean!
+}
+
+type RecentFileEdge {
+  cursor: String!
+  node: RecentFile!
+}
+
+type RecentFileConnection {
+  edges: [RecentFileEdge!]!
+  pageInfo: PageInfo!
+}
+
+extend type Query {
+  "The latest first. Leaves out files the user can't open any more."
+  recentFiles(first: Int, after: String): RecentFileConnection!
+  "What was shared with the user, the latest first."
+  recentlyShared(first: Int): [SharedItem!]!
+}
+
+extend type Mutation {
+  "Note that the user opened a file. Apps call this when they show one. Saving a version is noted without it."
+  noteOpened(fileId: ID!): Boolean!
 }
 `, BuiltIn: false},
 	{Name: "../../../api/graphql/core/server.graphql", Input: `type ServerInfo {
@@ -2889,6 +3251,8 @@ type SharedItem {
   item: DriveItem!
   role: String!
   capabilities: [String!]!
+  "When it was last shared with the user or one of their groups."
+  sharedAt: DateTime!
 }
 
 type SharedItemEdge {
@@ -3097,6 +3461,20 @@ func (ec *executionContext) childFields_BackgroundJob(ctx context.Context, field
 	return nil, fmt.Errorf("no field named %q was found under type BackgroundJob", field.Name)
 }
 
+func (ec *executionContext) childFields_ConfidentialityTag(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "id":
+		return ec.fieldContext_ConfidentialityTag_id(ctx, field)
+	case "name":
+		return ec.fieldContext_ConfidentialityTag_name(ctx, field)
+	case "description":
+		return ec.fieldContext_ConfidentialityTag_description(ctx, field)
+	case "color":
+		return ec.fieldContext_ConfidentialityTag_color(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type ConfidentialityTag", field.Name)
+}
+
 func (ec *executionContext) childFields_DirectorySubject(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 	switch field.Name {
 	case "type":
@@ -3169,6 +3547,10 @@ func (ec *executionContext) childFields_File(ctx context.Context, field graphql.
 		return ec.fieldContext_File_path(ctx, field)
 	case "myCapabilities":
 		return ec.fieldContext_File_myCapabilities(ctx, field)
+	case "confidentiality":
+		return ec.fieldContext_File_confidentiality(ctx, field)
+	case "ownConfidentiality":
+		return ec.fieldContext_File_ownConfidentiality(ctx, field)
 	case "createdAt":
 		return ec.fieldContext_File_createdAt(ctx, field)
 	case "updatedAt":
@@ -3211,10 +3593,16 @@ func (ec *executionContext) childFields_Folder(ctx context.Context, field graphq
 		return ec.fieldContext_Folder_type(ctx, field)
 	case "driveMetadata":
 		return ec.fieldContext_Folder_driveMetadata(ctx, field)
+	case "color":
+		return ec.fieldContext_Folder_color(ctx, field)
 	case "path":
 		return ec.fieldContext_Folder_path(ctx, field)
 	case "myCapabilities":
 		return ec.fieldContext_Folder_myCapabilities(ctx, field)
+	case "confidentiality":
+		return ec.fieldContext_Folder_confidentiality(ctx, field)
+	case "ownConfidentiality":
+		return ec.fieldContext_Folder_ownConfidentiality(ctx, field)
 	case "createdAt":
 		return ec.fieldContext_Folder_createdAt(ctx, field)
 	case "updatedAt":
@@ -3405,6 +3793,38 @@ func (ec *executionContext) childFields_QueueAttribute(ctx context.Context, fiel
 	return nil, fmt.Errorf("no field named %q was found under type QueueAttribute", field.Name)
 }
 
+func (ec *executionContext) childFields_RecentFile(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "file":
+		return ec.fieldContext_RecentFile_file(ctx, field)
+	case "at":
+		return ec.fieldContext_RecentFile_at(ctx, field)
+	case "edited":
+		return ec.fieldContext_RecentFile_edited(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type RecentFile", field.Name)
+}
+
+func (ec *executionContext) childFields_RecentFileConnection(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "edges":
+		return ec.fieldContext_RecentFileConnection_edges(ctx, field)
+	case "pageInfo":
+		return ec.fieldContext_RecentFileConnection_pageInfo(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type RecentFileConnection", field.Name)
+}
+
+func (ec *executionContext) childFields_RecentFileEdge(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "cursor":
+		return ec.fieldContext_RecentFileEdge_cursor(ctx, field)
+	case "node":
+		return ec.fieldContext_RecentFileEdge_node(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type RecentFileEdge", field.Name)
+}
+
 func (ec *executionContext) childFields_RoleOption(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 	switch field.Name {
 	case "role":
@@ -3441,6 +3861,8 @@ func (ec *executionContext) childFields_SharedItem(ctx context.Context, field gr
 		return ec.fieldContext_SharedItem_role(ctx, field)
 	case "capabilities":
 		return ec.fieldContext_SharedItem_capabilities(ctx, field)
+	case "sharedAt":
+		return ec.fieldContext_SharedItem_sharedAt(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type SharedItem", field.Name)
 }
@@ -3707,6 +4129,20 @@ func (ec *executionContext) field_Mutation_copyFile_args(ctx context.Context, ra
 	return args, nil
 }
 
+func (ec *executionContext) field_Mutation_createConfidentialityTag_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "input",
+		func(ctx context.Context, v any) (ConfidentialityTagInput, error) {
+			return ec.unmarshalNConfidentialityTagInput2platriumᚋinternalᚋgraphqlᚐConfidentialityTagInput(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["input"] = arg0
+	return args, nil
+}
+
 func (ec *executionContext) field_Mutation_createFolder_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
@@ -3768,6 +4204,20 @@ func (ec *executionContext) field_Mutation_createSharedDrive_args(ctx context.Co
 		return nil, err
 	}
 	args["name"] = arg0
+	return args, nil
+}
+
+func (ec *executionContext) field_Mutation_deleteConfidentialityTag_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "id",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNID2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["id"] = arg0
 	return args, nil
 }
 
@@ -3854,6 +4304,34 @@ func (ec *executionContext) field_Mutation_moveItem_args(ctx context.Context, ra
 		return nil, err
 	}
 	args["newParentId"] = arg1
+	return args, nil
+}
+
+func (ec *executionContext) field_Mutation_noteOpened_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "fileId",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNID2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["fileId"] = arg0
+	return args, nil
+}
+
+func (ec *executionContext) field_Mutation_orderConfidentialityTags_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "ids",
+		func(ctx context.Context, v any) ([]string, error) {
+			return ec.unmarshalNID2ᚕstringᚄ(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["ids"] = arg0
 	return args, nil
 }
 
@@ -4011,6 +4489,50 @@ func (ec *executionContext) field_Mutation_revokeAccess_args(ctx context.Context
 	return args, nil
 }
 
+func (ec *executionContext) field_Mutation_setConfidentiality_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "itemId",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNID2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["itemId"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "tagId",
+		func(ctx context.Context, v any) (*string, error) {
+			return ec.unmarshalOID2ᚖstring(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["tagId"] = arg1
+	return args, nil
+}
+
+func (ec *executionContext) field_Mutation_setFolderColor_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "id",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNID2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["id"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "color",
+		func(ctx context.Context, v any) (*fsops.Color, error) {
+			return ec.unmarshalOItemColor2ᚖplatriumᚋinternalᚋfsopsᚐColor(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["color"] = arg1
+	return args, nil
+}
+
 func (ec *executionContext) field_Mutation_setGeneralAccess_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
@@ -4130,6 +4652,28 @@ func (ec *executionContext) field_Mutation_testOidcDiscovery_args(ctx context.Co
 		return nil, err
 	}
 	args["issuer"] = arg0
+	return args, nil
+}
+
+func (ec *executionContext) field_Mutation_updateConfidentialityTag_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "id",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNID2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["id"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "input",
+		func(ctx context.Context, v any) (ConfidentialityTagInput, error) {
+			return ec.unmarshalNConfidentialityTagInput2platriumᚋinternalᚋgraphqlᚐConfidentialityTagInput(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["input"] = arg1
 	return args, nil
 }
 
@@ -4342,6 +4886,42 @@ func (ec *executionContext) field_Query_item_args(ctx context.Context, rawArgs m
 		return nil, err
 	}
 	args["id"] = arg0
+	return args, nil
+}
+
+func (ec *executionContext) field_Query_recentFiles_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "first",
+		func(ctx context.Context, v any) (*int, error) {
+			return ec.unmarshalOInt2ᚖint(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["first"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "after",
+		func(ctx context.Context, v any) (*string, error) {
+			return ec.unmarshalOString2ᚖstring(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["after"] = arg1
+	return args, nil
+}
+
+func (ec *executionContext) field_Query_recentlyShared_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "first",
+		func(ctx context.Context, v any) (*int, error) {
+			return ec.unmarshalOInt2ᚖint(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["first"] = arg0
 	return args, nil
 }
 
@@ -5581,6 +6161,98 @@ func (ec *executionContext) fieldContext_BackgroundJob_result(_ context.Context,
 	return graphql.NewScalarFieldContext("BackgroundJob", field, false, false, errors.New("field of type String does not have child fields"))
 }
 
+func (ec *executionContext) _ConfidentialityTag_id(ctx context.Context, field graphql.CollectedField, obj *ConfidentialityTag) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ConfidentialityTag_id(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNID2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ConfidentialityTag_id(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ConfidentialityTag", field, false, false, errors.New("field of type ID does not have child fields"))
+}
+
+func (ec *executionContext) _ConfidentialityTag_name(ctx context.Context, field graphql.CollectedField, obj *ConfidentialityTag) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ConfidentialityTag_name(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Name, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ConfidentialityTag_name(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ConfidentialityTag", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _ConfidentialityTag_description(ctx context.Context, field graphql.CollectedField, obj *ConfidentialityTag) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ConfidentialityTag_description(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Description, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ConfidentialityTag_description(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ConfidentialityTag", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _ConfidentialityTag_color(ctx context.Context, field graphql.CollectedField, obj *ConfidentialityTag) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ConfidentialityTag_color(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Color, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v fsops.Color) graphql.Marshaler {
+			return ec.marshalNItemColor2platriumᚋinternalᚋfsopsᚐColor(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ConfidentialityTag_color(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ConfidentialityTag", field, false, false, errors.New("field of type ItemColor does not have child fields"))
+}
+
 func (ec *executionContext) _DirectorySubject_type(ctx context.Context, field graphql.CollectedField, obj *DirectorySubject) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -6155,6 +6827,70 @@ func (ec *executionContext) fieldContext_File_myCapabilities(_ context.Context, 
 	return graphql.NewScalarFieldContext("File", field, false, false, errors.New("field of type String does not have child fields"))
 }
 
+func (ec *executionContext) _File_confidentiality(ctx context.Context, field graphql.CollectedField, obj *File) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_File_confidentiality(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Confidentiality, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *ConfidentialityTag) graphql.Marshaler {
+			return ec.marshalOConfidentialityTag2ᚖplatriumᚋinternalᚋgraphqlᚐConfidentialityTag(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_File_confidentiality(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "File",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_ConfidentialityTag(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _File_ownConfidentiality(ctx context.Context, field graphql.CollectedField, obj *File) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_File_ownConfidentiality(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.OwnConfidentiality, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *ConfidentialityTag) graphql.Marshaler {
+			return ec.marshalOConfidentialityTag2ᚖplatriumᚋinternalᚋgraphqlᚐConfidentialityTag(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_File_ownConfidentiality(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "File",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_ConfidentialityTag(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _File_createdAt(ctx context.Context, field graphql.CollectedField, obj *File) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -6509,6 +7245,29 @@ func (ec *executionContext) fieldContext_Folder_driveMetadata(_ context.Context,
 	return fc, nil
 }
 
+func (ec *executionContext) _Folder_color(ctx context.Context, field graphql.CollectedField, obj *Folder) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Folder_color(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Color, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *fsops.Color) graphql.Marshaler {
+			return ec.marshalOItemColor2ᚖplatriumᚋinternalᚋfsopsᚐColor(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_Folder_color(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("Folder", field, false, false, errors.New("field of type ItemColor does not have child fields"))
+}
+
 func (ec *executionContext) _Folder_path(ctx context.Context, field graphql.CollectedField, obj *Folder) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -6562,6 +7321,70 @@ func (ec *executionContext) _Folder_myCapabilities(ctx context.Context, field gr
 }
 func (ec *executionContext) fieldContext_Folder_myCapabilities(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("Folder", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _Folder_confidentiality(ctx context.Context, field graphql.CollectedField, obj *Folder) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Folder_confidentiality(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Confidentiality, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *ConfidentialityTag) graphql.Marshaler {
+			return ec.marshalOConfidentialityTag2ᚖplatriumᚋinternalᚋgraphqlᚐConfidentialityTag(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_Folder_confidentiality(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Folder",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_ConfidentialityTag(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Folder_ownConfidentiality(ctx context.Context, field graphql.CollectedField, obj *Folder) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Folder_ownConfidentiality(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.OwnConfidentiality, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *ConfidentialityTag) graphql.Marshaler {
+			return ec.marshalOConfidentialityTag2ᚖplatriumᚋinternalᚋgraphqlᚐConfidentialityTag(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_Folder_ownConfidentiality(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Folder",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_ConfidentialityTag(ctx, field)
+		},
+	}
+	return fc, nil
 }
 
 func (ec *executionContext) _Folder_createdAt(ctx context.Context, field graphql.CollectedField, obj *Folder) (ret graphql.Marshaler) {
@@ -7723,6 +8546,50 @@ func (ec *executionContext) fieldContext_Mutation_renameItem(ctx context.Context
 	return fc, nil
 }
 
+func (ec *executionContext) _Mutation_setFolderColor(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_setFolderColor(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().SetFolderColor(ctx, fc.Args["id"].(string), fc.Args["color"].(*fsops.Color))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *Folder) graphql.Marshaler {
+			return ec.marshalNFolder2ᚖplatriumᚋinternalᚋgraphqlᚐFolder(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_setFolderColor(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_Folder(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_setFolderColor_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Mutation_moveItem(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -8323,6 +9190,298 @@ func (ec *executionContext) fieldContext_Mutation_setUserDisabled(ctx context.Co
 	return fc, nil
 }
 
+func (ec *executionContext) _Mutation_setConfidentiality(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_setConfidentiality(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().SetConfidentiality(ctx, fc.Args["itemId"].(string), fc.Args["tagId"].(*string))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v DriveItem) graphql.Marshaler {
+			return ec.marshalNDriveItem2platriumᚋinternalᚋgraphqlᚐDriveItem(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_setConfidentiality(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("FieldContext.Child cannot be called on type INTERFACE")
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_setConfidentiality_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_createConfidentialityTag(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_createConfidentialityTag(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().CreateConfidentialityTag(ctx, fc.Args["input"].(ConfidentialityTagInput))
+		},
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				permission, err := ec.unmarshalNPermission2platriumᚋinternalᚋauthzᚐPermission(ctx, "TAGS_MANAGE")
+				if err != nil {
+					var zeroVal *ConfidentialityTag
+					return zeroVal, err
+				}
+				if ec.Directives.Requires == nil {
+					var zeroVal *ConfidentialityTag
+					return zeroVal, errors.New("directive requires is not implemented")
+				}
+				return ec.Directives.Requires(ctx, nil, directive0, permission)
+			}
+
+			next = directive1
+			return next
+		},
+		func(ctx context.Context, selections ast.SelectionSet, v *ConfidentialityTag) graphql.Marshaler {
+			return ec.marshalNConfidentialityTag2ᚖplatriumᚋinternalᚋgraphqlᚐConfidentialityTag(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_createConfidentialityTag(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_ConfidentialityTag(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_createConfidentialityTag_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_updateConfidentialityTag(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_updateConfidentialityTag(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().UpdateConfidentialityTag(ctx, fc.Args["id"].(string), fc.Args["input"].(ConfidentialityTagInput))
+		},
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				permission, err := ec.unmarshalNPermission2platriumᚋinternalᚋauthzᚐPermission(ctx, "TAGS_MANAGE")
+				if err != nil {
+					var zeroVal *ConfidentialityTag
+					return zeroVal, err
+				}
+				if ec.Directives.Requires == nil {
+					var zeroVal *ConfidentialityTag
+					return zeroVal, errors.New("directive requires is not implemented")
+				}
+				return ec.Directives.Requires(ctx, nil, directive0, permission)
+			}
+
+			next = directive1
+			return next
+		},
+		func(ctx context.Context, selections ast.SelectionSet, v *ConfidentialityTag) graphql.Marshaler {
+			return ec.marshalNConfidentialityTag2ᚖplatriumᚋinternalᚋgraphqlᚐConfidentialityTag(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_updateConfidentialityTag(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_ConfidentialityTag(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_updateConfidentialityTag_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_orderConfidentialityTags(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_orderConfidentialityTags(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().OrderConfidentialityTags(ctx, fc.Args["ids"].([]string))
+		},
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				permission, err := ec.unmarshalNPermission2platriumᚋinternalᚋauthzᚐPermission(ctx, "TAGS_MANAGE")
+				if err != nil {
+					var zeroVal []*ConfidentialityTag
+					return zeroVal, err
+				}
+				if ec.Directives.Requires == nil {
+					var zeroVal []*ConfidentialityTag
+					return zeroVal, errors.New("directive requires is not implemented")
+				}
+				return ec.Directives.Requires(ctx, nil, directive0, permission)
+			}
+
+			next = directive1
+			return next
+		},
+		func(ctx context.Context, selections ast.SelectionSet, v []*ConfidentialityTag) graphql.Marshaler {
+			return ec.marshalNConfidentialityTag2ᚕᚖplatriumᚋinternalᚋgraphqlᚐConfidentialityTagᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_orderConfidentialityTags(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_ConfidentialityTag(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_orderConfidentialityTags_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_deleteConfidentialityTag(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_deleteConfidentialityTag(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().DeleteConfidentialityTag(ctx, fc.Args["id"].(string))
+		},
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				permission, err := ec.unmarshalNPermission2platriumᚋinternalᚋauthzᚐPermission(ctx, "TAGS_MANAGE")
+				if err != nil {
+					var zeroVal bool
+					return zeroVal, err
+				}
+				if ec.Directives.Requires == nil {
+					var zeroVal bool
+					return zeroVal, errors.New("directive requires is not implemented")
+				}
+				return ec.Directives.Requires(ctx, nil, directive0, permission)
+			}
+
+			next = directive1
+			return next
+		},
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_deleteConfidentialityTag(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Boolean does not have child fields")
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_deleteConfidentialityTag_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Mutation_createSharedDrive(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -8857,6 +10016,50 @@ func (ec *executionContext) fieldContext_Mutation_requestJob(ctx context.Context
 	}()
 	ctx = graphql.WithFieldContext(ctx, fc)
 	if fc.Args, err = ec.field_Mutation_requestJob_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_noteOpened(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_noteOpened(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().NoteOpened(ctx, fc.Args["fileId"].(string))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_noteOpened(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Boolean does not have child fields")
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_noteOpened_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
 		ec.Error(ctx, err)
 		return fc, err
 	}
@@ -9761,6 +10964,38 @@ func (ec *executionContext) fieldContext_Query_adminIdentitySources(_ context.Co
 	return fc, nil
 }
 
+func (ec *executionContext) _Query_confidentialityTags(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Query_confidentialityTags(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.Query().ConfidentialityTags(ctx)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*ConfidentialityTag) graphql.Marshaler {
+			return ec.marshalNConfidentialityTag2ᚕᚖplatriumᚋinternalᚋgraphqlᚐConfidentialityTagᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Query_confidentialityTags(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_ConfidentialityTag(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Query_canCreateSharedDrive(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -10074,6 +11309,94 @@ func (ec *executionContext) fieldContext_Query_workerQueues(_ context.Context, f
 		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 			return ec.childFields_WorkerQueue(ctx, field)
 		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Query_recentFiles(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Query_recentFiles(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Query().RecentFiles(ctx, fc.Args["first"].(*int), fc.Args["after"].(*string))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *RecentFileConnection) graphql.Marshaler {
+			return ec.marshalNRecentFileConnection2ᚖplatriumᚋinternalᚋgraphqlᚐRecentFileConnection(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Query_recentFiles(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_RecentFileConnection(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Query_recentFiles_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Query_recentlyShared(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Query_recentlyShared(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Query().RecentlyShared(ctx, fc.Args["first"].(*int))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*SharedItem) graphql.Marshaler {
+			return ec.marshalNSharedItem2ᚕᚖplatriumᚋinternalᚋgraphqlᚐSharedItemᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Query_recentlyShared(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_SharedItem(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Query_recentlyShared_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
 	}
 	return fc, nil
 }
@@ -10484,6 +11807,203 @@ func (ec *executionContext) fieldContext_QueueAttribute_value(_ context.Context,
 	return graphql.NewScalarFieldContext("QueueAttribute", field, false, false, errors.New("field of type String does not have child fields"))
 }
 
+func (ec *executionContext) _RecentFile_file(ctx context.Context, field graphql.CollectedField, obj *RecentFile) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_RecentFile_file(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.File, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *File) graphql.Marshaler {
+			return ec.marshalNFile2ᚖplatriumᚋinternalᚋgraphqlᚐFile(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_RecentFile_file(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "RecentFile",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_File(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _RecentFile_at(ctx context.Context, field graphql.CollectedField, obj *RecentFile) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_RecentFile_at(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.At, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v time.Time) graphql.Marshaler {
+			return ec.marshalNDateTime2timeᚐTime(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_RecentFile_at(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("RecentFile", field, false, false, errors.New("field of type DateTime does not have child fields"))
+}
+
+func (ec *executionContext) _RecentFile_edited(ctx context.Context, field graphql.CollectedField, obj *RecentFile) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_RecentFile_edited(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Edited, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_RecentFile_edited(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("RecentFile", field, false, false, errors.New("field of type Boolean does not have child fields"))
+}
+
+func (ec *executionContext) _RecentFileConnection_edges(ctx context.Context, field graphql.CollectedField, obj *RecentFileConnection) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_RecentFileConnection_edges(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Edges, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*RecentFileEdge) graphql.Marshaler {
+			return ec.marshalNRecentFileEdge2ᚕᚖplatriumᚋinternalᚋgraphqlᚐRecentFileEdgeᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_RecentFileConnection_edges(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "RecentFileConnection",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_RecentFileEdge(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _RecentFileConnection_pageInfo(ctx context.Context, field graphql.CollectedField, obj *RecentFileConnection) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_RecentFileConnection_pageInfo(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.PageInfo, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *PageInfo) graphql.Marshaler {
+			return ec.marshalNPageInfo2ᚖplatriumᚋinternalᚋgraphqlᚐPageInfo(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_RecentFileConnection_pageInfo(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "RecentFileConnection",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_PageInfo(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _RecentFileEdge_cursor(ctx context.Context, field graphql.CollectedField, obj *RecentFileEdge) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_RecentFileEdge_cursor(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Cursor, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_RecentFileEdge_cursor(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("RecentFileEdge", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _RecentFileEdge_node(ctx context.Context, field graphql.CollectedField, obj *RecentFileEdge) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_RecentFileEdge_node(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Node, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *RecentFile) graphql.Marshaler {
+			return ec.marshalNRecentFile2ᚖplatriumᚋinternalᚋgraphqlᚐRecentFile(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_RecentFileEdge_node(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "RecentFileEdge",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_RecentFile(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _RoleOption_role(ctx context.Context, field graphql.CollectedField, obj *RoleOption) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -10744,6 +12264,29 @@ func (ec *executionContext) _SharedItem_capabilities(ctx context.Context, field 
 }
 func (ec *executionContext) fieldContext_SharedItem_capabilities(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("SharedItem", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _SharedItem_sharedAt(ctx context.Context, field graphql.CollectedField, obj *SharedItem) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_SharedItem_sharedAt(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.SharedAt, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v time.Time) graphql.Marshaler {
+			return ec.marshalNDateTime2timeᚐTime(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_SharedItem_sharedAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("SharedItem", field, false, false, errors.New("field of type DateTime does not have child fields"))
 }
 
 func (ec *executionContext) _SharedItemConnection_edges(ctx context.Context, field graphql.CollectedField, obj *SharedItemConnection) (ret graphql.Marshaler) {
@@ -12565,6 +14108,50 @@ func (ec *executionContext) unmarshalInputAuthParamInput(ctx context.Context, ob
 	return it, nil
 }
 
+func (ec *executionContext) unmarshalInputConfidentialityTagInput(ctx context.Context, obj any) (ConfidentialityTagInput, error) {
+	var it ConfidentialityTagInput
+	if obj == nil {
+		return it, nil
+	}
+
+	asMap := map[string]any{}
+	for k, v := range obj.(map[string]any) {
+		asMap[k] = v
+	}
+
+	fieldsInOrder := [...]string{"name", "description", "color"}
+	for _, k := range fieldsInOrder {
+		v, ok := asMap[k]
+		if !ok {
+			continue
+		}
+		switch k {
+		case "name":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("name"))
+			data, err := ec.unmarshalNString2string(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Name = data
+		case "description":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("description"))
+			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Description = data
+		case "color":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("color"))
+			data, err := ec.unmarshalNItemColor2platriumᚋinternalᚋfsopsᚐColor(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Color = data
+		}
+	}
+	return it, nil
+}
+
 func (ec *executionContext) unmarshalInputCreateIdentityProviderInput(ctx context.Context, obj any) (CreateIdentityProviderInput, error) {
 	var it CreateIdentityProviderInput
 	if obj == nil {
@@ -13590,6 +15177,59 @@ func (ec *executionContext) _BackgroundJob(ctx context.Context, sel ast.Selectio
 	return out
 }
 
+var confidentialityTagImplementors = []string{"ConfidentialityTag"}
+
+func (ec *executionContext) _ConfidentialityTag(ctx context.Context, sel ast.SelectionSet, obj *ConfidentialityTag) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, confidentialityTagImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferredFieldSet := graphql.NewFieldSet(nil)
+	deferLabelToView := make(map[string]*graphql.FieldSetView)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("ConfidentialityTag")
+		case "id":
+			out.Values[i] = ec._ConfidentialityTag_id(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "name":
+			out.Values[i] = ec._ConfidentialityTag_name(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "description":
+			out.Values[i] = ec._ConfidentialityTag_description(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "color":
+			out.Values[i] = ec._ConfidentialityTag_color(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferLabelToView), math.MaxInt32)))
+
+	ec.ProcessDeferredGroup(graphql.DeferredGroup{
+		Defers:   deferLabelToView,
+		Path:     graphql.GetPath(ctx),
+		FieldSet: deferredFieldSet,
+		Context:  ctx,
+	})
+
+	return out
+}
+
 var directorySubjectImplementors = []string{"DirectorySubject"}
 
 func (ec *executionContext) _DirectorySubject(ctx context.Context, sel ast.SelectionSet, obj *DirectorySubject) graphql.Marshaler {
@@ -13915,6 +15555,16 @@ func (ec *executionContext) _File(ctx context.Context, sel ast.SelectionSet, obj
 			if out.Values[i] == graphql.Null {
 				atomic.AddUint32(&out.Invalids, 1)
 			}
+		case "confidentiality":
+			out.Values[i] = ec._File_confidentiality(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
+		case "ownConfidentiality":
+			out.Values[i] = ec._File_ownConfidentiality(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
 		case "createdAt":
 			out.Values[i] = ec._File_createdAt(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
@@ -14056,6 +15706,11 @@ func (ec *executionContext) _Folder(ctx context.Context, sel ast.SelectionSet, o
 			if out.Values[i] == graphql.RequiredNull {
 				atomic.AddUint32(&out.Invalids, 1)
 			}
+		case "color":
+			out.Values[i] = ec._Folder_color(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
 		case "path":
 			field := field
 
@@ -14097,6 +15752,16 @@ func (ec *executionContext) _Folder(ctx context.Context, sel ast.SelectionSet, o
 		case "myCapabilities":
 			out.Values[i] = ec._Folder_myCapabilities(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
+		case "confidentiality":
+			out.Values[i] = ec._Folder_confidentiality(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
+		case "ownConfidentiality":
+			out.Values[i] = ec._Folder_ownConfidentiality(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
 				atomic.AddUint32(&out.Invalids, 1)
 			}
 		case "createdAt":
@@ -14676,6 +16341,13 @@ func (ec *executionContext) _Mutation(ctx context.Context, sel ast.SelectionSet)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
+		case "setFolderColor":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_setFolderColor(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
 		case "moveItem":
 			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
 				return ec._Mutation_moveItem(ctx, field)
@@ -14760,6 +16432,41 @@ func (ec *executionContext) _Mutation(ctx context.Context, sel ast.SelectionSet)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
+		case "setConfidentiality":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_setConfidentiality(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "createConfidentialityTag":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_createConfidentialityTag(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "updateConfidentialityTag":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_updateConfidentialityTag(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "orderConfidentialityTags":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_orderConfidentialityTags(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "deleteConfidentialityTag":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_deleteConfidentialityTag(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
 		case "createSharedDrive":
 			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
 				return ec._Mutation_createSharedDrive(ctx, field)
@@ -14819,6 +16526,13 @@ func (ec *executionContext) _Mutation(ctx context.Context, sel ast.SelectionSet)
 		case "requestJob":
 			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
 				return ec._Mutation_requestJob(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "noteOpened":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_noteOpened(ctx, field)
 			})
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
@@ -15218,6 +16932,28 @@ func (ec *executionContext) _Query(ctx context.Context, sel ast.SelectionSet) gr
 			}
 
 			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
+		case "confidentialityTags":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Query_confidentialityTags(ctx, field)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			rrm := func(ctx context.Context) graphql.Marshaler {
+				return ec.OperationContext.RootResolverMiddleware(ctx,
+					func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
 		case "canCreateSharedDrive":
 			field := field
 
@@ -15360,6 +17096,50 @@ func (ec *executionContext) _Query(ctx context.Context, sel ast.SelectionSet) gr
 					}
 				}()
 				res = ec._Query_workerQueues(ctx, field)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			rrm := func(ctx context.Context) graphql.Marshaler {
+				return ec.OperationContext.RootResolverMiddleware(ctx,
+					func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
+		case "recentFiles":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Query_recentFiles(ctx, field)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			rrm := func(ctx context.Context) graphql.Marshaler {
+				return ec.OperationContext.RootResolverMiddleware(ctx,
+					func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
+		case "recentlyShared":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Query_recentlyShared(ctx, field)
 				if res == graphql.Null {
 					atomic.AddUint32(&fs.Invalids, 1)
 				}
@@ -15604,6 +17384,140 @@ func (ec *executionContext) _QueueAttribute(ctx context.Context, sel ast.Selecti
 	return out
 }
 
+var recentFileImplementors = []string{"RecentFile"}
+
+func (ec *executionContext) _RecentFile(ctx context.Context, sel ast.SelectionSet, obj *RecentFile) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, recentFileImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferredFieldSet := graphql.NewFieldSet(nil)
+	deferLabelToView := make(map[string]*graphql.FieldSetView)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("RecentFile")
+		case "file":
+			out.Values[i] = ec._RecentFile_file(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "at":
+			out.Values[i] = ec._RecentFile_at(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "edited":
+			out.Values[i] = ec._RecentFile_edited(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferLabelToView), math.MaxInt32)))
+
+	ec.ProcessDeferredGroup(graphql.DeferredGroup{
+		Defers:   deferLabelToView,
+		Path:     graphql.GetPath(ctx),
+		FieldSet: deferredFieldSet,
+		Context:  ctx,
+	})
+
+	return out
+}
+
+var recentFileConnectionImplementors = []string{"RecentFileConnection"}
+
+func (ec *executionContext) _RecentFileConnection(ctx context.Context, sel ast.SelectionSet, obj *RecentFileConnection) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, recentFileConnectionImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferredFieldSet := graphql.NewFieldSet(nil)
+	deferLabelToView := make(map[string]*graphql.FieldSetView)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("RecentFileConnection")
+		case "edges":
+			out.Values[i] = ec._RecentFileConnection_edges(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "pageInfo":
+			out.Values[i] = ec._RecentFileConnection_pageInfo(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferLabelToView), math.MaxInt32)))
+
+	ec.ProcessDeferredGroup(graphql.DeferredGroup{
+		Defers:   deferLabelToView,
+		Path:     graphql.GetPath(ctx),
+		FieldSet: deferredFieldSet,
+		Context:  ctx,
+	})
+
+	return out
+}
+
+var recentFileEdgeImplementors = []string{"RecentFileEdge"}
+
+func (ec *executionContext) _RecentFileEdge(ctx context.Context, sel ast.SelectionSet, obj *RecentFileEdge) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, recentFileEdgeImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferredFieldSet := graphql.NewFieldSet(nil)
+	deferLabelToView := make(map[string]*graphql.FieldSetView)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("RecentFileEdge")
+		case "cursor":
+			out.Values[i] = ec._RecentFileEdge_cursor(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "node":
+			out.Values[i] = ec._RecentFileEdge_node(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferLabelToView), math.MaxInt32)))
+
+	ec.ProcessDeferredGroup(graphql.DeferredGroup{
+		Defers:   deferLabelToView,
+		Path:     graphql.GetPath(ctx),
+		FieldSet: deferredFieldSet,
+		Context:  ctx,
+	})
+
+	return out
+}
+
 var roleOptionImplementors = []string{"RoleOption"}
 
 func (ec *executionContext) _RoleOption(ctx context.Context, sel ast.SelectionSet, obj *RoleOption) graphql.Marshaler {
@@ -15734,6 +17648,11 @@ func (ec *executionContext) _SharedItem(ctx context.Context, sel ast.SelectionSe
 			}
 		case "capabilities":
 			out.Values[i] = ec._SharedItem_capabilities(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "sharedAt":
+			out.Values[i] = ec._SharedItem_sharedAt(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
@@ -16702,6 +18621,37 @@ func (ec *executionContext) marshalNBoolean2bool(ctx context.Context, sel ast.Se
 	return res
 }
 
+func (ec *executionContext) marshalNConfidentialityTag2ᚕᚖplatriumᚋinternalᚋgraphqlᚐConfidentialityTagᚄ(ctx context.Context, sel ast.SelectionSet, v []*ConfidentialityTag) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNConfidentialityTag2ᚖplatriumᚋinternalᚋgraphqlᚐConfidentialityTag(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNConfidentialityTag2ᚖplatriumᚋinternalᚋgraphqlᚐConfidentialityTag(ctx context.Context, sel ast.SelectionSet, v *ConfidentialityTag) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._ConfidentialityTag(ctx, sel, v)
+}
+
+func (ec *executionContext) unmarshalNConfidentialityTagInput2platriumᚋinternalᚋgraphqlᚐConfidentialityTagInput(ctx context.Context, v any) (ConfidentialityTagInput, error) {
+	res, err := ec.unmarshalInputConfidentialityTagInput(ctx, v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
 func (ec *executionContext) unmarshalNCreateIdentityProviderInput2platriumᚋinternalᚋgraphqlᚐCreateIdentityProviderInput(ctx context.Context, v any) (CreateIdentityProviderInput, error) {
 	res, err := ec.unmarshalInputCreateIdentityProviderInput(ctx, v)
 	return res, graphql.ErrorOnPath(ctx, err)
@@ -17062,6 +19012,48 @@ func (ec *executionContext) marshalNItemAccess2ᚖplatriumᚋinternalᚋgraphql�
 	return ec._ItemAccess(ctx, sel, v)
 }
 
+func (ec *executionContext) unmarshalNItemColor2platriumᚋinternalᚋfsopsᚐColor(ctx context.Context, v any) (fsops.Color, error) {
+	tmp, err := graphql.UnmarshalString(v)
+	res := unmarshalNItemColor2platriumᚋinternalᚋfsopsᚐColor[tmp]
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNItemColor2platriumᚋinternalᚋfsopsᚐColor(ctx context.Context, sel ast.SelectionSet, v fsops.Color) graphql.Marshaler {
+	_ = sel
+	res := graphql.MarshalString(marshalNItemColor2platriumᚋinternalᚋfsopsᚐColor[v])
+	if res == graphql.Null {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+	}
+	return res
+}
+
+var (
+	unmarshalNItemColor2platriumᚋinternalᚋfsopsᚐColor = map[string]fsops.Color{
+		"RED":    fsops.Red,
+		"ORANGE": fsops.Orange,
+		"YELLOW": fsops.Yellow,
+		"GREEN":  fsops.Green,
+		"TEAL":   fsops.Teal,
+		"BLUE":   fsops.Blue,
+		"PURPLE": fsops.Purple,
+		"PINK":   fsops.Pink,
+		"GRAY":   fsops.Gray,
+	}
+	marshalNItemColor2platriumᚋinternalᚋfsopsᚐColor = map[fsops.Color]string{
+		fsops.Red:    "RED",
+		fsops.Orange: "ORANGE",
+		fsops.Yellow: "YELLOW",
+		fsops.Green:  "GREEN",
+		fsops.Teal:   "TEAL",
+		fsops.Blue:   "BLUE",
+		fsops.Purple: "PURPLE",
+		fsops.Pink:   "PINK",
+		fsops.Gray:   "GRAY",
+	}
+)
+
 func (ec *executionContext) marshalNItemFailure2ᚕᚖplatriumᚋinternalᚋgraphqlᚐItemFailureᚄ(ctx context.Context, sel ast.SelectionSet, v []*ItemFailure) graphql.Marshaler {
 	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
 		fc := graphql.GetFieldContext(ctx)
@@ -17236,6 +19228,7 @@ var (
 		"ROLES_ASSIGN":         authz.PermRolesAssign,
 		"SHARED_DRIVES_CREATE": authz.PermSharedDrivesCreate,
 		"POLICIES_MANAGE":      authz.PermPoliciesManage,
+		"TAGS_MANAGE":          authz.PermTagsManage,
 		"IDP_MANAGE":           authz.PermIdpManage,
 		"TENANTS_MANAGE":       authz.PermTenantsManage,
 		"JOBS_MANAGE":          authz.PermJobsManage,
@@ -17249,6 +19242,7 @@ var (
 		authz.PermRolesAssign:        "ROLES_ASSIGN",
 		authz.PermSharedDrivesCreate: "SHARED_DRIVES_CREATE",
 		authz.PermPoliciesManage:     "POLICIES_MANAGE",
+		authz.PermTagsManage:         "TAGS_MANAGE",
 		authz.PermIdpManage:          "IDP_MANAGE",
 		authz.PermTenantsManage:      "TENANTS_MANAGE",
 		authz.PermJobsManage:         "JOBS_MANAGE",
@@ -17317,6 +19311,52 @@ func (ec *executionContext) marshalNQueueAttribute2ᚖplatriumᚋinternalᚋgrap
 	return ec._QueueAttribute(ctx, sel, v)
 }
 
+func (ec *executionContext) marshalNRecentFile2ᚖplatriumᚋinternalᚋgraphqlᚐRecentFile(ctx context.Context, sel ast.SelectionSet, v *RecentFile) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._RecentFile(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNRecentFileConnection2ᚖplatriumᚋinternalᚋgraphqlᚐRecentFileConnection(ctx context.Context, sel ast.SelectionSet, v *RecentFileConnection) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._RecentFileConnection(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNRecentFileEdge2ᚕᚖplatriumᚋinternalᚋgraphqlᚐRecentFileEdgeᚄ(ctx context.Context, sel ast.SelectionSet, v []*RecentFileEdge) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNRecentFileEdge2ᚖplatriumᚋinternalᚋgraphqlᚐRecentFileEdge(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNRecentFileEdge2ᚖplatriumᚋinternalᚋgraphqlᚐRecentFileEdge(ctx context.Context, sel ast.SelectionSet, v *RecentFileEdge) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._RecentFileEdge(ctx, sel, v)
+}
+
 func (ec *executionContext) marshalNRoleOption2ᚕᚖplatriumᚋinternalᚋgraphqlᚐRoleOptionᚄ(ctx context.Context, sel ast.SelectionSet, v []*RoleOption) graphql.Marshaler {
 	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
 		fc := graphql.GetFieldContext(ctx)
@@ -17356,6 +19396,22 @@ func (ec *executionContext) marshalNServerInfo2ᚖplatriumᚋinternalᚋgraphql�
 func (ec *executionContext) unmarshalNShareInput2platriumᚋinternalᚋgraphqlᚐShareInput(ctx context.Context, v any) (ShareInput, error) {
 	res, err := ec.unmarshalInputShareInput(ctx, v)
 	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNSharedItem2ᚕᚖplatriumᚋinternalᚋgraphqlᚐSharedItemᚄ(ctx context.Context, sel ast.SelectionSet, v []*SharedItem) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNSharedItem2ᚖplatriumᚋinternalᚋgraphqlᚐSharedItem(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
 }
 
 func (ec *executionContext) marshalNSharedItem2ᚖplatriumᚋinternalᚋgraphqlᚐSharedItem(ctx context.Context, sel ast.SelectionSet, v *SharedItem) graphql.Marshaler {
@@ -17773,6 +19829,13 @@ func (ec *executionContext) marshalOBoolean2ᚖbool(ctx context.Context, sel ast
 	return res
 }
 
+func (ec *executionContext) marshalOConfidentialityTag2ᚖplatriumᚋinternalᚋgraphqlᚐConfidentialityTag(ctx context.Context, sel ast.SelectionSet, v *ConfidentialityTag) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return ec._ConfidentialityTag(ctx, sel, v)
+}
+
 func (ec *executionContext) unmarshalODateTime2ᚖtimeᚐTime(ctx context.Context, v any) (*time.Time, error) {
 	if v == nil {
 		return nil, nil
@@ -17872,6 +19935,50 @@ func (ec *executionContext) marshalOInt642ᚖint64(ctx context.Context, sel ast.
 	res := graphql.MarshalInt64(*v)
 	return res
 }
+
+func (ec *executionContext) unmarshalOItemColor2ᚖplatriumᚋinternalᚋfsopsᚐColor(ctx context.Context, v any) (*fsops.Color, error) {
+	if v == nil {
+		return nil, nil
+	}
+	tmp, err := graphql.UnmarshalString(v)
+	res := unmarshalOItemColor2ᚖplatriumᚋinternalᚋfsopsᚐColor[tmp]
+	return &res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalOItemColor2ᚖplatriumᚋinternalᚋfsopsᚐColor(ctx context.Context, sel ast.SelectionSet, v *fsops.Color) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	_ = sel
+	_ = ctx
+	res := graphql.MarshalString(marshalOItemColor2ᚖplatriumᚋinternalᚋfsopsᚐColor[*v])
+	return res
+}
+
+var (
+	unmarshalOItemColor2ᚖplatriumᚋinternalᚋfsopsᚐColor = map[string]fsops.Color{
+		"RED":    fsops.Red,
+		"ORANGE": fsops.Orange,
+		"YELLOW": fsops.Yellow,
+		"GREEN":  fsops.Green,
+		"TEAL":   fsops.Teal,
+		"BLUE":   fsops.Blue,
+		"PURPLE": fsops.Purple,
+		"PINK":   fsops.Pink,
+		"GRAY":   fsops.Gray,
+	}
+	marshalOItemColor2ᚖplatriumᚋinternalᚋfsopsᚐColor = map[fsops.Color]string{
+		fsops.Red:    "RED",
+		fsops.Orange: "ORANGE",
+		fsops.Yellow: "YELLOW",
+		fsops.Green:  "GREEN",
+		fsops.Teal:   "TEAL",
+		fsops.Blue:   "BLUE",
+		fsops.Purple: "PURPLE",
+		fsops.Pink:   "PINK",
+		fsops.Gray:   "GRAY",
+	}
+)
 
 func (ec *executionContext) marshalOItemRef2ᚖplatriumᚋinternalᚋgraphqlᚐItemRef(ctx context.Context, sel ast.SelectionSet, v *ItemRef) graphql.Marshaler {
 	if v == nil {

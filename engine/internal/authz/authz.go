@@ -56,6 +56,8 @@ type Sharing interface {
 	// SharedWithMe lists items shared directly with p or p's groups, as entry
 	// points. Pass the last ItemID of the previous page as after.
 	SharedWithMe(ctx context.Context, p Principal, limit int, after string) ([]SharedItem, error)
+	// RecentlyShared lists the same items, the latest shared first and without pages.
+	RecentlyShared(ctx context.Context, p Principal, limit int) ([]SharedItem, error)
 	// ListGrants returns the grants on an item. Requires CapShare.
 	ListGrants(ctx context.Context, actor Principal, itemID string) ([]Grant, error)
 	// ItemAccess returns an item's grants, whether it inherits, and the access

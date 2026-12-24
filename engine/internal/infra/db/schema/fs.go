@@ -111,6 +111,12 @@ func (DriveItem) Fields() []ent.Field {
 		// sets both in one transaction.
 		field.String("current_version_id").MaxLen(idLen).SchemaType(idType).Optional().Nillable(),
 
+		// The confidentiality tag of the item itself. See fsops.Labels for what it
+		// counts as.
+		field.String("tag_id").MaxLen(idLen).SchemaType(idType).Optional().Nillable(),
+		// Folders only (enforced by a CHECK): one color for everyone, or none.
+		field.String("color").MaxLen(16).Optional().Nillable(),
+
 		// The drive's generation in which the item last changed in any way.
 		field.Int64("generation").Default(0),
 		// The one in which the item last moved, or in which who can reach it last
@@ -129,6 +135,10 @@ func (DriveItem) Edges() []ent.Edge {
 			Annotations(entsql.OnDelete(entsql.Restrict)).
 			From("parent").Field("parent_id").Unique(),
 		edge.To("versions", FileVersion.Type),
+		edge.From("tag", ConfidentialityTag.Type).Ref("items").
+			Field("tag_id").Unique(),
+		edge.To("recent_for", RecentItem.Type).
+			Annotations(entsql.OnDelete(entsql.Cascade)),
 	}
 }
 
@@ -140,6 +150,8 @@ func (DriveItem) Indexes() []ent.Index {
 		index.Fields("drive_id", "generation", "id"),
 		// A drive's trash.
 		index.Fields("drive_id", "trashed_at"),
+		// Taking a deleted tag off its items.
+		index.Fields("tag_id"),
 		// What has been in the trash for too long.
 		index.Fields("trashed_at"),
 		// What is being deleted for good, and keyset pagination of it.
@@ -156,6 +168,7 @@ func (DriveItem) Annotations() []schema.Annotation {
 			"drive_item_trash": "trashed_at IS NULL AND delete_initiated_at IS NULL OR trashed_at IS NOT NULL AND parent_id IS NOT NULL",
 			// File metadata exists only on files.
 			"drive_item_file_columns": "kind = 'FILE' OR (size IS NULL AND mime_type IS NULL AND current_version_id IS NULL)",
+			"drive_item_color":        "kind = 'FOLDER' OR color IS NULL",
 			"drive_item_size_nonneg":  "size IS NULL OR size >= 0",
 		}},
 	}

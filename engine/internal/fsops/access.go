@@ -16,7 +16,8 @@ import (
 //	item metadata, file metadata . VIEW
 //	download                       DOWNLOAD
 //	upload, new folder ......... CREATE on the parent folder
-//	rename ..................... EDIT
+//	rename, color .............. EDIT
+//	confidentiality tag ........ EDIT to raise it, MANAGE to lower it
 //	move ....................... MOVE on the item and CREATE on the destination
 //	copy ....................... DOWNLOAD on the source and CREATE on the destination
 //	move to the trash .......... TRASH

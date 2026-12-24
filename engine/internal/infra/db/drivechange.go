@@ -25,7 +25,7 @@ import (
 // doesn't set it, and can't. Hooks on the client (see guardDrives) do that:
 //
 //   - An item that is written gets the new generation, and also as tree_generation if
-//     it moved or if who can reach it changed.
+//     it moved, if who can reach it changed, or if its confidentiality tag did.
 //   - An item whose grants or versions were written gets it at the end of the change.
 //   - An item that is deleted leaves a row in deleted_items.
 //   - A write outside of these functions is an error, and so is one to another drive
@@ -276,12 +276,14 @@ func (s driveScope) writeItem(ctx context.Context, m *ent.DriveItemMutation) err
 	return nil
 }
 
-// changesTree reports whether an update affects who can reach the item, and where.
+// changesTree reports whether an update affects everything in the item too: who can reach
+// it, where, and how confidential it is.
 func changesTree(m *ent.DriveItemMutation) bool {
 	_, parent := m.ParentID()
 	_, trashed := m.TrashedAt()
 	_, inherit := m.InheritPerms()
-	return parent || trashed || inherit || m.ParentIDCleared() || m.TrashedAtCleared()
+	_, tag := m.TagID()
+	return parent || trashed || inherit || tag || m.TagIDCleared() || m.ParentIDCleared() || m.TrashedAtCleared()
 }
 
 func (s driveScope) writeVersion(ctx context.Context, m *ent.FileVersionMutation) error {

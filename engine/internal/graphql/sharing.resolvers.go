@@ -281,33 +281,13 @@ func (r *queryResolver) SharedWithMe(ctx context.Context, first *int, after *str
 		shared = shared[:limit]
 	}
 
-	ids := make([]string, len(shared))
-	for i, s := range shared {
-		ids[i] = s.ItemID
-	}
-	records, err := r.FSOps.GetItems(ctx, p, ids)
+	items, err := r.sharedItems(ctx, p, shared)
 	if err != nil {
 		return nil, err
 	}
-	byID := make(map[string]DriveItem, len(records))
-	for _, rec := range records {
-		byID[rec.ID] = mapDriveItemRecord(rec)
-	}
-
-	edges := make([]*SharedItemEdge, 0, len(shared))
-	for _, s := range shared {
-		node, ok := byID[s.ItemID]
-		if !ok {
-			continue // no longer visible
-		}
-		edges = append(edges, &SharedItemEdge{
-			Cursor: s.ItemID,
-			Node: &SharedItem{
-				Item:         node,
-				Role:         string(s.Role),
-				Capabilities: s.Caps.Verbs(),
-			},
-		})
+	edges := make([]*SharedItemEdge, len(items))
+	for i, it := range items {
+		edges[i] = &SharedItemEdge{Cursor: it.Item.GetID(), Node: it}
 	}
 
 	page := &PageInfo{HasNextPage: hasNext}

@@ -11,6 +11,18 @@ enum DriveItemType {
   FOLDER
 }
 
+enum ItemColor {
+  RED
+  ORANGE
+  YELLOW
+  GREEN
+  TEAL
+  BLUE
+  PURPLE
+  PINK
+  GRAY
+}
+
 interface DriveItem {
   id: ID!
   parentId: ID
@@ -19,6 +31,10 @@ interface DriveItem {
   path: [Folder!]!
   "What the signed-in user (or an anonymous visitor) may do with this item."
   myCapabilities: [String!]!
+  "How confidential it is: the most confidential of its own tag and those of the folders it is in, even ones the user can't open."
+  confidentiality: ConfidentialityTag
+  "The tag set on the item itself."
+  ownConfidentiality: ConfidentialityTag
   createdAt: DateTime!
   updatedAt: DateTime!
 }
@@ -52,6 +68,10 @@ type File implements DriveItem {
   versions: [FileVersion!]!
   path: [Folder!]!
   myCapabilities: [String!]!
+  "How confidential it is: the most confidential of its own tag and those of the folders it is in, even ones the user can't open."
+  confidentiality: ConfidentialityTag
+  "The tag set on the item itself."
+  ownConfidentiality: ConfidentialityTag
   createdAt: DateTime!
   updatedAt: DateTime!
 }
@@ -68,8 +88,14 @@ type Folder implements DriveItem {
   name: String!
   type: DriveItemType!
   driveMetadata: DriveMetadata
+  "The same for everyone. Null for a drive."
+  color: ItemColor
   path: [Folder!]!
   myCapabilities: [String!]!
+  "How confidential it is: the most confidential of its own tag and those of the folders it is in, even ones the user can't open."
+  confidentiality: ConfidentialityTag
+  "The tag set on the item itself."
+  ownConfidentiality: ConfidentialityTag
   createdAt: DateTime!
   updatedAt: DateTime!
 }
@@ -129,8 +155,11 @@ type ItemFailure {
 type Mutation {
   createFolder(parentId: ID!, name: String!): Folder!
   renameItem(id: ID!, newName: String!): DriveItem!
+  "Give a folder a color, or none. Requires EDIT."
+  setFolderColor(id: ID!, color: ItemColor): Folder!
+  "Stays as confidential as it was: if the new folder is less so, the item gets the tag itself."
   moveItem(id: ID!, newParentId: ID!): DriveItem!
-  "Copy a file as a new file. Starts from versionId, or the current version when omitted."
+  "Copy a file as a new file. Starts from versionId, or the current version when omitted. The copy is as confidential as the file."
   copyFile(fileId: ID!, newParentId: ID!, newName: String!, versionId: ID): File!
   "Set or clear (blank name) the label of a version."
   renameFileVersion(fileId: ID!, versionId: ID!, name: String): FileVersion!

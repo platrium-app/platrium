@@ -40,6 +40,8 @@ func (Tenant) Edges() []ent.Edge {
 		edge.To("domains", Domain.Type),
 		edge.To("idp_providers", IdpProvider.Type),
 		edge.To("drives", Drive.Type),
+		edge.To("confidentiality_tags", ConfidentialityTag.Type).
+			Annotations(entsql.OnDelete(entsql.Cascade)),
 	}
 }
 

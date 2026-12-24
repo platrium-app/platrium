@@ -1,0 +1,38 @@
+# How confidential files and folders are. The tags are tenant-scoped, and each tenant's
+# administrators decide which there are. They only inform: a tag doesn't stop anybody from
+# doing anything.
+
+type ConfidentialityTag {
+  id: ID!
+  name: String!
+  "What it means, in the organization's own words. Can be empty."
+  description: String!
+  color: ItemColor!
+}
+
+input ConfidentialityTagInput {
+  "Unique in the organization, whatever its case."
+  name: String!
+  description: String
+  color: ItemColor!
+}
+
+extend type Query {
+  "The organization's tags, the least confidential first."
+  confidentialityTags: [ConfidentialityTag!]!
+}
+
+extend type Mutation {
+  """
+  Set the tag of an item itself, or clear it. Requires EDIT. Setting a less confidential
+  one, or none, requires MANAGE.
+  """
+  setConfidentiality(itemId: ID!, tagId: ID): DriveItem!
+  "Add a tag, as the most confidential one."
+  createConfidentialityTag(input: ConfidentialityTagInput!): ConfidentialityTag! @requires(permission: TAGS_MANAGE)
+  updateConfidentialityTag(id: ID!, input: ConfidentialityTagInput!): ConfidentialityTag! @requires(permission: TAGS_MANAGE)
+  "Put the tags in order, the least confidential first. Takes the IDs of all of them."
+  orderConfidentialityTags(ids: [ID!]!): [ConfidentialityTag!]! @requires(permission: TAGS_MANAGE)
+  "Delete a tag, and take it off everything that has it."
+  deleteConfidentialityTag(id: ID!): Boolean! @requires(permission: TAGS_MANAGE)
+}

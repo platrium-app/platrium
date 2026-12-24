@@ -3,7 +3,9 @@ package sqlauthz_test
 import (
 	"context"
 	"fmt"
+	"slices"
 	"testing"
+	"time"
 
 	"platrium/internal/authz"
 )
@@ -120,4 +122,42 @@ func TestSharedWithMePagination(t *testing.T) {
 	if len(seen) != 7 {
 		t.Fatalf("paged %d items, want 7", len(seen))
 	}
+}
+
+func TestRecentlyShared(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t)
+	s := newScene(t, e)
+	team := e.group(t, s.tn, "team")
+	if err := e.az.AddMember(ctx, s.tn.id, team, authz.MemberUser, s.bob); err != nil {
+		t.Fatal(err)
+	}
+	pb := e.principal(t, s.tn, s.bob)
+	expect := func(limit int, want ...string) {
+		t.Helper()
+		got, err := e.az.RecentlyShared(ctx, pb, limit)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var ids []string
+		for _, it := range got {
+			ids = append(ids, it.ItemID)
+			if it.SharedAt.IsZero() {
+				t.Error("no date")
+			}
+		}
+		if !slices.Equal(ids, want) {
+			t.Errorf("got %v, want %v", ids, want)
+		}
+	}
+	expect(5)
+	e.share(t, s.pa, s.docs, userSubject(s.bob), authz.RoleViewer)
+	time.Sleep(2 * time.Millisecond)
+	e.share(t, s.pa, s.private, userSubject(s.bob), authz.RoleViewer)
+	expect(5, s.private, s.docs)
+	expect(1, s.private)
+	time.Sleep(2 * time.Millisecond)
+	e.share(t, s.pa, s.docs, groupSubject(team), authz.RoleFullEditor)
+	expect(5, s.docs, s.private)
+	expect(2, s.docs, s.private)
 }

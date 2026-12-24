@@ -63,6 +63,8 @@ type File struct {
 	Manifest ManifestRef `json:"-"`
 	// Caps is what the calling principal may do with the file.
 	Caps authz.Capability `json:"-"`
+	// Labels is only set for a copy that was just made.
+	Labels Labels `json:"-"`
 }
 
 // FileVersion is one immutable upload of a file.
@@ -183,12 +185,13 @@ func (f *FSOps) appendVersion(ctx context.Context, actor authz.Principal, fileID
 	if err != nil {
 		return nil, err
 	}
-	f.NoteVersion(ctx, fileID)
+	f.NoteVersion(ctx, actor.UserID, fileID)
 	return versionFromEnt(created, true), nil
 }
 
-// NoteVersion says that a file got a new version. Call it after the commit.
-func (f *FSOps) NoteVersion(ctx context.Context, fileID string) {
+// NoteVersion says that a user gave a file a new version. Call it after the commit.
+func (f *FSOps) NoteVersion(ctx context.Context, userID, fileID string) {
+	f.noteEdited(ctx, userID, fileID)
 	if f.VersionAdded != nil {
 		f.VersionAdded(ctx, fileID)
 	}
@@ -467,7 +470,8 @@ func (f *FSOps) DeleteFileVersion(ctx context.Context, p authz.Principal, fileID
 // The copy starts from versionID, or from the current version when it is
 // empty. Requires DOWNLOAD on the source (copying exposes the content) and
 // CREATE on the destination. The copy shares the source's manifest, so no
-// chunk data is duplicated.
+// chunk data is duplicated. It is as confidential as the source: if the destination is less
+// so, it gets the tag itself.
 func (f *FSOps) CopyFile(ctx context.Context, p authz.Principal, fileID, versionID, newParentID, newName string) (*File, error) {
 	if err := RequireActor(p); err != nil {
 		return nil, err
@@ -484,6 +488,7 @@ func (f *FSOps) CopyFile(ctx context.Context, p authz.Principal, fileID, version
 	}
 
 	var copied *File
+	var ownTag *string
 	err = f.changeAt(ctx, p.TenantID, newParentID, func(ctx context.Context, tx *ent.Tx) error {
 		src, err := tx.DriveItem.Query().
 			Where(driveitem.ID(fileID), driveitem.TenantID(p.TenantID), driveitem.KindEQ(driveitem.KindFILE)).
@@ -538,6 +543,15 @@ func (f *FSOps) CopyFile(ctx context.Context, p authz.Principal, fileID, version
 		}}); err != nil {
 			return err
 		}
+		keep, err := f.tagToKeep(ctx, tx, p.TenantID, src.ID, dest.ID)
+		if err != nil {
+			return err
+		}
+		if keep != nil {
+			if err := tx.DriveItem.UpdateOneID(fileID).SetTagID(keep.ID).Exec(ctx); err != nil {
+				return err
+			}
+		}
 		item, err := tx.DriveItem.Get(ctx, fileID)
 		if err != nil {
 			return err
@@ -546,13 +560,14 @@ func (f *FSOps) CopyFile(ctx context.Context, p authz.Principal, fileID, version
 		if err != nil {
 			return err
 		}
+		ownTag = item.TagID
 		copied, err = FileFromEnt(item, v, caps[newParentID])
 		return err
 	})
 	if err != nil {
 		return nil, err
 	}
-	return copied, nil
+	return copied, f.label(ctx, p.TenantID, []labeled{{id: copied.ID, parentID: copied.ParentID, ownTag: ownTag, out: &copied.Labels}})
 }
 
 // Chunks reads hashes from a manifest by chunk index. The ref must come from a

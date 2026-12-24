@@ -1,0 +1,30 @@
+# What the signed-in user opened or edited lately. Nobody else can see it.
+
+type RecentFile {
+  file: File!
+  at: DateTime!
+  "True if the user last saved a new version, false if they last opened it."
+  edited: Boolean!
+}
+
+type RecentFileEdge {
+  cursor: String!
+  node: RecentFile!
+}
+
+type RecentFileConnection {
+  edges: [RecentFileEdge!]!
+  pageInfo: PageInfo!
+}
+
+extend type Query {
+  "The latest first. Leaves out files the user can't open any more."
+  recentFiles(first: Int, after: String): RecentFileConnection!
+  "What was shared with the user, the latest first."
+  recentlyShared(first: Int): [SharedItem!]!
+}
+
+extend type Mutation {
+  "Note that the user opened a file. Apps call this when they show one. Saving a version is noted without it."
+  noteOpened(fileId: ID!): Boolean!
+}

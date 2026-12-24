@@ -173,7 +173,11 @@ func (f *FSOps) ListTrash(ctx context.Context, p authz.Principal, driveID string
 			break
 		}
 	}
-	return out, nil
+	records := make([]*DriveItemRecord, len(out))
+	for i, it := range out {
+		records[i] = it.Item
+	}
+	return out, f.label(ctx, p.TenantID, labelRecords(records...))
 }
 
 func (f *FSOps) trashedFromEnt(r *ent.DriveItem, caps authz.Capability) *TrashedItem {
@@ -259,7 +263,8 @@ func (f *FSOps) restoreTarget(ctx context.Context, q rawQuerier, items *ent.Driv
 
 // RestoreItem takes an item out of the trash, back to the folder it was in.
 // Requires TRASH. If that folder is in the trash too, the item goes to the
-// nearest one above that isn't, which also requires CREATE there.
+// nearest one above that isn't, which also requires CREATE there. It stays as confidential
+// as it was.
 //
 // It is not found once its deletion for good was initiated. That happens under
 // the same lock, so an item is either restored whole or deleted whole.
@@ -302,6 +307,13 @@ func (f *FSOps) RestoreItem(ctx context.Context, p authz.Principal, itemID strin
 		upd := tx.DriveItem.UpdateOne(item).ClearTrashedAt().ClearTrashedBy()
 		if target.moved {
 			upd.SetParentID(target.parentID)
+			keep, err := f.tagToKeep(ctx, tx, p.TenantID, item.ID, target.parentID)
+			if err != nil {
+				return err
+			}
+			if keep != nil {
+				upd.SetTagID(keep.ID)
+			}
 		}
 		if target.restricted {
 			upd.SetInheritPerms(false)

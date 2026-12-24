@@ -37,6 +37,11 @@ type DriveItemRecord struct {
 	// Caps is what the calling principal may do with the item, so clients can
 	// show or hide actions without guessing. Zero when not computed.
 	Caps authz.Capability `json:"-"`
+	// Color is a folder's, or empty.
+	Color Color `json:"-"`
+	// Labels is set by the functions of this package that return items to the API.
+	Labels Labels `json:"-"`
+	tagID  *string
 }
 
 // IsFolder reports whether the item is a folder (including a drive root).
@@ -56,6 +61,8 @@ func recordFromEnt(i *ent.DriveItem, caps authz.Capability) *DriveItemRecord {
 		VersionID: i.CurrentVersionID,
 		CreatedAt: i.CreatedAt,
 		UpdatedAt: i.UpdatedAt,
+		Color:     Color(deref(i.Color)),
+		tagID:     i.TagID,
 	}
 }
 
@@ -75,7 +82,8 @@ func (f *FSOps) GetItem(ctx context.Context, p authz.Principal, itemId string) (
 		}
 		return nil, fmt.Errorf("failed to fetch item: %w", err)
 	}
-	return recordFromEnt(i, caps), nil
+	out := recordFromEnt(i, caps)
+	return out, f.label(ctx, tenantID, labelRecords(out))
 }
 
 // GetItems fetches several items in one round trip, skipping any the actor
@@ -107,6 +115,9 @@ func (f *FSOps) GetItems(ctx context.Context, p authz.Principal, ids []string) (
 		if r, ok := byID[id]; ok && caps[id] != 0 && caps[id].Has(authz.CapList) {
 			out = append(out, recordFromEnt(r, caps[id]))
 		}
+	}
+	if err := f.label(ctx, p.TenantID, labelRecords(out...)); err != nil {
+		return nil, err
 	}
 	return out, nil
 }
@@ -163,7 +174,7 @@ func (f *FSOps) GetItemPath(ctx context.Context, p authz.Principal, itemId strin
 			folders = append(folders, folderFromEnt(r, caps[id]))
 		}
 	}
-	return folders, nil
+	return folders, f.label(ctx, tenantID, labelFolders(folders...))
 }
 
 // listable keeps the children p may see and returns the capabilities p holds
@@ -231,7 +242,7 @@ func (f *FSOps) GetFolderContents(ctx context.Context, p authz.Principal, folder
 			break
 		}
 	}
-	return items, nil
+	return items, f.label(ctx, tenantID, labelRecords(items...))
 }
 
 // GetFolderContentsTotalCount counts the children of a folder the actor may
@@ -284,7 +295,8 @@ func (f *FSOps) RenameItem(ctx context.Context, p authz.Principal, itemID string
 }
 
 // MoveItem moves an item to a new parent folder within the same drive.
-// Requires MOVE on the item and CREATE on the destination.
+// Requires MOVE on the item and CREATE on the destination. The item stays as confidential
+// as it was: if the destination is less so, it gets the tag itself.
 //
 // The drive's lock keeps two concurrent moves from combining into a cycle (A into B
 // while B goes into A).
@@ -347,7 +359,15 @@ func (f *FSOps) MoveItem(ctx context.Context, p authz.Principal, itemID string, 
 			return fmt.Errorf("%w: item or destination not found", ErrNotFound)
 		}
 
-		return tx.DriveItem.UpdateOneID(item.ID).SetParentID(dest.ID).Exec(ctx)
+		keep, err := f.tagToKeep(ctx, tx, tenantID, item.ID, dest.ID)
+		if err != nil {
+			return err
+		}
+		upd := tx.DriveItem.UpdateOneID(item.ID).SetParentID(dest.ID)
+		if keep != nil {
+			upd.SetTagID(keep.ID)
+		}
+		return upd.Exec(ctx)
 	})
 	if err != nil {
 		return nil, err
