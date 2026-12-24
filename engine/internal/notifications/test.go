@@ -3,7 +3,7 @@ package notifications
 import (
 	"context"
 
-	"platrium/internal/infra/push"
+	"platrium/internal/infra/devicepush"
 )
 
 // TypeTest is the type of Test.
@@ -24,12 +24,12 @@ func (t *Test) Recipients(ctx context.Context, d *Devices) ([]Recipient, error) 
 	return d.one(ctx, t.DeviceID)
 }
 
-func (*Test) Push(r Recipient, to push.Target) *push.Push {
-	if to.Purpose == push.FileProvider {
-		return &push.Push{Kind: push.Wake}
+func (*Test) Push(r Recipient, to devicepush.Target) *devicepush.Push {
+	if to.Purpose == devicepush.FileProvider {
+		return &devicepush.Push{Kind: devicepush.Wake}
 	}
-	return &push.Push{
-		Kind: push.Show, Title: "Test notification", Body: "Push notifications work on this device.",
+	return &devicepush.Push{
+		Kind: devicepush.Show, Title: "Test notification", Body: "Push notifications work on this device.",
 		Data: map[string]string{"type": string(TypeTest), "device_id": r.DeviceID},
 	}
 }

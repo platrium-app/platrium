@@ -1,9 +1,9 @@
-// Package push reaches devices whose app isn't open, through the services of those who
+// Package devicepush reaches devices whose app isn't open, through the services of those who
 // make the devices.
 //
 // A driver talks to one such service, and several can be used at once. What to send is
 // said in terms of what it should do. Only the driver knows how its service words that.
-package push
+package devicepush
 
 import (
 	"context"
@@ -63,7 +63,7 @@ type Push struct {
 }
 
 // ErrGone means that a token doesn't work any more and never will again.
-var ErrGone = errors.New("push: the token is no longer valid")
+var ErrGone = errors.New("devicepush: the token is no longer valid")
 
 // Sender is what a driver opens.
 type Sender interface {

@@ -19,9 +19,9 @@ import (
 	"platrium/internal/cluster"
 	"platrium/internal/fsops"
 	"platrium/internal/infra/db"
+	"platrium/internal/infra/devicepush"
 	"platrium/internal/infra/kvstore"
 	"platrium/internal/infra/livebus"
-	"platrium/internal/infra/push"
 	"platrium/internal/infra/queue"
 	"platrium/internal/restapi"
 	"platrium/internal/secrets"
@@ -50,7 +50,7 @@ type Config struct {
 	KV      kvstore.Config
 	Queue   queue.Config
 	Live    livebus.Config
-	Push    push.Config
+	Push    devicepush.Config
 	Trash   fsops.TrashConfig
 	Auth    restapi.AuthConfig
 	Setup   setup.Config

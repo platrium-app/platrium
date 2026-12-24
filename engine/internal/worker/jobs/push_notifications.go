@@ -8,7 +8,7 @@ import (
 	"sync"
 	"time"
 
-	"platrium/internal/infra/push"
+	"platrium/internal/infra/devicepush"
 	"platrium/internal/notifications"
 )
 
@@ -33,7 +33,7 @@ var pushPauses = []time.Duration{time.Second, 4 * time.Second}
 // it for as long as a key is wrong, and show again what other devices got already.
 type PushNotifications struct {
 	Devices *notifications.Devices
-	Sender  push.Sender // nil if this server doesn't push
+	Sender  devicepush.Sender // nil if this server doesn't push
 }
 
 func (*PushNotifications) Description() string {
@@ -107,7 +107,7 @@ func (j *PushNotifications) reach(ctx context.Context, n notifications.Notificat
 		switch err := j.send(ctx, to.Target, *p); {
 		case err == nil:
 			ok = true
-		case errors.Is(err, push.ErrGone):
+		case errors.Is(err, devicepush.ErrGone):
 			log.Printf("push_notifications: forgetting a token of the device %s: %v", r.DeviceID, err)
 			failed = append(failed, j.Devices.ForgetToken(ctx, to))
 		default:
@@ -117,10 +117,10 @@ func (j *PushNotifications) reach(ctx context.Context, n notifications.Notificat
 	return ok, errors.Join(failed...)
 }
 
-func (j *PushNotifications) send(ctx context.Context, to push.Target, p push.Push) error {
+func (j *PushNotifications) send(ctx context.Context, to devicepush.Target, p devicepush.Push) error {
 	err := j.Sender.Send(ctx, to, p)
 	for _, pause := range pushPauses {
-		if err == nil || errors.Is(err, push.ErrGone) {
+		if err == nil || errors.Is(err, devicepush.ErrGone) {
 			break
 		}
 		select {

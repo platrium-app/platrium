@@ -12,7 +12,7 @@ import (
 	"platrium/internal/infra/db/ent/drive"
 	"platrium/internal/infra/db/ent/drivefollower"
 	"platrium/internal/infra/db/ent/pushtarget"
-	"platrium/internal/infra/push"
+	"platrium/internal/infra/devicepush"
 )
 
 const (
@@ -46,9 +46,9 @@ type Recipient struct {
 	Targets  []Target
 }
 
-// Target is a push.Target with the row it is from.
+// Target is a devicepush.Target with the row it is from.
 type Target struct {
-	push.Target
+	devicepush.Target
 	ID string
 }
 
@@ -183,8 +183,8 @@ func (d *Devices) recipients(ctx context.Context, deviceIDs []string) ([]Recipie
 				out = append(out, Recipient{DeviceID: r.DeviceID})
 			}
 			last := &out[len(out)-1]
-			last.Targets = append(last.Targets, Target{ID: r.ID, Target: push.Target{
-				Transport: push.Transport(r.Transport), Purpose: push.Purpose(r.Purpose), Token: r.Token, Domain: r.Domain,
+			last.Targets = append(last.Targets, Target{ID: r.ID, Target: devicepush.Target{
+				Transport: devicepush.Transport(r.Transport), Purpose: devicepush.Purpose(r.Purpose), Token: r.Token, Domain: r.Domain,
 			}})
 		}
 	}
@@ -194,7 +194,7 @@ func (d *Devices) recipients(ctx context.Context, deviceIDs []string) ([]Recipie
 // SetTarget saves what reaches a device for one purpose, instead of what did before.
 // Somebody who signs in again on the same phone gets a new device there. The old one
 // loses the token, so that nothing arrives twice.
-func (d *Devices) SetTarget(ctx context.Context, deviceID string, t push.Target) error {
+func (d *Devices) SetTarget(ctx context.Context, deviceID string, t devicepush.Target) error {
 	return d.db.WithTx(ctx, func(tx *ent.Tx) error {
 		owner, err := tx.Device.Query().Where(device.ID(deviceID)).Select(device.FieldUserID).String(ctx)
 		if err != nil {

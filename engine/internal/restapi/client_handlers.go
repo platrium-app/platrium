@@ -13,15 +13,15 @@ import (
 	"platrium/internal/auth/session"
 	"platrium/internal/auth/token"
 	"platrium/internal/identity"
-	"platrium/internal/infra/push"
+	"platrium/internal/infra/devicepush"
 	"platrium/internal/notifications"
 )
 
 // pushTokens is what the push tokens of each service look like. Apple's becomes part of
 // an address.
-var pushTokens = map[push.Transport]*regexp.Regexp{
-	push.APNS: regexp.MustCompile(`^[0-9a-fA-F]{64,200}$`),
-	push.FCM:  regexp.MustCompile(`^[A-Za-z0-9_:-]+$`),
+var pushTokens = map[devicepush.Transport]*regexp.Regexp{
+	devicepush.APNS: regexp.MustCompile(`^[0-9a-fA-F]{64,200}$`),
+	devicepush.FCM:  regexp.MustCompile(`^[A-Za-z0-9_:-]+$`),
 }
 
 const (
@@ -250,11 +250,11 @@ func (a *RestAPI) AuthSetPush(ctx context.Context, request AuthSetPushRequestObj
 		return AuthSetPush403JSONResponse{Message: str("Push registration requires a device token")}, nil
 	}
 	req := request.Body
-	if req == nil || !req.Transport.Valid() || !req.Purpose.Valid() || len(req.Token) > maxPushTokenLen || !pushTokens[push.Transport(req.Transport)].MatchString(req.Token) {
+	if req == nil || !req.Transport.Valid() || !req.Purpose.Valid() || len(req.Token) > maxPushTokenLen || !pushTokens[devicepush.Transport(req.Transport)].MatchString(req.Token) {
 		return AuthSetPush400JSONResponse{Message: str("transport, purpose and token are required")}, nil
 	}
-	target := push.Target{Transport: push.Transport(req.Transport), Purpose: push.Purpose(req.Purpose), Token: req.Token}
-	if target.Purpose == push.FileProvider {
+	target := devicepush.Target{Transport: devicepush.Transport(req.Transport), Purpose: devicepush.Purpose(req.Purpose), Token: req.Token}
+	if target.Purpose == devicepush.FileProvider {
 		if req.Domain == nil || *req.Domain == "" || len(*req.Domain) > maxPushDomainLen {
 			return AuthSetPush400JSONResponse{Message: str("domain is required for a file provider")}, nil
 		}

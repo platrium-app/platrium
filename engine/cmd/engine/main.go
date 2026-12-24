@@ -31,9 +31,9 @@ import (
 	"platrium/internal/graphql"
 	"platrium/internal/identity"
 	"platrium/internal/infra/db"
+	"platrium/internal/infra/devicepush"
 	"platrium/internal/infra/kvstore"
 	"platrium/internal/infra/livebus"
-	"platrium/internal/infra/push"
 	"platrium/internal/infra/queue"
 	"platrium/internal/infra/storage"
 	"platrium/internal/notifications"
@@ -123,7 +123,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("failed to open the live bus: %v", err)
 	}
-	pusher, err := push.Open(context.Background(), cfg.Push)
+	pusher, err := devicepush.Open(context.Background(), cfg.Push)
 	if err != nil {
 		log.Fatalf("failed to set up push notifications: %v", err)
 	}
