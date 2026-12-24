@@ -56,6 +56,7 @@ import org.platrium.platrium.ui.common.EmptyState
 import org.platrium.platrium.ui.common.LoadingBox
 import org.platrium.platrium.ui.common.appViewModel
 import org.platrium.platrium.ui.common.iconFor
+import org.platrium.platrium.ui.common.tint
 import org.platrium.platrium.ui.common.rememberContainer
 import org.platrium.platrium.ui.files.ConfirmDialog
 import org.platrium.platrium.ui.files.Notice
@@ -195,7 +196,7 @@ private fun TrashRow(
             Icon(
                 if (isSelected) Icons.Filled.CheckCircle else iconFor(trashed.item.isFolder, trashed.item.mimeType),
                 contentDescription = if (trashed.item.isFolder) stringResource(R.string.kind_folder) else null,
-                tint = MaterialTheme.colorScheme.primary,
+                tint = if (isSelected) MaterialTheme.colorScheme.primary else trashed.item.tint,
             )
         },
         headlineContent = { Text(trashed.item.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },

@@ -3,6 +3,7 @@ package org.platrium.platrium.ui.preview
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
@@ -34,6 +35,7 @@ import org.platrium.platrium.core.network.AccountSession
 import org.platrium.platrium.data.files.DriveItem
 import org.platrium.platrium.ui.common.EmptyState
 import org.platrium.platrium.ui.common.appViewModel
+import org.platrium.platrium.ui.common.TagBadge
 import org.platrium.platrium.ui.common.iconFor
 import org.platrium.platrium.ui.common.rememberContainer
 import org.platrium.platrium.ui.files.ItemAction
@@ -58,7 +60,12 @@ fun PreviewScreen(session: AccountSession, itemId: String, onBack: () -> Unit) {
         snackbarHost = { SnackbarHost(LocalAppChrome.current.snackbar) },
         topBar = {
             TopAppBar(
-                title = { Text(item?.name.orEmpty(), maxLines = 1, overflow = TextOverflow.MiddleEllipsis) },
+                title = {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(item?.name.orEmpty(), Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+                        item?.confidentiality?.let { TagBadge(it) }
+                    }
+                },
                 navigationIcon = {
                     IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.back)) }
                 },
@@ -86,7 +93,7 @@ fun PreviewScreen(session: AccountSession, itemId: String, onBack: () -> Unit) {
     if (menuOpen && item != null) {
         val keptIds = kept[session.account.id].orEmpty().map { it.itemId }.toSet()
         // What would take the file away, or change it, belongs in the list it is in.
-        val here = actionsFor(listOf(item), keptIds, canMove = false) - setOf(ItemAction.OPEN, ItemAction.RENAME, ItemAction.VERSIONS, ItemAction.DELETE)
+        val here = actionsFor(listOf(item), keptIds, canMove = false, hasTags = false) - setOf(ItemAction.OPEN, ItemAction.RENAME, ItemAction.VERSIONS, ItemAction.DELETE)
         ItemActionsSheet(listOf(item), here, onAction = { menuOpen = false; chrome.act(it, listOf(item)) }, onDismiss = { menuOpen = false })
     }
 }

@@ -19,12 +19,15 @@ import org.platrium.platrium.core.transfer.UploadJob
 import org.platrium.platrium.data.files.Breadcrumb
 import org.platrium.platrium.data.files.Capability
 import org.platrium.platrium.data.files.Drive
+import org.platrium.platrium.data.files.ConfidentialityTag
 import org.platrium.platrium.data.files.DriveItem
 import org.platrium.platrium.data.files.DriveList
 import org.platrium.platrium.data.files.FileVersion
 import org.platrium.platrium.data.files.FilesRepository
 import org.platrium.platrium.data.files.GraphQLException
 import org.platrium.platrium.data.files.ItemDetails
+import org.platrium.platrium.data.files.HomeLists
+import org.platrium.platrium.data.files.ItemColor
 import org.platrium.platrium.data.files.ItemSource
 import org.platrium.platrium.data.files.Page
 import org.platrium.platrium.data.files.TrashedItem
@@ -53,6 +56,10 @@ class FakeFiles(vararg items: DriveItem) : FilesRepository {
     val items = items.associateBy { it.id }.toMutableMap()
     val trash = mutableMapOf<String, TrashedItem>()
     val shared = mutableListOf<DriveItem>()
+
+    /** The last one first. */
+    val opened = mutableListOf<String>()
+    var tags = listOf<ConfidentialityTag>()
 
     /** The versions of every file, newest first. */
     var versions = listOf<FileVersion>()
@@ -88,10 +95,33 @@ class FakeFiles(vararg items: DriveItem) : FilesRepository {
         val all = when (source) {
             is ItemSource.Folder -> items.values.filter { it.parentId == get(source.id).id }
             ItemSource.SharedWithMe -> shared
+            ItemSource.Recent -> opened.mapNotNull { items[it] }
         }
         val start = after?.toInt() ?: 0
         val end = start + pageSize
         Page(all.drop(start).take(pageSize), if (end < all.size) "$end" else null)
+    }
+
+    override suspend fun home(count: Int, saved: Boolean): HomeLists = list("home", saved) {
+        HomeLists(opened.mapNotNull { items[it] }.take(count), shared.take(count))
+    }
+
+    override suspend fun confidentialityTags(saved: Boolean): List<ConfidentialityTag> = list("tags", saved) { tags }
+
+    override suspend fun noteOpened(fileId: String) {
+        check()
+        opened.remove(fileId)
+        opened.add(0, fileId)
+    }
+
+    override suspend fun setColor(folderId: String, color: ItemColor?) {
+        check()
+        items[folderId] = get(folderId).copy(color = color)
+    }
+
+    override suspend fun setConfidentiality(id: String, tagId: String?) {
+        check()
+        items[id] = get(id).copy(ownTagId = tagId, confidentiality = tags.firstOrNull { it.id == tagId })
     }
 
     override suspend fun item(id: String): DriveItem {

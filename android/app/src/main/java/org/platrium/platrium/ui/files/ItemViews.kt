@@ -62,14 +62,17 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import org.platrium.platrium.R
 import org.platrium.platrium.data.files.DriveItem
+import org.platrium.platrium.ui.common.TagBadge
 import org.platrium.platrium.ui.common.formatBytes
 import org.platrium.platrium.ui.common.formatDate
 import org.platrium.platrium.ui.common.iconFor
+import org.platrium.platrium.ui.common.text
+import org.platrium.platrium.ui.common.tint
 
 @Composable
 private fun DriveItem.subtitle(): String = listOfNotNull(
     if (isFolder) null else size?.let(::formatBytes),
-    updatedAt.takeIf { it.isNotEmpty() }?.let(::formatDate),
+    activity?.text() ?: updatedAt.takeIf { it.isNotEmpty() }?.let(::formatDate),
 ).joinToString(" · ")
 
 /** Taps and long presses in a list. While something is selected, a tap selects too. */
@@ -79,6 +82,8 @@ class ItemGestures(
     val onOpen: (DriveItem) -> Unit,
     val onToggle: (DriveItem) -> Unit,
     val onMore: (DriveItem) -> Unit,
+    /** Whether a long press selects. Otherwise it does the same as [onMore]. */
+    val canSelect: Boolean = true,
 ) {
     val selecting: Boolean get() = selectedIds.isNotEmpty()
     fun tap(item: DriveItem) = if (selecting) onToggle(item) else onOpen(item)
@@ -109,14 +114,14 @@ private fun Modifier.itemGestures(item: DriveItem, gestures: ItemGestures): Modi
     val isSelected = item.id in gestures.selectedIds
     return combinedClickable(
         onClickLabel = stringResource(if (gestures.selecting) R.string.select else R.string.open),
-        onLongClickLabel = stringResource(R.string.select),
+        onLongClickLabel = stringResource(if (gestures.canSelect) R.string.select else R.string.more_options),
         onLongClick = { gestures.onToggle(item) },
         onClick = { gestures.tap(item) },
     ).semantics { if (gestures.selecting) selected = isSelected }
 }
 
 @Composable
-private fun ItemRow(item: DriveItem, gestures: ItemGestures, modifier: Modifier = Modifier) {
+fun ItemRow(item: DriveItem, gestures: ItemGestures, modifier: Modifier = Modifier) {
     val selected = item.id in gestures.selectedIds
     ListItem(
         modifier = modifier.itemGestures(item, gestures),
@@ -157,7 +162,7 @@ private fun ItemIcon(item: DriveItem, selected: Boolean, modifier: Modifier = Mo
         // The name says enough for a file; a folder has no other sign of being one.
         contentDescription = if (item.isFolder) stringResource(R.string.kind_folder) else null,
         modifier = modifier,
-        tint = MaterialTheme.colorScheme.primary,
+        tint = if (selected) MaterialTheme.colorScheme.primary else item.tint,
     )
 }
 
@@ -170,6 +175,7 @@ private fun Subtitle(item: DriveItem, kept: Boolean) {
                 Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary,
             )
         }
+        item.confidentiality?.let { TagBadge(it) }
         Text(
             item.subtitle(), maxLines = 1, overflow = TextOverflow.Ellipsis,
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -200,7 +206,7 @@ fun ItemActionsSheet(
             item {
                 ListItem(
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                    leadingContent = icon?.let { { Icon(it, null, tint = MaterialTheme.colorScheme.primary) } },
+                    leadingContent = icon?.let { { Icon(it, null, tint = only?.tint ?: MaterialTheme.colorScheme.primary) } },
                     headlineContent = {
                         Text(
                             only?.name ?: pluralStringResource(R.plurals.items, items.size, items.size),

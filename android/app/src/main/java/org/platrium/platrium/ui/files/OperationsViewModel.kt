@@ -12,10 +12,13 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import org.platrium.platrium.R
 import org.platrium.platrium.core.transfer.KeptFiles
+import org.platrium.platrium.data.files.ConfidentialityTag
 import org.platrium.platrium.data.files.DriveItem
 import org.platrium.platrium.data.files.FileChanges
 import org.platrium.platrium.data.files.FilesRepository
+import org.platrium.platrium.data.files.ItemColor
 import org.platrium.platrium.data.files.copyInto
+import org.platrium.platrium.data.files.unlessCancelled
 import org.platrium.platrium.data.userMessage
 
 /** What to tell the user in a snackbar: a text of the app's own, or why something failed. */
@@ -36,6 +39,33 @@ class OperationsViewModel(
 
     private val _notices = Channel<Notice>(Channel.UNLIMITED)
     val notices: Flow<Notice> = _notices.receiveAsFlow()
+
+    /** The organization's confidentiality tags, the least confidential first. */
+    var tags by mutableStateOf<List<ConfidentialityTag>>(emptyList())
+        private set
+
+    init {
+        viewModelScope.launch {
+            unlessCancelled { tags = files.confidentialityTags(saved = true) }
+            readTags()
+        }
+    }
+
+    private suspend fun readTags() = unlessCancelled { tags = files.confidentialityTags() }
+
+    // An administrator may have changed them since the app was started.
+    fun askConfidentiality(item: DriveItem) {
+        viewModelScope.launch { readTags() }
+        prompt = Prompt.Confidentiality(item)
+    }
+
+    /** For the user's list of recent files. Only a convenience, so nothing happens if it fails. */
+    fun noteOpened(file: DriveItem) {
+        viewModelScope.launch { unlessCancelled { files.noteOpened(file.id) } }
+    }
+
+    fun setColor(folders: List<DriveItem>, color: ItemColor?) = change { folders.forEach { files.setColor(it.id, color) } }
+    fun setConfidentiality(item: DriveItem, tagId: String?) = change { files.setConfidentiality(item.id, tagId) }
 
     // The new name or folder shows in the list, so these say nothing when they work.
     fun createFolder(parentId: String, name: String) = change { files.createFolder(parentId, name) }

@@ -13,6 +13,7 @@ import org.platrium.platrium.R
 object Routes {
     const val HOME = "home"
     const val BROWSE = "browse"
+    const val RECENT = "recent"
     const val SHARED = "shared"
     const val SETTINGS = "settings"
     const val TRASH = "trash"

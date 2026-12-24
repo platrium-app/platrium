@@ -19,20 +19,29 @@ import org.platrium.platrium.graphql.DeleteFileVersionMutation
 import org.platrium.platrium.graphql.DeleteForeverMutation
 import org.platrium.platrium.graphql.DeleteItemsMutation
 import org.platrium.platrium.graphql.GetDrivesQuery
+import org.platrium.platrium.graphql.GetConfidentialityTagsQuery
 import org.platrium.platrium.graphql.GetFileVersionsQuery
 import org.platrium.platrium.graphql.GetFolderContentsQuery
+import org.platrium.platrium.graphql.GetHomeQuery
 import org.platrium.platrium.graphql.GetItemDetailsQuery
 import org.platrium.platrium.graphql.GetItemQuery
+import org.platrium.platrium.graphql.GetRecentFilesQuery
 import org.platrium.platrium.graphql.GetTrashQuery
 import org.platrium.platrium.graphql.MoveItemMutation
+import org.platrium.platrium.graphql.NoteOpenedMutation
 import org.platrium.platrium.graphql.RenameFileVersionMutation
 import org.platrium.platrium.graphql.RenameItemMutation
 import org.platrium.platrium.graphql.RestoreFileVersionMutation
 import org.platrium.platrium.graphql.RestoreItemsMutation
+import org.platrium.platrium.graphql.SetConfidentialityMutation
+import org.platrium.platrium.graphql.SetFolderColorMutation
 import org.platrium.platrium.graphql.SharedWithMeQuery
 import org.platrium.platrium.graphql.fragment.ItemFields
+import org.platrium.platrium.graphql.fragment.RecentFields
+import org.platrium.platrium.graphql.fragment.TagFields
 import org.platrium.platrium.graphql.type.DriveItemType
 import org.platrium.platrium.graphql.type.DriveType
+import org.platrium.platrium.graphql.type.ItemColor as ServerColor
 
 /** Lists and changes files, folders and drives. Failures are [GraphQLException]s. */
 interface FilesRepository {
@@ -45,6 +54,21 @@ interface FilesRepository {
     suspend fun forgetSavedLists()
 
     suspend fun item(id: String): DriveItem
+
+    /** The first [count] of the recent files, and of what was shared with the user. */
+    suspend fun home(count: Int, saved: Boolean = false): HomeLists
+
+    /** The organization's confidentiality tags, the least confidential first. */
+    suspend fun confidentialityTags(saved: Boolean = false): List<ConfidentialityTag>
+
+    /** Puts a file on the user's list of recent files. */
+    suspend fun noteOpened(fileId: String)
+
+    /** Gives a folder a color for everyone, or takes it away. */
+    suspend fun setColor(folderId: String, color: ItemColor?)
+
+    /** Says how confidential something is, and with it everything inside. Null takes its tag away. */
+    suspend fun setConfidentiality(id: String, tagId: String?)
 
     /** Everything in a drive's trash that the user may restore, last deleted first. */
     suspend fun trash(driveId: String): List<TrashedItem>
@@ -124,7 +148,15 @@ internal fun ItemFields.toDriveItem(sharedRole: String? = null) = DriveItem(
     versionId = onFile?.versionId,
     capabilities = myCapabilities.toSet(),
     sharedRole = sharedRole,
+    color = ItemColor.of(onFolder?.color?.rawValue),
+    confidentiality = confidentiality?.tagFields?.toTag(),
+    ownTagId = ownConfidentiality?.id,
 )
+
+private fun TagFields.toTag() = ConfidentialityTag(id, name, description, ItemColor.of(color.rawValue))
+
+private fun RecentFields.toDriveItem() =
+    file.itemFields.toDriveItem().copy(activity = Activity(if (edited) Activity.Kind.EDITED else Activity.Kind.OPENED, at))
 
 /** Unwraps a response, turning transport and GraphQL errors into one exception type. */
 internal fun <D : Operation.Data> ApolloResponse<D>.dataOrFail(): D {
@@ -198,7 +230,38 @@ class GraphQLFilesRepository(private val apollo: ApolloClient) : FilesRepository
                     nextCursor = page.pageInfo.endCursor?.takeIf { page.pageInfo.hasNextPage },
                 )
             }
+            ItemSource.Recent -> readList(GetRecentFilesQuery(first, cursor), saved).recentFiles.let { page ->
+                Page(
+                    items = page.edges.map { it.node.recentFields.toDriveItem() },
+                    nextCursor = page.pageInfo.endCursor?.takeIf { page.pageInfo.hasNextPage },
+                )
+            }
         }
+    }
+
+    override suspend fun home(count: Int, saved: Boolean): HomeLists {
+        val data = readList(GetHomeQuery(Optional.present(count)), saved)
+        return HomeLists(
+            recent = data.recentFiles.edges.map { it.node.recentFields.toDriveItem() },
+            shared = data.recentlyShared.map {
+                it.item.itemFields.toDriveItem(sharedRole = it.role).copy(activity = Activity(Activity.Kind.SHARED, it.sharedAt))
+            },
+        )
+    }
+
+    override suspend fun confidentialityTags(saved: Boolean): List<ConfidentialityTag> =
+        readList(GetConfidentialityTagsQuery(), saved).confidentialityTags.map { it.tagFields.toTag() }
+
+    override suspend fun noteOpened(fileId: String) {
+        change(NoteOpenedMutation(fileId))
+    }
+
+    override suspend fun setColor(folderId: String, color: ItemColor?) {
+        change(SetFolderColorMutation(folderId, Optional.present(color?.let { ServerColor.safeValueOf(it.name) })))
+    }
+
+    override suspend fun setConfidentiality(id: String, tagId: String?) {
+        change(SetConfidentialityMutation(id, Optional.present(tagId)))
     }
 
     override suspend fun item(id: String): DriveItem =

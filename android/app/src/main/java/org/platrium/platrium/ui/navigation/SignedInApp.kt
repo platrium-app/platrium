@@ -78,6 +78,7 @@ fun SignedInApp(session: AccountSession, openAccounts: () -> Unit) {
         openAccounts = openAccounts,
         openTransfers = { showTransfers = true },
         act = act,
+        hasTags = operations.tags.isNotEmpty(),
         createFolder = operations::createFolder,
         askForNotifications = askForNotifications,
     )
@@ -103,14 +104,17 @@ fun SignedInApp(session: AccountSession, openAccounts: () -> Unit) {
             Box(Modifier.fillMaxSize()) {
                 val back: () -> Unit = { nav.popBackStack() }
                 val openFolder: (String) -> Unit = { nav.navigate(Routes.folder(it)) }
+                val openRecent: () -> Unit = { nav.navigate(Routes.RECENT) }
+                val openShared: () -> Unit = { nav.navigate(Routes.SHARED) }
                 NavHost(nav, startDestination = Routes.HOME, modifier = Modifier.fillMaxSize()) {
-                    composable(Routes.HOME) { HomeScreen(session) }
+                    composable(Routes.HOME) { HomeScreen(session, onOpenRecent = openRecent, onOpenShared = openShared) }
                     composable(Routes.BROWSE) {
                         BrowseScreen(
-                            session, onOpenFolder = openFolder, onOpenShared = { nav.navigate(Routes.SHARED) },
+                            session, onOpenFolder = openFolder, onOpenRecent = openRecent, onOpenShared = openShared,
                             onOpenTrash = { nav.navigate(Routes.TRASH) }, onOpenKept = { nav.navigate(Routes.KEPT) },
                         )
                     }
+                    composable(Routes.RECENT) { ItemListScreen(session, ItemSource.Recent, openFolder, back) }
                     composable(Routes.SHARED) { ItemListScreen(session, ItemSource.SharedWithMe, openFolder, back) }
                     composable(Routes.FOLDER) { ItemListScreen(session, ItemSource.Folder(it.itemId), openFolder, back) }
                     composable(Routes.PREVIEW) { PreviewScreen(session, it.itemId, back) }

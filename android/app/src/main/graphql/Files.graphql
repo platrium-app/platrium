@@ -11,6 +11,22 @@ fragment ItemFields on DriveItem {
     mimeType
     versionId
   }
+  ... on Folder {
+    color
+  }
+  confidentiality {
+    ...TagFields
+  }
+  ownConfidentiality {
+    id
+  }
+}
+
+fragment TagFields on ConfidentialityTag {
+  id
+  name
+  description
+  color
 }
 
 query GetDrives {
@@ -36,6 +52,67 @@ query GetFolderContents($folderId: ID!, $first: Int, $after: String) {
         ...ItemFields
       }
     }
+  }
+}
+
+query GetRecentFiles($first: Int, $after: String) {
+  recentFiles(first: $first, after: $after) {
+    pageInfo {
+      hasNextPage
+      endCursor
+    }
+    edges {
+      node {
+        ...RecentFields
+      }
+    }
+  }
+}
+
+fragment RecentFields on RecentFile {
+  at
+  edited
+  file {
+    ...ItemFields
+  }
+}
+
+query GetHome($first: Int) {
+  recentFiles(first: $first) {
+    edges {
+      node {
+        ...RecentFields
+      }
+    }
+  }
+  recentlyShared(first: $first) {
+    role
+    sharedAt
+    item {
+      ...ItemFields
+    }
+  }
+}
+
+query GetConfidentialityTags {
+  confidentialityTags {
+    ...TagFields
+  }
+}
+
+mutation NoteOpened($fileId: ID!) {
+  noteOpened(fileId: $fileId)
+}
+
+mutation SetFolderColor($id: ID!, $color: ItemColor) {
+  setFolderColor(id: $id, color: $color) {
+    id
+  }
+}
+
+mutation SetConfidentiality($itemId: ID!, $tagId: ID) {
+  setConfidentiality(itemId: $itemId, tagId: $tagId) {
+    id
   }
 }
 

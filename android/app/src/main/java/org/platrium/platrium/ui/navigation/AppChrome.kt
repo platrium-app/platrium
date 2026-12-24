@@ -30,6 +30,8 @@ class AppChrome(
     val openTransfers: () -> Unit,
     /** Does something to files or folders, asking the user what it needs to know. */
     val act: (ItemAction, List<DriveItem>) -> Unit,
+    /** Whether there are confidentiality tags to choose from. */
+    val hasTags: Boolean,
     val createFolder: (parentId: String, name: String) -> Unit,
     /** Call this before starting a transfer. */
     val askForNotifications: () -> Unit,

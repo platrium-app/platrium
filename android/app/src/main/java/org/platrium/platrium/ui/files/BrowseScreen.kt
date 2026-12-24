@@ -12,6 +12,7 @@ import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.DownloadForOffline
 import androidx.compose.material.icons.outlined.FolderShared
 import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
@@ -56,6 +57,7 @@ import org.platrium.platrium.ui.navigation.LocalAppChrome
 fun BrowseScreen(
     session: AccountSession,
     onOpenFolder: (String) -> Unit,
+    onOpenRecent: () -> Unit,
     onOpenShared: () -> Unit,
     onOpenTrash: () -> Unit,
     onOpenKept: () -> Unit,
@@ -120,6 +122,7 @@ fun BrowseScreen(
                         }
                         items(drives, key = { it.id }) { DriveRow(it, onOpenFolder, onMore = { menuFor = it }) }
                         item { SectionHeader(stringResource(R.string.locations)) }
+                        item { PlaceRow(stringResource(R.string.recent), Icons.Outlined.Schedule, onOpenRecent) }
                         item { PlaceRow(stringResource(R.string.shared_with_me), Icons.Outlined.FolderShared, onOpenShared) }
                         if (hasKept) {
                             item {
@@ -142,6 +145,7 @@ fun BrowseScreen(
             ItemAction.OPEN,
             ItemAction.SHARE.takeIf { drive.item.can(Capability.SHARE) },
             ItemAction.RENAME.takeIf { drive.isShared && drive.item.can(Capability.EDIT) },
+            ItemAction.CONFIDENTIALITY.takeIf { chrome.hasTags && drive.item.can(Capability.EDIT) },
             ItemAction.INFO,
         )
         ItemActionsSheet(on, actions, icon = driveIcon(drive), onAction = { menuFor = null; chrome.act(it, on) }, onDismiss = { menuFor = null })
