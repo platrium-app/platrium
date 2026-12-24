@@ -17,9 +17,12 @@ struct Place: Identifiable {
         selection: .sharedDrivesOverview, title: "Shared Drives", systemImage: "externaldrive.badge.person.crop"
     )
     static let settings = Place(selection: .settings, title: "Settings", systemImage: "gear")
+    static let recent = Place(selection: .recent, title: "Recent", systemImage: "clock")
+    static let sharedWithMe = Place(selection: .sharedWithMe, title: "Shared with me", systemImage: "person.2")
     /// Everything that isn't a drive.
     static let locations = [
-        Place(selection: .sharedWithMe, title: "Shared with me", systemImage: "person.2"),
+        recent,
+        sharedWithMe,
         Place(selection: .trash, title: "Trash", systemImage: "trash"),
     ]
 }

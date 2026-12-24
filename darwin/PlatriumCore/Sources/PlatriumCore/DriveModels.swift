@@ -18,10 +18,31 @@ public struct DriveEntry: Identifiable, Hashable, Codable, Sendable {
     public var capabilities: [String]
     /// The role it was shared with, in "Shared with me".
     public var sharedRole: String?
+    /// A folder's color, the same for everyone.
+    public var color: ItemColor?
+    /// How confidential it is, whether because of its own tag or of a folder above.
+    public var confidentiality: ConfidentialityTag?
+    /// The tag set on the item itself.
+    public var ownTagId: String?
+    /// Why it is in a list of recent items.
+    public var activity: Activity?
+
+    public struct Activity: Hashable, Codable, Sendable {
+        public enum Kind: String, Codable, Sendable { case opened, edited, shared }
+
+        public var kind: Kind
+        public var at: Date
+
+        public init(_ kind: Kind, at: Date) {
+            self.kind = kind
+            self.at = at
+        }
+    }
 
     public init(
         id: String, parentId: String?, name: String, isFolder: Bool, mimeType: String? = nil, size: Int64? = nil,
-        createdAt: Date? = nil, updatedAt: Date? = nil, versionId: String? = nil, capabilities: [String] = [], sharedRole: String? = nil
+        createdAt: Date? = nil, updatedAt: Date? = nil, versionId: String? = nil, capabilities: [String] = [], sharedRole: String? = nil,
+        color: ItemColor? = nil, confidentiality: ConfidentialityTag? = nil, ownTagId: String? = nil, activity: Activity? = nil
     ) {
         self.id = id
         self.parentId = parentId
@@ -34,8 +55,14 @@ public struct DriveEntry: Identifiable, Hashable, Codable, Sendable {
         self.versionId = versionId
         self.capabilities = capabilities
         self.sharedRole = sharedRole
+        self.color = color
+        self.confidentiality = confidentiality
+        self.ownTagId = ownTagId
+        self.activity = activity
     }
 
+    /// Whether it can get a color. A drive never can.
+    public var canColor: Bool { isFolder && parentId != nil && capabilities.can(Capability.edit) }
     /// Whether it can go to the trash. A drive never can.
     public var canTrash: Bool { parentId != nil && capabilities.can(Capability.trash) }
 
@@ -101,6 +128,8 @@ public struct FileVersion: Identifiable, Hashable, Sendable {
 public enum DriveEntrySource: Hashable, Sendable {
     case folder(id: String)
     case sharedWithMe
+    /// The files the user opened or edited, the latest first.
+    case recent
 }
 
 /// Everything the info sheet shows about an item.

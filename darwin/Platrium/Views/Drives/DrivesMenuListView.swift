@@ -15,6 +15,8 @@ final class DrivesViewModel {
     private(set) var isLoading = true
     private(set) var errorMessage: String?
     private(set) var canCreateSharedDrive = false
+    /// Whether the organization has confidentiality tags to choose from.
+    private(set) var hasTags = false
     /// Shows the "New Shared Drive" sheet, which several places can ask for.
     var isCreatingSharedDrive = false
 
@@ -37,6 +39,7 @@ final class DrivesViewModel {
         sharedDrives = []
         errorMessage = nil
         canCreateSharedDrive = false
+        hasTags = false
         isLoading = true
         generation += 1
         let mine = generation
@@ -59,11 +62,14 @@ final class DrivesViewModel {
         generation += 1
         let mine = generation
         async let mayCreate = try? DriveService(apollo: apollo).canCreateSharedDrive()
+        async let tags = try? DriveService(apollo: apollo).confidentialityTags()
         do {
             let drives = try await apollo.read(PlatriumGraphQL.GetDrivesListQuery()).driveNodes
             let allowed = await mayCreate ?? false
+            let hasTags = await tags?.isEmpty == false
             guard mine == generation else { return }
             canCreateSharedDrive = allowed
+            self.hasTags = hasTags
             show(drives)
             errorMessage = nil
         } catch {

@@ -250,7 +250,10 @@ private struct TrashRow: View {
                 .foregroundStyle(item.entry.tint)
                 .frame(width: 30)
             VStack(alignment: .leading, spacing: 4) {
-                Text(item.entry.name).lineLimit(1)
+                HStack(spacing: 6) {
+                    Text(item.entry.name).lineLimit(1)
+                    TagBadge(tag: item.entry.confidentiality).layoutPriority(1)
+                }
                 HStack(spacing: 4) {
                     if let trashedAt = item.trashedAt {
                         Text("Deleted \(trashedAt.formatted(date: .abbreviated, time: .omitted)) •")

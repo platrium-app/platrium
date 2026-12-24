@@ -35,7 +35,35 @@ public struct DriveService: Sendable {
                 entries: page.edges.map { Self.entry($0.node.item.fragments.driveEntryFields, role: $0.node.role) },
                 nextCursor: page.pageInfo.hasNextPage ? page.pageInfo.endCursor : nil
             )
+        case .recent:
+            let query = GetRecentFilesQuery(first: .some(pageSize), after: after)
+            let page = try await (saved ? apollo.saved(query) : apollo.read(query)).recentFiles
+            return DriveEntryPage(
+                entries: page.edges.map {
+                    var entry = Self.entry($0.node.file.fragments.driveEntryFields)
+                    let kind: DriveEntry.Activity.Kind = $0.node.edited ? .edited : .opened
+                    entry.activity = SharingFormat.parseDate($0.node.at).map { .init(kind, at: $0) }
+                    return entry
+                },
+                nextCursor: page.pageInfo.hasNextPage ? page.pageInfo.endCursor : nil
+            )
         }
+    }
+
+    /// What was shared with the user last, the latest first.
+    public func recentlyShared(count: Int32, saved: Bool = false) async throws -> [DriveEntry] {
+        let query = GetRecentlySharedQuery(first: .some(count))
+        return try await (saved ? apollo.saved(query) : apollo.read(query)).recentlyShared.map {
+            var entry = Self.entry($0.item.fragments.driveEntryFields, role: $0.role)
+            entry.activity = SharingFormat.parseDate($0.sharedAt).map { .init(.shared, at: $0) }
+            return entry
+        }
+    }
+
+    /// The organization's confidentiality tags, the least confidential first.
+    public func confidentialityTags(saved: Bool = false) async throws -> [ConfidentialityTag] {
+        let query = GetConfidentialityTagsQuery()
+        return try await (saved ? apollo.saved(query) : apollo.read(query)).confidentialityTags.map { Self.tag($0.fragments.tagFields) }
     }
 
     /// Everything in a folder, however many pages that takes.
@@ -138,6 +166,23 @@ public struct DriveService: Sendable {
 
     // MARK: Changing
 
+    /// Puts a file on the user's list of recent files. Only a convenience, so nothing happens if it fails.
+    public func noteOpened(fileId: String) async {
+        _ = try? await apollo.perform(mutation: NoteOpenedMutation(fileId: fileId))
+    }
+
+    /// Gives a folder a color for everyone, or takes it away.
+    public func setColor(_ color: ItemColor?, ofFolder id: String) async throws {
+        let color: GraphQLNullable<GraphQLEnum<PlatriumGraphQL.ItemColor>> = color.map { .some(.init(rawValue: $0.rawValue)) } ?? .null
+        _ = try SharingService.data(from: try await apollo.perform(mutation: SetFolderColorMutation(id: id, color: color)))
+    }
+
+    /// Says how confidential something is, and with it everything inside. Nil takes its tag away.
+    public func setConfidentiality(_ tagId: String?, of id: String) async throws {
+        let mutation = SetConfidentialityMutation(itemId: id, tagId: tagId.map { .some($0) } ?? .null)
+        _ = try SharingService.data(from: try await apollo.perform(mutation: mutation))
+    }
+
     @discardableResult
     public func createFolder(parentId: String, name: String) async throws -> String {
         try SharingService.data(
@@ -223,7 +268,13 @@ public struct DriveService: Sendable {
             mimeType: f.asFile?.mimeType, size: f.asFile.flatMap { Swift.Int64($0.size) },
             createdAt: SharingFormat.parseDate(f.createdAt), updatedAt: SharingFormat.parseDate(f.updatedAt),
             versionId: f.asFile?.versionId,
-            capabilities: f.myCapabilities, sharedRole: role
+            capabilities: f.myCapabilities, sharedRole: role,
+            color: f.asFolder?.color.flatMap { ItemColor(rawValue: $0.rawValue) },
+            confidentiality: f.confidentiality.map { tag($0.fragments.tagFields) }, ownTagId: f.ownConfidentiality?.id
         )
+    }
+
+    private static func tag(_ f: TagFields) -> ConfidentialityTag {
+        ConfidentialityTag(id: f.id, name: f.name, details: f.description, color: ItemColor(rawValue: f.color.rawValue))
     }
 }

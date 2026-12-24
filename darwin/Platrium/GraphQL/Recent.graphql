@@ -1,0 +1,31 @@
+query GetRecentFiles($first: Int, $after: String) {
+  recentFiles(first: $first, after: $after) {
+    pageInfo {
+      hasNextPage
+      endCursor
+    }
+    edges {
+      node {
+        at
+        edited
+        file {
+          ...DriveEntryFields
+        }
+      }
+    }
+  }
+}
+
+query GetRecentlyShared($first: Int) {
+  recentlyShared(first: $first) {
+    role
+    sharedAt
+    item {
+      ...DriveEntryFields
+    }
+  }
+}
+
+mutation NoteOpened($fileId: ID!) {
+  noteOpened(fileId: $fileId)
+}

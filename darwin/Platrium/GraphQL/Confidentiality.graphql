@@ -1,0 +1,24 @@
+fragment TagFields on ConfidentialityTag {
+  id
+  name
+  description
+  color
+}
+
+query GetConfidentialityTags {
+  confidentialityTags {
+    ...TagFields
+  }
+}
+
+mutation SetConfidentiality($itemId: ID!, $tagId: ID) {
+  setConfidentiality(itemId: $itemId, tagId: $tagId) {
+    id
+  }
+}
+
+mutation SetFolderColor($id: ID!, $color: ItemColor) {
+  setFolderColor(id: $id, color: $color) {
+    id
+  }
+}

@@ -9,6 +9,7 @@ struct AppTabBar: View {
         TabView {
             NavigationStack {
                 HomeView()
+                    .navigationDestination(for: SidebarSelection.self) { DetailView(selection: $0) }
             }
             .tabItem {
                 Place.home.label
