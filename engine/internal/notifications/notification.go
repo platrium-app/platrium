@@ -10,7 +10,7 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"platrium/internal/infra/push"
+	"platrium/internal/infra/devicepush"
 )
 
 // Type names a kind of notification.
@@ -27,7 +27,7 @@ type Notification interface {
 	// Recipients lists the devices that a push has to reach now.
 	Recipients(ctx context.Context, d *Devices) ([]Recipient, error)
 	// Push is what one of their targets is sent, or nil for nothing.
-	Push(r Recipient, to push.Target) *push.Push
+	Push(r Recipient, to devicepush.Target) *devicepush.Push
 	// Pushed is called with the devices that a push was sent to.
 	Pushed(ctx context.Context, d *Devices, deviceIDs []string) error
 }

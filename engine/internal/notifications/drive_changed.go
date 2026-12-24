@@ -3,7 +3,7 @@ package notifications
 import (
 	"context"
 
-	"platrium/internal/infra/push"
+	"platrium/internal/infra/devicepush"
 )
 
 // TypeDriveChanged is the type of DriveChanged.
@@ -28,12 +28,12 @@ func (d *DriveChanged) Recipients(ctx context.Context, devices *Devices) ([]Reci
 	return devices.behind(ctx, d.DriveID, d.Generation)
 }
 
-func (d *DriveChanged) Push(r Recipient, to push.Target) *push.Push {
-	if to.Transport == push.APNS && to.Purpose == push.App {
+func (d *DriveChanged) Push(r Recipient, to devicepush.Target) *devicepush.Push {
+	if to.Transport == devicepush.APNS && to.Purpose == devicepush.App {
 		return nil // Finder and Files are woken instead. The app itself looks when it opens.
 	}
-	return &push.Push{
-		Kind: push.Wake, Replaces: d.DriveID,
+	return &devicepush.Push{
+		Kind: devicepush.Wake, Replaces: d.DriveID,
 		Data: map[string]string{"type": string(TypeDriveChanged), "device_id": r.DeviceID},
 	}
 }

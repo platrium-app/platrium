@@ -15,7 +15,7 @@ import (
 	"platrium/internal/infra/db/ent/drive"
 	"platrium/internal/infra/db/ent/drivefollower"
 	"platrium/internal/infra/db/ent/pushtarget"
-	"platrium/internal/infra/push"
+	"platrium/internal/infra/devicepush"
 	"platrium/internal/notifications"
 	"platrium/internal/worker"
 )
@@ -27,9 +27,11 @@ type fakeSender struct {
 	fail func(token string) error
 }
 
-func (*fakeSender) Transports() []push.Transport { return []push.Transport{push.APNS, push.FCM} }
+func (*fakeSender) Transports() []devicepush.Transport {
+	return []devicepush.Transport{devicepush.APNS, devicepush.FCM}
+}
 
-func (f *fakeSender) Send(_ context.Context, to push.Target, p push.Push) error {
+func (f *fakeSender) Send(_ context.Context, to devicepush.Target, p devicepush.Push) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.fail != nil {
@@ -79,7 +81,7 @@ func newPushEnv(t *testing.T) *pushEnv {
 }
 
 // device makes a device that knows the drive as it is now.
-func (e *pushEnv) device(t *testing.T, name string, targets ...push.Target) string {
+func (e *pushEnv) device(t *testing.T, name string, targets ...devicepush.Target) string {
 	t.Helper()
 	id := e.DB.Device.Create().SetTenantID(e.user.TenantID).SetUserID(e.user.UserID).SetName(name).SetPlatform("IOS").SaveX(t.Context()).ID
 	for _, to := range targets {
@@ -109,9 +111,9 @@ func TestPushReachesWhoIsBehind(t *testing.T) {
 	e := newPushEnv(t)
 	ctx := t.Context()
 	phone := e.device(t, "phone",
-		push.Target{Transport: push.APNS, Purpose: push.App, Token: "phone-app"},
-		push.Target{Transport: push.APNS, Purpose: push.FileProvider, Token: "phone-files", Domain: "a"})
-	android := e.device(t, "android", push.Target{Transport: push.FCM, Purpose: push.App, Token: "android"})
+		devicepush.Target{Transport: devicepush.APNS, Purpose: devicepush.App, Token: "phone-app"},
+		devicepush.Target{Transport: devicepush.APNS, Purpose: devicepush.FileProvider, Token: "phone-files", Domain: "a"})
+	android := e.device(t, "android", devicepush.Target{Transport: devicepush.FCM, Purpose: devicepush.App, Token: "android"})
 	e.device(t, "nothing to push to")
 
 	if err := e.change(t, e.at); err != nil {
@@ -164,7 +166,7 @@ func TestPushFailures(t *testing.T) {
 	pushPauses = []time.Duration{time.Millisecond, time.Millisecond}
 	e := newPushEnv(t)
 	for _, name := range []string{"works", "busy", "broken", "gone"} {
-		e.device(t, name, push.Target{Transport: push.FCM, Purpose: push.App, Token: name})
+		e.device(t, name, devicepush.Target{Transport: devicepush.FCM, Purpose: devicepush.App, Token: name})
 	}
 	busy := 0
 	e.sender.fail = func(token string) error {
@@ -176,7 +178,7 @@ func TestPushFailures(t *testing.T) {
 		case "broken":
 			return errors.New("broken")
 		case "gone":
-			return fmt.Errorf("%w (test)", push.ErrGone)
+			return fmt.Errorf("%w (test)", devicepush.ErrGone)
 		}
 		return nil
 	}
@@ -198,7 +200,7 @@ func TestPushFailures(t *testing.T) {
 
 func TestPushKeepsTheNewest(t *testing.T) {
 	e := newPushEnv(t)
-	e.device(t, "a", push.Target{Transport: push.FCM, Purpose: push.App, Token: "a"})
+	e.device(t, "a", devicepush.Target{Transport: devicepush.FCM, Purpose: devicepush.App, Token: "a"})
 	err := e.job.RunBatch(t.Context(), []notifications.Message{
 		driveChanged(t, e.driveID, e.at+2), driveChanged(t, e.driveID, e.at+1), driveChanged(t, "gone", 5), driveChanged(t, e.driveID, e.at+2),
 	})
@@ -213,8 +215,8 @@ func TestPushKeepsTheNewest(t *testing.T) {
 
 func TestPushTestAndSignInAgain(t *testing.T) {
 	e := newPushEnv(t)
-	e.device(t, "before", push.Target{Transport: push.APNS, Purpose: push.App, Token: "same"})
-	id := e.device(t, "after", push.Target{Transport: push.APNS, Purpose: push.App, Token: "same"})
+	e.device(t, "before", devicepush.Target{Transport: devicepush.APNS, Purpose: devicepush.App, Token: "same"})
+	id := e.device(t, "after", devicepush.Target{Transport: devicepush.APNS, Purpose: devicepush.App, Token: "same"})
 	if n := e.DB.PushTarget.Query().CountX(t.Context()); n != 1 {
 		t.Errorf("the token is saved %d times", n)
 	}
@@ -228,7 +230,7 @@ func TestPushTestAndSignInAgain(t *testing.T) {
 // A request goes through a queue, and nonsense is refused before it gets to the job.
 func TestPushThroughTheQueue(t *testing.T) {
 	e := newPushEnv(t)
-	e.device(t, "a", push.Target{Transport: push.FCM, Purpose: push.App, Token: "a"})
+	e.device(t, "a", devicepush.Target{Transport: devicepush.FCM, Purpose: devicepush.App, Token: "a"})
 	jobs, err := worker.NewJobController(e.DB, e.queues, []worker.Handler{worker.Handle(e.job, worker.Batch(pushBatch))})
 	if err != nil {
 		t.Fatal(err)

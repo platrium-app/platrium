@@ -9,7 +9,7 @@ import (
 
 	"platrium/internal/fsops"
 	"platrium/internal/infra/db"
-	"platrium/internal/infra/push"
+	"platrium/internal/infra/devicepush"
 	"platrium/internal/infra/storage"
 	"platrium/internal/notifications"
 	"platrium/internal/worker"
@@ -23,7 +23,7 @@ type Deps struct {
 	Chunks    *fsops.ChunkStore
 	Storage   *storage.Manager
 	Devices   *notifications.Devices
-	Push      push.Sender // nil if this server doesn't push
+	Push      devicepush.Sender // nil if this server doesn't push
 }
 
 // eventBatch is how many storage events are handled together.
