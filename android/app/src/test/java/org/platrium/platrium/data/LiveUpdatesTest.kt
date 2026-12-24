@@ -66,6 +66,26 @@ class LiveUpdatesTest {
     }
 
     @Test
+    fun aPushMakesItLookOnce() = runTest {
+        val server = FakeServer("a", "b")
+        val updates = LiveUpdates(server)
+        updates.look(::hear)
+        assertEquals(listOf("anything"), heard)
+        // Or the server would think that this device is still behind, and push no more.
+        assertEquals(listOf("a", "b"), server.read)
+
+        server.change("b", "x")
+        updates.look(::hear)
+        assertEquals(listOf("anything", "x"), heard)
+
+        // While the app is open it hears of everything already.
+        follow(updates)
+        server.read.clear()
+        updates.look(::hear)
+        assertEquals(emptyList<String>(), server.read)
+    }
+
+    @Test
     fun aShareThatIsGoneIsNotFollowedAnyMore() = runTest {
         val server = FakeServer("a", "share")
         follow(LiveUpdates(server))
@@ -109,6 +129,7 @@ private class FakeServer(vararg roots: String) : LiveServer {
     var signedOut = false
     var expired = false
     var followed = listOf<String>()
+    val read = mutableListOf<String>()
 
     fun change(root: String, item: String) {
         log.getValue(root) += item
@@ -134,6 +155,7 @@ private class FakeServer(vararg roots: String) : LiveServer {
 
     override suspend fun changes(rootId: String, since: String): ChangePage {
         check()
+        read += rootId
         if (expired) throw FeedExpired()
         val changes = log[rootId] ?: throw GraphQLException("", "NOT_FOUND")
         // One at a time, to see that all pages are read.

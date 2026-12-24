@@ -6,6 +6,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.takeWhile
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /** Something that changed, as the change feed tells it. */
 data class Change(
@@ -44,7 +46,7 @@ data class ChangePage(val changes: List<Change>, val next: String, val more: Boo
 class FeedExpired : Exception()
 
 /**
- * Notices what changes on the server while the app is open.
+ * Notices what changes on the server while the app is open, or when [look] is called.
  *
  * The server only says which drives and shared items changed. What did is read from the
  * change feed, with the token of the last time. After every connect the server names all
@@ -57,14 +59,45 @@ class LiveUpdates(private val server: LiveServer, private val retry: Duration = 
     /** A root is gone, or its token was too old. */
     private var lost = false
 
+    /** Held while the feed is read, so that nothing is read twice. */
+    private val reading = Mutex()
+
+    @Volatile
+    private var isFollowing = false
+
+    /**
+     * Looks once, for a push notification. If the app doesn't know what it last saw, it hears
+     * that anything may have changed.
+     */
+    suspend fun look(onChange: (DriveChanges) -> Unit) {
+        if (isFollowing) return // it hears of it anyway
+        val roots = server.roots()
+        reading.withLock {
+            val isFirst = tokens == null
+            compare(roots, onChange)
+            if (isFirst) onChange(DriveChanges.Anything)
+            // The server only pushes again once this device has read everything.
+            read(roots.keys.take(MAX_ROOTS), onChange)
+        }
+    }
+
     /** Follows the server until cancelled, or until the account is signed out. */
     suspend fun run(onChange: (DriveChanges) -> Unit) {
+        isFollowing = true
+        try {
+            follow(onChange)
+        } finally {
+            isFollowing = false
+        }
+    }
+
+    private suspend fun follow(onChange: (DriveChanges) -> Unit) {
         while (true) {
             try {
                 val roots = server.roots()
-                compare(roots, onChange)
+                reading.withLock { compare(roots, onChange) }
                 val ids = roots.keys.take(MAX_ROOTS)
-                if (ids.isNotEmpty()) server.rootsChanged(ids).takeWhile { read(it, onChange) }.collect {}
+                if (ids.isNotEmpty()) server.rootsChanged(ids).takeWhile { reading.withLock { read(it, onChange) } }.collect {}
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

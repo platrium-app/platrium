@@ -18,6 +18,16 @@ android {
         versionCode = 1
         versionName = "1.0"
 
+        // The Firebase project that push notifications come through. The values are in its
+        // google-services.json. Without them, as in ~/.gradle/gradle.properties, the app has
+        // no push notifications.
+        for ((field, property) in mapOf(
+            "FIREBASE_APP_ID" to "appId", "FIREBASE_PROJECT_ID" to "projectId",
+            "FIREBASE_API_KEY" to "apiKey", "FIREBASE_SENDER_ID" to "senderId",
+        )) {
+            buildConfigField("String", field, "\"${providers.gradleProperty("platrium.firebase.$property").getOrElse("")}\"")
+        }
+
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -70,6 +80,8 @@ dependencies {
     implementation(libs.androidx.room.runtime)
     implementation(libs.androidx.room.ktx)
     ksp(libs.androidx.room.compiler)
+
+    implementation(libs.firebase.messaging)
 
     // Platrium SDK (UniFFI Kotlin bindings) and Apollo GraphQL
     implementation(project(":platrium-sdk"))

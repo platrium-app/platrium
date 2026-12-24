@@ -2,13 +2,18 @@ package org.platrium.platrium
 
 import android.app.Application
 import android.os.Build
+import android.util.Log
 import com.apollographql.cache.normalized.sql.SqlNormalizedCacheFactory
 import java.io.File
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import org.platrium.platrium.core.account.AccountRepository
@@ -20,6 +25,8 @@ import org.platrium.platrium.core.auth.DeviceDescriptor
 import org.platrium.platrium.core.auth.KeystoreTokenVault
 import org.platrium.platrium.core.auth.SignInService
 import org.platrium.platrium.core.network.ClientFactory
+import org.platrium.platrium.core.push.PushService
+import org.platrium.platrium.core.push.PushTargets
 import org.platrium.platrium.core.transfer.KeptFiles
 import org.platrium.platrium.core.transfer.LocalCopies
 import org.platrium.platrium.core.transfer.PickedContent
@@ -88,6 +95,9 @@ class AppContainer(private val app: Application) {
         },
     )
 
+    private val pushTargets = PushTargets(vault)
+    private val pushToken = MutableStateFlow<String?>(null)
+
     val createdUploads = CreatedFileUploads(created, transfers) { accountId ->
         accounts.sessionFor(accountId)?.let { CreatedFileClients(it.files, it.transfers) }
     }
@@ -101,6 +111,11 @@ class AppContainer(private val app: Application) {
             kept.refresh()
             previews.prune(PREVIEW_AGE_MILLIS)
         }
+        PushService.start(app, ::pushTokenChanged)
+        scope.launch {
+            combine(pushToken.filterNotNull(), accounts.accounts, ::Pair)
+                .collectLatest { (token, _) -> pushTargets.register(token, accounts.all()) }
+        }
         // Tell the system's file picker.
         scope.launch { changes.accounts.collect { PlatriumDocumentsProvider.filesChanged(app) } }
         scope.launch {
@@ -110,6 +125,23 @@ class AppContainer(private val app: Application) {
                     // At launch, and when an account signs in again.
                     createdUploads.resume()
                 }
+        }
+    }
+
+    fun pushTokenChanged(token: String) {
+        pushToken.value = token
+    }
+
+    /** Something changed on the server for the account that is this device there. */
+    suspend fun lookForChanges(deviceId: String) {
+        val account = accounts.all().firstOrNull { (account, _) -> account.deviceId == deviceId }?.first ?: return
+        try {
+            accounts.sessionFor(account.id)?.live?.look { changes.heard(account.id, it) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // It is noticed when the app opens.
+            Log.w("AppContainer", "Could not look for changes", e)
         }
     }
 
