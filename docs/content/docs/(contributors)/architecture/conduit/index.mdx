@@ -1,0 +1,122 @@
+---
+title: Conduit
+description: Whole files over plain HTTP, for tools that can't put chunks together.
+---
+
+Platrium stores files as [chunks](../storage-engine/chunks.mdx), and its apps fetch and send those directly from and to storage. A tool like curl or wget can't do that. **Conduit** is a small program that gives such a tool a file in one piece, and takes one the same way.
+
+The apps never use it, and an installation works without it.
+
+```mermaid
+flowchart TD
+    classDef source fill:#3b82f6,stroke:#2563eb,stroke-width:2px,color:#fff,rx:6px,ry:6px;
+    classDef core fill:#10b981,stroke:#059669,stroke-width:2px,color:#fff,rx:6px,ry:6px;
+    classDef store fill:#f59e0b,stroke:#d97706,stroke-width:2px,color:#fff,rx:6px,ry:6px;
+    classDef worker fill:#8b5cf6,stroke:#7c3aed,stroke-width:2px,color:#fff,rx:6px,ry:6px;
+
+    Tool["curl or wget"]:::source
+    Apps["Platrium Apps"]:::source
+    Conduit["Conduit"]:::worker
+    Engine["Engine"]:::core
+    Storage["Storage"]:::store
+
+    Tool -->|"Whole file"| Conduit
+    Conduit -->|"Access and\n chunk URLs"| Engine
+    Conduit -->|"Chunks"| Storage
+    Apps -->|"Access and\n chunk URLs"| Engine
+    Apps -->|"Chunks"| Storage
+```
+
+## How It Works
+
+Conduit is a client of the engine like any app. It is built on the [SDK](/sdk), which does all the work with chunks, and passes on the token that came with the request. The engine checks it on every call.
+
+It has no database, no storage keys, no cookies and no token of its own. What a request needs is in memory while the request runs and is gone afterwards, so any number of Conduits can run next to each other.
+
+## Trying It
+
+Start Conduit next to a running engine:
+
+```bash
+ENGINE_URL=http://localhost:3000 npx nx serve conduit
+```
+
+A request needs a [file token](../authn/file-tokens.mdx), which opens one file. Make one with the token of an app:
+
+```bash
+curl http://localhost:3000/api/files/token \
+  -H "Authorization: Bearer plt_..." \
+  -H "Content-Type: application/json" \
+  -d '{"file_id": "FILE_ID", "may_write": true}'
+```
+
+Then use it:
+
+```bash
+# Download, under the file's own name
+curl -OJ http://localhost:3100/file/FILE_ID -H "Authorization: Bearer plf_..."
+
+# Go on with a download that was interrupted
+curl -C - -o plan.pdf http://localhost:3100/file/FILE_ID -H "Authorization: Bearer plf_..."
+
+# Save a new version
+curl -T plan.pdf http://localhost:3100/file/FILE_ID -H "Authorization: Bearer plf_..."
+
+# For tools that can't send a header
+wget --content-disposition "http://localhost:3100/file/FILE_ID?access_token=plf_..."
+```
+
+## Requests
+
+| Request | What it does |
+|---|---|
+| `GET /file/{id}` | The current version of the file, or one range of it. |
+| `HEAD /file/{id}` | The same headers without the content. |
+| `PUT /file/{id}` | Saves the body as a new version of the file. The file must exist. |
+| `GET /health` | Answers `ok` while Conduit runs. |
+
+The token comes in the `Authorization` header or as `access_token` in the address. Conduit refuses every token that isn't a file token, so nobody has to put one that opens more into an address.
+
+**Versions.** The `ETag` of a file is the ID of its current version. `If-None-Match` answers `304` if nothing changed, and `If-Range` continues a download only if the version is still the same. A `PUT` with `If-Match` is refused if the file has a newer version. Without it, the `PUT` replaces whatever is current, which stays in the file's [history](../storage-engine/versions.mdx).
+
+**Browsers.** Files are always sent as downloads, with a sandbox policy and `nosniff`. A page that somebody uploaded never runs under Conduit's address.
+
+| Status | Meaning |
+|---|---|
+| `401` | No file token, or one that ended. |
+| `404` | There is no such file, or the token doesn't allow this. |
+| `408` | The body of a `PUT` stopped arriving. |
+| `409` | The file has a newer version than the one in `If-Match`. |
+| `411` | A `PUT` without `Content-Length`. |
+| `416` | The range starts after the end of the file. |
+| `502` | The engine or storage could not be reached, or failed. |
+| `503` | Too many requests at once. |
+
+An upload that breaks off saves nothing. If a download fails halfway, Conduit cuts the connection, so the tool can tell that something is missing.
+
+## Settings
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `ENGINE_URL` | | Where the engine is, such as `http://localhost:3000`. Required. |
+| `PORT` | `3100` | The port Conduit listens on. |
+| `MAX_REQUESTS` | `100` | How many requests run at once. Others get `503`. |
+| `MAX_TRANSFERS` | `32` | How many chunks are fetched or stored at once, over all requests. |
+| `CHUNKS_AHEAD` | `2` | How many chunks each request keeps ready for its client. |
+
+Conduit must be able to reach storage as well. Chunks on an attached disk are served under the engine's `APP_URL`.
+
+**Memory.** A slow download holds the chunks in `CHUNKS_AHEAD` and the one being sent. With the defaults that is about 13 MB for each, and about 1.4 GB for 100 of them. A slow client doesn't slow down others, because it holds none of the `MAX_TRANSFERS` while it reads. One that takes or sends nothing for two minutes is disconnected.
+
+**Logs.** Conduit writes one line per request with its method, path, status, bytes and time. It leaves out the query, where a token may be.
+
+**HTTPS.** Conduit speaks plain HTTP. Put it behind the same proxy as the engine, on a host name of its own.
+
+## Tests
+
+```bash
+npx nx test conduit   # headers and connections
+npx nx e2e conduit    # against a real engine
+```
+
+The second one starts a throwaway engine with its own database and storage. It covers files of every size around a chunk's, ranges, refusals, broken uploads, and many people reading and writing at once.

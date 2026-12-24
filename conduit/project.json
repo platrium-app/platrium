@@ -1,0 +1,50 @@
+{
+    "name": "conduit",
+    "projectType": "application",
+    "sourceRoot": "conduit/src",
+    "implicitDependencies": [
+        "sdk"
+    ],
+    "targets": {
+        "build": {
+            "executor": "nx:run-commands",
+            "cache": true,
+            "options": {
+                "command": "cargo build --release",
+                "cwd": "conduit"
+            },
+            "inputs": [
+                "{projectRoot}/src/**/*.rs",
+                "{projectRoot}/Cargo.toml",
+                "{projectRoot}/Cargo.lock",
+                "{workspaceRoot}/sdk/src/**/*.rs",
+                "{workspaceRoot}/sdk/Cargo.toml",
+                "{workspaceRoot}/sdk/_generated/**/*.rs"
+            ],
+            "outputs": [
+                "{projectRoot}/target/release/platrium-conduit"
+            ]
+        },
+        "serve": {
+            "executor": "nx:run-commands",
+            "continuous": true,
+            "options": {
+                "command": "cargo run --release",
+                "cwd": "conduit"
+            }
+        },
+        "test": {
+            "executor": "nx:run-commands",
+            "options": {
+                "command": "cargo test",
+                "cwd": "conduit"
+            }
+        },
+        "e2e": {
+            "executor": "nx:run-commands",
+            "options": {
+                "command": "./sdk/e2e/run.sh cargo test --release --manifest-path conduit/Cargo.toml --test e2e -- --ignored --nocapture"
+            }
+        }
+    }
+}

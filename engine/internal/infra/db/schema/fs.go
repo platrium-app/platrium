@@ -139,6 +139,8 @@ func (DriveItem) Edges() []ent.Edge {
 			Field("tag_id").Unique(),
 		edge.To("recent_for", RecentItem.Type).
 			Annotations(entsql.OnDelete(entsql.Cascade)),
+		edge.To("file_tokens", FileToken.Type).
+			Annotations(entsql.OnDelete(entsql.Cascade)),
 	}
 }
 

@@ -7,6 +7,7 @@
 # against it, and stops the engine again. Nothing outside a temp directory is touched.
 #
 #   sdk/e2e/run.sh              run the tests
+#   sdk/e2e/run.sh COMMAND...   run COMMAND instead, with the engine's address and a token in PLATRIUM_E2E_*
 #   KEEP=1 sdk/e2e/run.sh       leave the engine running afterwards and print how to use it
 set -euo pipefail
 
@@ -59,11 +60,13 @@ TOKEN="$(curl -fsS -b "$JAR" -H 'content-type: application/json' -d '{"name":"sd
   | sed -E 's/.*"token":"([^"]+)".*/\1/')"
 [[ "$TOKEN" == plt_* ]] || { echo "could not mint a token"; exit 1; }
 
-export PLATRIUM_E2E_URL="$BASE/api" PLATRIUM_E2E_TOKEN="$TOKEN" PLATRIUM_E2E_ROOT="$DRIVE"
+export PLATRIUM_E2E_URL="$BASE/api" PLATRIUM_E2E_TOKEN="$TOKEN" PLATRIUM_E2E_ROOT="$DRIVE" PLATRIUM_E2E_IDP="$IDP"
 if [[ -n "${KEEP:-}" ]]; then
   echo "export PLATRIUM_E2E_URL=$PLATRIUM_E2E_URL PLATRIUM_E2E_TOKEN=$TOKEN PLATRIUM_E2E_ROOT=$DRIVE"
   exit 0
 fi
+
+if [[ $# -gt 0 ]]; then "$@"; exit; fi
 
 echo "running the tests..."
 cd "$ROOT/sdk"

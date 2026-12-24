@@ -39,9 +39,46 @@ func (AuthToken) Edges() []ent.Edge {
 			Annotations(entsql.OnDelete(entsql.Restrict)),
 		edge.From("device", Device.Type).Ref("token").
 			Field("device_id").Unique().Immutable(),
+		edge.To("file_tokens", FileToken.Type).
+			Annotations(entsql.OnDelete(entsql.Cascade)),
 	}
 }
 
 func (AuthToken) Indexes() []ent.Index {
 	return []ent.Index{index.Fields("tenant_id", "user_id")}
+}
+
+// FileToken is a credential that opens one file as the user who made it, for a tool that
+// should not get their own token. Only the SHA-256 of the secret is stored.
+type FileToken struct{ ent.Schema }
+
+func (FileToken) Mixin() []ent.Mixin { return []ent.Mixin{IDMixin{}, TimeMixin{}} }
+
+func (FileToken) Fields() []ent.Field {
+	return []ent.Field{
+		field.String("tenant_id").MaxLen(idLen).SchemaType(idType).Immutable(),
+		field.String("user_id").MaxLen(idLen).SchemaType(idType).Immutable(),
+		field.String("file_id").MaxLen(idLen).SchemaType(idType).Immutable(),
+		// The device or app that made it, so that revoking that one ends this too. Null if it
+		// was made in a browser.
+		field.String("auth_token_id").MaxLen(idLen).SchemaType(idType).Immutable().Optional().Nillable(),
+		field.String("token_hash").MaxLen(64).SchemaType(binaryType(64)).NotEmpty().Immutable().Unique().Sensitive(),
+		field.Bool("may_write").Immutable(),
+		field.Time("ends_at").Immutable().SchemaType(timestampType),
+	}
+}
+
+func (FileToken) Edges() []ent.Edge {
+	return []ent.Edge{
+		edge.From("user", User.Type).Ref("file_tokens").
+			Field("user_id").Unique().Required().Immutable(),
+		edge.From("file", DriveItem.Type).Ref("file_tokens").
+			Field("file_id").Unique().Required().Immutable(),
+		edge.From("auth_token", AuthToken.Type).Ref("file_tokens").
+			Field("auth_token_id").Unique().Immutable(),
+	}
+}
+
+func (FileToken) Indexes() []ent.Index {
+	return []ent.Index{index.Fields("ends_at")}
 }

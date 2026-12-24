@@ -61,7 +61,7 @@ Once `UploadSource` wraps the OS-specific file handle, it's passed into our `XPl
 // 1. The Core Enum
 pub enum XPlatFile {
     #[cfg(not(target_arch = "wasm32"))]
-    Native(std::fs::File),
+    Native(NativeFile), // a std::fs::File, or a stream
 
     #[cfg(target_arch = "wasm32")]
     Wasm(web_sys::File),
@@ -146,7 +146,7 @@ While uploading uses `UploadSource`, downloading writes to a `DownloadDestinatio
 - **Native (Random Access)**: Desktop and mobile OSes support random-access disk writes (`std::os::unix::fs::FileExt::write_all_at`). This means we can download chunks concurrently and write them to disk the exact millisecond they finish downloading, in any random order! This keeps RAM usage incredibly low and avoids serialization bottlenecks.
 - **WebAssembly (Sequential Streams)**: The browser uses the Web Streams API combined with a Service Worker to stream the download directly to the user's disk. The resulting `WritableStream` strictly enforces sequential writes. You cannot write chunk 3 before chunk 1 and 2. 
 
-To solve this without leaking `cfg` boilerplate into the download loop, we exposed two entirely separate write strategies on `XPlatFile`, gated by compile-time architecture checks:
+To solve this without leaking `cfg` boilerplate into the download loop, `XPlatFile` has two ways to write:
 
 <Tabs items={['Native (Random Access)', 'WebAssembly (Sequential)']}>
   <Tab value="Native (Random Access)">
@@ -164,33 +164,24 @@ To solve this without leaking `cfg` boilerplate into the download loop, we expos
       }
   }
   ```
-  In the download loop, Native uses `FuturesUnordered` to yield network chunks instantly and blindly calls `write_exact_at`, fully utilizing parallel I/O.
+  A file takes its chunks in whatever order they arrive.
   </Tab>
 
   <Tab value="WebAssembly (Sequential)">
   **Buffered Streams via `write_sequentially`**
-  ```rust
-  impl XPlatFile {
-      #[cfg(target_arch = "wasm32")]
-      pub async fn write_sequentially(&self, bytes: &[u8]) -> Result<(), String> {
-          match self {
-              XPlatFile::Wasm(BrowserFile::WriteStream(stream)) => {
-                  let writer = stream.get_writer().unwrap();
-                  let uint8_array = js_sys::Uint8Array::new_with_length(bytes.len() as u32);
-                  uint8_array.copy_from(bytes);
-                  
-                  let promise = writer.write_with_chunk(&uint8_array);
-                  wasm_bindgen_futures::JsFuture::from(promise).await.unwrap();
-                  writer.release_lock();
-                  Ok(())
-              }
-              // ...
-          }
-      }
-  }
-  ```
-  In the download loop, WASM uses `FuturesOrdered` to automatically buffer out-of-order network chunks in RAM, yielding them sequentially so `write_sequentially` never faults.
+  A browser's `WritableStream` only takes bytes in order. The download loop still fetches chunks side by side. It keeps what arrives early in memory until its turn comes.
   </Tab>
 </Tabs>
 
-By strictly gating these methods via `#[cfg]` macros directly on the function signatures, the compiler physically prevents Native code from accidentally calling sequential streams, and prevents WASM from attempting random access!
+The download loop asks the target which of the two it needs (`is_stream()`).
+
+### Streams in Rust Programs
+
+A Rust program such as [Conduit](/architecture/conduit) has no file to point to, only a connection. So a native `XPlatFile` can also be a stream. These constructors are not part of the bindings for Swift and Kotlin:
+
+| Constructor | What it is for |
+|---|---|
+| `DownloadDestination::stream()` | Returns a destination and a stream of `Bytes`, which yields the file in order. A slow reader slows the download down. |
+| `UploadSource::from_stream(name, size, stream)` | Uploads what a stream yields. The size has to be known, and an upload that turns out shorter or longer fails and saves nothing. |
+
+An upload reads each chunk twice, once to hash it and once to send it. A stream can't be read again, so its chunks stay in memory until they are sent, two at a time by default.

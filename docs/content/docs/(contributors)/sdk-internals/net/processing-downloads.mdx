@@ -68,7 +68,7 @@ Native targets accept writes anywhere, so each chunk is written to its absolute 
 
 #### WebAssembly (Sequential Streams)
 
-A browser `WritableStream` takes bytes strictly in order, so chunks are fetched concurrently but **buffered back into order** before writing.
+A browser `WritableStream` takes bytes strictly in order, so chunks are fetched concurrently but **buffered back into order** before writing. The [streams of Rust programs](../fs/xplatfile.mdx#streams-in-rust-programs) work the same way.
 
 ## Many Files: `downloadBatch`
 

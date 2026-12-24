@@ -42,7 +42,7 @@ Hashing is a CPU-bound operation. To avoid starving the async network runtime, t
 ```rust
 handles.push(tokio::spawn(async move {
     // 1. Acquire permit to throttle memory usage
-    let _permit = CHUNK_SEMAPHORE.acquire().await?;
+    let _permit = manager.hash_semaphore.acquire().await?;
     
     // 2. Read exactly 4MB into memory
     let buffer = xplat_file.read_exact_at(offset, size).await?;
@@ -60,19 +60,14 @@ handles.push(tokio::spawn(async move {
 
 ### Chunking Backpressure
 
-Spawning 128 parallel 4MB reads would instantly load 512MB into memory, crashing lower-end mobile devices. To prevent this, we introduce a strictly enforced bottleneck in `fs/chunks.rs`:
+Spawning 128 parallel 4MB reads would instantly load 512MB into memory, crashing lower-end mobile devices. To prevent this, the transfer manager has a `tokio::sync::Semaphore` with 5 permits for hashing (`Limits::hashes`).
 
-```rust
-// Allow at most 5 concurrent chunking tasks to limit memory footprint (5 * 4MB = 20MB max overhead)
-static CHUNK_SEMAPHORE: Semaphore = Semaphore::const_new(5);
-```
-
-By requiring tasks to acquire a permit from a global `tokio::sync::Semaphore` before performing the disk read, we mathematically guarantee that our **peak memory footprint for chunk reading will never exceed ~20MB**.
+By requiring tasks to acquire a permit before performing the disk read, we mathematically guarantee that our **peak memory footprint for chunk reading will never exceed ~20MB**.
 
 ## Global Backpressure
 
 The SDK guarantees stable resource usage across both disk and network:
-- **Disk/CPU Backpressure**: Handled by the `CHUNK_SEMAPHORE` in the Chunking Engine (limits I/O and memory overhead to 5 concurrent chunks).
+- **Disk/CPU Backpressure**: Handled by the `hash_semaphore` in the Chunking Engine (limits I/O and memory overhead to 5 concurrent chunks).
 - **Network Backpressure**: Handled by the `NetworkTransferManager` (limits concurrent active HTTP connections and chunk uploads).
 
 This unified strategy allows the SDK to maximize I/O and Network parallelism, processing gigabytes of data on devices without breaking a sweat.

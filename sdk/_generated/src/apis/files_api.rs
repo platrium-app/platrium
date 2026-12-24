@@ -45,6 +45,28 @@ pub enum DownloadSessionRefreshError {
     UnknownValue(serde_json::Value),
 }
 
+/// struct for typed errors of method [`file_token_create`]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum FileTokenCreateError {
+    Status400(models::ErrorsBadRequest),
+    Status401(models::ErrorsUnauthorized),
+    Status403(models::ErrorsForbidden),
+    Status404(models::ErrorsNotFound),
+    Status500(models::ErrorsEngineInternal),
+    UnknownValue(serde_json::Value),
+}
+
+/// struct for typed errors of method [`file_token_describe`]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum FileTokenDescribeError {
+    Status401(models::ErrorsUnauthorized),
+    Status404(models::ErrorsNotFound),
+    Status500(models::ErrorsEngineInternal),
+    UnknownValue(serde_json::Value),
+}
+
 /// struct for typed errors of method [`upload_session_chunks`]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(untagged)]
@@ -87,6 +109,9 @@ pub async fn download_session_chunks(configuration: &configuration::Configuratio
     if let Some(ref user_agent) = configuration.user_agent {
         req_builder = req_builder.header(reqwest::header::USER_AGENT, user_agent.clone());
     }
+    if let Some(ref token) = configuration.bearer_access_token {
+        req_builder = req_builder.bearer_auth(token.to_owned());
+    };
     req_builder = req_builder.json(&p_body_files_download_session_chunks_request);
 
     let req = req_builder.build()?;
@@ -125,6 +150,9 @@ pub async fn download_session_initialize(configuration: &configuration::Configur
     if let Some(ref user_agent) = configuration.user_agent {
         req_builder = req_builder.header(reqwest::header::USER_AGENT, user_agent.clone());
     }
+    if let Some(ref token) = configuration.bearer_access_token {
+        req_builder = req_builder.bearer_auth(token.to_owned());
+    };
     req_builder = req_builder.json(&p_body_files_download_session_init_request);
 
     let req = req_builder.build()?;
@@ -163,6 +191,9 @@ pub async fn download_session_refresh(configuration: &configuration::Configurati
     if let Some(ref user_agent) = configuration.user_agent {
         req_builder = req_builder.header(reqwest::header::USER_AGENT, user_agent.clone());
     }
+    if let Some(ref token) = configuration.bearer_access_token {
+        req_builder = req_builder.bearer_auth(token.to_owned());
+    };
     req_builder = req_builder.json(&p_body_files_download_refresh_request);
 
     let req = req_builder.build()?;
@@ -190,6 +221,85 @@ pub async fn download_session_refresh(configuration: &configuration::Configurati
     }
 }
 
+/// Creates a token that opens one file and nothing else, for a tool that should not get the user's own token. Not with a file token. It is accepted by the upload and download sessions, for that file only, and by GET /files/token. It never gives more than the user has at that moment.
+pub async fn file_token_create(configuration: &configuration::Configuration, files_file_token_request: models::FilesFileTokenRequest) -> Result<models::FilesFileTokenResponse, Error<FileTokenCreateError>> {
+    // add a prefix to parameters to efficiently prevent name collisions
+    let p_body_files_file_token_request = files_file_token_request;
+
+    let uri_str = format!("{}/files/token", configuration.base_path);
+    let mut req_builder = configuration.client.request(reqwest::Method::POST, &uri_str);
+
+    if let Some(ref user_agent) = configuration.user_agent {
+        req_builder = req_builder.header(reqwest::header::USER_AGENT, user_agent.clone());
+    }
+    if let Some(ref token) = configuration.bearer_access_token {
+        req_builder = req_builder.bearer_auth(token.to_owned());
+    };
+    req_builder = req_builder.json(&p_body_files_file_token_request);
+
+    let req = req_builder.build()?;
+    let resp = configuration.client.execute(req).await?;
+
+    let status = resp.status();
+    let content_type = resp
+        .headers()
+        .get("content-type")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("application/octet-stream");
+    let content_type = super::ContentType::from(content_type);
+
+    if !status.is_client_error() && !status.is_server_error() {
+        let content = resp.text().await?;
+        match content_type {
+            ContentType::Json => serde_json::from_str(&content).map_err(Error::from),
+            ContentType::Text => return Err(Error::from(serde_json::Error::custom("Received `text/plain` content type response that cannot be converted to `models::FilesFileTokenResponse`"))),
+            ContentType::Unsupported(unknown_type) => return Err(Error::from(serde_json::Error::custom(format!("Received `{unknown_type}` content type response that cannot be converted to `models::FilesFileTokenResponse`")))),
+        }
+    } else {
+        let content = resp.text().await?;
+        let entity: Option<FileTokenCreateError> = serde_json::from_str(&content).ok();
+        Err(Error::ResponseError(ResponseContent { status, content, entity }))
+    }
+}
+
+/// Says what the file token of this request opens. Only with a file token.
+pub async fn file_token_describe(configuration: &configuration::Configuration, ) -> Result<models::FilesFileTokenInfo, Error<FileTokenDescribeError>> {
+
+    let uri_str = format!("{}/files/token", configuration.base_path);
+    let mut req_builder = configuration.client.request(reqwest::Method::GET, &uri_str);
+
+    if let Some(ref user_agent) = configuration.user_agent {
+        req_builder = req_builder.header(reqwest::header::USER_AGENT, user_agent.clone());
+    }
+    if let Some(ref token) = configuration.bearer_access_token {
+        req_builder = req_builder.bearer_auth(token.to_owned());
+    };
+
+    let req = req_builder.build()?;
+    let resp = configuration.client.execute(req).await?;
+
+    let status = resp.status();
+    let content_type = resp
+        .headers()
+        .get("content-type")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("application/octet-stream");
+    let content_type = super::ContentType::from(content_type);
+
+    if !status.is_client_error() && !status.is_server_error() {
+        let content = resp.text().await?;
+        match content_type {
+            ContentType::Json => serde_json::from_str(&content).map_err(Error::from),
+            ContentType::Text => return Err(Error::from(serde_json::Error::custom("Received `text/plain` content type response that cannot be converted to `models::FilesFileTokenInfo`"))),
+            ContentType::Unsupported(unknown_type) => return Err(Error::from(serde_json::Error::custom(format!("Received `{unknown_type}` content type response that cannot be converted to `models::FilesFileTokenInfo`")))),
+        }
+    } else {
+        let content = resp.text().await?;
+        let entity: Option<FileTokenDescribeError> = serde_json::from_str(&content).ok();
+        Err(Error::ResponseError(ResponseContent { status, content, entity }))
+    }
+}
+
 /// Batch request presigned URLs and cryptographic authorization receipts for chunks of any of the planned files.
 pub async fn upload_session_chunks(configuration: &configuration::Configuration, files_upload_session_chunks_request: models::FilesUploadSessionChunksRequest) -> Result<models::FilesUploadSessionChunksResponse, Error<UploadSessionChunksError>> {
     // add a prefix to parameters to efficiently prevent name collisions
@@ -201,6 +311,9 @@ pub async fn upload_session_chunks(configuration: &configuration::Configuration,
     if let Some(ref user_agent) = configuration.user_agent {
         req_builder = req_builder.header(reqwest::header::USER_AGENT, user_agent.clone());
     }
+    if let Some(ref token) = configuration.bearer_access_token {
+        req_builder = req_builder.bearer_auth(token.to_owned());
+    };
     req_builder = req_builder.json(&p_body_files_upload_session_chunks_request);
 
     let req = req_builder.build()?;
@@ -239,6 +352,9 @@ pub async fn upload_session_commit(configuration: &configuration::Configuration,
     if let Some(ref user_agent) = configuration.user_agent {
         req_builder = req_builder.header(reqwest::header::USER_AGENT, user_agent.clone());
     }
+    if let Some(ref token) = configuration.bearer_access_token {
+        req_builder = req_builder.bearer_auth(token.to_owned());
+    };
     req_builder = req_builder.json(&p_body_files_upload_session_commit_request);
 
     let req = req_builder.build()?;
@@ -277,6 +393,9 @@ pub async fn upload_session_initialize(configuration: &configuration::Configurat
     if let Some(ref user_agent) = configuration.user_agent {
         req_builder = req_builder.header(reqwest::header::USER_AGENT, user_agent.clone());
     }
+    if let Some(ref token) = configuration.bearer_access_token {
+        req_builder = req_builder.bearer_auth(token.to_owned());
+    };
     req_builder = req_builder.json(&p_body_files_upload_session_init_request);
 
     let req = req_builder.build()?;

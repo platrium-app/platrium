@@ -65,6 +65,12 @@ type ServerInterface interface {
 	// Renew download tickets
 	// (POST /files/downloadsession/refresh)
 	DownloadSessionRefresh(w http.ResponseWriter, r *http.Request)
+	// Describe the file token sent
+	// (GET /files/token)
+	FileTokenDescribe(w http.ResponseWriter, r *http.Request)
+	// Create a token for one file
+	// (POST /files/token)
+	FileTokenCreate(w http.ResponseWriter, r *http.Request)
 	// Presign chunks of one or many files
 	// (POST /files/uploadsession/chunks)
 	UploadSessionChunks(w http.ResponseWriter, r *http.Request)
@@ -188,6 +194,18 @@ func (_ Unimplemented) DownloadSessionRefresh(w http.ResponseWriter, r *http.Req
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// Describe the file token sent
+// (GET /files/token)
+func (_ Unimplemented) FileTokenDescribe(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Create a token for one file
+// (POST /files/token)
+func (_ Unimplemented) FileTokenCreate(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // Presign chunks of one or many files
 // (POST /files/uploadsession/chunks)
 func (_ Unimplemented) UploadSessionChunks(w http.ResponseWriter, r *http.Request) {
@@ -242,6 +260,12 @@ type MiddlewareFunc func(http.Handler) http.Handler
 // AuthAuthorize operation middleware
 func (siw *ServerInterfaceWrapper) AuthAuthorize(w http.ResponseWriter, r *http.Request) {
 
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.AuthAuthorize(w, r)
 	}))
@@ -256,6 +280,12 @@ func (siw *ServerInterfaceWrapper) AuthAuthorize(w http.ResponseWriter, r *http.
 // AuthListClients operation middleware
 func (siw *ServerInterfaceWrapper) AuthListClients(w http.ResponseWriter, r *http.Request) {
 
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.AuthListClients(w, r)
 	}))
@@ -269,6 +299,12 @@ func (siw *ServerInterfaceWrapper) AuthListClients(w http.ResponseWriter, r *htt
 
 // AuthCreateClient operation middleware
 func (siw *ServerInterfaceWrapper) AuthCreateClient(w http.ResponseWriter, r *http.Request) {
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.AuthCreateClient(w, r)
@@ -296,6 +332,12 @@ func (siw *ServerInterfaceWrapper) AuthDeleteClient(w http.ResponseWriter, r *ht
 		return
 	}
 
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.AuthDeleteClient(w, r, id)
 	}))
@@ -322,6 +364,12 @@ func (siw *ServerInterfaceWrapper) AuthTestPush(w http.ResponseWriter, r *http.R
 		return
 	}
 
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.AuthTestPush(w, r, id)
 	}))
@@ -336,6 +384,12 @@ func (siw *ServerInterfaceWrapper) AuthTestPush(w http.ResponseWriter, r *http.R
 // AuthClearPush operation middleware
 func (siw *ServerInterfaceWrapper) AuthClearPush(w http.ResponseWriter, r *http.Request) {
 
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.AuthClearPush(w, r)
 	}))
@@ -349,6 +403,12 @@ func (siw *ServerInterfaceWrapper) AuthClearPush(w http.ResponseWriter, r *http.
 
 // AuthSetPush operation middleware
 func (siw *ServerInterfaceWrapper) AuthSetPush(w http.ResponseWriter, r *http.Request) {
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.AuthSetPush(w, r)
@@ -366,6 +426,12 @@ func (siw *ServerInterfaceWrapper) AuthIdpRedirect(w http.ResponseWriter, r *htt
 
 	var err error
 	_ = err
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
 
 	// Parameter object where we will unmarshal all parameters from the context
 	var params AuthIdpRedirectParams
@@ -410,6 +476,12 @@ func (siw *ServerInterfaceWrapper) AuthIdpRedirect(w http.ResponseWriter, r *htt
 // AuthLocalUserLogin operation middleware
 func (siw *ServerInterfaceWrapper) AuthLocalUserLogin(w http.ResponseWriter, r *http.Request) {
 
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.AuthLocalUserLogin(w, r)
 	}))
@@ -423,6 +495,12 @@ func (siw *ServerInterfaceWrapper) AuthLocalUserLogin(w http.ResponseWriter, r *
 
 // AuthLogout operation middleware
 func (siw *ServerInterfaceWrapper) AuthLogout(w http.ResponseWriter, r *http.Request) {
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.AuthLogout(w, r)
@@ -438,6 +516,12 @@ func (siw *ServerInterfaceWrapper) AuthLogout(w http.ResponseWriter, r *http.Req
 // AuthMe operation middleware
 func (siw *ServerInterfaceWrapper) AuthMe(w http.ResponseWriter, r *http.Request) {
 
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.AuthMe(w, r)
 	}))
@@ -451,6 +535,12 @@ func (siw *ServerInterfaceWrapper) AuthMe(w http.ResponseWriter, r *http.Request
 
 // AuthVerify operation middleware
 func (siw *ServerInterfaceWrapper) AuthVerify(w http.ResponseWriter, r *http.Request) {
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.AuthVerify(w, r)
@@ -466,6 +556,12 @@ func (siw *ServerInterfaceWrapper) AuthVerify(w http.ResponseWriter, r *http.Req
 // AuthToken operation middleware
 func (siw *ServerInterfaceWrapper) AuthToken(w http.ResponseWriter, r *http.Request) {
 
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.AuthToken(w, r)
 	}))
@@ -479,6 +575,12 @@ func (siw *ServerInterfaceWrapper) AuthToken(w http.ResponseWriter, r *http.Requ
 
 // DownloadSessionChunks operation middleware
 func (siw *ServerInterfaceWrapper) DownloadSessionChunks(w http.ResponseWriter, r *http.Request) {
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.DownloadSessionChunks(w, r)
@@ -494,6 +596,12 @@ func (siw *ServerInterfaceWrapper) DownloadSessionChunks(w http.ResponseWriter, 
 // DownloadSessionInitialize operation middleware
 func (siw *ServerInterfaceWrapper) DownloadSessionInitialize(w http.ResponseWriter, r *http.Request) {
 
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.DownloadSessionInitialize(w, r)
 	}))
@@ -508,6 +616,12 @@ func (siw *ServerInterfaceWrapper) DownloadSessionInitialize(w http.ResponseWrit
 // DownloadSessionRefresh operation middleware
 func (siw *ServerInterfaceWrapper) DownloadSessionRefresh(w http.ResponseWriter, r *http.Request) {
 
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.DownloadSessionRefresh(w, r)
 	}))
@@ -519,8 +633,54 @@ func (siw *ServerInterfaceWrapper) DownloadSessionRefresh(w http.ResponseWriter,
 	handler.ServeHTTP(w, r)
 }
 
+// FileTokenDescribe operation middleware
+func (siw *ServerInterfaceWrapper) FileTokenDescribe(w http.ResponseWriter, r *http.Request) {
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.FileTokenDescribe(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// FileTokenCreate operation middleware
+func (siw *ServerInterfaceWrapper) FileTokenCreate(w http.ResponseWriter, r *http.Request) {
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.FileTokenCreate(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // UploadSessionChunks operation middleware
 func (siw *ServerInterfaceWrapper) UploadSessionChunks(w http.ResponseWriter, r *http.Request) {
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.UploadSessionChunks(w, r)
@@ -536,6 +696,12 @@ func (siw *ServerInterfaceWrapper) UploadSessionChunks(w http.ResponseWriter, r 
 // UploadSessionCommit operation middleware
 func (siw *ServerInterfaceWrapper) UploadSessionCommit(w http.ResponseWriter, r *http.Request) {
 
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.UploadSessionCommit(w, r)
 	}))
@@ -549,6 +715,12 @@ func (siw *ServerInterfaceWrapper) UploadSessionCommit(w http.ResponseWriter, r 
 
 // UploadSessionInitialize operation middleware
 func (siw *ServerInterfaceWrapper) UploadSessionInitialize(w http.ResponseWriter, r *http.Request) {
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.UploadSessionInitialize(w, r)
@@ -564,6 +736,12 @@ func (siw *ServerInterfaceWrapper) UploadSessionInitialize(w http.ResponseWriter
 // SetupState operation middleware
 func (siw *ServerInterfaceWrapper) SetupState(w http.ResponseWriter, r *http.Request) {
 
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.SetupState(w, r)
 	}))
@@ -578,6 +756,12 @@ func (siw *ServerInterfaceWrapper) SetupState(w http.ResponseWriter, r *http.Req
 // SetupComplete operation middleware
 func (siw *ServerInterfaceWrapper) SetupComplete(w http.ResponseWriter, r *http.Request) {
 
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.SetupComplete(w, r)
 	}))
@@ -591,6 +775,12 @@ func (siw *ServerInterfaceWrapper) SetupComplete(w http.ResponseWriter, r *http.
 
 // SyncRoots operation middleware
 func (siw *ServerInterfaceWrapper) SyncRoots(w http.ResponseWriter, r *http.Request) {
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.SyncRoots(w, r)
@@ -617,6 +807,12 @@ func (siw *ServerInterfaceWrapper) SyncChanges(w http.ResponseWriter, r *http.Re
 		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "root_id", Err: err})
 		return
 	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
 
 	// Parameter object where we will unmarshal all parameters from the context
 	var params SyncChangesParams
@@ -818,6 +1014,12 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/files/downloadsession/refresh", wrapper.DownloadSessionRefresh)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/files/token", wrapper.FileTokenDescribe)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/files/token", wrapper.FileTokenCreate)
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/files/uploadsession/chunks", wrapper.UploadSessionChunks)
@@ -1750,6 +1952,161 @@ func (response DownloadSessionRefresh500JSONResponse) VisitDownloadSessionRefres
 	return err
 }
 
+type FileTokenDescribeRequestObject struct {
+}
+
+type FileTokenDescribeResponseObject interface {
+	VisitFileTokenDescribeResponse(w http.ResponseWriter) error
+}
+
+type FileTokenDescribe200JSONResponse FilesFileTokenInfo
+
+func (response FileTokenDescribe200JSONResponse) VisitFileTokenDescribeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type FileTokenDescribe401JSONResponse ErrorsUnauthorized
+
+func (response FileTokenDescribe401JSONResponse) VisitFileTokenDescribeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type FileTokenDescribe404JSONResponse ErrorsNotFound
+
+func (response FileTokenDescribe404JSONResponse) VisitFileTokenDescribeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type FileTokenDescribe500JSONResponse ErrorsEngineInternal
+
+func (response FileTokenDescribe500JSONResponse) VisitFileTokenDescribeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type FileTokenCreateRequestObject struct {
+	Body *FileTokenCreateJSONRequestBody
+}
+
+type FileTokenCreateResponseObject interface {
+	VisitFileTokenCreateResponse(w http.ResponseWriter) error
+}
+
+type FileTokenCreate200JSONResponse FilesFileTokenResponse
+
+func (response FileTokenCreate200JSONResponse) VisitFileTokenCreateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type FileTokenCreate400JSONResponse ErrorsBadRequest
+
+func (response FileTokenCreate400JSONResponse) VisitFileTokenCreateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type FileTokenCreate401JSONResponse ErrorsUnauthorized
+
+func (response FileTokenCreate401JSONResponse) VisitFileTokenCreateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type FileTokenCreate403JSONResponse ErrorsForbidden
+
+func (response FileTokenCreate403JSONResponse) VisitFileTokenCreateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type FileTokenCreate404JSONResponse ErrorsNotFound
+
+func (response FileTokenCreate404JSONResponse) VisitFileTokenCreateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type FileTokenCreate500JSONResponse ErrorsEngineInternal
+
+func (response FileTokenCreate500JSONResponse) VisitFileTokenCreateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type UploadSessionChunksRequestObject struct {
 	Body *UploadSessionChunksJSONRequestBody
 }
@@ -2241,6 +2598,12 @@ type StrictServerInterface interface {
 	// Renew download tickets
 	// (POST /files/downloadsession/refresh)
 	DownloadSessionRefresh(ctx context.Context, request DownloadSessionRefreshRequestObject) (DownloadSessionRefreshResponseObject, error)
+	// Describe the file token sent
+	// (GET /files/token)
+	FileTokenDescribe(ctx context.Context, request FileTokenDescribeRequestObject) (FileTokenDescribeResponseObject, error)
+	// Create a token for one file
+	// (POST /files/token)
+	FileTokenCreate(ctx context.Context, request FileTokenCreateRequestObject) (FileTokenCreateResponseObject, error)
 	// Presign chunks of one or many files
 	// (POST /files/uploadsession/chunks)
 	UploadSessionChunks(ctx context.Context, request UploadSessionChunksRequestObject) (UploadSessionChunksResponseObject, error)
@@ -2739,6 +3102,61 @@ func (sh *strictHandler) DownloadSessionRefresh(w http.ResponseWriter, r *http.R
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(DownloadSessionRefreshResponseObject); ok {
 		if err := validResponse.VisitDownloadSessionRefreshResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// FileTokenDescribe operation middleware
+func (sh *strictHandler) FileTokenDescribe(w http.ResponseWriter, r *http.Request) {
+	var request FileTokenDescribeRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.FileTokenDescribe(ctx, request.(FileTokenDescribeRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "FileTokenDescribe")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(FileTokenDescribeResponseObject); ok {
+		if err := validResponse.VisitFileTokenDescribeResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// FileTokenCreate operation middleware
+func (sh *strictHandler) FileTokenCreate(w http.ResponseWriter, r *http.Request) {
+	var request FileTokenCreateRequestObject
+
+	var body FileTokenCreateJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.FileTokenCreate(ctx, request.(FileTokenCreateRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "FileTokenCreate")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(FileTokenCreateResponseObject); ok {
+		if err := validResponse.VisitFileTokenCreateResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

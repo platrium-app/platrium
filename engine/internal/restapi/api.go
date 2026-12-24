@@ -43,6 +43,7 @@ type RestAPI struct {
 	SessionManager *scs.SessionManager
 	TokenStore     *token.Store
 	CodeStore      *token.CodeStore
+	FileTokens     *token.FileStore
 	// Devices knows what can be pushed to.
 	Devices *notifications.Devices
 	// Push has the worker push something. It is nil if this server doesn't push.

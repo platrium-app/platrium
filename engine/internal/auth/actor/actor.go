@@ -105,6 +105,12 @@ func (r *Resolver) ForUser(ctx context.Context, tenantID, userID string) (*Ident
 	return r.load(ctx, tenantID, userID, nil)
 }
 
+// ForCredential is ForUser for a credential of the user's that was issued at some moment. If they
+// were signed out everywhere since, it is ErrUnauthenticated.
+func (r *Resolver) ForCredential(ctx context.Context, tenantID, userID string, issuedAt time.Time) (*Identity, error) {
+	return r.load(ctx, tenantID, userID, &issuedAt)
+}
+
 func (r *Resolver) resolve(ctx context.Context) (*Identity, error) {
 	sess, ok := session.FromContext(ctx)
 	if !ok {
