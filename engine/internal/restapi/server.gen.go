@@ -77,6 +77,12 @@ type ServerInterface interface {
 	// Finish Setup
 	// (POST /setup)
 	SetupComplete(w http.ResponseWriter, r *http.Request)
+	// List what you can keep a copy of
+	// (GET /sync/roots)
+	SyncRoots(w http.ResponseWriter, r *http.Request)
+	// List what changed since a token
+	// (GET /sync/roots/{root_id}/changes)
+	SyncChanges(w http.ResponseWriter, r *http.Request, rootId string, params SyncChangesParams)
 }
 
 // Unimplemented server implementation that returns http.StatusNotImplemented for each endpoint.
@@ -200,6 +206,18 @@ func (_ Unimplemented) SetupState(w http.ResponseWriter, r *http.Request) {
 // Finish Setup
 // (POST /setup)
 func (_ Unimplemented) SetupComplete(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// List what you can keep a copy of
+// (GET /sync/roots)
+func (_ Unimplemented) SyncRoots(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// List what changed since a token
+// (GET /sync/roots/{root_id}/changes)
+func (_ Unimplemented) SyncChanges(w http.ResponseWriter, r *http.Request, rootId string, params SyncChangesParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -536,6 +554,75 @@ func (siw *ServerInterfaceWrapper) SetupComplete(w http.ResponseWriter, r *http.
 	handler.ServeHTTP(w, r)
 }
 
+// SyncRoots operation middleware
+func (siw *ServerInterfaceWrapper) SyncRoots(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SyncRoots(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SyncChanges operation middleware
+func (siw *ServerInterfaceWrapper) SyncChanges(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "root_id" -------------
+	var rootId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "root_id", chi.URLParam(r, "root_id"), &rootId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "root_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params SyncChangesParams
+
+	// ------------- Required query parameter "since" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, true, "since", r.URL.Query(), &params.Since, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "since"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "since", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: "int32"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SyncChanges(w, r, rootId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 type UnescapedCookieParamError struct {
 	ParamName string
 	Err       error
@@ -708,6 +795,12 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/setup", wrapper.SetupComplete)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/sync/roots", wrapper.SyncRoots)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/sync/roots/{root_id}/changes", wrapper.SyncChanges)
 	})
 
 	return r
@@ -1846,6 +1939,162 @@ func (response SetupComplete500JSONResponse) VisitSetupCompleteResponse(w http.R
 	return err
 }
 
+type SyncRootsRequestObject struct {
+}
+
+type SyncRootsResponseObject interface {
+	VisitSyncRootsResponse(w http.ResponseWriter) error
+}
+
+type SyncRoots200JSONResponse SyncRootsResponse
+
+func (response SyncRoots200JSONResponse) VisitSyncRootsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SyncRoots401JSONResponse ErrorsUnauthorized
+
+func (response SyncRoots401JSONResponse) VisitSyncRootsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SyncRoots500JSONResponse ErrorsEngineInternal
+
+func (response SyncRoots500JSONResponse) VisitSyncRootsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SyncChangesRequestObject struct {
+	RootId string `json:"root_id"`
+	Params SyncChangesParams
+}
+
+type SyncChangesResponseObject interface {
+	VisitSyncChangesResponse(w http.ResponseWriter) error
+}
+
+type SyncChanges200JSONResponse SyncChangesResponse
+
+func (response SyncChanges200JSONResponse) VisitSyncChangesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SyncChanges400JSONResponse ErrorsBadRequest
+
+func (response SyncChanges400JSONResponse) VisitSyncChangesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SyncChanges401JSONResponse ErrorsUnauthorized
+
+func (response SyncChanges401JSONResponse) VisitSyncChangesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SyncChanges403JSONResponse ErrorsForbidden
+
+func (response SyncChanges403JSONResponse) VisitSyncChangesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SyncChanges404JSONResponse ErrorsNotFound
+
+func (response SyncChanges404JSONResponse) VisitSyncChangesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SyncChanges410JSONResponse SyncTokenExpired
+
+func (response SyncChanges410JSONResponse) VisitSyncChangesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(410)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SyncChanges500JSONResponse ErrorsEngineInternal
+
+func (response SyncChanges500JSONResponse) VisitSyncChangesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
 	// Authorize a Client
@@ -1908,6 +2157,12 @@ type StrictServerInterface interface {
 	// Finish Setup
 	// (POST /setup)
 	SetupComplete(ctx context.Context, request SetupCompleteRequestObject) (SetupCompleteResponseObject, error)
+	// List what you can keep a copy of
+	// (GET /sync/roots)
+	SyncRoots(ctx context.Context, request SyncRootsRequestObject) (SyncRootsResponseObject, error)
+	// List what changed since a token
+	// (GET /sync/roots/{root_id}/changes)
+	SyncChanges(ctx context.Context, request SyncChangesRequestObject) (SyncChangesResponseObject, error)
 }
 
 type StrictHandlerFunc func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error)
@@ -2507,6 +2762,57 @@ func (sh *strictHandler) SetupComplete(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(SetupCompleteResponseObject); ok {
 		if err := validResponse.VisitSetupCompleteResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SyncRoots operation middleware
+func (sh *strictHandler) SyncRoots(w http.ResponseWriter, r *http.Request) {
+	var request SyncRootsRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.SyncRoots(ctx, request.(SyncRootsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SyncRoots")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SyncRootsResponseObject); ok {
+		if err := validResponse.VisitSyncRootsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SyncChanges operation middleware
+func (sh *strictHandler) SyncChanges(w http.ResponseWriter, r *http.Request, rootId string, params SyncChangesParams) {
+	var request SyncChangesRequestObject
+
+	request.RootId = rootId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.SyncChanges(ctx, request.(SyncChangesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SyncChanges")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SyncChangesResponseObject); ok {
+		if err := validResponse.VisitSyncChangesResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

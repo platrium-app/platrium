@@ -12,6 +12,7 @@ import (
 	"platrium/internal/authz"
 	"platrium/internal/fsops"
 	"platrium/internal/fstransfer"
+	"platrium/internal/infra/db"
 	"platrium/internal/infra/db/ent/driveitem"
 )
 
@@ -56,7 +57,6 @@ func TestTrashAndRestoreAFolder(t *testing.T) {
 	file := e.file(t, w, sub.ID, "a.txt", hashA)
 	other := e.folder(t, w, w.drive.ID, "other")
 	e.share(t, w, sub.ID, bob, authz.RoleViewer)
-	before := time.Now().Add(-time.Second)
 
 	parent, err := e.fs.TrashItem(ctx, w.p, docs.ID)
 	if err != nil || parent != w.drive.ID {
@@ -111,16 +111,6 @@ func TestTrashAndRestoreAFolder(t *testing.T) {
 	}
 	if got.Item.Caps != authz.CapList|authz.CapView|authz.CapTrash|authz.CapDelete {
 		t.Errorf("capabilities in the trash: %v", got.Item.Caps)
-	}
-
-	// Another device hears that it went away.
-	changes, err := e.fs.GetFolderChanges(ctx, w.p, w.drive.ID, before)
-	if err != nil {
-		t.Fatal(err)
-	}
-	gone := slices.IndexFunc(changes, func(c fsops.FolderChange) bool { return c.ItemID == docs.ID })
-	if gone < 0 || changes[gone].Item != nil {
-		t.Errorf("changes: %+v", changes)
 	}
 
 	// Restoring brings back everything, the share included.
@@ -226,7 +216,7 @@ func TestRestoreOutOfARestrictedFolderStaysRestricted(t *testing.T) {
 	file := e.file(t, w, secret.ID, "f.txt", hashA)
 	bob := e.member(t, w, "bob")
 	e.share(t, w, team.ID, bob, authz.RoleFullEditor)
-	if err := e.db.DriveItem.UpdateOneID(secret.ID).SetInheritPerms(false).Exec(ctx); err != nil {
+	if err := e.db.DriveItem.UpdateOneID(secret.ID).SetInheritPerms(false).Exec(db.Unguarded(ctx)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -266,7 +256,7 @@ func TestNothingLeavesTheTrashOnceItsDeletionIsInitiated(t *testing.T) {
 
 	// A purge that got no further than initiating it. This engine thinks there is
 	// a lot of time left.
-	e.db.DriveItem.UpdateOneID(lost).SetDeleteInitiatedAt(time.Now().UTC().Add(time.Hour)).ExecX(ctx)
+	e.db.DriveItem.UpdateOneID(lost).SetDeleteInitiatedAt(time.Now().UTC().Add(time.Hour)).ExecX(db.Unguarded(ctx))
 	e.fs.TrashRetention = 24 * time.Hour
 	if ids := e.trashIDs(t, w.p, w.drive.ID); !slices.Equal(ids, []string{inside}) {
 		t.Errorf("trash: %v", ids)

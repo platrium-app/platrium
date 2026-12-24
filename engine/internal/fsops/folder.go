@@ -48,7 +48,7 @@ func (f *FSOps) CreateFolder(ctx context.Context, p authz.Principal, parentID st
 	tenantID := p.TenantID
 
 	var folder *Folder
-	err = f.db.WithTx(ctx, func(tx *ent.Tx) error {
+	err = f.changeAt(ctx, tenantID, parentID, func(ctx context.Context, tx *ent.Tx) error {
 		parent, err := tx.DriveItem.Query().
 			Where(driveitem.ID(parentID), driveitem.TenantID(tenantID), driveitem.KindEQ(driveitem.KindFOLDER)).
 			Only(ctx)

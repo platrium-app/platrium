@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"platrium/internal/authz"
+	"platrium/internal/infra/db"
 	"platrium/internal/infra/db/ent/grant"
 )
 
@@ -53,7 +54,7 @@ func TestCannotGrantMoreThanYouHold(t *testing.T) {
 	// A custom grant that can share but not edit.
 	limited := authz.Normalize(authz.CapView | authz.CapShare)
 	if err := e.db.Grant.Create().SetTenantID(s.tn.id).SetDriveID(s.drive).SetResourceID(s.docs).
-		SetSubjectType("USER").SetSubjectID(s.bob).SetRole("CUSTOM").SetCaps(int64(limited)).Exec(ctx); err != nil {
+		SetSubjectType("USER").SetSubjectID(s.bob).SetRole("CUSTOM").SetCaps(int64(limited)).Exec(db.Unguarded(ctx)); err != nil {
 		t.Fatal(err)
 	}
 

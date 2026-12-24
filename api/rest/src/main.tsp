@@ -2,6 +2,7 @@ import "@typespec/http";
 import "./files.tsp";
 import "./auth.tsp";
 import "./setup.tsp";
+import "./sync.tsp";
 
 using TypeSpec.Http;
 

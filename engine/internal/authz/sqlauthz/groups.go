@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"maps"
 	"slices"
 
 	"platrium/internal/authz"
@@ -110,7 +111,17 @@ func (a *Authorizer) mutateMembership(ctx context.Context, tenantID string, chan
 		if err != nil {
 			return err
 		}
-		return rebuildClosure(ctx, tx, tenantID, affected)
+		changed, err := rebuildClosure(ctx, tx, tenantID, affected)
+		if err != nil {
+			return err
+		}
+		// What they can open may have changed anywhere.
+		for chunk := range slices.Chunk(changed, closureBatch) {
+			if err := tx.User.Update().Where(user.IDIn(chunk...)).AddAccessSeq(1).Exec(ctx); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 }
 
@@ -199,8 +210,10 @@ func descendantUsers(ctx context.Context, tx *ent.Tx, tenantID, g string) (map[s
 }
 
 // rebuildClosure re-derives the flattened membership of the given groups from
-// the direct memberships and applies the difference.
-func rebuildClosure(ctx context.Context, tx *ent.Tx, tenantID string, groupIDs []string) error {
+// the direct memberships and applies the difference. It returns the users who joined
+// or left one of them, in the order of their IDs.
+func rebuildClosure(ctx context.Context, tx *ent.Tx, tenantID string, groupIDs []string) ([]string, error) {
+	changed := map[string]struct{}{}
 	seen := map[string]struct{}{}
 	for _, g := range groupIDs {
 		if _, dup := seen[g]; dup {
@@ -210,11 +223,11 @@ func rebuildClosure(ctx context.Context, tx *ent.Tx, tenantID string, groupIDs [
 
 		want, err := descendantUsers(ctx, tx, tenantID, g)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		have, err := tx.GroupClosure.Query().Where(groupclosure.GroupID(g)).Select(groupclosure.FieldUserID).Strings(ctx)
 		if err != nil {
-			return err
+			return nil, err
 		}
 
 		haveSet := make(map[string]struct{}, len(have))
@@ -223,11 +236,12 @@ func rebuildClosure(ctx context.Context, tx *ent.Tx, tenantID string, groupIDs [
 			haveSet[u] = struct{}{}
 			if _, ok := want[u]; !ok {
 				stale = append(stale, u)
+				changed[u] = struct{}{}
 			}
 		}
 		for chunk := range slices.Chunk(stale, closureBatch) {
 			if _, err := tx.GroupClosure.Delete().Where(groupclosure.GroupID(g), groupclosure.UserIDIn(chunk...)).Exec(ctx); err != nil {
-				return err
+				return nil, err
 			}
 		}
 
@@ -235,13 +249,14 @@ func rebuildClosure(ctx context.Context, tx *ent.Tx, tenantID string, groupIDs [
 		for u := range want {
 			if _, ok := haveSet[u]; !ok {
 				missing = append(missing, tx.GroupClosure.Create().SetTenantID(tenantID).SetGroupID(g).SetUserID(u))
+				changed[u] = struct{}{}
 			}
 		}
 		for chunk := range slices.Chunk(missing, closureBatch) {
 			if err := tx.GroupClosure.CreateBulk(chunk...).Exec(ctx); err != nil {
-				return err
+				return nil, err
 			}
 		}
 	}
-	return nil
+	return slices.Sorted(maps.Keys(changed)), nil
 }

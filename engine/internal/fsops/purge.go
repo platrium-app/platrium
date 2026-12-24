@@ -2,12 +2,12 @@ package fsops
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"time"
 
 	"platrium/internal/authz"
+	"platrium/internal/infra/db"
 	"platrium/internal/infra/db/ent"
 	"platrium/internal/infra/db/ent/driveitem"
 	"platrium/internal/infra/db/ent/fileversion"
@@ -106,11 +106,13 @@ func (f *FSOps) initiateExpired(ctx context.Context) error {
 	}
 	var failed []error
 	for _, driveID := range drives {
-		err := f.db.WithTxOpts(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted}, func(tx *ent.Tx) error {
-			if err := f.lockDrive(ctx, tx, driveID); err != nil {
-				return err
+		err := f.db.ChangeDrive(ctx, driveID, func(ctx context.Context, tx *ent.Tx) error {
+			n, err := tx.DriveItem.Update().Where(driveitem.DriveID(driveID), expired).
+				SetDeleteInitiatedAt(now).Save(ctx)
+			if err == nil && n == 0 {
+				return db.ErrNothingChanged
 			}
-			return tx.DriveItem.Update().Where(driveitem.DriveID(driveID), expired).SetDeleteInitiatedAt(now).Exec(ctx)
+			return err
 		})
 		if err != nil {
 			failed = append(failed, fmt.Errorf("drive %s: %w", driveID, err))
@@ -154,10 +156,7 @@ func (f *FSOps) purgeItem(ctx context.Context, item *ent.DriveItem) error {
 // purging the same items take turns.
 func (f *FSOps) purgeRows(ctx context.Context, driveID string, match ...predicate.DriveItem) error {
 	for more := true; more; {
-		err := f.db.WithTxOpts(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted}, func(tx *ent.Tx) error {
-			if err := f.lockDrive(ctx, tx, driveID); err != nil {
-				return err
-			}
+		err := f.db.LockDrive(ctx, driveID, func(ctx context.Context, tx *ent.Tx) error {
 			ids, err := tx.DriveItem.Query().Where(match...).Order(driveitem.ByID()).Limit(purgeBatch).IDs(ctx)
 			if err != nil || len(ids) == 0 {
 				more = false

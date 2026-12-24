@@ -107,14 +107,14 @@ Slow work such as password hashing happens **before** the transaction opens, so 
 
 ### Locking a Parent Row
 
-Structural changes to a drive's tree (currently `MoveItem`) take a row lock on the **drive** (`SELECT ... FOR UPDATE`) before reading the tree. This prevents two moves that are each valid alone (A into B while B into A) from combining into a cycle.
+Every change in a drive locks the row of the **drive** before it reads or writes anything in it. `db.ChangeDrive` does that by raising the drive's [generation](../storage-engine/change-feed#one-number-per-drive), and it is the only way to write items, versions and grants. The lock also prevents two moves that are each valid alone (A into B while B into A) from combining into a cycle.
 
 Row locking is available on all supported production databases. SQLite has no row locks but serializes writers on its own, so `db.RowLocks()` skips it there.
 
 ### Isolation Level
 
-Moves run at **READ COMMITTED** (`db.WithTxOpts`). MySQL and MariaDB default to REPEATABLE READ, where reads after the lock would still see the snapshot taken before it. At READ COMMITTED, every statement sees the latest committed data, so a second move's cycle check correctly catches tree changes.
+Changes in a drive run at **READ COMMITTED**, which `db.ChangeDrive` takes care of. MySQL and MariaDB default to REPEATABLE READ, where reads after the lock would still see the snapshot taken before it. At READ COMMITTED, every statement sees the latest committed data, so a second move's cycle check correctly catches tree changes.
 
 :::warning
-Any new operation that takes a row lock and then reads related rows must use `WithTxOpts` with `sql.LevelReadCommitted`. Passing the default isolation will pass tests on SQLite and Postgres and break on MySQL and MariaDB.
+Any other operation that takes a row lock and then reads related rows must use `WithTxOpts` with `sql.LevelReadCommitted`. Passing the default isolation will pass tests on SQLite and Postgres and break on MySQL and MariaDB.
 :::

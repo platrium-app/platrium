@@ -163,6 +163,24 @@ func (e FilesUploadEntryStatus) Valid() bool {
 	}
 }
 
+// Defines values for SyncItemKind.
+const (
+	File   SyncItemKind = "file"
+	Folder SyncItemKind = "folder"
+)
+
+// Valid indicates whether the value is a known member of the SyncItemKind enum.
+func (e SyncItemKind) Valid() bool {
+	switch e {
+	case File:
+		return true
+	case Folder:
+		return true
+	default:
+		return false
+	}
+}
+
 // AuthAuthMeResponse defines model for Auth.AuthMeResponse.
 type AuthAuthMeResponse struct {
 	// AuthKind How this request authenticated: SESSION (browser), DEVICE or APP (bearer token).
@@ -647,10 +665,90 @@ type SetupSystem struct {
 	KeyValueStore string `json:"key_value_store"`
 }
 
+// SyncChange Something that changed.
+type SyncChange struct {
+	Id string `json:"id"`
+
+	// Item The item as it is now. Absent if you can't reach it any more, because it was deleted, moved or unshared. Then everything in it is gone for you too.
+	Item *SyncItem `json:"item,omitempty"`
+
+	// Relist List everything in this folder again. It was moved, or who can reach it changed.
+	Relist bool `json:"relist"`
+}
+
+// SyncChangesResponse defines model for Sync.ChangesResponse.
+type SyncChangesResponse struct {
+	// Changes Oldest change first. An item can come before the folder it is in, so look at them together once more is false. Then drop what no longer leads to the root.
+	Changes []SyncChange `json:"changes"`
+
+	// More There are more changes already. A page can be empty and still not be the last one.
+	More bool `json:"more"`
+
+	// Next Pass as since next time.
+	Next string `json:"next"`
+}
+
+// SyncItem A file or folder as it is now.
+type SyncItem struct {
+	// Capabilities What you may do with it, such as LIST, VIEW and EDIT.
+	Capabilities []string     `json:"capabilities"`
+	CreatedAt    time.Time    `json:"created_at"`
+	Id           string       `json:"id"`
+	Kind         SyncItemKind `json:"kind"`
+
+	// MimeType Files only.
+	MimeType *string `json:"mime_type,omitempty"`
+	Name     string  `json:"name"`
+
+	// ParentId The folder it is in. Absent for the root itself.
+	ParentId *string `json:"parent_id,omitempty"`
+
+	// Size Size in bytes. Files only.
+	Size      *int64    `json:"size,omitempty"`
+	UpdatedAt time.Time `json:"updated_at"`
+
+	// VersionId The current version. Files only.
+	VersionId *string `json:"version_id,omitempty"`
+}
+
+// SyncItemKind defines model for Sync.ItemKind.
+type SyncItemKind string
+
+// SyncRoot A drive, or an item that is shared with you.
+type SyncRoot struct {
+	// DriveId The drive it is in. A drive is its own root folder and has the same ID.
+	DriveId string `json:"drive_id"`
+
+	// Item A file or folder as it is now.
+	Item SyncItem `json:"item"`
+
+	// Token Stands for the root as it is now. If it equals the last token you have, nothing changed.
+	Token string `json:"token"`
+}
+
+// SyncRootsResponse defines model for Sync.RootsResponse.
+type SyncRootsResponse struct {
+	Roots []SyncRoot `json:"roots"`
+}
+
+// SyncTokenExpired The feed can't say what changed since this token. Get the roots and list everything again.
+type SyncTokenExpired struct {
+	Message *string `json:"message,omitempty"`
+}
+
 // AuthIdpRedirectParams defines parameters for AuthIdpRedirect.
 type AuthIdpRedirectParams struct {
 	Idp      string  `form:"idp" json:"idp"`
 	ReturnTo *string `form:"return_to,omitempty" json:"return_to,omitempty"`
+}
+
+// SyncChangesParams defines parameters for SyncChanges.
+type SyncChangesParams struct {
+	// Since A token from the roots, or next from the last page.
+	Since string `form:"since" json:"since"`
+
+	// Limit Most items to look at for one page. Defaults to 500.
+	Limit *int32 `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
 // AuthAuthorizeJSONRequestBody defines body for AuthAuthorize for application/json ContentType.

@@ -114,5 +114,6 @@ impl From<&str> for ContentType {
 pub mod default_api;
 pub mod ee_api;
 pub mod files_api;
+pub mod sync_api;
 
 pub mod configuration;

@@ -1,6 +1,9 @@
 package authz
 
-import "context"
+import (
+	"context"
+	"time"
+)
 
 // An authz engine is the contract below, assembled from four small interfaces.
 // An engine implements all of them, and each engine keeps its own data and
@@ -37,6 +40,15 @@ type Checker interface {
 	TrashCapsMany(ctx context.Context, p Principal, itemIDs []string) (map[string]Capability, error)
 	// Check reports whether p holds every capability in need on the item.
 	Check(ctx context.Context, p Principal, itemID string, need Capability) (bool, error)
+	// EndedGrants lists p's grants in some drives whose time was up by now. They have
+	// no effect any more, and nothing was written when that happened.
+	EndedGrants(ctx context.Context, p Principal, driveIDs []string, now time.Time) ([]EndedGrant, error)
+}
+
+// EndedGrant is a grant whose time is up.
+type EndedGrant struct {
+	DriveID, ItemID string
+	At              time.Time
 }
 
 // Sharing reads and changes who can open an item.

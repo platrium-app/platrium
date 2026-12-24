@@ -31,11 +31,11 @@ Restoring clears `trashed_at` and `trashed_by`, so shares work again as they wer
 - If that takes it out of a restricted folder, the item becomes restricted itself. Restoring must never show something to more people than could see it before.
 - Once `delete_initiated_at` is set, it can't be restored. An expired item still can, until the next purge takes it.
 
-Moving, deleting and restoring take the same lock on the item, so two of them at once can't leave it half in the trash.
+Moving, deleting and restoring take the same lock on the drive, so two of them at once can't leave it half in the trash.
 
 ## Telling Clients
 
-Deleting publishes a `DELETED` event and restoring an `UPDATED` one, so open pages update by themselves. `getChanges` reports an item that went to the trash as deleted.
+Deleting publishes a `DELETED` event and restoring an `UPDATED` one, so open pages update by themselves. Apps that keep a copy of the drive hear about both through the [change feed](./change-feed), where an item in the trash is gone.
 
 ## Deleting For Good
 
@@ -56,5 +56,7 @@ How it works:
 5. `delete_initiated_at` is set under the same lock that restoring takes. So an item is either restored whole or deleted whole, whatever the clocks of the servers say.
 
 Each deleted version leaves a row in `purged_versions` with its manifest, written in the same transaction. Deleting a single version from a file's history does the same.
+
+The IDs of the items go to `deleted_items`, for [apps that still know them](./change-feed#what-was-deleted-for-good).
 
 It doesn't touch chunks, because other files may share them.

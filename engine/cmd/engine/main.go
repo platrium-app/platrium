@@ -129,6 +129,7 @@ func main() {
 	authorizer := sqlauthz.New(database)
 	fsOps := fsops.NewFSOps(database, manifests, authorizer)
 	fsOps.TrashRetention = cfg.Trash.Retention()
+	fsOps.FeedEpoch = installation.FeedEpoch
 
 	// Background jobs
 	jobController, err := worker.NewJobController(database, queues, jobs.All(jobs.Deps{

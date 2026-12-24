@@ -4,6 +4,7 @@ info:
   version: 0.0.0
 tags:
   - name: Files
+  - name: Sync
 paths:
   /auth/authorize:
     post:
@@ -661,6 +662,106 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/Setup.SetupRequest'
+  /sync/roots:
+    get:
+      operationId: Sync_roots
+      summary: List what you can keep a copy of
+      description: Returns the drives you can open and the items shared with you, each with a token for how it is now. For a first copy, get the tokens, then list the folders, then ask for the changes since the tokens.
+      parameters: []
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Sync.RootsResponse'
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Errors.Unauthorized'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Errors.EngineInternal'
+      tags:
+        - Sync
+  /sync/roots/{root_id}/changes:
+    get:
+      operationId: Sync_changes
+      summary: List what changed since a token
+      description: Returns the items in a root that changed since a token, as they are now. Each item comes once, however often it changed.
+      parameters:
+        - name: root_id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: since
+          in: query
+          required: true
+          description: A token from the roots, or next from the last page.
+          schema:
+            type: string
+          explode: false
+        - name: limit
+          in: query
+          required: false
+          description: Most items to look at for one page. Defaults to 500.
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            maximum: 1000
+          explode: false
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Sync.ChangesResponse'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Errors.BadRequest'
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Errors.Unauthorized'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Errors.Forbidden'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Errors.NotFound'
+        '410':
+          description: The feed can't say what changed since this token. Get the roots and list everything again.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Sync.TokenExpired'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Errors.EngineInternal'
+      tags:
+        - Sync
 components:
   schemas:
     Auth.AuthMeResponse:
@@ -1392,6 +1493,117 @@ components:
         file_storage:
           type: string
           description: The kind of file storage, such as attachedfs.
+    Sync.Change:
+      type: object
+      required:
+        - id
+        - relist
+      properties:
+        id:
+          type: string
+        item:
+          allOf:
+            - $ref: '#/components/schemas/Sync.Item'
+          description: The item as it is now. Absent if you can't reach it any more, because it was deleted, moved or unshared. Then everything in it is gone for you too.
+        relist:
+          type: boolean
+          description: List everything in this folder again. It was moved, or who can reach it changed.
+      description: Something that changed.
+    Sync.ChangesResponse:
+      type: object
+      required:
+        - changes
+        - next
+        - more
+      properties:
+        changes:
+          type: array
+          items:
+            $ref: '#/components/schemas/Sync.Change'
+          description: Oldest change first. An item can come before the folder it is in, so look at them together once more is false. Then drop what no longer leads to the root.
+        next:
+          type: string
+          description: Pass as since next time.
+        more:
+          type: boolean
+          description: There are more changes already. A page can be empty and still not be the last one.
+    Sync.Item:
+      type: object
+      required:
+        - id
+        - name
+        - kind
+        - created_at
+        - updated_at
+        - capabilities
+      properties:
+        id:
+          type: string
+        parent_id:
+          type: string
+          description: The folder it is in. Absent for the root itself.
+        name:
+          type: string
+        kind:
+          $ref: '#/components/schemas/Sync.ItemKind'
+        size:
+          type: integer
+          format: int64
+          description: Size in bytes. Files only.
+        mime_type:
+          type: string
+          description: Files only.
+        version_id:
+          type: string
+          description: The current version. Files only.
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        capabilities:
+          type: array
+          items:
+            type: string
+          description: What you may do with it, such as LIST, VIEW and EDIT.
+      description: A file or folder as it is now.
+    Sync.ItemKind:
+      type: string
+      enum:
+        - folder
+        - file
+    Sync.Root:
+      type: object
+      required:
+        - item
+        - drive_id
+        - token
+      properties:
+        item:
+          $ref: '#/components/schemas/Sync.Item'
+        drive_id:
+          type: string
+          description: The drive it is in. A drive is its own root folder and has the same ID.
+        token:
+          type: string
+          description: Stands for the root as it is now. If it equals the last token you have, nothing changed.
+      description: A drive, or an item that is shared with you.
+    Sync.RootsResponse:
+      type: object
+      required:
+        - roots
+      properties:
+        roots:
+          type: array
+          items:
+            $ref: '#/components/schemas/Sync.Root'
+    Sync.TokenExpired:
+      type: object
+      properties:
+        message:
+          type: string
+      description: The feed can't say what changed since this token. Get the roots and list everything again.
 servers:
   - url: http://localhost:3000/api
     description: Local development server

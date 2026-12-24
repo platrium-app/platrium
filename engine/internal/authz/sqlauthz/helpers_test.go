@@ -75,7 +75,7 @@ func (e *env) drive(t testing.TB, tn tenant, owner string) string {
 		t.Fatal(err)
 	}
 	if err := e.db.DriveItem.Create().SetID(d.ID).SetTenantID(tn.id).SetDriveID(d.ID).
-		SetKind("FOLDER").SetName("Drive").Exec(ctx); err != nil {
+		SetKind("FOLDER").SetName("Drive").Exec(db.Unguarded(ctx)); err != nil {
 		t.Fatal(err)
 	}
 	return d.ID
@@ -85,7 +85,7 @@ func (e *env) item(t testing.TB, tn tenant, driveID, parentID, name, kind string
 	t.Helper()
 	c := e.db.DriveItem.Create().SetTenantID(tn.id).SetDriveID(driveID).SetParentID(parentID).
 		SetName(name).SetKind(kindOf(kind))
-	it, err := c.Save(context.Background())
+	it, err := c.Save(db.Unguarded(context.Background()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,7 +141,7 @@ func (e *env) caps(t testing.TB, p authz.Principal, itemID string) authz.Capabil
 
 func (e *env) expire(t testing.TB, grantID string) {
 	t.Helper()
-	if err := e.db.Grant.Update().Where(grant.ID(grantID)).SetExpiresAt(time.Now().UTC().Add(-time.Minute)).Exec(context.Background()); err != nil {
+	if err := e.db.Grant.Update().Where(grant.ID(grantID)).SetExpiresAt(time.Now().UTC().Add(-time.Minute)).Exec(db.Unguarded(context.Background())); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -170,7 +170,7 @@ func (e *env) seedGrant(t testing.TB, itemID string, s authz.Subject, role authz
 	}
 	caps, _ := role.Caps()
 	if err := e.db.Grant.Create().SetTenantID(item.TenantID).SetDriveID(item.DriveID).SetResourceID(itemID).
-		SetSubjectType(string(s.Type)).SetSubjectID(s.ID).SetRole(string(role)).SetCaps(int64(caps)).Exec(ctx); err != nil {
+		SetSubjectType(string(s.Type)).SetSubjectID(s.ID).SetRole(string(role)).SetCaps(int64(caps)).Exec(db.Unguarded(ctx)); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -183,7 +183,7 @@ func (e *env) sharedDrive(t testing.TB, tn tenant, name, adminUserID string) str
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := e.db.DriveItem.Create().SetID(d.ID).SetTenantID(tn.id).SetDriveID(d.ID).SetKind("FOLDER").SetName(name).Exec(ctx); err != nil {
+	if err := e.db.DriveItem.Create().SetID(d.ID).SetTenantID(tn.id).SetDriveID(d.ID).SetKind("FOLDER").SetName(name).Exec(db.Unguarded(ctx)); err != nil {
 		t.Fatal(err)
 	}
 	e.seedGrant(t, d.ID, userSubject(adminUserID), authz.RoleDriveAdmin)

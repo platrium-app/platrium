@@ -5,6 +5,7 @@
         "manifests",
         "versions",
         "trash",
+        "change-feed",
         "supported-backends"
     ]
 }

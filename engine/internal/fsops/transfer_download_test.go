@@ -10,6 +10,7 @@ import (
 	"platrium/internal/authz"
 	"platrium/internal/fsops"
 	"platrium/internal/fstransfer"
+	"platrium/internal/infra/db"
 )
 
 // buildTree uploads
@@ -217,7 +218,7 @@ func TestListingRespectsPermissions(t *testing.T) {
 	if err != nil || page.NextCursor == "" {
 		t.Fatalf("first page: %+v %v", page, err)
 	}
-	if _, err := e.db.Grant.Delete().Exec(ctx); err != nil {
+	if _, err := e.db.Grant.Delete().Exec(db.Unguarded(ctx)); err != nil {
 		t.Fatal(err)
 	}
 	if next, err := e.tr.ListForDownload(ctx, s.carol, []fstransfer.DownloadSelection{{ID: s.docs}}, page.NextCursor, 100); err == nil && len(next.Entries) != 0 {

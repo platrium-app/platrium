@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"platrium/internal/authz"
+	"platrium/internal/infra/db"
 	"platrium/internal/infra/db/ent"
 	"platrium/internal/infra/db/ent/drive"
 	"platrium/internal/infra/db/ent/driveitem"
@@ -70,24 +71,11 @@ func (a *Authorizer) Grant(ctx context.Context, actor authz.Principal, in authz.
 	}
 
 	var result *ent.Grant
-	err = a.changeTx(ctx, func(tx *ent.Tx) error {
-		item, err := tx.DriveItem.Query().
-			Where(driveitem.ID(in.ItemID), driveitem.TenantID(actor.TenantID)).
-			Only(ctx)
-		if err != nil {
-			if ent.IsNotFound(err) {
-				return fmt.Errorf("%w: item", authz.ErrNotFound)
-			}
-			return err
-		}
+	err = a.change(ctx, actor.TenantID, in.ItemID, func(ctx context.Context, tx *ent.Tx, item *ent.DriveItem, d *ent.Drive) error {
 		if err := a.validateSubject(ctx, tx, actor.TenantID, in.Subject); err != nil {
 			return err
 		}
-		d, err := a.lockDrive(ctx, tx, item.DriveID)
-		if err != nil {
-			return err
-		}
-		err = a.checkChange(ctx, tx, pending{
+		err := a.checkChange(ctx, tx, pending{
 			op: authz.OpGrant, actor: actor, actorCaps: actorCaps, item: item, drive: d,
 			after: func(before []authz.Grant) []authz.Grant {
 				return withGrant(before, authz.Grant{Subject: in.Subject, Role: in.Role, Caps: caps, ExpiresAt: in.ExpiresAt})
@@ -216,24 +204,20 @@ func (a *Authorizer) Revoke(ctx context.Context, actor authz.Principal, grantID 
 	if err != nil {
 		return err
 	}
-	return a.changeTx(ctx, func(tx *ent.Tx) error {
-		item, err := tx.DriveItem.Get(ctx, g.ResourceID)
-		if err != nil {
-			return err
-		}
-		d, err := a.lockDrive(ctx, tx, item.DriveID)
-		if err != nil {
-			return err
-		}
+	return a.change(ctx, actor.TenantID, g.ResourceID, func(ctx context.Context, tx *ent.Tx, item *ent.DriveItem, d *ent.Drive) error {
 		gone := authz.Subject{Type: authz.SubjectType(g.SubjectType), ID: g.SubjectID}
-		err = a.checkChange(ctx, tx, pending{
+		err := a.checkChange(ctx, tx, pending{
 			op: authz.OpRevoke, actor: actor, actorCaps: actorCaps, item: item, drive: d,
 			after: func(before []authz.Grant) []authz.Grant { return withoutSubject(before, gone) },
 		})
 		if err != nil {
 			return err
 		}
-		return tx.Grant.DeleteOneID(g.ID).Exec(ctx)
+		err = tx.Grant.DeleteOneID(g.ID).Exec(ctx)
+		if ent.IsNotFound(err) {
+			return fmt.Errorf("%w: grant", authz.ErrNotFound) // somebody else was faster
+		}
+		return err
 	})
 }
 
@@ -295,25 +279,12 @@ func (a *Authorizer) GrantInitial(ctx context.Context, tenantID, itemID, userID 
 	}
 	caps = authz.Normalize(caps)
 
-	return a.changeTx(ctx, func(tx *ent.Tx) error {
-		item, err := tx.DriveItem.Query().
-			Where(driveitem.ID(itemID), driveitem.TenantID(tenantID)).
-			Only(ctx)
-		if err != nil {
-			if ent.IsNotFound(err) {
-				return fmt.Errorf("%w: item", authz.ErrNotFound)
-			}
-			return err
-		}
+	return a.change(ctx, tenantID, itemID, func(ctx context.Context, tx *ent.Tx, item *ent.DriveItem, d *ent.Drive) error {
 		subject := authz.Subject{Type: authz.SubjectUser, ID: userID}
 		if err := a.validateSubject(ctx, tx, tenantID, subject); err != nil {
 			return err
 		}
-		d, err := a.lockDrive(ctx, tx, item.DriveID)
-		if err != nil {
-			return err
-		}
-		err = a.checkChange(ctx, tx, pending{
+		err := a.checkChange(ctx, tx, pending{
 			op: authz.OpInitial, item: item, drive: d,
 			after: func(before []authz.Grant) []authz.Grant {
 				return withGrant(before, authz.Grant{Subject: subject, Role: role, Caps: caps})
@@ -334,30 +305,17 @@ func (a *Authorizer) SetInheritance(ctx context.Context, actor authz.Principal, 
 		return err
 	}
 
-	return a.changeTx(ctx, func(tx *ent.Tx) error {
-		item, err := tx.DriveItem.Query().
-			Where(driveitem.ID(itemID), driveitem.TenantID(actor.TenantID)).
-			Only(ctx)
-		if err != nil {
-			if ent.IsNotFound(err) {
-				return fmt.Errorf("%w: item", authz.ErrNotFound)
-			}
-			return err
-		}
+	return a.change(ctx, actor.TenantID, itemID, func(ctx context.Context, tx *ent.Tx, item *ent.DriveItem, d *ent.Drive) error {
 		if item.ParentID == nil {
 			return fmt.Errorf("%w: a drive root has nothing to inherit", authz.ErrInvalid)
 		}
 		if item.InheritPerms == inherit {
-			return nil
-		}
-		d, err := a.lockDrive(ctx, tx, item.DriveID)
-		if err != nil {
-			return err
+			return db.ErrNothingChanged
 		}
 
 		// No grant is added to keep the actor in: the drive's managers keep access
 		// through a restriction, and a private drive's owner always has it.
-		err = a.checkChange(ctx, tx, pending{
+		err := a.checkChange(ctx, tx, pending{
 			op: authz.OpInheritance, actor: actor, actorCaps: actorCaps, item: item, drive: d,
 			after: func(before []authz.Grant) []authz.Grant { return before },
 		})

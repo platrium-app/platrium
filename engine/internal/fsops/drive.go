@@ -10,6 +10,7 @@ import (
 	nanoid "github.com/matoous/go-nanoid/v2"
 
 	"platrium/internal/authz"
+	"platrium/internal/infra/db"
 	"platrium/internal/infra/db/ent"
 	"platrium/internal/infra/db/ent/drive"
 	"platrium/internal/infra/db/ent/driveitem"
@@ -124,7 +125,7 @@ func (f *FSOps) CreateDriveTx(ctx context.Context, tx *ent.Tx, params CreateDriv
 		SetDriveID(driveID).
 		SetKind("FOLDER").
 		SetName(name).
-		Save(ctx); err != nil {
+		Save(db.InNewDrive(ctx, d)); err != nil {
 		return nil, fmt.Errorf("failed to create drive root folder: %w", err)
 	}
 
@@ -136,7 +137,7 @@ func (f *FSOps) CreateDriveTx(ctx context.Context, tx *ent.Tx, params CreateDriv
 // since, so it can never destroy content. It exists to undo a half-finished
 // creation.
 func (f *FSOps) DiscardNewDrive(ctx context.Context, tenantID, driveID string) error {
-	return f.db.WithTx(ctx, func(tx *ent.Tx) error {
+	return f.db.LockDrive(ctx, driveID, func(ctx context.Context, tx *ent.Tx) error {
 		n, err := tx.DriveItem.Query().Where(driveitem.DriveID(driveID), driveitem.TenantID(tenantID)).Count(ctx)
 		if err != nil {
 			return err
