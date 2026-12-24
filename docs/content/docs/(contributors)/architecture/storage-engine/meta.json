@@ -6,6 +6,8 @@
         "versions",
         "trash",
         "change-feed",
+        "confidentiality",
+        "recent-files",
         "supported-backends"
     ]
 }

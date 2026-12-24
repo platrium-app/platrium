@@ -33,7 +33,7 @@ org.platrium.platrium
 │   └── sharing/             SharingRepository (access, roles, general access)
 ├── documents/               PlatriumDocumentsProvider: the drives in the system's file picker
 └── ui/
-    ├── setup/  accounts/  files/  preview/  trash/  share/  transfers/  settings/
+    ├── setup/  accounts/  home/  files/  preview/  trash/  share/  transfers/  settings/
     ├── navigation/          destinations, the signed-in shell, AppChrome
     └── common/              shared components, formatting, icons
 ```
@@ -98,16 +98,18 @@ Servers are `https`. Release builds allow cleartext only to `localhost`, `127.0.
 ## Files
 
 - The app has three tabs: Home, Browse and Settings.
-- **Browse** lists the user's drives, their own first, and below them the locations: Shared with me, the files kept on this device and the trash. Shared drives have a person on their icon. People who may create shared drives get a button for it.
-- **Shared with me** and every folder use the same screen, `ItemListScreen`. It reads all pages of the list, so that sorting by name, date or size covers everything. Folders come first, and numbers in names sort by value. The sort order and the choice of list or grid are remembered.
+- **Home** shows the first few [recent files](../storage-engine/recent-files) and what was shared last, with a link to each whole list. It reads them again each time it appears.
+- **Browse** lists the user's drives, their own first, and below them the locations: Recent, Shared with me, the files kept on this device and the trash. Shared drives have a person on their icon. People who may create shared drives get a button for it.
+- **Recent**, **Shared with me** and every folder use the same screen, `ItemListScreen`. It reads all pages of the list, so that sorting by name, date or size covers everything. Folders come first, and numbers in names sort by value. The sort order and the choice of list or grid are remembered. Recent files are always in the order they were used.
+- **Folder color** and **Confidentiality** are in the item menu, for those who may [change them](../storage-engine/confidentiality#who-may-change-a-tag).
 - `FileChanges` counts the changes this app made. A list compares the count with the one it was read at when it is on screen, and reads again if they differ. Pulling down reads it again at any time.
 
 ### Saved lists
 
-The app saves the folders, the drives and Shared with me as it reads them. When one is opened again, the saved list shows at once and is replaced when the server answers. Without a connection it stays, under a line that says so.
+The app saves the folders, the drives, Home, Recent and Shared with me as it reads them. When one is opened again, the saved list shows at once and is replaced when the server answers. Without a connection it stays, under a line that says so.
 
 - Apollo's normalized cache keeps the answers in SQLite, one database for each account (`lists-<account>.db`). Removing the account deletes it.
-- Only `drives`, `items` and `details` in `FilesRepository` write to it and read from it, the latter with `saved = true`. All other requests go past it.
+- Only `drives`, `items`, `details`, `home` and `confidentialityTags` in `FilesRepository` write to it and read from it, the latter with `saved = true`. All other requests go past it.
 - If the server says that a folder is gone or not for this user, all saved lists of the account are deleted.
 
 ### Actions

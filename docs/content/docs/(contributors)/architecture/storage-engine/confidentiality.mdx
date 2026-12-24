@@ -1,0 +1,64 @@
+---
+title: Confidentiality Tags and Folder Colors
+description: How an organization says how to treat its files, and why a folder's tag reaches everything in it.
+---
+
+A **confidentiality tag** tells people how to treat a file, in the words of their organization: *Public*, *Internal*, *Secret*. It informs and doesn't block anything. Who can open a file is up to [sharing](../authz/sharing).
+
+A **folder color** only makes a folder easier to find. It is the same for everyone who sees the folder.
+
+:::info
+Both live in `engine/internal/fsops/confidentiality.go`.
+:::
+
+## The Tags of an Organization
+
+Each organization has its own list, in order from the least to the most confidential. Users with the permission [`tags.manage`](../authz/permissions#permissions) edit it under *Admin console → Confidentiality*. A tag has a name, a color and a description of what it means. There can be 50 of them.
+
+An organization without tags sees nothing of this: the apps then leave out the menu item.
+
+## Folders Pass Theirs Down
+
+An item can have one tag of its own. What counts is the **most confidential** one among its own tag and those of all folders above it, up to the drive.
+
+```mermaid
+flowchart TD
+    classDef public fill:#10b981,stroke:#059669,stroke-width:2px,color:#fff,rx:6px,ry:6px;
+    classDef internal fill:#f59e0b,stroke:#d97706,stroke-width:2px,color:#fff,rx:6px,ry:6px;
+    classDef secret fill:#ed1a38,stroke:#b91c1c,stroke-width:2px,color:#fff,rx:6px,ry:6px;
+
+    A["Finance<br/>own tag: Internal<br/>counts as Internal"]:::internal
+    B["Invoices<br/>no tag of its own<br/>counts as Internal"]:::internal
+    C["Salaries<br/>own tag: Secret<br/>counts as Secret"]:::secret
+    D["Price list.pdf<br/>own tag: Public<br/>counts as Internal"]:::internal
+    E["2026.xlsx<br/>no tag of its own<br/>counts as Secret"]:::secret
+
+    A --> B
+    A --> C
+    B --> D
+    C --> E
+```
+
+So nothing in a folder is less confidential than the folder, whoever adds it. Tagging a folder writes one row, however much is in it.
+
+The API returns both: `confidentiality` is what counts, and `ownConfidentiality` is the item's own tag. The first also takes in folders that the reader can't open, and then shows only the tag, not the folder. Visitors with a public link see it too.
+
+## Who May Change a Tag
+
+| Change | Needs |
+|---|---|
+| Set a tag, or choose a more confidential one | `EDIT` |
+| Choose a less confidential one, or remove it | `MANAGE` |
+| Set the color of a folder | `EDIT` |
+
+`MANAGE` is what the owner of a drive and Drive Admins have, see [capabilities](../authz/capabilities). A drive can have a tag, but no color.
+
+## Moving and Copying
+
+An item stays as confidential as it was when it goes somewhere else. If the new folder is less confidential, the item gets the tag that counted before as its own. The same goes for a copy, and for something restored from the trash to another folder.
+
+## Reading Them
+
+Lists of items get their tags in one go: the tags of the organization, the folders above the items, and the tags those have. That is three small queries for any number of items, and one for an organization without tags.
+
+A new tag on a folder changes how everything in it looks. So it raises `tree_generation` in [the change feed](./change-feed), like a change of who can reach it.

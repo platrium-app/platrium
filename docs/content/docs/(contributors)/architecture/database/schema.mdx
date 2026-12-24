@@ -45,6 +45,8 @@ So does `scheduled_jobs`, with one row for each [background job](../platrium-wor
 | `drive_items` | Unified table for both FOLDERS and FILES. | Belongs to `drives` (`drive_id`), references itself (`parent_id`). |
 | `file_versions` | One row per committed upload of a file: its size, type and [manifest](../storage-engine/manifests). | Belongs to `drive_items` (`file_id`). See [File Versions](../storage-engine/versions). |
 | `deleted_items` | The ID of an item that was deleted for good, for apps that still know it. See [The Change Feed](../storage-engine/change-feed). | None. |
+| `confidentiality_tags` | What an organization calls its files, such as "Internal", in order. See [Confidentiality Tags](../storage-engine/confidentiality). | Belongs to `tenants` (`tenant_id`). |
+| `recent_items` | When a user last opened or edited a file. See [Recent Files](../storage-engine/recent-files). | Belongs to `users` and `drive_items` (both cascade). |
 | `purged_versions` | A version that was deleted for good, with its manifest, so its data can be freed later. See [Trash](../storage-engine/trash#the-purge). | None. It outlives the file, the drive and the tenant. |
 
 ## The Drive Tree
@@ -62,7 +64,9 @@ Files and folders share one table, `drive_items`, with a `kind` of `FOLDER` or `
 | `size`, `mime_type` | File-only. The **current** version's size and type, kept here so listing a folder never touches versions. `NULL` for folders. |
 | `current_version_id` | File-only. Which version is current. `NULL` for folders (all file-only columns are enforced by a `CHECK`). |
 | `trashed_at`, `trashed_by`, `delete_initiated_at` | Set only on an item that was deleted itself, not on what is inside it. See [Trash](../storage-engine/trash). |
-| `generation`, `tree_generation` | When the item last changed, and when who can reach it did, as numbers of the drive's counter. See [The Change Feed](../storage-engine/change-feed). |
+| `tag_id` | The item's own [confidentiality tag](../storage-engine/confidentiality). |
+| `color` | Folder-only (a `CHECK`). The color people gave it. |
+| `generation`, `tree_generation` | When the item last changed, and when who can reach it or its tag did, as numbers of the drive's counter. See [The Change Feed](../storage-engine/change-feed). |
 
 ```mermaid
 flowchart LR
@@ -130,7 +134,7 @@ Where possible, we rely on the database schema to enforce rules rather than read
 | **Native Tenant** | Unique Index | At most one **native** tenant can exist. The `native_slot` column is `1` for the native tenant and `NULL` otherwise. A unique index ignores `NULL`s on all supported databases. |
 | **User Identity** | Unique Index | Users are strictly unique across `(idp_id, external_id)`. |
 | **Drive Structure** | `CHECK` constraint | Only a drive's root folder has no parent (`parent_id IS NULL`), and folders cannot carry file-specific metadata (e.g., size, mime_type). |
-| **No Orphans** | `RESTRICT` | Foreign keys use `RESTRICT`. Nothing is silently orphaned or nulled. |
+| **No Orphans** | `RESTRICT` | Foreign keys use `RESTRICT` unless the tables above say otherwise, so nothing is silently orphaned. Deleting a confidentiality tag is the one case that sets a column to `NULL`: `drive_items.tag_id`. |
 
 ### Names Are Labels
 
