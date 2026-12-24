@@ -29,7 +29,8 @@ type CommitResult struct {
 	// ParentID is the folder whose listing changed.
 	ParentID string
 	// Replayed marks a commit that had already happened: the ticket's version
-	// existed, so nothing was written and the original result is returned.
+	// existed, so nothing was written and the original result is returned. The same
+	// goes for content that the file has already: VersionID is then the current one.
 	Replayed bool
 	// Err is set when this file could not be committed. The others are unaffected.
 	Err error
@@ -144,7 +145,7 @@ func (f *Transfers) CommitUploads(ctx context.Context, actor authz.Principal, co
 		}
 		return commits[i].Claims.ParentID
 	}
-	kindOf := map[string]driveitem.Kind{}
+	rowOf := map[string]*ent.DriveItem{}
 	driveOf := map[string]string{}
 	if len(live) > 0 {
 		targets := make([]string, len(live))
@@ -153,24 +154,48 @@ func (f *Transfers) CommitUploads(ctx context.Context, actor authz.Principal, co
 		}
 		rows, err := f.db.DriveItem.Query().
 			Where(driveitem.IDIn(slices.Compact(slices.Sorted(slices.Values(targets)))...), driveitem.TenantID(actor.TenantID)).
-			Select(driveitem.FieldID, driveitem.FieldDriveID, driveitem.FieldKind).
+			Select(driveitem.FieldID, driveitem.FieldDriveID, driveitem.FieldKind, driveitem.FieldSize, driveitem.FieldCurrentVersionID).
 			All(ctx)
 		if err != nil {
 			return nil, err
 		}
 		for _, r := range rows {
-			driveOf[r.ID], kindOf[r.ID] = r.DriveID, r.Kind
+			driveOf[r.ID], rowOf[r.ID] = r.DriveID, r
 		}
 	}
 	live = slices.DeleteFunc(live, func(i int) bool {
+		row := rowOf[target(i)]
 		switch isCreate := commits[i].Claims.Action == ActionCreate; {
-		case isCreate && kindOf[target(i)] != driveitem.KindFOLDER:
+		case isCreate && (row == nil || row.Kind != driveitem.KindFOLDER):
 			out[i].Err = fmt.Errorf("%w: destination folder not found", fsops.ErrNotFound)
-		case !isCreate && kindOf[target(i)] != driveitem.KindFILE:
+		case !isCreate && (row == nil || row.Kind != driveitem.KindFILE):
 			out[i].Err = fmt.Errorf("%w: file not found", fsops.ErrNotFound)
 		}
 		return out[i].Err != nil
 	})
+
+	// Saving what a file holds already adds nothing. A device repeats a save if it
+	// crashed before it heard that the first one worked.
+	var sameErr error
+	live = slices.DeleteFunc(live, func(i int) bool {
+		cl := commits[i].Claims
+		if cl.Action != ActionNewVersion || cl.VersionName != "" || sameErr != nil {
+			return false
+		}
+		row := rowOf[cl.FileID]
+		if row.CurrentVersionID == nil || row.Size == nil || *row.Size != cl.Size {
+			return false
+		}
+		same, err := f.holds(ctx, *row.CurrentVersionID, commits[i].HexHashes)
+		if sameErr = err; !same {
+			return false
+		}
+		out[i].VersionID, out[i].Replayed = *row.CurrentVersionID, true
+		return true
+	})
+	if sameErr != nil {
+		return nil, sameErr
+	}
 
 	// Manifests are written before any row refers to them. One left by a commit
 	// that then fails is never deleted here: the client may send the commit again,
@@ -201,7 +226,38 @@ func (f *Transfers) CommitUploads(ctx context.Context, actor authz.Principal, co
 	}); err != nil {
 		return nil, err
 	}
+	for _, i := range live {
+		if out[i].Err == nil && commits[i].Claims.Action == ActionNewVersion {
+			f.files.NoteVersion(ctx, out[i].FileID)
+		}
+	}
 	return out, nil
+}
+
+// holds reports whether a version is made of these chunks.
+func (f *Transfers) holds(ctx context.Context, versionID string, hexHashes []string) (bool, error) {
+	v, err := f.db.FileVersion.Get(ctx, versionID)
+	if ent.IsNotFound(err) {
+		return false, nil // no longer current
+	}
+	if err != nil {
+		return false, err
+	}
+	ref, err := fsops.ParseManifestRef(v.Manifest)
+	if err != nil || ref.Chunks() != len(hexHashes) {
+		return false, err
+	}
+	const step = 16 * 1024
+	for first := 0; first < len(hexHashes); first += step {
+		have, err := f.manifests.Chunks(ctx, ref, first, step)
+		if err != nil {
+			return false, err
+		}
+		if !slices.Equal(have, hexHashes[first:first+len(have)]) {
+			return false, nil
+		}
+	}
+	return true, nil
 }
 
 // commitLive writes the given commits inside tx: new files in one bulk insert,
@@ -229,11 +285,9 @@ func (f *Transfers) commitLive(ctx context.Context, tx *ent.Tx, actor authz.Prin
 		if cl.Action != ActionNewVersion {
 			continue
 		}
-		base := cl.BaseVersionID
-		if cl.Force {
-			base = ""
-		}
-		_, parent, err := fsops.AppendVersionTx(db.InDrive(ctx, driveOf[cl.FileID]), tx, actor.TenantID, actor.UserID, cl.FileID, cl.VersionID, base, manifests[i])
+		_, parent, err := fsops.AppendVersionTx(db.InDrive(ctx, driveOf[cl.FileID]), tx, actor.TenantID, actor.UserID, fsops.NewVersion{
+			FileID: cl.FileID, VersionID: cl.VersionID, Base: cl.BaseVersionID, Force: cl.Force, C: manifests[i],
+		})
 		if err != nil {
 			if ent.IsConstraintError(err) {
 				return err

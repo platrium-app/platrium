@@ -46,6 +46,10 @@ func TestFileVersionsThroughGraphQL(t *testing.T) {
 		t.Errorf("oldest version: %+v", got)
 	}
 
+	if versions[0].ReplacedUnseen || versions[1].ReplacedUnseen {
+		t.Error("a version is marked although each save was based on the one before")
+	}
+
 	// Name and unname a version.
 	named, err := h.m().RenameFileVersion(ctx, h.file, listed.VersionID, ptr("Original"))
 	if err != nil || named.Name == nil || *named.Name != "Original" {

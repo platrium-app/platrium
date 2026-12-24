@@ -326,10 +326,9 @@ impl UploadSource {
 pub(crate) enum Target {
     /// New files and folders under a folder.
     Folder(String),
-    /// The next version of an existing file. With `base_version_id` the server
-    /// refuses the commit if the file has moved on; without it the upload replaces
-    /// whatever is current.
-    Version { file_id: String, base_version_id: Option<String> },
+    /// The next version of an existing file. Unless `force` is set, the server
+    /// refuses the commit if the file has moved on.
+    Version { file_id: String, base_version_id: Option<String>, force: bool },
 }
 
 /// A file with a ticket, being uploaded.
@@ -461,16 +460,14 @@ impl ApiInner {
                 return Err(PlatriumError::InternalError("Transfer cancelled".into()));
             }
             let range = start..(start + PLAN_PAGE).min(n);
-            let page = if let Target::Version { file_id, base_version_id } = target {
+            let page = if let Target::Version { file_id, base_version_id, force } = target {
                 let it = &items[0];
                 let mut e = models::FilesUploadEntry::new("0".into(), models::FilesUploadEntryKind::File);
                 e.name = Some(it.name.clone());
                 e.file_size = Some(it.size as i64);
                 e.file_id = Some(file_id.clone());
-                match base_version_id {
-                    Some(b) => e.base_version_id = Some(b.clone()),
-                    None => e.force = Some(true),
-                }
+                e.base_version_id = base_version_id.clone();
+                e.force = force.then_some(true);
                 e.version_name = options.version_name.clone();
                 tree::Page { entries: vec![e], items: vec![0], orphans: vec![] }
             } else {
@@ -992,22 +989,27 @@ impl Api {
     ) -> Result<UploadResult, PlatriumError> {
         let inner = self.0.clone();
         let opts = UploadOptions { version_name, ..Default::default() };
-        let target = Target::Version { file_id, base_version_id: Some(base_version_id) };
+        let target = Target::Version { file_id, base_version_id: Some(base_version_id), force: false };
         single(inner.run_upload(target, vec![entry_of(source)], &opts).await?)
     }
 
     /// Uploads new content as the next version of an existing file, replacing whatever is
     /// current. Use it to resolve a `Conflict` in favor of this upload.
+    ///
+    /// `base_version_id` is the version the new content was made from, if that is known. If
+    /// another one is current, that one is marked in the file's history as replaced without
+    /// having been seen.
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = overwrite))]
     pub async fn overwrite(
         &self,
         file_id: String,
         source: &UploadSource,
         version_name: Option<String>,
+        base_version_id: Option<String>,
     ) -> Result<UploadResult, PlatriumError> {
         let inner = self.0.clone();
         let opts = UploadOptions { version_name, ..Default::default() };
-        let target = Target::Version { file_id, base_version_id: None };
+        let target = Target::Version { file_id, base_version_id, force: true };
         single(inner.run_upload(target, vec![entry_of(source)], &opts).await?)
     }
 

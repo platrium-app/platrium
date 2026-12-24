@@ -247,7 +247,7 @@ async fn versions_conflicts_and_old_versions_over_the_real_protocol() {
     let err = e.api.upload_version(v1.file_id.clone(), v1.version_id.clone(), &src(b"stale"), None).await.unwrap_err();
     assert!(matches!(err, PlatriumError::Conflict(_)), "{err:?}");
     // ...and can choose to overwrite.
-    let v3 = e.api.overwrite(v1.file_id.clone(), &src(b"third"), None).await.unwrap();
+    let v3 = e.api.overwrite(v1.file_id.clone(), &src(b"third"), None, None).await.unwrap();
 
     let_storage_settle().await;
 

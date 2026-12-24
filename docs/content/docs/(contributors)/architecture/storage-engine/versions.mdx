@@ -28,6 +28,7 @@ erDiagram
         int chunk_count
         bytes manifest "an opaque ManifestRef"
         string manifest_id "for paged manifests"
+        bool replaced_unseen "by somebody who hadn't seen it"
         string created_by
         time created_at "orders the history"
     }
@@ -74,6 +75,10 @@ sequenceDiagram
 
 No lock is held during the long upload, and nobody silently loses their work. A conflict comes back **on that file only**, never as a failed request, and the SDK surfaces it as a typed `Conflict` error. The loser can then **overwrite** (`force`: replace whatever is current, as a new version, so the other's version stays in the history) or save their copy under another name.
 
+An upload with `force` can still say which version it was based on. If another one is current by then, that version is marked `replaced_unseen`: somebody replaced it without having seen it. The history shows the mark, so the people involved can find out and take over what is missing. Finder, Files and other apps on Android save this way, because they can't ask the user what to do.
+
+**Saving the same contents again adds no version.** If the current version already has these contents, the commit answers with that one. So an upload whose answer got lost can simply be repeated.
+
 An upload to an existing file names it explicitly (`file_id` + `base_version_id`). It is never matched by name, because [names aren't unique](../../e2e-flows/upload-sessions#how-names-work).
 
 ## What You Can Do With Versions
@@ -95,6 +100,21 @@ The web, Apple and Android apps offer **Version History** in a file's menu. It l
 **Deleting a version removes its row, not its data.** Chunks and manifests are shared with other versions and files. See [Chunks](./chunks) and [Manifests](./manifests).
 :::
 
+## Thinning Out
+
+An app that saves by itself every few minutes would fill the history. So after every save, the job `thin_versions` looks at the file's versions and deletes the ones that are close to a newer one:
+
+| Age of the version | What stays |
+|---|---|
+| Up to an hour | All |
+| Up to a day | The last of each hour |
+| Up to 30 days | The last of each day |
+| More | The last of each week |
+
+A file keeps **at most 200 versions**. If there are still more, the one that was replaced the soonest goes first, again and again. So an hour of saving doesn't push out the versions of past years.
+
+Three kinds always stay, and they may go past the 200: the **current** version, versions with a **name**, and those that were **replaced unseen**. To keep a version, give it a name.
+
 ## GraphQL Surface
 
 ```graphql
@@ -104,7 +124,7 @@ type File {
   ...
 }
 
-type FileVersion { id: ID!  name: String  size: Int64!  isCurrent: Boolean!  ... }
+type FileVersion { id: ID!  name: String  size: Int64!  isCurrent: Boolean!  replacedUnseen: Boolean!  ... }
 
 extend type Mutation {
   renameFileVersion(fileId: ID!, versionId: ID!, name: String): FileVersion!

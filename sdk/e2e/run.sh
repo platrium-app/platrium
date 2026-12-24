@@ -2,7 +2,7 @@
 # Runs the SDK's end-to-end tests against a real, throwaway Platrium engine.
 #
 # It builds and starts the engine with a temporary SQLite database, key-value
-# store and storage directory, signs in as the dev admin the engine seeds on a
+# store and storage directory, signs in as the test account the engine makes on a
 # fresh database, creates an app token, runs `cargo test --test e2e -- --ignored`
 # against it, and stops the engine again. Nothing outside a temp directory is touched.
 #
@@ -35,7 +35,7 @@ mkdir -p "$WORK/run"
   cd "$WORK/run" # the engine keeps its storage in ./data, relative to where it runs
   # exec: the engine itself becomes this process, so killing ENGINE_PID stops it.
   DB_DRIVER=sqlite DB_DSN="file:$WORK/e2e.db" KV_BADGER_PATH="$WORK/kv" \
-  APP_URL="$BASE" PORT="$PORT" PLATRIUM_SECRET_KEY="e2e-$(openssl rand -hex 16)" \
+  DANGEROUS_ENABLE_TESTACCOUNT=true APP_URL="$BASE" PORT="$PORT" PLATRIUM_SECRET_KEY="e2e-$(openssl rand -hex 16)" \
   exec "$WORK/engine" >"$WORK/engine.log" 2>&1
 ) &
 ENGINE_PID=$!
@@ -47,13 +47,13 @@ for _ in $(seq 1 60); do
 done
 curl -fsS "$BASE/api/health" >/dev/null || { echo "the engine never came up:"; cat "$WORK/engine.log"; exit 1; }
 
-# The engine seeds a dev tenant on a fresh database. Sign in as its admin
+# The engine made its test account. Sign in as it
 # with a browser-style session, then mint an app token the way a script would.
 IDP="$(sqlite3 "$WORK/e2e.db" "select id from idp_providers where type='LOCAL' limit 1;")"
 DRIVE="$(sqlite3 "$WORK/e2e.db" "select id from drives limit 1;")"
 JAR="$WORK/cookies"
 curl -fsS -c "$JAR" -H 'content-type: application/json' \
-  -d "{\"idp_id\":\"$IDP\",\"email\":\"example@platrium.org\",\"password\":\"12345678\"}" \
+  -d "{\"idp_id\":\"$IDP\",\"email\":\"testing@platrium.org\",\"password\":\"12345678\"}" \
   "$BASE/api/auth/login" >/dev/null
 TOKEN="$(curl -fsS -b "$JAR" -H 'content-type: application/json' -d '{"name":"sdk-e2e"}' "$BASE/api/auth/clients" \
   | sed -E 's/.*"token":"([^"]+)".*/\1/')"

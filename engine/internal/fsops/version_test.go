@@ -3,13 +3,17 @@ package fsops_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"sync"
 	"testing"
+	"time"
 
 	"platrium/internal/authz"
 	"platrium/internal/fsops"
 	"platrium/internal/fstransfer/transfertest"
+	"platrium/internal/infra/db"
+	"platrium/internal/infra/db/ent"
 )
 
 // commit adds a version holding n distinct chunks (offset by seed) to a file.
@@ -397,5 +401,158 @@ func TestAnonymousSeesOnlyTheCurrentVersion(t *testing.T) {
 	v, _ := e.fs.ListFileVersions(ctx, w.p, id)
 	if _, err := e.fs.GetFileForDownload(ctx, authz.Anonymous(), id, v[0].ID); !isForbidden(err) {
 		t.Errorf("anonymous asking for a specific version: %v", err)
+	}
+}
+
+// A save that isn't based on the current version replaces it all the same, and marks
+// it, so that nobody's work disappears without a trace.
+func TestReplacedUnseen(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t)
+	w := e.newWorld(t, "acme")
+	id := e.file(t, w, w.drive.ID, "a.txt", hashA)
+	list := func() []*fsops.FileVersion {
+		t.Helper()
+		vs, err := e.fs.ListFileVersions(ctx, w.p, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return vs
+	}
+	save := func(base string, seed int) string {
+		t.Helper()
+		v, err := transfertest.CommitVersion(ctx, e.tr, transfertest.VersionParams{
+			Actor: w.p, FileID: id, Size: sizeFor(1), MimeType: "text/plain",
+			HexHashes: []string{hashN(seed)}, BaseVersionID: base, Force: true,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v.ID
+	}
+
+	v1 := list()[0].ID
+	v2 := save(v1, 10) // based on what was current
+	v3 := save(v1, 11) // from the same base, so it hasn't seen v2
+	v4 := save("", 12) // nobody knows what it was based on
+	want := map[string]bool{v1: false, v2: true, v3: false, v4: false}
+	vs := list()
+	if len(vs) != 4 || vs[0].ID != v4 {
+		t.Fatalf("versions: %v", versionIDs(vs))
+	}
+	for _, v := range vs {
+		if v.ReplacedUnseen != want[v.ID] {
+			t.Errorf("%s marked: %v", v.ID, v.ReplacedUnseen)
+		}
+	}
+
+	// The same save again, as after a crash, adds and marks nothing.
+	if again := save(v3, 12); again != v4 {
+		t.Errorf("saving the same content made version %s", again)
+	}
+	if vs := list(); len(vs) != 4 || vs[0].ReplacedUnseen {
+		t.Errorf("versions after saving the same content: %d", len(vs))
+	}
+	// Going back to older content is a change.
+	if back := save(v4, 11); back == v3 || len(list()) != 5 {
+		t.Errorf("going back gave version %s", back)
+	}
+	// So is the same content with a label.
+	e.commit(t, w, id, list()[0].ID, "Final", 11, 1)
+	if vs := list(); len(vs) != 6 || vs[0].Name != "Final" {
+		t.Errorf("versions: %v", versionIDs(vs))
+	}
+}
+
+// Large files keep their list of chunks elsewhere. A repeated save is still noticed.
+func TestSavingALargeFileTwice(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t)
+	w := e.newWorld(t, "acme")
+	id := e.file(t, w, w.drive.ID, "a.txt", hashA)
+	first := e.commit(t, w, id, e.current(t, w, id), "", 1000, 20_000)
+	if again := e.commit(t, w, id, first.ID, "", 1000, 20_000); again.ID != first.ID {
+		t.Error("the same content became another version")
+	}
+	if other := e.commit(t, w, id, first.ID, "", 1001, 20_000); other.ID == first.ID {
+		t.Error("other content became no version")
+	}
+	if vs, _ := e.fs.ListFileVersions(ctx, w.p, id); len(vs) != 3 {
+		t.Errorf("%d versions", len(vs))
+	}
+}
+
+func (e *env) current(t *testing.T, w world, id string) string {
+	t.Helper()
+	f, err := e.fs.GetFile(context.Background(), w.p, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return f.VersionID
+}
+
+func TestThinVersions(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t)
+	w := e.newWorld(t, "acme")
+	id := e.file(t, w, w.drive.ID, "a.txt", hashA)
+	f, err := e.fs.GetFile(ctx, w.p, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 1500 versions, one a minute, all between one and three days old.
+	rows := make([]*ent.FileVersionCreate, 0, 500)
+	flush := func() {
+		if err := e.db.FileVersion.CreateBulk(rows...).Exec(db.Unguarded(ctx)); err != nil {
+			t.Fatal(err)
+		}
+		rows = rows[:0]
+	}
+	start := time.Now().UTC().Truncate(24 * time.Hour).Add(-48 * time.Hour)
+	for i := range 1500 {
+		c := e.db.FileVersion.Create().SetID(fmt.Sprintf("v%020d", i)).SetTenantID(w.p.TenantID).SetFileID(id).
+			SetSize(1).SetMimeType("x").SetChunkCount(1).SetManifest(f.Manifest.Bytes()).SetCreatedAt(start.Add(time.Duration(i) * time.Minute))
+		switch i {
+		case 7:
+			c.SetName("Sent to client")
+		case 8:
+			c.SetReplacedUnseen(true)
+		}
+		if rows = append(rows, c); len(rows) == 500 {
+			flush()
+		}
+	}
+	before, err := e.db.DriveItem.Get(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, err := e.fs.ThinVersions(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	vs, err := e.fs.ListFileVersions(ctx, w.p, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	left := versionIDs(vs)
+	if !slices.Contains(left, "v00000000000000000007") || !slices.Contains(left, "v00000000000000000008") || !slices.Contains(left, f.VersionID) {
+		t.Errorf("a protected version is gone, left: %v", left)
+	}
+	if n+len(vs) != 1501 || len(vs) > 30 {
+		t.Errorf("%d deleted, %d left", n, len(vs))
+	}
+	if purged := e.db.PurgedVersion.Query().CountX(ctx); purged != n {
+		t.Errorf("%d deleted, but %d recorded for the garbage collection", n, purged)
+	}
+	// No device has to do anything about it.
+	after, err := e.db.DriveItem.Get(ctx, id)
+	if err != nil || after.Generation != before.Generation || !after.UpdatedAt.Equal(before.UpdatedAt) {
+		t.Errorf("the file counts as changed: %+v, %v", after, err)
+	}
+	if n, err := e.fs.ThinVersions(ctx, id); n != 0 || err != nil {
+		t.Errorf("the second time: %d, %v", n, err)
+	}
+	if n, err := e.fs.ThinVersions(ctx, "gone"); n != 0 || err != nil {
+		t.Errorf("a file that is gone: %d, %v", n, err)
 	}
 }

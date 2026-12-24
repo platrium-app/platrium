@@ -35,6 +35,8 @@ type FileVersion {
   createdAt: DateTime!
   "True for the version the file shows today."
   isCurrent: Boolean!
+  "True if a save replaced it that wasn't based on it, as when two people save at once."
+  replacedUnseen: Boolean!
 }
 
 type File implements DriveItem {

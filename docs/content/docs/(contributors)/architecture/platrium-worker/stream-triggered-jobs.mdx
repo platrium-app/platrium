@@ -3,7 +3,12 @@ title: Stream-Triggered Jobs
 description: Jobs that messages in a queue start, and how no message gets lost.
 ---
 
-A stream-triggered job runs whenever messages arrive in its [queue](./queues.mdx). There is one: `storage_events`, which records the [chunks](../storage-engine/chunks) that storage has received.
+A stream-triggered job runs whenever messages arrive in its [queue](./queues.mdx). There are two:
+
+| Job | Who requests it | What it does |
+|---|---|---|
+| `storage_events` | Storage | Records the [chunks](../storage-engine/chunks) that storage has received. |
+| `thin_versions` | The engine, after a file was saved | Deletes [versions](../storage-engine/versions#thinning-out) that are close to newer ones. A batch looks at each file once, however often it was saved. |
 
 To the worker, every message is the same: it asks for runs of a job, with these args. It doesn't matter whether the engine requested the job or storage reported something.
 

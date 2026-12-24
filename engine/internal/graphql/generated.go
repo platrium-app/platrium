@@ -155,13 +155,14 @@ type ComplexityRoot struct {
 	}
 
 	FileVersion struct {
-		CreatedAt func(childComplexity int) int
-		CreatedBy func(childComplexity int) int
-		ID        func(childComplexity int) int
-		IsCurrent func(childComplexity int) int
-		MimeType  func(childComplexity int) int
-		Name      func(childComplexity int) int
-		Size      func(childComplexity int) int
+		CreatedAt      func(childComplexity int) int
+		CreatedBy      func(childComplexity int) int
+		ID             func(childComplexity int) int
+		IsCurrent      func(childComplexity int) int
+		MimeType       func(childComplexity int) int
+		Name           func(childComplexity int) int
+		ReplacedUnseen func(childComplexity int) int
+		Size           func(childComplexity int) int
 	}
 
 	Folder struct {
@@ -975,6 +976,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.FileVersion.Name(childComplexity), true
+	case "FileVersion.replacedUnseen":
+		if e.ComplexityRoot.FileVersion.ReplacedUnseen == nil {
+			break
+		}
+
+		return e.ComplexityRoot.FileVersion.ReplacedUnseen(childComplexity), true
 	case "FileVersion.size":
 		if e.ComplexityRoot.FileVersion.Size == nil {
 			break
@@ -2409,6 +2416,8 @@ type FileVersion {
   createdAt: DateTime!
   "True for the version the file shows today."
   isCurrent: Boolean!
+  "True if a save replaced it that wasn't based on it, as when two people save at once."
+  replacedUnseen: Boolean!
 }
 
 type File implements DriveItem {
@@ -3229,6 +3238,8 @@ func (ec *executionContext) childFields_FileVersion(ctx context.Context, field g
 		return ec.fieldContext_FileVersion_createdAt(ctx, field)
 	case "isCurrent":
 		return ec.fieldContext_FileVersion_isCurrent(ctx, field)
+	case "replacedUnseen":
+		return ec.fieldContext_FileVersion_replacedUnseen(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type FileVersion", field.Name)
 }
@@ -6480,6 +6491,29 @@ func (ec *executionContext) _FileVersion_isCurrent(ctx context.Context, field gr
 	)
 }
 func (ec *executionContext) fieldContext_FileVersion_isCurrent(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("FileVersion", field, false, false, errors.New("field of type Boolean does not have child fields"))
+}
+
+func (ec *executionContext) _FileVersion_replacedUnseen(ctx context.Context, field graphql.CollectedField, obj *FileVersion) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_FileVersion_replacedUnseen(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ReplacedUnseen, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_FileVersion_replacedUnseen(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("FileVersion", field, false, false, errors.New("field of type Boolean does not have child fields"))
 }
 
@@ -14129,6 +14163,11 @@ func (ec *executionContext) _FileVersion(ctx context.Context, sel ast.SelectionS
 			}
 		case "isCurrent":
 			out.Values[i] = ec._FileVersion_isCurrent(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "replacedUnseen":
+			out.Values[i] = ec._FileVersion_replacedUnseen(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}

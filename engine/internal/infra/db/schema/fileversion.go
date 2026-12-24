@@ -34,6 +34,9 @@ func (FileVersion) Fields() []ent.Field {
 		// Versions that share content share it, so counting rows with the same
 		// value says whether the pages are still in use.
 		field.String("manifest_id").MaxLen(idLen).Optional().Nillable().Immutable(),
+		// Set when a save replaced this version without being based on it. Whoever made
+		// that save may not have seen what is in here, so it is never thinned out.
+		field.Bool("replaced_unseen").Default(false),
 		// Who uploaded it. Plain column: it must survive the user.
 		field.String("created_by").MaxLen(idLen).SchemaType(idType).Optional().Nillable().Immutable(),
 	}
