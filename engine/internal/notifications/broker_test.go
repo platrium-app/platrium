@@ -72,14 +72,11 @@ func TestEveryEngineHears(t *testing.T) {
 type broken struct {
 	livebus.Bus
 	works chan struct{}
-	mu    sync.Mutex
 	sent  atomic.Int64
 }
 
 func (b *broken) Publish(ctx context.Context, msg []byte) error {
-	b.mu.Lock()
 	b.sent.Add(1)
-	b.mu.Unlock()
 	select {
 	case <-b.works:
 		return b.Bus.Publish(ctx, msg)

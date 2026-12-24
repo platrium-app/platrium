@@ -46,6 +46,8 @@ export type GeneralAccessInput = {
 
 export type JobArgType =
   | 'BOOLEAN'
+  /** Any JSON. */
+  | 'JSON'
   | 'NUMBER'
   | 'STRING';
 

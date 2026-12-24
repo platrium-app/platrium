@@ -13,21 +13,30 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Default, Debug, PartialEq, Serialize, Deserialize)]
 pub struct AuthPushRequest {
+    /// Whose push service the token is from: Apple's or Google's.
     #[serde(rename = "transport")]
     pub transport: Transport,
+    /// What the token reaches: the app, or the extension that shows the files in Finder and Files. Apple gives each a token of its own.
+    #[serde(rename = "purpose")]
+    pub purpose: Purpose,
     #[serde(rename = "token")]
     pub token: String,
+    /// The identifier of the file provider domain. Required for FILE_PROVIDER.
+    #[serde(rename = "domain", skip_serializing_if = "Option::is_none")]
+    pub domain: Option<String>,
 }
 
 impl AuthPushRequest {
-    pub fn new(transport: Transport, token: String) -> AuthPushRequest {
+    pub fn new(transport: Transport, purpose: Purpose, token: String) -> AuthPushRequest {
         AuthPushRequest {
             transport,
+            purpose,
             token,
+            domain: None,
         }
     }
 }
-/// 
+/// Whose push service the token is from: Apple's or Google's.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Hash, Serialize, Deserialize)]
 pub enum Transport {
     #[serde(rename = "APNS")]
@@ -39,6 +48,20 @@ pub enum Transport {
 impl Default for Transport {
     fn default() -> Transport {
         Self::Apns
+    }
+}
+/// What the token reaches: the app, or the extension that shows the files in Finder and Files. Apple gives each a token of its own.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Hash, Serialize, Deserialize)]
+pub enum Purpose {
+    #[serde(rename = "APP")]
+    App,
+    #[serde(rename = "FILE_PROVIDER")]
+    FileProvider,
+}
+
+impl Default for Purpose {
+    fn default() -> Purpose {
+        Self::App
     }
 }
 

@@ -32,10 +32,13 @@ pub struct AuthClient {
     /// True for the credential making this request.
     #[serde(rename = "current")]
     pub current: bool,
+    /// True for a device that push notifications can be sent to.
+    #[serde(rename = "push")]
+    pub push: bool,
 }
 
 impl AuthClient {
-    pub fn new(id: String, kind: Kind, name: String, created_at: chrono::DateTime<chrono::FixedOffset>, last_used_at: chrono::DateTime<chrono::FixedOffset>, current: bool) -> AuthClient {
+    pub fn new(id: String, kind: Kind, name: String, created_at: chrono::DateTime<chrono::FixedOffset>, last_used_at: chrono::DateTime<chrono::FixedOffset>, current: bool, push: bool) -> AuthClient {
         AuthClient {
             id,
             kind,
@@ -46,6 +49,7 @@ impl AuthClient {
             last_used_at,
             expires_at: None,
             current,
+            push,
         }
     }
 }
