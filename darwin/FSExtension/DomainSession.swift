@@ -60,6 +60,11 @@ final class DomainSession: @unchecked Sendable {
         if #available(iOS 18, macOS 13, *) { true } else { false }
     }
 
+    /// Has the server's push notifications for this account sent there.
+    func register(_ target: PushTarget) async throws {
+        try await target.register(for: account, on: server, vault: vault)
+    }
+
     /// Moves file contents with the account's current token.
     func transfers() throws -> FileTransfers {
         FileTransfers(client: try ClientFactory.makeSDK(server: server, account: account, vault: vault))

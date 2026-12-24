@@ -84,6 +84,9 @@ final class AccountStore {
     private func followAccounts() {
         checkedLiveAt = Date()
         let active = accounts.filter { $0.status == .active }
+        PushNotifications.shared.follow(active.compactMap { account in
+            servers.first { $0.id == account.serverId }.map { (account, $0) }
+        })
         for id in live.keys where !active.contains(where: { $0.id == id && $0.tokenId == live[id]?.key }) {
             stopFollowing(id)
             live[id] = nil
