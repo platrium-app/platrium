@@ -7,6 +7,8 @@ public enum Capability {
     public static let edit = "EDIT"
     public static let create = "CREATE"
     public static let move = "MOVE"
+    /// Change who may do what, and make it less confidential.
+    public static let manage = "MANAGE"
     /// Put in the trash, and take out again.
     public static let trash = "TRASH"
     /// Delete for good.

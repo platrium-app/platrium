@@ -18,6 +18,7 @@ import { FolderContentGridView } from "../folder/FolderContentGridView"
 import { FolderContentListView } from "../folder/FolderContentListView"
 import { FolderHeaderToolbar } from "../folder/FolderHeaderToolbar"
 import type { DriveItemNode, ViewMode } from "../folder/FolderViewTypes"
+import { toItemNode } from "../folder/itemNode"
 import { useItemSelection, useItemSort } from "../folder/itemListState"
 
 const GET_SHARED_WITH_ME = graphql(`
@@ -39,9 +40,21 @@ const GET_SHARED_WITH_ME = graphql(`
             myCapabilities
             createdAt
             updatedAt
+            confidentiality {
+              id
+              name
+              description
+              color
+            }
+            ownConfidentiality {
+              id
+            }
             ... on File {
               size
               mimeType
+            }
+            ... on Folder {
+              color
             }
           }
         }
@@ -80,23 +93,12 @@ export default function SharedWithMeView() {
 
   const rawItems = React.useMemo<DriveItemNode[]>(
     () =>
-      (connection?.edges ?? []).map(({ node }) => {
-        const item = node.item
-        return {
-          id: item.id,
-          parentId: item.parentId ?? null,
-          name: item.name,
-          type: item.type === "FILE" ? "FILE" : "FOLDER",
-          size: "size" in item && item.size != null ? Number(item.size) : null,
-          mimeType: "mimeType" in item ? (item.mimeType ?? null) : null,
-          createdAt: item.createdAt as string,
-          updatedAt: item.updatedAt as string,
-          // The API does not say who shared an item yet, so the column shows how.
-          owner: roleLabel(node.role),
-          sharedAs: roleLabel(node.role),
-          capabilities: item.myCapabilities ?? [],
-        }
-      }),
+      (connection?.edges ?? []).map(({ node }) => ({
+        ...toItemNode(node.item),
+        // The API does not say who shared an item yet, so the column shows how.
+        owner: roleLabel(node.role),
+        sharedAs: roleLabel(node.role),
+      })),
     [connection]
   )
   useLiveUpdates((changes) => {

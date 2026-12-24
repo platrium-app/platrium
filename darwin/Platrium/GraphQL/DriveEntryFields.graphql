@@ -6,9 +6,18 @@ fragment DriveEntryFields on DriveItem {
   createdAt
   updatedAt
   myCapabilities
+  confidentiality {
+    ...TagFields
+  }
+  ownConfidentiality {
+    id
+  }
   ... on File {
     size
     mimeType
     versionId
+  }
+  ... on Folder {
+    color
   }
 }

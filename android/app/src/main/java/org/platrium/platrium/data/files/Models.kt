@@ -18,6 +18,9 @@ object Capability {
     const val CREATE = "CREATE"
     const val MOVE = "MOVE"
 
+    /** Change who may do what, and make it less confidential. */
+    const val MANAGE = "MANAGE"
+
     /** Put in the trash, and take out again. */
     const val TRASH = "TRASH"
 
@@ -41,10 +44,21 @@ data class DriveItem(
     val capabilities: Set<String> = emptySet(),
     /** The role it was shared with, in "Shared with me". */
     val sharedRole: String? = null,
+    /** A folder's color, the same for everyone. */
+    val color: ItemColor? = null,
+    /** How confidential it is, whether because of its own tag or of a folder above. */
+    val confidentiality: ConfidentialityTag? = null,
+    /** The tag set on the item itself. */
+    val ownTagId: String? = null,
+    /** Set in a list of recent items. */
+    val activity: Activity? = null,
 ) {
     fun can(capability: String) = capability in capabilities
 
     val isDriveRoot: Boolean get() = parentId == null
+
+    /** Whether it can get a color. A drive never can. */
+    val canColor: Boolean get() = isFolder && !isDriveRoot && can(Capability.EDIT)
 
     /** Whether it can go to the trash. A drive never can. */
     val canTrash: Boolean get() = !isDriveRoot && can(Capability.TRASH)
@@ -117,6 +131,9 @@ data class FileVersion(
 sealed interface ItemSource {
     data class Folder(val id: String) : ItemSource
     data object SharedWithMe : ItemSource
+
+    /** The files the user opened or edited, the latest first. */
+    data object Recent : ItemSource
 }
 
 /** [code] is the server's stable error code (`FORBIDDEN`, `NOT_FOUND`, `UNAUTHENTICATED`, ...), when it sent one. */

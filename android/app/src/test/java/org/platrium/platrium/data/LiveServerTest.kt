@@ -23,6 +23,7 @@ import org.platrium.platrium.data.files.Change
 import org.platrium.platrium.data.files.DriveChanges
 import org.platrium.platrium.data.files.GraphQLException
 import org.platrium.platrium.data.files.GraphQLFilesRepository
+import org.platrium.platrium.data.files.ItemColor
 import org.platrium.platrium.data.files.ItemSource
 import org.platrium.platrium.data.files.LiveUpdates
 import org.platrium.platrium.data.files.allItems
@@ -168,5 +169,31 @@ class LiveServerTest {
         sharing.searchDirectory("ex", id)
         files.items(ItemSource.SharedWithMe)
         Unit
+    }
+
+    @Test
+    fun colorsTagsAndRecentFiles() = runBlocking {
+        val drive = files.drives().drives.first { !it.isShared }.id
+        val top = files.createFolder(drive, "Labels ${System.nanoTime()}")
+        val inner = files.createFolder(top, "inner")
+        files.setColor(top, ItemColor.PINK)
+        assertEquals(ItemColor.PINK, files.item(top).color)
+        files.setColor(top, null)
+        assertEquals(null, files.item(top).color)
+
+        files.confidentialityTags().lastOrNull()?.let { tag ->
+            files.setConfidentiality(top, tag.id)
+            assertEquals(tag, files.item(inner).confidentiality)
+            assertEquals(null, files.item(inner).ownTagId)
+            files.setConfidentiality(top, null)
+            assertEquals(null, files.item(top).ownTagId)
+        }
+
+        files.allItems(ItemSource.Folder(drive)).firstOrNull { !it.isFolder }?.let { file ->
+            files.noteOpened(file.id)
+            assertEquals(file.id, files.items(ItemSource.Recent).items.first().id)
+            assertNotNull(files.home(3).recent.first().activity)
+        }
+        files.moveToTrash(listOf(top))
     }
 }

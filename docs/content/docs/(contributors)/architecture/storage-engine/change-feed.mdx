@@ -37,7 +37,7 @@ Uploading the content isn't part of that transaction, and one transaction can sa
 |---|---|
 | `drives.generation` | The drive's counter. |
 | `drive_items.generation` | When the item last changed in any way. |
-| `drive_items.tree_generation` | When it last moved, or who can reach it last changed. That also goes for everything in it, whose rows stay as they are. |
+| `drive_items.tree_generation` | When it last moved, or who can reach it or how confidential it is last changed. That also goes for everything in it, whose rows stay as they are. |
 | `deleted_items` | The IDs of what was deleted for good. |
 | `drives.feed_floor` | How far back the feed can still say what is gone. |
 
@@ -56,7 +56,7 @@ err := f.db.ChangeDrive(ctx, driveID, func(ctx context.Context, tx *ent.Tx) erro
 | Write | What the hooks do |
 |---|---|
 | An item is created or changed | It gets the new number. |
-| It moves, goes to the trash, comes back, or stops or starts inheriting access | It gets it as `tree_generation` too. |
+| It moves, goes to the trash, comes back, stops or starts inheriting access, or gets another [tag](./confidentiality) | It gets it as `tree_generation` too. |
 | A grant is written | Its item gets both at the end, and keeps its `updated_at`. |
 | A version is written | Its file gets the new number at the end, and keeps its `updated_at`. |
 | An item is deleted | Its ID goes to `deleted_items`. |
@@ -95,7 +95,7 @@ Access is checked when the feed is read, for the person who reads it:
 | The item | The entry |
 |---|---|
 | Can be reached | The item as it is now. |
-| Can be reached, but it is a folder that moved, or who can reach it changed | The item, with `relist`: list everything in it again. |
+| Can be reached, but it is a folder that moved, or who can reach it or how confidential it is changed | The item, with `relist`: list everything in it again. |
 | Can't be reached any more | Only its ID. Everything in it is gone as well. |
 
 One rule covers deleting, unsharing and moving something to a private place, and there is no list of who could see what. A change to something that was out of reach before and after isn't mentioned.

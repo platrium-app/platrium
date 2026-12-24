@@ -1,4 +1,6 @@
 import type React from "react"
+import type { Tag } from "@/components/custom/ConfidentialityBadge"
+import type { ItemColor } from "@/graphql/graphql"
 
 export type DriveItemTypeEnum = "FILE" | "FOLDER"
 
@@ -16,9 +18,15 @@ export interface DriveItemNode {
   sharedAs?: string
   /** What the current user may do with this item (see lib/capabilities). */
   capabilities?: string[]
+  /** A folder's color, the same for everyone. */
+  color?: ItemColor | null
+  /** How confidential it is, whether because of its own tag or of a folder above. */
+  confidentiality?: Tag | null
+  /** The tag set on the item itself. */
+  ownTagId?: string | null
 }
 
-export type DriveOperation = "CREATE_FOLDER" | "RENAME" | "MOVE" | "COPY" | "SHARE" | "TRASH" | "INFO" | "VERSIONS"
+export type DriveOperation = "CREATE_FOLDER" | "RENAME" | "MOVE" | "COPY" | "SHARE" | "TRASH" | "INFO" | "VERSIONS" | "CONFIDENTIALITY"
 
 export type SortField = "name" | "updatedAt" | "size" | "type" | "owner"
 export type SortDirection = "asc" | "desc"

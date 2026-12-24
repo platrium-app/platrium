@@ -7,6 +7,7 @@ package graphql
 
 import (
 	"context"
+	"platrium/internal/fsops"
 )
 
 // Versions is the resolver for the versions field.
@@ -70,6 +71,23 @@ func (r *mutationResolver) RenameItem(ctx context.Context, id string, newName st
 
 	res := mapDriveItemRecord(item)
 	return res, nil
+}
+
+// SetFolderColor is the resolver for the setFolderColor field.
+func (r *mutationResolver) SetFolderColor(ctx context.Context, id string, color *fsops.Color) (*Folder, error) {
+	p, err := r.Actors.Principal(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var chosen fsops.Color
+	if color != nil {
+		chosen = *color
+	}
+	folder, err := r.FSOps.SetFolderColor(ctx, p, id, chosen)
+	if err != nil {
+		return nil, err
+	}
+	return mapDriveItemRecord(folder).(*Folder), nil
 }
 
 // MoveItem is the resolver for the moveItem field.

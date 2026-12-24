@@ -25,10 +25,12 @@ const DownloadFallbackView = lazy(() => import("./pages/DownloadFallbackView"))
 const HomeView = lazy(() => import("./pages/HomeView"))
 const SharedDrivesView = lazy(() => import("./pages/drives/SharedDrivesView"))
 const SharedWithMeView = lazy(() => import("./pages/shared/SharedWithMeView"))
+const RecentView = lazy(() => import("./pages/recent/RecentView"))
 const TrashView = lazy(() => import("./pages/trash/TrashView"))
 const AuthorizeView = lazy(() => import("./pages/AuthorizeView"))
 const DevicesAppsView = lazy(() => import("./pages/DevicesAppsView"))
 const AdminUsersView = lazy(() => import("./pages/admin/users/AdminUsersView"))
+const AdminConfidentialityView = lazy(() => import("./pages/admin/confidentiality/AdminConfidentialityView"))
 const AdminJobsView = lazy(() => import("./pages/admin/jobs/AdminJobsView"))
 const AdminQueuesView = lazy(() => import("./pages/admin/queues/AdminQueuesView"))
 const AdminIdentityProvidersView = lazy(() => import("./pages/admin/idp/AdminIdentityProvidersView"))
@@ -69,6 +71,7 @@ export function App() {
                           <Route element={<RequireAuth><Outlet /></RequireAuth>}>
                             <Route path="/" element={<Navigate to="/home" replace />} />
                             <Route path="/home" element={<HomeView />} />
+                            <Route path="/recent" element={<RecentView />} />
                             <Route path="/shared" element={<SharedWithMeView />} />
                             <Route path="/trash" element={<TrashView />} />
                             <Route path="/shared-drives" element={<SharedDrivesView />} />
@@ -90,6 +93,14 @@ export function App() {
                                 element={
                                   <RequirePermission permission="IDP_MANAGE">
                                     <AdminIdentityProvidersView />
+                                  </RequirePermission>
+                                }
+                              />
+                              <Route
+                                path="confidentiality"
+                                element={
+                                  <RequirePermission permission="TAGS_MANAGE">
+                                    <AdminConfidentialityView />
                                   </RequirePermission>
                                 }
                               />

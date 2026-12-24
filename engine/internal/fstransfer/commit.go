@@ -228,7 +228,7 @@ func (f *Transfers) CommitUploads(ctx context.Context, actor authz.Principal, co
 	}
 	for _, i := range live {
 		if out[i].Err == nil && commits[i].Claims.Action == ActionNewVersion {
-			f.files.NoteVersion(ctx, out[i].FileID)
+			f.files.NoteVersion(ctx, actor.UserID, out[i].FileID)
 		}
 	}
 	return out, nil

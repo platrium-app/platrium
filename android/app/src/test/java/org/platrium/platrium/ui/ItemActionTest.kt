@@ -10,6 +10,8 @@ import org.platrium.platrium.data.files.Capability
 import org.platrium.platrium.file
 import org.platrium.platrium.folder
 import org.platrium.platrium.ui.files.ItemAction
+import org.platrium.platrium.ui.files.ItemAction.COLOR
+import org.platrium.platrium.ui.files.ItemAction.CONFIDENTIALITY
 import org.platrium.platrium.ui.files.ItemAction.COPY
 import org.platrium.platrium.ui.files.ItemAction.DELETE
 import org.platrium.platrium.ui.files.ItemAction.DOWNLOAD
@@ -25,18 +27,18 @@ import org.platrium.platrium.ui.files.actionsFor
 import org.platrium.platrium.ui.preview.PreviewKind
 
 class ItemActionTest {
-    private fun actions(vararg items: org.platrium.platrium.data.files.DriveItem, kept: Set<String> = emptySet(), canMove: Boolean = true) =
-        actionsFor(items.toList(), kept, canMove)
+    private fun actions(vararg items: org.platrium.platrium.data.files.DriveItem, kept: Set<String> = emptySet(), canMove: Boolean = true, hasTags: Boolean = true) =
+        actionsFor(items.toList(), kept, canMove, hasTags)
 
     @Test
     fun anOwnFileOffersEverythingButRemoving() {
-        assertEquals(ItemAction.entries - REMOVE_KEPT, actions(file("a")))
-        assertEquals(ItemAction.entries - KEEP, actions(file("a"), kept = setOf("a")))
+        assertEquals(ItemAction.entries - REMOVE_KEPT - COLOR, actions(file("a")))
+        assertEquals(ItemAction.entries - KEEP - COLOR, actions(file("a"), kept = setOf("a")))
     }
 
     @Test
     fun aFolderCannotBeCopiedOrKept() {
-        assertEquals(listOf(OPEN, SHARE, RENAME, DOWNLOAD, MOVE, DELETE, INFO), actions(folder("a")))
+        assertEquals(listOf(OPEN, SHARE, RENAME, COLOR, CONFIDENTIALITY, DOWNLOAD, MOVE, DELETE, INFO), actions(folder("a")))
     }
 
     @Test
@@ -59,6 +61,13 @@ class ItemActionTest {
         assertFalse(MOVE in drive)
         assertFalse(DELETE in drive)
         assertFalse(MOVE in actions(file("a"), canMove = false))
+    }
+
+    @Test
+    fun onlyFoldersHaveColorsAndOnlySomeOrganizationsHaveTags() {
+        assertEquals(listOf(COLOR, DOWNLOAD, MOVE, DELETE), actions(folder("a"), folder("b")))
+        assertFalse(COLOR in actions(folder("d", parent = null)))
+        assertFalse(CONFIDENTIALITY in actions(folder("a"), hasTags = false))
     }
 
     @Test

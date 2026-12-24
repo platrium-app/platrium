@@ -5,6 +5,7 @@ import {
   KeyRound,
   Layers,
   ListChecks,
+  ShieldAlert,
   ShieldCheck,
   Users,
   Trash2,
@@ -73,6 +74,17 @@ export const ADMIN_SIGN_IN_NAV_ITEMS: NavItem[] = [
     icon: KeyRound,
     path: `${ADMIN_PATH_PREFIX}/identity-providers`,
     requires: "IDP_MANAGE",
+  },
+]
+
+/** What applies to everyone's files. */
+export const ADMIN_FILES_NAV_ITEMS: NavItem[] = [
+  {
+    id: "admin-confidentiality",
+    label: "Confidentiality",
+    icon: ShieldAlert,
+    path: `${ADMIN_PATH_PREFIX}/confidentiality`,
+    requires: "TAGS_MANAGE",
   },
 ]
 

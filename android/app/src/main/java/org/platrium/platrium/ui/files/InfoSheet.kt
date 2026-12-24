@@ -41,6 +41,7 @@ import org.platrium.platrium.ui.common.DriveIcon
 import org.platrium.platrium.ui.common.formatDateTime
 import org.platrium.platrium.ui.common.humanize
 import org.platrium.platrium.ui.common.iconFor
+import org.platrium.platrium.ui.common.tint
 
 /** What the server knows about one item. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -66,7 +67,7 @@ fun InfoSheet(session: AccountSession, item: DriveItem, onDismiss: () -> Unit) {
             val shown = details?.item ?: item
             ListItem(
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                leadingContent = { Icon(if (shown.isFolder && item.isDriveRoot) DriveIcon else iconFor(shown.isFolder, shown.mimeType), null, tint = MaterialTheme.colorScheme.primary) },
+                leadingContent = { Icon(if (shown.isFolder && item.isDriveRoot) DriveIcon else iconFor(shown.isFolder, shown.mimeType), null, tint = shown.tint) },
                 headlineContent = { Text(shown.name, style = MaterialTheme.typography.titleLarge) },
             )
             val found = details
@@ -94,6 +95,7 @@ private fun Rows(details: ItemDetails, sharedRole: String?) {
     InfoRow(R.string.info_kind, kind)
     item.size?.takeIf { !item.isFolder }?.let { InfoRow(R.string.info_size, formatBytes(it)) }
     if (details.path.isNotEmpty()) InfoRow(R.string.info_where, details.path.joinToString(" › ") { it.name })
+    item.confidentiality?.let { InfoRow(R.string.confidentiality, it.name) }
     sharedRole?.let { InfoRow(R.string.info_shared_as, humanize(it)) }
     if (drive != null) {
         val used = formatBytes(drive.used)

@@ -18,6 +18,8 @@ struct DetailView: View {
                 FolderDetailView(source: .folder(id: id))
             case .sharedWithMe:
                 FolderDetailView(source: .sharedWithMe)
+            case .recent:
+                FolderDetailView(source: .recent)
             case .trash:
                 TrashView()
             case .settings:

@@ -101,6 +101,8 @@ func (User) Edges() []ent.Edge {
 		edge.To("owned_drives", Drive.Type).
 			Annotations(entsql.OnDelete(entsql.Restrict)),
 		edge.To("credential", LocalCredential.Type).Unique(),
+		edge.To("recent_items", RecentItem.Type).
+			Annotations(entsql.OnDelete(entsql.Cascade)),
 	}
 }
 

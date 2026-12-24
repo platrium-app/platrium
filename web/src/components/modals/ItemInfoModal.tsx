@@ -9,6 +9,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Spinner } from "@/components/ui/spinner"
+import { ConfidentialityBadge } from "@/components/custom/ConfidentialityBadge"
 import { dialogLayout } from "@/components/custom/dialogLayout"
 import { errorMessage } from "@/lib/errors"
 import { formatBytes, formatDateTime } from "@/lib/format"
@@ -22,6 +23,12 @@ const GET_ITEM_INFO = graphql(`
       name
       type
       myCapabilities
+      confidentiality {
+        id
+        name
+        description
+        color
+      }
       createdAt
       updatedAt
       path {
@@ -118,6 +125,9 @@ function ItemInfo({ item }: { item: InfoItem }) {
               {file && <Row label="MIME type">{file.mimeType}</Row>}
               {file && <Row label="Size">{sizeText(Number(file.size))}</Row>}
               {!!where?.length && <Row label="Where">{where.join(" › ")}</Row>}
+              {info.confidentiality && (
+                <Row label="Confidentiality"><ConfidentialityBadge tag={info.confidentiality} /></Row>
+              )}
               {item.sharedAs && <Row label="Shared as">{item.sharedAs}</Row>}
             </Section>
             <Section title="Dates">

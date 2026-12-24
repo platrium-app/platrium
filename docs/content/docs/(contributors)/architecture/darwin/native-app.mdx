@@ -75,11 +75,13 @@ The app target and the File Provider extension share no source files, so everyth
 
 The Mac and iPhone apps are one SwiftUI target. Screens, sheets, view models and services are shared, and `#if os` is kept for the few places where the platforms differ: a folder is a sortable table on the Mac and a list on iOS, and navigation is a sidebar on the Mac and iPad and a tab bar on iPhone.
 
-- **One screen for every list of items.** `FolderDetailView` shows whatever its `DriveEntrySource` names: a folder (*My Drive*, a shared drive, any subfolder) or *Shared with me*. Both get the same rows, context menu and paging, so an action added once works everywhere.
+- **One screen for every list of items.** `FolderDetailView` shows whatever its `DriveEntrySource` names: a folder (*My Drive*, a shared drive, any subfolder), *Shared with me*, or the [recent files](../storage-engine/recent-files). All get the same rows, context menu and paging, so an action added once works everywhere.
 - **Services hold the API calls.** `DriveService` in `PlatriumCore` lists items, creates folders and shared drives, renames, and fetches details. It maps the generated GraphQL types into plain values and turns GraphQL errors into typed ones, so its tests run against a live engine without any UI.
-- **One list of places.** `Place` describes everything the user can go to: Home, the drives, *Shared with me*, Trash and Settings. The sidebar, the iPhone Browse tab and the Mac's *Go* menu all read it, with the drives coming from `DrivesViewModel`, so a new drive appears in each of them by itself. `Navigator` holds where a window is; the menus act on the one in front.
+- **Home** (`HomeView`) shows the first few recent files and what was shared last, with a link to each whole list. It reads them again each time it appears.
+- **One list of places.** `Place` describes everything the user can go to: Home, the drives, *Recent*, *Shared with me*, Trash and Settings. The sidebar, the iPhone Browse tab and the Mac's *Go* menu all read it, with the drives coming from `DrivesViewModel`, so a new drive appears in each of them by itself. `Navigator` holds where a window is; the menus act on the one in front.
 - **The "+" follows the page.** `AddToolbarItem` sits at the top right. It takes a list of actions: one is a plain button, several are a menu. On *Shared Drives* it opens the New Shared Drive sheet; inside a folder it offers *New Folder*, *Upload Files*, *Upload Folder* and, on iPhone and iPad, *Upload Photos*. It is hidden when the user isn't allowed to add anything.
 - **Get Info** shows an item's kind, MIME type, size, location, dates and number of saved versions, and the storage used on a drive.
+- **Folder Color** and **Confidentiality** are in the item menu, for those who may [change them](../storage-engine/confidentiality#who-may-change-a-tag). `TagBadge` shows a tag next to the name.
 - **Version History** (`VersionHistorySheet`) lists a file's [versions](../storage-engine/versions) and restores, renames or deletes one.
 
 - **Move** and **Make a Copy** share `FolderPickerSheet`, which starts at the folder on screen. Moving can't leave the drive, so its picker doesn't go above the drive's root. The server can't copy folders, so copying is only offered for files. A copy gets a new name ("Report copy.pdf") only when the destination already has one with that name.
@@ -90,7 +92,7 @@ To add an item action, put the call in `DriveService`, the state in `FolderViewM
 
 ### Saved Lists
 
-The app saves the folders, the drives and Shared with Me as it reads them. When one is opened again, the saved list shows at once and is replaced when the server answers. Without a connection it stays, under a line that says so.
+The app saves the folders, the drives, Home, Recent and Shared with Me as it reads them. When one is opened again, the saved list shows at once and is replaced when the server answers. Without a connection it stays, under a line that says so.
 
 - Apollo's cache keeps the answers in SQLite, one file for each account in the Caches folder (`SavedLists`). Removing the account deletes it.
 - Only `apollo.read()` writes to it, and only `apollo.saved()` reads from it. All other requests go past it.

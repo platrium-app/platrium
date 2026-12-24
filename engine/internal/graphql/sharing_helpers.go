@@ -196,3 +196,26 @@ func (r *Resolver) creatorGroups(ctx context.Context, p authz.Principal) ([]*Dir
 	}
 	return out, nil
 }
+
+// sharedItems loads what was shared, without what isn't visible any more.
+func (r *Resolver) sharedItems(ctx context.Context, p authz.Principal, shared []authz.SharedItem) ([]*SharedItem, error) {
+	ids := make([]string, len(shared))
+	for i, s := range shared {
+		ids[i] = s.ItemID
+	}
+	records, err := r.FSOps.GetItems(ctx, p, ids)
+	if err != nil {
+		return nil, err
+	}
+	byID := make(map[string]DriveItem, len(records))
+	for _, rec := range records {
+		byID[rec.ID] = mapDriveItemRecord(rec)
+	}
+	out := make([]*SharedItem, 0, len(shared))
+	for _, s := range shared {
+		if item, ok := byID[s.ItemID]; ok {
+			out = append(out, &SharedItem{Item: item, Role: string(s.Role), Capabilities: s.Caps.Verbs(), SharedAt: s.SharedAt})
+		}
+	}
+	return out, nil
+}

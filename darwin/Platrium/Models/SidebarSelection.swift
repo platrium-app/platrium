@@ -7,6 +7,7 @@ enum SidebarSelection: Hashable {
     case sharedDrivesOverview
     case sharedDrive(id: String)
     case sharedWithMe
+    case recent
     case trash
     case settings
     case devices

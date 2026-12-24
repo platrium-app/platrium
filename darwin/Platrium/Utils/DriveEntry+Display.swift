@@ -4,10 +4,22 @@ import UniformTypeIdentifiers
 
 extension DriveEntry {
     var systemImage: String { isFolder ? "folder.fill" : MimeTypeIcon.systemImageName(for: mimeType) }
-    var tint: Color { isFolder ? .blue : MimeTypeIcon.color(for: mimeType) }
+    var tint: Color { isFolder ? (color?.color ?? .blue) : MimeTypeIcon.color(for: mimeType) }
 
     var modifiedText: String { updatedAt?.formatted(date: .abbreviated, time: .omitted) ?? "--" }
     var sizeText: String { size?.formatted(.byteCount(style: .file)) ?? "--" }
+
+    /// "Edited 5 minutes ago", in the lists of recent items.
+    var activityText: String? {
+        guard let activity else { return nil }
+        let verb = switch activity.kind {
+        case .opened: "Opened"
+        case .edited: "Edited"
+        case .shared: "Shared"
+        }
+        // The server's clock may be a little ahead.
+        return "\(verb) \(min(activity.at, .now).formatted(.relative(presentation: .named)))"
+    }
 
     /// "PDF document", as the system names the type.
     var kindText: String {

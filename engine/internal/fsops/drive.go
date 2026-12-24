@@ -35,6 +35,8 @@ type Drive struct {
 	CreatedAt    time.Time `json:"created_at"`
 	// Caps is what the calling principal may do with the drive.
 	Caps authz.Capability `json:"-"`
+	// Labels are those of its root folder.
+	Labels Labels `json:"-"`
 }
 
 func driveFromEnt(d *ent.Drive, caps authz.Capability) *Drive {
@@ -203,7 +205,24 @@ func (f *FSOps) GetUserDrives(ctx context.Context, p authz.Principal) ([]*Drive,
 	for _, d := range rows {
 		drives = append(drives, driveFromEnt(d, caps[d.ID]))
 	}
-	return drives, nil
+	return drives, f.labelDrives(ctx, p.TenantID, drives)
+}
+
+func (f *FSOps) labelDrives(ctx context.Context, tenantID string, drives []*Drive) error {
+	ids := make([]string, len(drives))
+	for i, d := range drives {
+		ids[i] = d.ID
+	}
+	roots, err := f.db.DriveItem.Query().Where(driveitem.IDIn(ids...), driveitem.TagIDNotNil()).
+		Select(driveitem.FieldID, driveitem.FieldTagID).All(ctx)
+	if err != nil {
+		return fmt.Errorf("failed to load the tags of drives: %w", err)
+	}
+	var tagged []labeled
+	for _, r := range roots {
+		tagged = append(tagged, labeled{id: r.ID, ownTag: r.TagID, out: &drives[slices.Index(ids, r.ID)].Labels})
+	}
+	return f.label(ctx, tenantID, tagged)
 }
 
 // IsSharedDriveRoot reports whether an item is the root of a shared drive, which

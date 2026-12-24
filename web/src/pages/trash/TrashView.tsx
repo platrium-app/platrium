@@ -1,8 +1,9 @@
 import * as React from "react"
 import { useSearchParams } from "react-router-dom"
 import { useMutation, useQuery } from "@apollo/client/react"
-import { AlertTriangle, Folder, RotateCcw, Trash2 } from "lucide-react"
+import { AlertTriangle, RotateCcw, Trash2 } from "lucide-react"
 
+import { ItemIcon } from "@/components/custom/ItemIcon"
 import { PlaceholderView } from "@/components/custom/PlaceholderView"
 import { ConfirmModal } from "@/components/modals/ConfirmModal"
 import { Button } from "@/components/ui/button"
@@ -283,7 +284,10 @@ function DriveTrash({ driveId }: { driveId: string }) {
                 <td className="px-2 py-3">
                   <div className="flex items-center gap-2.5">
                     {node.item.type === "FOLDER" ? (
-                      <Folder className="size-5 shrink-0 fill-blue-500/20 text-blue-500" />
+                      <ItemIcon
+                        type="FOLDER"
+                        color={"color" in node.item ? node.item.color : undefined}
+                      />
                     ) : (
                       getFileIcon(
                         node.item.name,

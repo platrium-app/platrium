@@ -1,12 +1,6 @@
 import * as React from "react"
 import { useVirtualizer } from "@tanstack/react-virtual"
 import {
-    Folder,
-    FileText,
-    FileImage,
-    FileCode,
-    FileArchive,
-    File,
     ChevronUp,
     ChevronDown,
     MoreVertical,
@@ -15,6 +9,8 @@ import type { FolderViewProps, SortField } from "./FolderViewTypes"
 import { ItemContextMenu } from "./ItemContextMenu"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
+import { ConfidentialityBadge } from "@/components/custom/ConfidentialityBadge"
+import { ItemIcon } from "@/components/custom/ItemIcon"
 import { formatBytes } from "@/lib/format"
 
 function formatDate(dateStr?: string): string {
@@ -29,27 +25,6 @@ function formatDate(dateStr?: string): string {
     } catch {
         return dateStr
     }
-}
-
-function getItemIcon(type: string, mimeType?: string | null) {
-    if (type === "FOLDER") {
-        return <Folder className="size-5 shrink-0 text-blue-500 fill-blue-500/20" />
-    }
-
-    if (mimeType?.startsWith("image/")) {
-        return <FileImage className="size-5 shrink-0 text-purple-500" />
-    }
-    if (mimeType?.includes("json") || mimeType?.includes("javascript") || mimeType?.includes("go")) {
-        return <FileCode className="size-5 shrink-0 text-amber-500" />
-    }
-    if (mimeType?.includes("zip") || mimeType?.includes("tar")) {
-        return <FileArchive className="size-5 shrink-0 text-amber-600" />
-    }
-    if (mimeType?.includes("text") || mimeType?.includes("pdf")) {
-        return <FileText className="size-5 shrink-0 text-blue-600" />
-    }
-
-    return <File className="size-5 shrink-0 text-muted-foreground" />
 }
 
 export function FolderContentListView({
@@ -157,8 +132,9 @@ export function FolderContentListView({
                                 >
                                     {/* Name Column */}
                                     <div className="col-span-5 flex items-center gap-2.5 truncate">
-                                        {getItemIcon(item.type, item.mimeType)}
+                                        <ItemIcon type={item.type} mimeType={item.mimeType} color={item.color} />
                                         <span className="truncate">{item.name}</span>
+                                        <ConfidentialityBadge tag={item.confidentiality} />
                                     </div>
 
                                     {/* Owner Column */}

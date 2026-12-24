@@ -56,6 +56,7 @@ struct TrashView: View {
         .navigationTitle(title)
         .toolbar { toolbarContent }
         #if os(iOS)
+        .modifier(Subtitle(text: driveName))
         .navigationBarBackButtonHidden(editMode.isEditing)
         // The actions take its place.
         .toolbar(editMode.isEditing ? .hidden : .automatic, for: .tabBar)
@@ -130,17 +131,34 @@ struct TrashView: View {
     private var drivePicker: some ToolbarContent {
         if places.count > 1 {
             ToolbarItem(placement: .primaryAction) {
-                Picker("Drive", selection: Binding(get: { driveId }, set: { chosenDrive = $0 })) {
-                    ForEach(places, id: \.id) { Text($0.name).tag(Optional($0.id)) }
-                }
-                .pickerStyle(.menu)
+                #if os(iOS)
+                // Only an icon, since names can be too long for here. The subtitle has the name.
+                Menu("Choose a Drive", systemImage: "externaldrive") { choice(.inline) }
+                    .accessibilityValue(driveName ?? "")
+                #else
+                choice(.menu)
+                #endif
             }
         }
+    }
+
+    private func choice(_ style: some PickerStyle) -> some View {
+        Picker("Drive", selection: Binding(get: { driveId }, set: { chosenDrive = $0 })) {
+            ForEach(places, id: \.id) { Text($0.name).tag(Optional($0.id)) }
+        }
+        .pickerStyle(style)
+    }
+
+    /// The drive on screen, if there are others to choose from.
+    private var driveName: String? {
+        places.count > 1 ? places.first { $0.id == driveId }?.name : nil
     }
 
     private var title: String {
         #if os(iOS)
         if editMode.isEditing { return selection.isEmpty ? "Select Items" : "\(selection.count) Selected" }
+        // Subtitles came with iOS 26.
+        if #unavailable(iOS 26), let driveName { return "Trash – \(driveName)" }
         #endif
         return "Trash"
     }
@@ -238,6 +256,20 @@ struct TrashView: View {
     }
 }
 
+#if os(iOS)
+private struct Subtitle: ViewModifier {
+    let text: String?
+
+    func body(content: Content) -> some View {
+        if #available(iOS 26, *) {
+            content.navigationSubtitle(text ?? "")
+        } else {
+            content
+        }
+    }
+}
+#endif
+
 private struct TrashRow: View {
     let item: TrashedEntry
     /// Increased on the accent color of a selected row, where red can't be read.
@@ -250,7 +282,10 @@ private struct TrashRow: View {
                 .foregroundStyle(item.entry.tint)
                 .frame(width: 30)
             VStack(alignment: .leading, spacing: 4) {
-                Text(item.entry.name).lineLimit(1)
+                HStack(spacing: 6) {
+                    Text(item.entry.name).lineLimit(1)
+                    TagBadge(tag: item.entry.confidentiality).layoutPriority(1)
+                }
                 HStack(spacing: 4) {
                     if let trashedAt = item.trashedAt {
                         Text("Deleted \(trashedAt.formatted(date: .abbreviated, time: .omitted)) •")

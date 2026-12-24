@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -20,6 +21,7 @@ import androidx.compose.material.icons.outlined.FolderShared
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.PersonAdd
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.SelectAll
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -48,6 +50,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.platrium.platrium.R
 import org.platrium.platrium.core.network.AccountSession
@@ -62,7 +65,7 @@ import org.platrium.platrium.ui.common.rememberContainer
 import org.platrium.platrium.ui.navigation.AppBarActions
 import org.platrium.platrium.ui.navigation.LocalAppChrome
 
-/** The items in a folder, or what others shared with the user. */
+/** The items in a folder, what others shared with the user, or the recent files. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ItemListScreen(session: AccountSession, source: ItemSource, onOpenFolder: (String) -> Unit, onBack: () -> Unit) {
@@ -75,11 +78,15 @@ fun ItemListScreen(session: AccountSession, source: ItemSource, onOpenFolder: (S
     val kept by container.kept.kept.collectAsStateWithLifecycle()
     val chrome = LocalAppChrome.current
 
-    LaunchedEffect(version) { vm.refreshIfStale(version) }
+    // Looking at a file changes the list of recent ones, so that is read each time.
+    LifecycleResumeEffect(version) {
+        if (source == ItemSource.Recent) vm.reload() else vm.refreshIfStale(version)
+        onPauseOrDispose {}
+    }
     // An empty list shows the error itself.
     LaunchedEffect(state.error) { state.error?.takeIf { state.items.isNotEmpty() && !state.offline }?.let { chrome.snackbar.showSnackbar(it) } }
 
-    val items = remember(state.items, sort) { sort.sort(state.items) }
+    val items = remember(state.items, sort) { if (source == ItemSource.Recent) state.items else sort.sort(state.items) }
     val keptIds = remember(kept, session.account.id) { kept[session.account.id].orEmpty().map { it.itemId }.toSet() }
     val folder = state.folder?.item
     val inFolder = source is ItemSource.Folder
@@ -114,7 +121,7 @@ fun ItemListScreen(session: AccountSession, source: ItemSource, onOpenFolder: (S
                     onSelectAll = vm::selectAll,
                 ) {
                     val selected = state.selected
-                    val offered = actionsFor(selected, keptIds, canMove = inFolder)
+                    val offered = actionsFor(selected, keptIds, canMove = inFolder, hasTags = chrome.hasTags)
                     listOf(ItemAction.MOVE, ItemAction.DELETE).filter { it in offered }.forEach { action ->
                         IconButton(onClick = { act(action, selected) }) { Icon(action.icon, stringResource(action.label)) }
                     }
@@ -126,7 +133,7 @@ fun ItemListScreen(session: AccountSession, source: ItemSource, onOpenFolder: (S
                 TopAppBar(
                     title = {
                         Text(
-                            if (inFolder) folder?.name.orEmpty() else stringResource(R.string.shared_with_me),
+                            if (inFolder) folder?.name.orEmpty() else stringResource(if (source == ItemSource.Recent) R.string.recent else R.string.shared_with_me),
                             maxLines = 1, overflow = TextOverflow.Ellipsis,
                         )
                     },
@@ -157,19 +164,23 @@ fun ItemListScreen(session: AccountSession, source: ItemSource, onOpenFolder: (S
         },
     ) { padding ->
         PullToRefreshBox(state.refreshing, vm::refresh, Modifier.padding(padding).fillMaxSize()) {
-            val icon = if (inFolder) Icons.Outlined.FolderOpen else Icons.Outlined.FolderShared
+            val (icon, empty) = when (source) {
+                is ItemSource.Folder -> Icons.Outlined.FolderOpen to R.string.folder_empty
+                ItemSource.SharedWithMe -> Icons.Outlined.FolderShared to R.string.shared_empty
+                ItemSource.Recent -> Icons.Outlined.Schedule to R.string.recent_empty
+            }
             when {
                 state.loading -> LoadingBox()
                 items.isEmpty() && state.error != null ->
                     EmptyState(icon, state.error.orEmpty(), actionLabel = stringResource(R.string.retry), onAction = vm::retry)
-                items.isEmpty() -> EmptyState(icon, stringResource(if (inFolder) R.string.folder_empty else R.string.shared_empty))
+                items.isEmpty() -> EmptyState(icon, stringResource(empty))
                 else -> Column {
                     if (state.offline) OfflineNotice()
                     Row(
                         Modifier.fillMaxWidth().padding(start = 8.dp, end = 4.dp),
                         horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        SortButton(sort, container.lists::setSort)
+                        if (source == ItemSource.Recent) Spacer(Modifier) else SortButton(sort, container.lists::setSort)
                         IconButton(onClick = { container.lists.setGrid(!grid) }) {
                             Icon(
                                 if (grid) Icons.AutoMirrored.Outlined.ViewList else Icons.Outlined.GridView,
@@ -185,7 +196,7 @@ fun ItemListScreen(session: AccountSession, source: ItemSource, onOpenFolder: (S
 
     if (menuFor.isNotEmpty()) {
         val on = menuFor
-        ItemActionsSheet(on, actionsFor(on, keptIds, canMove = inFolder), onAction = { act(it, on) }, onDismiss = { menuFor = emptyList() })
+        ItemActionsSheet(on, actionsFor(on, keptIds, canMove = inFolder, hasTags = chrome.hasTags), onAction = { act(it, on) }, onDismiss = { menuFor = emptyList() })
     }
     if (folder != null) AddSheet(session, folder, visible = adding, onDismiss = { adding = false })
 }

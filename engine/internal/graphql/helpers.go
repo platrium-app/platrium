@@ -31,25 +31,42 @@ func mapFolderRecord(f *fsops.Folder) *Folder {
 		UpdatedAt: f.UpdatedAt,
 
 		MyCapabilities: f.Caps.Verbs(),
+
+		Color:              mapColor(f.Color),
+		Confidentiality:    mapTag(f.Labels.Tag),
+		OwnConfidentiality: mapTag(f.Labels.Own),
 	}
 }
 
 func mapFsopsFolders(fsopsFolders []*fsops.Folder) []*Folder {
 	var folders []*Folder
 	for _, f := range fsopsFolders {
-		folderType := DriveItemTypeFolder
-		folders = append(folders, &Folder{
-			ID:        f.ID,
-			ParentID:  f.ParentID,
-			Name:      f.Name,
-			Type:      folderType,
-			CreatedAt: f.CreatedAt,
-			UpdatedAt: f.UpdatedAt,
-
-			MyCapabilities: f.Caps.Verbs(),
-		})
+		folders = append(folders, mapFolderRecord(f))
 	}
 	return folders
+}
+
+// mapColor and mapTag return nil for none.
+func mapColor(c fsops.Color) *fsops.Color {
+	if c == "" {
+		return nil
+	}
+	return &c
+}
+
+func mapTag(t *fsops.Tag) *ConfidentialityTag {
+	if t == nil {
+		return nil
+	}
+	return &ConfidentialityTag{ID: t.ID, Name: t.Name, Description: t.Description, Color: t.Color}
+}
+
+func mapTags(tags []*fsops.Tag) []*ConfidentialityTag {
+	out := make([]*ConfidentialityTag, len(tags))
+	for i, t := range tags {
+		out[i] = mapTag(t)
+	}
+	return out
 }
 
 func mapDriveItemRecord(item *fsops.DriveItemRecord) DriveItem {
@@ -63,6 +80,10 @@ func mapDriveItemRecord(item *fsops.DriveItemRecord) DriveItem {
 			UpdatedAt: item.UpdatedAt,
 
 			MyCapabilities: item.Caps.Verbs(),
+
+			Color:              mapColor(item.Color),
+			Confidentiality:    mapTag(item.Labels.Tag),
+			OwnConfidentiality: mapTag(item.Labels.Own),
 		}
 	} else {
 		var size int64
@@ -93,6 +114,9 @@ func mapDriveItemRecord(item *fsops.DriveItemRecord) DriveItem {
 			UpdatedAt: item.UpdatedAt,
 
 			MyCapabilities: item.Caps.Verbs(),
+
+			Confidentiality:    mapTag(item.Labels.Tag),
+			OwnConfidentiality: mapTag(item.Labels.Own),
 		}
 	}
 }
@@ -113,6 +137,9 @@ func mapFileRecord(file *fsops.File) *File {
 		UpdatedAt: file.UpdatedAt,
 
 		MyCapabilities: file.Caps.Verbs(),
+
+		Confidentiality:    mapTag(file.Labels.Tag),
+		OwnConfidentiality: mapTag(file.Labels.Own),
 	}
 }
 
@@ -160,6 +187,9 @@ func mapDrive(d *fsops.Drive) *Folder {
 		MyCapabilities: d.Caps.Verbs(),
 		CreatedAt:      d.CreatedAt,
 		UpdatedAt:      d.CreatedAt,
+
+		Confidentiality:    mapTag(d.Labels.Tag),
+		OwnConfidentiality: mapTag(d.Labels.Own),
 	}
 }
 
@@ -209,4 +239,11 @@ func mapTrashedItem(t *fsops.TrashedItem) *TrashedItem {
 		out.TrashedBy = &t.TrashedBy
 	}
 	return out
+}
+
+// maxRecentPage bounds how many recent files one request lists.
+const maxRecentPage = 100
+
+func tagInput(in ConfidentialityTagInput) fsops.TagInput {
+	return fsops.TagInput{Name: in.Name, Description: deref(in.Description, ""), Color: in.Color}
 }

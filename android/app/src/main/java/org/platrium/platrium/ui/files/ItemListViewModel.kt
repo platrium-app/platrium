@@ -36,7 +36,7 @@ data class ItemListState(
     val selected: List<DriveItem> get() = items.filter { it.id in selectedIds }
 }
 
-/** One list of items: a folder's, or what was shared with the user. */
+/** One list of items: a folder's, what was shared with the user, or the recent files. */
 class ItemListViewModel(
     private val files: FilesRepository,
     private val source: ItemSource,
@@ -66,6 +66,9 @@ class ItemListViewModel(
     fun refreshIfStale(version: Long) {
         if (version != loadedAt) load()
     }
+
+    /** Reads the list again, whatever changed. */
+    fun reload() = load()
 
     fun refresh() {
         _state.update { it.copy(refreshing = !it.loading) }

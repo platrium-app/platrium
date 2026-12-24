@@ -21,6 +21,9 @@ export const GET_TRASH = graphql(`
               size
               mimeType
             }
+            ... on Folder {
+              color
+            }
           }
         }
       }

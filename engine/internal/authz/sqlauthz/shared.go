@@ -3,7 +3,10 @@ package sqlauthz
 import (
 	"context"
 	"fmt"
+	"slices"
 	"time"
+
+	"entgo.io/ent/dialect/sql"
 
 	"platrium/internal/authz"
 	"platrium/internal/infra/db/ent/drive"
@@ -34,14 +37,7 @@ func (a *Authorizer) SharedWithMe(ctx context.Context, p authz.Principal, limit 
 	}
 	limit = min(limit, maxSharedPage)
 
-	base := []predicate.Grant{
-		grant.TenantID(p.TenantID),
-		directlyShared(p),
-		notExpired(time.Now().UTC()),
-		grant.HasDriveWith(drive.Or(drive.OwnerIDIsNil(), drive.OwnerIDNEQ(p.UserID))),
-	}
-
-	q := a.db.Grant.Query().Where(base...)
+	q := a.db.Grant.Query().Where(sharedWith(p)...)
 	if after != "" {
 		q = q.Where(grant.ResourceIDGT(after))
 	}
@@ -53,25 +49,72 @@ func (a *Authorizer) SharedWithMe(ctx context.Context, p authz.Principal, limit 
 	if err != nil {
 		return nil, fmt.Errorf("failed to list shared items: %w", err)
 	}
+	return a.sharedItems(ctx, p, ids)
+}
+
+// RecentlyShared lists what SharedWithMe does, but the latest first, without pages, and
+// without what users gave themselves, such as a shared drive they created.
+func (a *Authorizer) RecentlyShared(ctx context.Context, p authz.Principal, limit int) ([]authz.SharedItem, error) {
+	if p.IsAnonymous() || limit <= 0 {
+		return nil, nil
+	}
+	limit = min(limit, maxSharedPage)
+	byOthers := append(sharedWith(p), grant.Or(grant.CreatedByIsNil(), grant.CreatedByNEQ(p.UserID)))
+	var ids []string
+	// An item can have several grants, so this may take more than one round.
+	for offset, batch := 0, 2*limit; len(ids) < limit; offset += batch {
+		found, err := a.db.Grant.Query().Where(byOthers...).
+			Order(grant.ByCreatedAt(sql.OrderDesc()), grant.ByID()).
+			Offset(offset).Limit(batch).
+			Select(grant.FieldResourceID).Strings(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("failed to list shared items: %w", err)
+		}
+		for _, id := range found {
+			if len(ids) < limit && !slices.Contains(ids, id) {
+				ids = append(ids, id)
+			}
+		}
+		if len(found) < batch {
+			break
+		}
+	}
+	return a.sharedItems(ctx, p, ids)
+}
+
+// sharedWith matches the grants behind SharedWithMe.
+func sharedWith(p authz.Principal) []predicate.Grant {
+	return []predicate.Grant{
+		grant.TenantID(p.TenantID),
+		directlyShared(p),
+		notExpired(time.Now().UTC()),
+		grant.HasDriveWith(drive.Or(drive.OwnerIDIsNil(), drive.OwnerIDNEQ(p.UserID))),
+	}
+}
+
+func (a *Authorizer) sharedItems(ctx context.Context, p authz.Principal, ids []string) ([]authz.SharedItem, error) {
 	if len(ids) == 0 {
 		return nil, nil
 	}
-
 	grants, err := a.db.Grant.Query().
-		Where(append(base, grant.ResourceIDIn(ids...))...).
+		Where(append(sharedWith(p), grant.ResourceIDIn(ids...))...).
 		All(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("failed to load shared grants: %w", err)
 	}
 	caps := make(map[string]authz.Capability, len(ids))
+	at := make(map[string]time.Time, len(ids))
 	for _, g := range grants {
 		caps[g.ResourceID] |= authz.Capability(g.Caps)
+		if g.CreatedAt.After(at[g.ResourceID]) {
+			at[g.ResourceID] = g.CreatedAt
+		}
 	}
 
 	out := make([]authz.SharedItem, 0, len(ids))
 	for _, id := range ids {
 		role, _ := authz.Describe(caps[id])
-		out = append(out, authz.SharedItem{ItemID: id, Caps: caps[id], Role: role})
+		out = append(out, authz.SharedItem{ItemID: id, Caps: caps[id], Role: role, SharedAt: at[id]})
 	}
 	return out, nil
 }

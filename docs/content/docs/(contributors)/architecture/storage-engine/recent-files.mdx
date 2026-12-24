@@ -1,0 +1,44 @@
+---
+title: Recent Files and Home
+description: How Platrium remembers what a user worked on last, and what the home page shows.
+---
+
+Each user has a list of the files they opened or edited, the latest first. **Only they can see it.** No query returns the list of someone else, not even for an administrator.
+
+:::info
+The list is in `engine/internal/fsops/recent.go`. The API is in `api/graphql/core/recent.graphql`.
+:::
+
+## What Counts
+
+```mermaid
+flowchart TD
+    classDef source fill:#3b82f6,stroke:#2563eb,stroke-width:2px,color:#fff,rx:6px,ry:6px;
+    classDef core fill:#10b981,stroke:#059669,stroke-width:2px,color:#fff,rx:6px,ry:6px;
+    classDef store fill:#f59e0b,stroke:#d97706,stroke-width:2px,color:#fff,rx:6px,ry:6px;
+
+    A["An app shows a file"]:::source
+    B["A new version is saved,<br/>also from Finder"]:::source
+    C["noteOpened"]:::core
+    D["The upload is committed"]:::core
+    E[("recent_items<br/>one row per user and file")]:::store
+
+    A --> C
+    B --> D
+    C -->|"opened"| E
+    D -->|"edited"| E
+```
+
+- **Opened:** the app calls `noteOpened(fileId)` when it shows a file. Nothing is lost if that fails, so apps ignore errors.
+- **Edited:** the server notes it when a new version of an existing file is saved, whichever app did it.
+- **Adding a file** doesn't count. Otherwise a folder with a thousand photos would push everything else out.
+
+A file has one row per user, with the time and which of the two it was. Doing either again moves it to the top. The latest 500 are kept.
+
+## Reading the List
+
+`recentFiles` checks access when it is read, like every list. Files that are in the trash or no longer shared with the user are left out, and come back if they can be opened again. Pages are still full: the server reads on until it has enough.
+
+## Home
+
+The home page shows the start of two lists: `recentFiles`, and `recentlyShared` with what others shared with the user last. Each app links from there to the whole lists.

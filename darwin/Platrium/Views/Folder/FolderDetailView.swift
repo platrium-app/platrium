@@ -3,13 +3,14 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 /// A list of files and folders with everything that can be done to them. Shows
-/// a folder or drive, and "Shared with me".
+/// a folder or drive, "Shared with me", and the recent files.
 struct FolderDetailView: View {
     private enum Sheet: Identifiable {
         case newFolder
         case rename(DriveEntry)
         case info(DriveEntry)
         case versions(DriveEntry)
+        case confidentiality(DriveEntry)
         case share(ShareTarget)
         case move([DriveEntry])
         case copy([DriveEntry])
@@ -20,6 +21,7 @@ struct FolderDetailView: View {
             case .rename(let entry): "rename-\(entry.id)"
             case .info(let entry): "info-\(entry.id)"
             case .versions(let entry): "versions-\(entry.id)"
+            case .confidentiality(let entry): "confidentiality-\(entry.id)"
             case .share(let target): "share-\(target.id)"
             case .move: "move"
             case .copy: "copy"
@@ -53,7 +55,8 @@ struct FolderDetailView: View {
 
     @State private var viewModel = FolderViewModel()
     @State private var selection = Set<String>()
-    @State private var sortOrder = [SortChoice.name.comparator]
+    /// Empty for the order the server has them in.
+    @State private var sortOrder: [KeyPathComparator<DriveEntry>]
     @State private var sheet: Sheet?
     @State private var uploadPicker: UploadPicker?
     @State private var previewer = FilePreviewer()
@@ -63,6 +66,12 @@ struct FolderDetailView: View {
     @State private var actionError: String?
     /// What to delete once the user confirmed it.
     @State private var trashing: [DriveEntry] = []
+
+    init(source: DriveEntrySource, known: DriveEntry? = nil) {
+        self.source = source
+        self.known = known
+        _sortOrder = State(initialValue: source == .recent ? [] : [SortChoice.name.comparator])
+    }
 
     private var service: DriveService? { store.apollo.map { DriveService(apollo: $0) } }
     /// The folder being shown. What is known of it already counts until it has loaded, so
@@ -96,6 +105,7 @@ struct FolderDetailView: View {
     }
 
     private var sortedItems: [DriveEntry] {
+        if sortOrder.isEmpty { return viewModel.items }
         // Folders always come first.
         let sorted = viewModel.items.sorted(using: sortOrder)
         return sorted.filter(\.isFolder) + sorted.filter { !$0.isFolder }
@@ -112,7 +122,7 @@ struct FolderDetailView: View {
                 if let error = viewModel.errorMessage { errorView(error) } else { emptyView }
             }
         }
-        .navigationTitle(source == .sharedWithMe ? "Shared with Me" : folder?.name ?? "")
+        .navigationTitle(title)
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
@@ -155,8 +165,17 @@ struct FolderDetailView: View {
             selection = []
             await load()
         }
+        .task(id: store.activeAccount?.id) { await refreshTags() }
         .sheet(item: $sheet) { sheet in
             if let service { sheetContent(sheet, service: service) }
+        }
+    }
+
+    private var title: String {
+        switch source {
+        case .folder: folder?.name ?? ""
+        case .sharedWithMe: "Shared with Me"
+        case .recent: "Recent"
         }
     }
 
@@ -178,6 +197,12 @@ struct FolderDetailView: View {
 
     private func reread() async {
         if let service { await viewModel.refresh(source, using: service) }
+        await refreshTags()
+    }
+
+    /// For the item menu, which offers tags only if there are some.
+    private func refreshTags() async {
+        if let apollo = store.apollo { await drives.refreshTags(apollo: apollo) }
     }
 
     @ViewBuilder
@@ -198,6 +223,8 @@ struct FolderDetailView: View {
             ItemInfoSheet(entry: entry, service: service)
         case .versions(let entry):
             VersionHistorySheet(file: entry, service: service, onChange: refresh)
+        case .confidentiality(let entry):
+            ConfidentialitySheet(entry: entry, service: service, onDone: refresh)
         case .share(let target):
             if let apollo = store.apollo, let server = store.activeServer {
                 ShareItemSheet(target: target, service: SharingService(apollo: apollo), serverURL: server.url)
@@ -224,7 +251,12 @@ struct FolderDetailView: View {
 
     @ViewBuilder
     private var emptyView: some View {
-        if source == .sharedWithMe {
+        if source == .recent {
+            ContentUnavailableView(
+                "Nothing Here Yet", systemImage: "clock",
+                description: Text("Files you open or edit will appear here. Only you can see this list.")
+            )
+        } else if source == .sharedWithMe {
             ContentUnavailableView(
                 "Nothing Shared with You Yet",
                 systemImage: "person.2",
@@ -277,6 +309,9 @@ struct FolderDetailView: View {
                 }
                 #endif
                 Menu {
+                    if source == .recent {
+                        Toggle("Last Opened or Edited", isOn: Binding(get: { sortOrder.isEmpty }, set: { _ in sortOrder = [] }))
+                    }
                     ForEach(SortChoice.allCases) { choice in
                         Toggle(choice.rawValue, isOn: Binding(
                             get: { sortOrder.first == choice.comparator },
@@ -293,6 +328,7 @@ struct FolderDetailView: View {
                     } label: {
                         Label("Get Info", systemImage: "info.circle")
                     }
+                    labelActions(for: [folder])
                 }
             } label: {
                 Label("More", systemImage: "ellipsis")
@@ -330,6 +366,12 @@ struct FolderDetailView: View {
 
                 TableColumn("Size", value: \.sortableSize) { item in
                     Text(item.sizeText).foregroundStyle(.secondary)
+                }
+
+                if source == .recent {
+                    TableColumn("Last Opened or Edited") { item in
+                        Text(item.activityText ?? "").foregroundStyle(.secondary)
+                    }
                 }
 
                 if source == .sharedWithMe {
@@ -443,33 +485,22 @@ struct FolderDetailView: View {
         HStack {
             Image(systemName: item.systemImage).foregroundStyle(item.tint)
             Text(item.name).lineLimit(1)
+            TagBadge(tag: item.confidentiality).layoutPriority(1)
         }
     }
 
     #if os(iOS)
     private func iosRowView(for item: DriveEntry) -> some View {
-        HStack(spacing: 12) {
-            Image(systemName: item.systemImage)
-                .font(.title2)
-                .foregroundStyle(item.tint)
-                .frame(width: 30)
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text(item.name)
-                    .font(.body)
-                    .lineLimit(1)
-                HStack(spacing: 4) {
-                    downloadedBadge(for: item)
-                    Text(subtitle(for: item))
-                }
-                .font(.caption)
-                .foregroundStyle(.secondary)
+        EntryRow(entry: item) {
+            HStack(spacing: 4) {
+                downloadedBadge(for: item)
+                Text(subtitle(for: item))
             }
         }
     }
 
     private func subtitle(for item: DriveEntry) -> String {
-        [item.modifiedText, item.isFolder ? nil : item.sizeText, item.sharedRole.map(SharingFormat.humanizeRole)]
+        [item.activityText ?? item.modifiedText, item.isFolder ? nil : item.sizeText, item.sharedRole.map(SharingFormat.humanizeRole)]
             .compactMap { $0 }.joined(separator: " • ")
     }
     #endif
@@ -488,7 +519,7 @@ struct FolderDetailView: View {
     // MARK: - Actions
 
     private func isOnThisDevice(_ item: DriveEntry) -> Bool {
-        !item.isFolder && isInFinder && store.localFiles.downloaded.contains(item.id)
+        !item.isFolder && (isInFinder || source == .recent) && store.localFiles.downloaded.contains(item.id)
     }
 
     private func open(_ item: DriveEntry) {
@@ -496,7 +527,24 @@ struct FolderDetailView: View {
             sheet = .info(item)
             return
         }
-        previewer.open(item, isInFinder: isInFinder, localFiles: store.localFiles, context: context)
+        previewer.open(item, isInFinder: isInFinder || isOnThisDevice(item), localFiles: store.localFiles, context: context)
+        guard let service else { return }
+        Task {
+            await service.noteOpened(fileId: item.id)
+            if source == .recent { await reread() }
+        }
+    }
+
+    private func setColor(_ color: ItemColor?, of folders: [DriveEntry]) {
+        guard let service else { return }
+        Task {
+            do {
+                for folder in folders { try await service.setColor(color, ofFolder: folder.id) }
+            } catch {
+                actionError = error.localizedDescription
+            }
+            await refresh()
+        }
     }
 
     private func trash(_ items: [DriveEntry]) {
@@ -524,6 +572,17 @@ struct FolderDetailView: View {
 
     // MARK: - Context menu
 
+    /// How items look and how confidential they are.
+    @ViewBuilder
+    private func labelActions(for items: [DriveEntry]) -> some View {
+        if !items.isEmpty, items.allSatisfy(\.canColor) {
+            FolderColorMenu(folders: items) { setColor($0, of: items) }
+        }
+        if items.count == 1, drives.hasTags, items[0].capabilities.can(Capability.edit) {
+            Button("Confidentiality…", systemImage: "exclamationmark.shield") { sheet = .confidentiality(items[0]) }
+        }
+    }
+
     /// What can be done with any number of items.
     @ViewBuilder
     private func fileActions(for items: [DriveEntry]) -> some View {
@@ -547,7 +606,7 @@ struct FolderDetailView: View {
             }
             Divider()
         }
-        if source != .sharedWithMe, !viewModel.path.isEmpty, items.allSatisfy({ $0.capabilities.can(Capability.move) }) {
+        if !viewModel.path.isEmpty, items.allSatisfy({ $0.capabilities.can(Capability.move) }) {
             Button("Move…", systemImage: "folder") { sheet = .move(items) }
         }
         // The server can only copy files.
@@ -588,12 +647,15 @@ struct FolderDetailView: View {
                     Label("Rename…", systemImage: "pencil")
                 }
             }
+            labelActions(for: [item])
             Divider()
             fileActions(for: [item])
         } else if ids.isEmpty {
             ForEach(addActions) { $0.button }
         } else {
-            fileActions(for: ids.compactMap(viewModel.item(id:)))
+            let items = ids.compactMap(viewModel.item(id:))
+            labelActions(for: items)
+            fileActions(for: items)
         }
     }
 }

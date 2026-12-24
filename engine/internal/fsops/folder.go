@@ -20,6 +20,10 @@ type Folder struct {
 	UpdatedAt time.Time `json:"updated_at"`
 	// Caps is what the calling principal may do with the folder.
 	Caps authz.Capability `json:"-"`
+	// Color is empty if the folder has none.
+	Color  Color  `json:"-"`
+	Labels Labels `json:"-"`
+	tagID  *string
 }
 
 func folderFromEnt(i *ent.DriveItem, caps authz.Capability) *Folder {
@@ -31,6 +35,8 @@ func folderFromEnt(i *ent.DriveItem, caps authz.Capability) *Folder {
 		Name:      i.Name,
 		CreatedAt: i.CreatedAt,
 		UpdatedAt: i.UpdatedAt,
+		Color:     Color(deref(i.Color)),
+		tagID:     i.TagID,
 	}
 }
 
@@ -75,5 +81,5 @@ func (f *FSOps) CreateFolder(ctx context.Context, p authz.Principal, parentID st
 	if err != nil {
 		return nil, err
 	}
-	return folder, nil
+	return folder, f.label(ctx, tenantID, labelFolders(folder))
 }

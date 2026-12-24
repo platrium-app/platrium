@@ -67,6 +67,8 @@ type SharedItem struct {
 	ItemID string
 	Caps   Capability // union of every grant on the item that applies
 	Role   Role       // label for Caps
+	// SharedAt is when the latest of those grants was made.
+	SharedAt time.Time
 }
 
 // MemberType is the kind of a group member.

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"platrium/internal/authz"
+	"platrium/internal/fsops"
 	"platrium/internal/worker"
 	"strconv"
 	"time"
@@ -21,6 +22,10 @@ type DriveItem interface {
 	GetPath() []*Folder
 	// What the signed-in user (or an anonymous visitor) may do with this item.
 	GetMyCapabilities() []string
+	// How confidential it is: the most confidential of its own tag and those of the folders it is in, even ones the user can't open.
+	GetConfidentiality() *ConfidentialityTag
+	// The tag set on the item itself.
+	GetOwnConfidentiality() *ConfidentialityTag
 	GetCreatedAt() time.Time
 	GetUpdatedAt() time.Time
 }
@@ -118,6 +123,21 @@ type BackgroundJob struct {
 	Result *string `json:"result,omitempty"`
 }
 
+type ConfidentialityTag struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	// What it means, in the organization's own words. Can be empty.
+	Description string      `json:"description"`
+	Color       fsops.Color `json:"color"`
+}
+
+type ConfidentialityTagInput struct {
+	// Unique in the organization, whatever its case.
+	Name        string      `json:"name"`
+	Description *string     `json:"description,omitempty"`
+	Color       fsops.Color `json:"color"`
+}
+
 type CreateIdentityProviderInput struct {
 	Name     string `json:"name"`
 	JitUsers bool   `json:"jitUsers"`
@@ -177,8 +197,12 @@ type File struct {
 	Versions       []*FileVersion `json:"versions"`
 	Path           []*Folder      `json:"path"`
 	MyCapabilities []string       `json:"myCapabilities"`
-	CreatedAt      time.Time      `json:"createdAt"`
-	UpdatedAt      time.Time      `json:"updatedAt"`
+	// How confidential it is: the most confidential of its own tag and those of the folders it is in, even ones the user can't open.
+	Confidentiality *ConfidentialityTag `json:"confidentiality,omitempty"`
+	// The tag set on the item itself.
+	OwnConfidentiality *ConfidentialityTag `json:"ownConfidentiality,omitempty"`
+	CreatedAt          time.Time           `json:"createdAt"`
+	UpdatedAt          time.Time           `json:"updatedAt"`
 }
 
 func (File) IsDriveItem()                {}
@@ -208,8 +232,14 @@ func (this File) GetMyCapabilities() []string {
 	}
 	return interfaceSlice
 }
-func (this File) GetCreatedAt() time.Time { return this.CreatedAt }
-func (this File) GetUpdatedAt() time.Time { return this.UpdatedAt }
+
+// How confidential it is: the most confidential of its own tag and those of the folders it is in, even ones the user can't open.
+func (this File) GetConfidentiality() *ConfidentialityTag { return this.Confidentiality }
+
+// The tag set on the item itself.
+func (this File) GetOwnConfidentiality() *ConfidentialityTag { return this.OwnConfidentiality }
+func (this File) GetCreatedAt() time.Time                    { return this.CreatedAt }
+func (this File) GetUpdatedAt() time.Time                    { return this.UpdatedAt }
 
 // One immutable upload of a file. Content never changes: uploading, restoring and copying all add versions.
 type FileVersion struct {
@@ -228,15 +258,21 @@ type FileVersion struct {
 }
 
 type Folder struct {
-	ID             string         `json:"id"`
-	ParentID       *string        `json:"parentId,omitempty"`
-	Name           string         `json:"name"`
-	Type           DriveItemType  `json:"type"`
-	DriveMetadata  *DriveMetadata `json:"driveMetadata,omitempty"`
-	Path           []*Folder      `json:"path"`
-	MyCapabilities []string       `json:"myCapabilities"`
-	CreatedAt      time.Time      `json:"createdAt"`
-	UpdatedAt      time.Time      `json:"updatedAt"`
+	ID            string         `json:"id"`
+	ParentID      *string        `json:"parentId,omitempty"`
+	Name          string         `json:"name"`
+	Type          DriveItemType  `json:"type"`
+	DriveMetadata *DriveMetadata `json:"driveMetadata,omitempty"`
+	// The same for everyone. Null for a drive.
+	Color          *fsops.Color `json:"color,omitempty"`
+	Path           []*Folder    `json:"path"`
+	MyCapabilities []string     `json:"myCapabilities"`
+	// How confidential it is: the most confidential of its own tag and those of the folders it is in, even ones the user can't open.
+	Confidentiality *ConfidentialityTag `json:"confidentiality,omitempty"`
+	// The tag set on the item itself.
+	OwnConfidentiality *ConfidentialityTag `json:"ownConfidentiality,omitempty"`
+	CreatedAt          time.Time           `json:"createdAt"`
+	UpdatedAt          time.Time           `json:"updatedAt"`
 }
 
 func (Folder) IsDriveItem()                {}
@@ -266,8 +302,14 @@ func (this Folder) GetMyCapabilities() []string {
 	}
 	return interfaceSlice
 }
-func (this Folder) GetCreatedAt() time.Time { return this.CreatedAt }
-func (this Folder) GetUpdatedAt() time.Time { return this.UpdatedAt }
+
+// How confidential it is: the most confidential of its own tag and those of the folders it is in, even ones the user can't open.
+func (this Folder) GetConfidentiality() *ConfidentialityTag { return this.Confidentiality }
+
+// The tag set on the item itself.
+func (this Folder) GetOwnConfidentiality() *ConfidentialityTag { return this.OwnConfidentiality }
+func (this Folder) GetCreatedAt() time.Time                    { return this.CreatedAt }
+func (this Folder) GetUpdatedAt() time.Time                    { return this.UpdatedAt }
 
 // Who else can open an item beyond the people and groups added by name.
 type GeneralAccess struct {
@@ -429,6 +471,23 @@ type QueueAttribute struct {
 	Value string `json:"value"`
 }
 
+type RecentFile struct {
+	File *File     `json:"file"`
+	At   time.Time `json:"at"`
+	// True if the user last saved a new version, false if they last opened it.
+	Edited bool `json:"edited"`
+}
+
+type RecentFileConnection struct {
+	Edges    []*RecentFileEdge `json:"edges"`
+	PageInfo *PageInfo         `json:"pageInfo"`
+}
+
+type RecentFileEdge struct {
+	Cursor string      `json:"cursor"`
+	Node   *RecentFile `json:"node"`
+}
+
 // A role as it should be shown when choosing one.
 type RoleOption struct {
 	Role         string   `json:"role"`
@@ -458,6 +517,8 @@ type SharedItem struct {
 	Item         DriveItem `json:"item"`
 	Role         string    `json:"role"`
 	Capabilities []string  `json:"capabilities"`
+	// When it was last shared with the user or one of their groups.
+	SharedAt time.Time `json:"sharedAt"`
 }
 
 type SharedItemConnection struct {

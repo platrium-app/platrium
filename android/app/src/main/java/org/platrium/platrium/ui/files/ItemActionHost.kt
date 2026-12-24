@@ -41,6 +41,8 @@ sealed interface Prompt {
     data class Info(val item: DriveItem) : Prompt
     data class Versions(val file: DriveItem) : Prompt
     data class Rename(val item: DriveItem) : Prompt
+    data class Color(val folders: List<DriveItem>) : Prompt
+    data class Confidentiality(val item: DriveItem) : Prompt
     data class Delete(val items: List<DriveItem>) : Prompt
     data class Place(val items: List<DriveItem>, val purpose: PickerPurpose, val id: String = UUID.randomUUID().toString()) : Prompt
     data class HandOver(val item: DriveItem, val send: Boolean) : Prompt
@@ -87,6 +89,12 @@ fun itemActionHost(
             title = stringResource(R.string.rename), initial = p.item.name, confirmLabel = stringResource(R.string.rename),
             onConfirm = { operations.rename(p.item, it); prompt = null }, onDismiss = { prompt = null },
         )
+        is Prompt.Color -> FolderColorSheet(
+            p.folders, onChoose = { operations.setColor(p.folders, it); prompt = null }, onDismiss = { prompt = null },
+        )
+        is Prompt.Confidentiality -> ConfidentialityDialog(
+            p.item, operations.tags, onConfirm = { operations.setConfidentiality(p.item, it); prompt = null }, onDismiss = { prompt = null },
+        )
         is Prompt.Delete -> {
             val only = p.items.singleOrNull()
             ConfirmDialog(
@@ -100,8 +108,8 @@ fun itemActionHost(
         }
         is Prompt.Place -> FolderPicker(
             session, p.purpose, p.items,
-            // Where a shared item really lives may be out of the user's reach.
-            startId = p.items.first().takeIf { it.sharedRole == null }?.parentId,
+            // Where a shared or recent item really lives may be out of the user's reach.
+            startId = p.items.first().takeIf { it.sharedRole == null && it.activity == null }?.parentId,
             requestId = p.id,
             onChoose = { folderId ->
                 if (p.purpose == PickerPurpose.MOVE) operations.move(p.items, folderId) else operations.copy(p.items, folderId)
@@ -115,6 +123,7 @@ fun itemActionHost(
 
     return act@{ action, items ->
         val first = items.firstOrNull() ?: return@act
+        if ((action == ItemAction.OPEN || action == ItemAction.OPEN_WITH) && !first.isFolder) operations.noteOpened(first)
         when (action) {
             ItemAction.OPEN -> when {
                 first.isFolder -> onOpenFolder(first.id)
@@ -127,6 +136,8 @@ fun itemActionHost(
             ItemAction.INFO -> prompt = Prompt.Info(first)
             ItemAction.VERSIONS -> prompt = Prompt.Versions(first)
             ItemAction.RENAME -> prompt = Prompt.Rename(first)
+            ItemAction.COLOR -> prompt = Prompt.Color(items)
+            ItemAction.CONFIDENTIALITY -> operations.askConfidentiality(first)
             ItemAction.KEEP -> {
                 askForNotifications()
                 container.transfers.keep(session.transferContext, items, container.kept)
