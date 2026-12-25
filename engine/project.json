@@ -131,8 +131,13 @@
     "test": {
       "executor": "nx:run-commands",
       "options": {
-        "command": "go test ./...",
+        "command": "go test -tags ee ./...",
         "cwd": "engine"
+      },
+      "configurations": {
+        "ce": {
+          "command": "go test ./..."
+        }
       },
       "cache": true,
       "inputs": [

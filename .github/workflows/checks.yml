@@ -131,6 +131,7 @@ jobs:
         working-directory: engine
         run: |
           go vet ./...
+          go vet -tags ee ./...
           go build -o /dev/null ./cmd/engine
           go build -tags ee -o /dev/null ./cmd/engine
       # Packages share the tables of a real database, so one is tested at a time.
@@ -147,7 +148,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - *checkout
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - &node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: npm
@@ -156,7 +158,8 @@ jobs:
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: sdk
-      - uses: taiki-e/install-action@22bcfa50df7492e061fabef284e558f934ac863e # v2.91.9
+      - &wasm-pack
+        uses: taiki-e/install-action@22bcfa50df7492e061fabef284e558f934ac863e # v2.91.9
         with:
           tool: wasm-pack@0.15.0
       # The bindings to the API are in git, and "Generated code" checks them.
@@ -166,6 +169,38 @@ jobs:
       - run: ./nx typecheck web
       - run: ./nx build web --excludeTaskDependencies
       - run: ./nx lint web
+
+  community:
+    name: Community edition
+    needs: changes
+    if: needs.changes.outputs.engine == 'true' || needs.changes.outputs.web == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - *checkout
+      - *go
+      - *node
+      - *rust-cache
+      - *wasm-pack
+      - run: ./nx _generate_ent engine
+      - name: Check that the engine has no enterprise code in it
+        working-directory: engine
+        run: |
+          deps=$(go list -deps ./cmd/engine)
+          ! grep '^platrium/internal/ee' <<< "$deps"
+      # From here on, anything that needs the enterprise code fails.
+      - name: Delete the enterprise code
+        run: rm -r api/graphql/ee api/rest/src/ee engine/internal/ee web/src/ee
+      - run: ./nx _generate_graphql_bindings engine -c ce
+      - name: Build the engine
+        run: go build -o /dev/null ./cmd/engine
+        working-directory: engine
+      - run: ./nx test engine -c ce --excludeTaskDependencies
+      - run: ./nx build:wasm sdk --excludeTaskDependencies
+      - run: npm ci
+        working-directory: web
+      - run: ./nx _generate_graphql_bindings web
+      - run: ./nx build web -c ce --excludeTaskDependencies
 
   rust:
     name: Rust (${{ matrix.project }})
@@ -277,7 +312,7 @@ jobs:
 
   result:
     name: Result
-    needs: [changes, engine, web, rust, android, apple, docs, generated]
+    needs: [changes, engine, web, community, rust, android, apple, docs, generated]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
