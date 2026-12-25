@@ -8,7 +8,7 @@ import {
     MenubarShortcut,
     MenubarTrigger,
 } from "@/components/ui/menubar";
-import { Download, Info, X, ScanBarcode, QrCode, Share2 } from "lucide-react";
+import { Download, Info, Pencil, X, ScanBarcode, QrCode, Share2 } from "lucide-react";
 import { ConfidentialityBadge } from "@/components/custom/ConfidentialityBadge";
 import { Button } from "@/components/ui/button";
 import { triggerFileDownload } from "@/lib/utils";
@@ -27,6 +27,8 @@ interface FilePreviewMenuBarProps {
     features?: PreviewFeatures;
     isModal?: boolean;
     onClose?: () => void;
+    /** The WorkSpace app that can edit the file, if it isn't open in there. */
+    editIn?: { name: string; onClick: () => void };
 }
 
 const CATEGORY_ORDER = ["File", "Edit", "View", "Tools"];
@@ -40,6 +42,7 @@ export const FilePreviewMenuBar: React.FC<FilePreviewMenuBarProps> = ({
     info,
     isModal,
     onClose,
+    editIn,
 }) => {
     const menuContext = useFilePreviewMenuContext();
     const [shareOpen, setShareOpen] = React.useState(false);
@@ -203,14 +206,20 @@ export const FilePreviewMenuBar: React.FC<FilePreviewMenuBarProps> = ({
                 </React.Suspense>
             )}
 
-            {/* Right side controls: Modal Close button only */}
-            {isModal && onClose && (
-                <div className="flex items-center shrink-0">
+            {/* Right side controls */}
+            <div className="flex items-center gap-1.5 shrink-0">
+                {info && editIn && (
+                    <Button size="sm" className="h-7 text-xs" onClick={editIn.onClick}>
+                        <Pencil className="h-3.5 w-3.5" />
+                        <span className="max-w-40 truncate">Edit in {editIn.name}</span>
+                    </Button>
+                )}
+                {isModal && onClose && (
                     <Button variant="ghost" size="icon" className="h-7 w-7" onClick={onClose} title="Close Preview">
                         <X className="h-3.5 w-3.5" />
                     </Button>
-                </div>
-            )}
+                )}
+            </div>
         </div>
     );
 };

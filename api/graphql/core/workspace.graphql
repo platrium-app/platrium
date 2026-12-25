@@ -1,0 +1,77 @@
+# Platrium WorkSpace: apps that open files, such as a WOPI server.
+# They are tenant-scoped: each tenant's administrators add their own, and nobody else sees or
+# uses them.
+
+"How Platrium and an app talk to each other."
+enum WorkspaceProtocol {
+  "Needs Conduit."
+  WOPI
+}
+
+type WorkspaceApp {
+  id: ID!
+  name: String!
+  protocol: WorkspaceProtocol!
+  "Where the app is."
+  url: String!
+  enabled: Boolean!
+  "What it opens, as the app itself said."
+  fileTypes: [WorkspaceFileType!]!
+  fileTypesReadAt: DateTime!
+}
+
+type WorkspaceFileType {
+  "In lower case, without the dot."
+  extension: String!
+  "Whether the app can also edit such a file, and not only show it."
+  canEdit: Boolean!
+}
+
+"The app that opens a file."
+type FileWorkspaceApp {
+  id: ID!
+  name: String!
+  "Whether the user can edit the file in it, and not only view it."
+  canEdit: Boolean!
+}
+
+"A file opened in an app. Send the token to the link in a form's `access_token`, with `endsAt` in `access_token_ttl`, in milliseconds since 1970."
+type OpenedInWorkspaceApp {
+  app: FileWorkspaceApp!
+  link: String!
+  "Opens this one file, as the user. Never put it into an address."
+  token: String!
+  endsAt: DateTime!
+}
+
+input WorkspaceAppInput {
+  name: String!
+  protocol: WorkspaceProtocol!
+  "The address of the app. It is read from there which files the app opens."
+  url: String!
+}
+
+extend type File {
+  "The app that opens this file for the user. Null if none does."
+  workspaceApp: FileWorkspaceApp
+}
+
+extend type Query {
+  "Whether this installation can open files in apps. It needs the address of Conduit for that."
+  workspaceReady: Boolean! @requires(permission: WORKSPACE_MANAGE)
+  "The organization's apps, the oldest first. If several open a file, the oldest does."
+  workspaceApps: [WorkspaceApp!]! @requires(permission: WORKSPACE_MANAGE)
+}
+
+extend type Mutation {
+  "Open a file in the app that `File.workspaceApp` names. For editing if the user may edit it, else for viewing. Requires DOWNLOAD."
+  openInWorkspaceApp(fileId: ID!): OpenedInWorkspaceApp!
+  "Add an app. Fails if it doesn't answer as one."
+  createWorkspaceApp(input: WorkspaceAppInput!): WorkspaceApp! @requires(permission: WORKSPACE_MANAGE)
+  "Change an app. Reads again which files it opens, and fails if it doesn't answer."
+  updateWorkspaceApp(id: ID!, input: WorkspaceAppInput!): WorkspaceApp! @requires(permission: WORKSPACE_MANAGE)
+  setWorkspaceAppEnabled(id: ID!, enabled: Boolean!): WorkspaceApp! @requires(permission: WORKSPACE_MANAGE)
+  "Read again which files an app opens."
+  checkWorkspaceApp(id: ID!): WorkspaceApp! @requires(permission: WORKSPACE_MANAGE)
+  deleteWorkspaceApp(id: ID!): Boolean! @requires(permission: WORKSPACE_MANAGE)
+}

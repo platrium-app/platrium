@@ -42,6 +42,8 @@ func (Tenant) Edges() []ent.Edge {
 		edge.To("drives", Drive.Type),
 		edge.To("confidentiality_tags", ConfidentialityTag.Type).
 			Annotations(entsql.OnDelete(entsql.Cascade)),
+		edge.To("workspace_apps", WorkspaceApp.Type).
+			Annotations(entsql.OnDelete(entsql.Cascade)),
 	}
 }
 

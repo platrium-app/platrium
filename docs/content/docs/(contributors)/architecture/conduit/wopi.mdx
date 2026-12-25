@@ -1,12 +1,16 @@
 ---
 title: WOPI Support
-description: How an editor for documents opens and saves files in Platrium.
+description: How to add a document editor, and how it opens and saves files in Platrium.
 ---
 
-**WOPI** is the protocol that Office editors on the web use to work on files that are stored elsewhere. The place that has the files is the *WOPI host*. Conduit is one: it answers the editor's requests and passes them on to the engine. [Microsoft describes the protocol](https://learn.microsoft.com/microsoft-365/cloud-storage-partner-program/rest/).
+import { Tabs, Tab } from 'fumadocs-ui/components/tabs';
+
+**WOPI** is the protocol that document editors on the web use to work on files that are stored elsewhere. The place that has the files is the *WOPI host*. Conduit is one: it answers the editor's requests and passes them on to the engine. [Microsoft describes the protocol](https://learn.microsoft.com/microsoft-365/cloud-storage-partner-program/rest/).
 
 :::info
 The code is in `conduit/src/wopi`. Opening and saving use the same code as [`/file`](./index.mdx).
+
+Platrium WorkSpace is in `engine/internal/workspace`: `apps.go` keeps the apps, `wopi.go` reads the list and makes the links, and `open.go` opens files. In the web app it is `pages/admin/workspace` and `WorkspaceAppFrame.tsx` in `pages/filepreview`.
 :::
 
 ```mermaid
@@ -27,6 +31,126 @@ flowchart TD
     Conduit -->|"Chunks"| Storage
     Engine --> Locks
 ```
+
+## Platrium WorkSpace
+
+With **Platrium WorkSpace**, people open and edit files in other apps without leaving Platrium. An app that works with it is a **WorkSpace app**. Each one has a type, which is how Platrium and the app talk to each other. The type there is today is WOPI, which needs Conduit.
+
+Each organization has its own apps. Its administrators add them, and nobody in another organization sees or uses them.
+
+### Adding an App
+
+1. Run [Conduit](./index.mdx), and set `PLATRIUM_CONDUIT_URL` on the engine to the address at which the app reaches it, such as `http://conduit:3100`.
+2. Allow Conduit's address in the app's own settings, if it has a list of the servers it takes files from. The same goes for Platrium's own address, if it limits which pages may show it in a frame.
+3. In the admin console, open **Platrium WorkSpace** and choose **Add WorkSpace app**. Choose the type, and enter a name and the address of the app, such as `https://document-editor.platrium.org`.
+
+Platrium asks the server which files it opens, and saves the app once it has an answer. There are no file types to enter.
+
+Without `PLATRIUM_CONDUIT_URL`, the page in the admin console says so, and files don't open in apps.
+
+### Examples
+
+Two editors that run in Docker and speak WOPI. In both examples a proxy or tunnel serves everything over `https`:
+
+| Address | Goes to |
+|---|---|
+| `https://files.example.org` | The engine. It is also `APP_URL`. |
+| `https://conduit.example.org` | Conduit, on port 3100. It is also `PLATRIUM_CONDUIT_URL`. |
+| `https://document-editor.example.org` | The editor, on port 9980. |
+
+Once the editor runs, add it as an app of the type WOPI, with the address `https://document-editor.example.org`. If you put another editor at the same address later, choose **Check again** in the app's menu, because its links are different.
+
+<Tabs items={['Collabora Online', 'OnlyOffice']}>
+  <Tab value="Collabora Online">
+  ```bash
+  docker run -t -p 9980:9980 \
+    -e "aliasgroup1=https://conduit.example.org" \
+    -e "extra_params=--o:ssl.enable=false --o:ssl.termination=true --o:net.frame_ancestors=https://files.example.org" \
+    collabora/code
+  ```
+
+  - `aliasgroup1` is where Collabora may take files from, which is Conduit.
+  - `net.frame_ancestors` is which pages may show the editor, which is Platrium. Without it the editor stays blank.
+  - `ssl.enable=false` and `ssl.termination=true` say that the proxy in front does the `https`.
+
+  If Docker gives you no working IPv6, add `--o:net.proto=IPv4` to `extra_params`.
+  </Tab>
+  <Tab value="OnlyOffice">
+  ```bash
+  docker run -t -p 9980:80 \
+    -e WOPI_ENABLED=true \
+    -e "IP_FILTER_RULES=allow conduit.example.org; deny all" \
+    onlyoffice/documentserver
+  ```
+
+  - `WOPI_ENABLED` turns WOPI on. It is off by default.
+  - `IP_FILTER_RULES` is where OnlyOffice may take files from, which is Conduit. It is the name of the host, without `https://`.
+  </Tab>
+</Tabs>
+
+### If a File Doesn't Open
+
+Conduit's log has a line for every request, without the token.
+
+| In the log | Look at |
+|---|---|
+| Nothing | Whether the editor reaches Conduit, and may take files from it: `aliasgroup1` or `IP_FILTER_RULES`. |
+| `401` or `404` for the file | Conduit or the engine refused it. The user may have lost access, or the token has ended. |
+| `200`, and the editor is blank | Whether the editor lets Platrium show it: `net.frame_ancestors`. |
+
+### What Has to Reach What
+
+```mermaid
+flowchart TD
+    classDef source fill:#3b82f6,stroke:#2563eb,stroke-width:2px,color:#fff,rx:6px,ry:6px;
+    classDef core fill:#10b981,stroke:#059669,stroke-width:2px,color:#fff,rx:6px,ry:6px;
+    classDef worker fill:#8b5cf6,stroke:#7c3aed,stroke-width:2px,color:#fff,rx:6px,ry:6px;
+
+    Browser["Browser"]:::source
+    App["WorkSpace app"]:::source
+    Engine["Engine"]:::core
+    Conduit["Conduit"]:::worker
+
+    Browser --> Engine
+    Browser -->|"The app's address"| App
+    Engine -->|"The app's address"| App
+    App -->|"PLATRIUM_CONDUIT_URL"| Conduit
+    Conduit -->|"ENGINE_URL"| Engine
+```
+
+- The app's address is used by the engine and by people's browsers, so it has to work for both. An address inside the network is fine if both are in it. The app decides which address the frame opens, so check its own setting for its public address if the frame stays empty.
+- People's browsers never talk to Conduit. Its address can be one that only the app knows.
+- Conduit also has to reach the storage at the addresses that the engine gives out. With an attached disk, that is `APP_URL`.
+- If Platrium is served over `https`, the app has to be as well. Browsers don't show an `http` page inside an `https` one.
+- `localhost` inside a container is that container. A WOPI server in Docker reaches a Conduit on the same machine at `http://host.docker.internal:3100`, for example.
+
+### Opening a File
+
+A file opens where its preview would be. Platrium's own previews of images, PDFs, video and audio come first. If an app can edit such a file, its preview has a button **Edit in** with the app's name.
+
+An app is found by the extension of the file's name. If several open it, the one that was added first does, but whoever may edit the file gets one that can edit it. Someone who may only view the file gets the app's viewer, or its editor with the file marked read-only. Someone who may not download it, and a visitor without an account, get no app.
+
+```mermaid
+flowchart TD
+    classDef source fill:#3b82f6,stroke:#2563eb,stroke-width:2px,color:#fff,rx:6px,ry:6px;
+    classDef core fill:#10b981,stroke:#059669,stroke-width:2px,color:#fff,rx:6px,ry:6px;
+    classDef worker fill:#8b5cf6,stroke:#7c3aed,stroke-width:2px,color:#fff,rx:6px,ry:6px;
+
+    Ask["openInWorkspaceApp"]:::source --> Check["The engine checks access<br/>and chooses the app"]:::core
+    Check --> Token["It makes a file token<br/>and the app's link"]:::core
+    Token --> Form["The web app posts the token<br/>to the link, in a frame"]:::source
+    Form --> Editor["The app opens the file<br/>through Conduit"]:::worker
+```
+
+- The [file token](../authn/file-tokens.mdx) opens this one file for 12 hours. It can save only if the user may edit the file and the app was opened for editing. Conduit and the engine check the user's access again on every request.
+- The token goes to the app in the body of a form, as WOPI wants it. It is in no address of Platrium's, so it is in no history and no log.
+- The link comes from the app. The engine adds `WOPISrc`, the file's address at Conduit.
+
+### File Types
+
+A WOPI server lists what it views and edits at `/hosting/discovery`. The engine keeps the list in `workspace_apps`, and reads it again when an administrator saves the app or chooses **Check again**, and when somebody opens a file and the list is more than a day old. If the server doesn't answer then, the old list is used.
+
+Actions that need more than Conduit offers, which is locks and saving, are left out.
 
 ## Requests
 

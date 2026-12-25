@@ -20,10 +20,9 @@ import {
 } from "lucide-react"
 import { FilesystemTree } from "@/components/custom/FilesystemTreeView"
 import { Spinner } from "@/components/ui/spinner"
-import { usePermissions } from "@/hooks/usePermissions"
 import { GET_DRIVES } from "@/pages/drives/driveQueries"
 import { NavSection } from "./NavSection"
-import { ADMIN_CONSOLE_ENTRY, MAIN_NAV_ITEMS, LOCATIONS_NAV_ITEMS } from "./nav-config"
+import { MAIN_NAV_ITEMS, LOCATIONS_NAV_ITEMS } from "./nav-config"
 
 export type FolderNode = {
   id: string
@@ -62,7 +61,6 @@ const SHARED_DRIVES_PATH = "/shared-drives"
 export function MainSidebarPanel() {
   const navigate = useNavigate()
   const location = useLocation()
-  const { can } = usePermissions()
 
   const [expandedSharedDrives, setExpandedSharedDrives] = React.useState(true)
 

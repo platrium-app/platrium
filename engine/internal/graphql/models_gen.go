@@ -203,6 +203,8 @@ type File struct {
 	OwnConfidentiality *ConfidentialityTag `json:"ownConfidentiality,omitempty"`
 	CreatedAt          time.Time           `json:"createdAt"`
 	UpdatedAt          time.Time           `json:"updatedAt"`
+	// The app that opens this file for the user. Null if none does.
+	WorkspaceApp *FileWorkspaceApp `json:"workspaceApp,omitempty"`
 }
 
 func (File) IsDriveItem()                {}
@@ -255,6 +257,14 @@ type FileVersion struct {
 	IsCurrent bool `json:"isCurrent"`
 	// True if a save replaced it that wasn't based on it, as when two people save at once.
 	ReplacedUnseen bool `json:"replacedUnseen"`
+}
+
+// The app that opens a file.
+type FileWorkspaceApp struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	// Whether the user can edit the file in it, and not only view it.
+	CanEdit bool `json:"canEdit"`
 }
 
 type Folder struct {
@@ -453,6 +463,15 @@ type OidcDiscoveryResult struct {
 	SupportsPkce *bool `json:"supportsPkce,omitempty"`
 }
 
+// A file opened in an app. Send the token to the link in a form's `access_token`, with `endsAt` in `access_token_ttl`, in milliseconds since 1970.
+type OpenedInWorkspaceApp struct {
+	App  *FileWorkspaceApp `json:"app"`
+	Link string            `json:"link"`
+	// Opens this one file, as the user. Never put it into an address.
+	Token  string    `json:"token"`
+	EndsAt time.Time `json:"endsAt"`
+}
+
 type PageInfo struct {
 	HasNextPage bool    `json:"hasNextPage"`
 	EndCursor   *string `json:"endCursor,omitempty"`
@@ -604,6 +623,32 @@ type WorkerQueue struct {
 	Job *string `json:"job,omitempty"`
 	// When it was registered first.
 	CreatedAt time.Time `json:"createdAt"`
+}
+
+type WorkspaceApp struct {
+	ID       string            `json:"id"`
+	Name     string            `json:"name"`
+	Protocol WorkspaceProtocol `json:"protocol"`
+	// Where the app is.
+	URL     string `json:"url"`
+	Enabled bool   `json:"enabled"`
+	// What it opens, as the app itself said.
+	FileTypes       []*WorkspaceFileType `json:"fileTypes"`
+	FileTypesReadAt time.Time            `json:"fileTypesReadAt"`
+}
+
+type WorkspaceAppInput struct {
+	Name     string            `json:"name"`
+	Protocol WorkspaceProtocol `json:"protocol"`
+	// The address of the app. It is read from there which files the app opens.
+	URL string `json:"url"`
+}
+
+type WorkspaceFileType struct {
+	// In lower case, without the dot.
+	Extension string `json:"extension"`
+	// Whether the app can also edit such a file, and not only show it.
+	CanEdit bool `json:"canEdit"`
 }
 
 type DriveItemType string
@@ -827,6 +872,61 @@ func (e *UserStatus) UnmarshalJSON(b []byte) error {
 }
 
 func (e UserStatus) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+// How Platrium and an app talk to each other.
+type WorkspaceProtocol string
+
+const (
+	// Needs Conduit.
+	WorkspaceProtocolWopi WorkspaceProtocol = "WOPI"
+)
+
+var AllWorkspaceProtocol = []WorkspaceProtocol{
+	WorkspaceProtocolWopi,
+}
+
+func (e WorkspaceProtocol) IsValid() bool {
+	switch e {
+	case WorkspaceProtocolWopi:
+		return true
+	}
+	return false
+}
+
+func (e WorkspaceProtocol) String() string {
+	return string(e)
+}
+
+func (e *WorkspaceProtocol) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = WorkspaceProtocol(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid WorkspaceProtocol", str)
+	}
+	return nil
+}
+
+func (e WorkspaceProtocol) MarshalGQL(w io.Writer) {
+	_, _ = fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *WorkspaceProtocol) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e WorkspaceProtocol) MarshalJSON() ([]byte, error) {
 	var buf bytes.Buffer
 	e.MarshalGQL(&buf)
 	return buf.Bytes(), nil

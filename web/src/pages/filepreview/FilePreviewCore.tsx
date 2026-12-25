@@ -3,6 +3,7 @@ import { useParams } from "react-router-dom";
 import { previewRegistry } from "./PluginRegistry";
 import { DEFAULT_MAX_PREVIEW_SIZE_BYTES, type FilePreviewInfo, type PreviewFeatures } from "./PluginDefinition";
 import { FallbackPlugin } from "./plugins/FallbackPlugin";
+import { WorkspaceAppFrame } from "./WorkspaceAppFrame";
 import { FilePreviewMenuBar } from "./FilePreviewMenuBar";
 import { Spinner } from "@/components/ui/spinner";
 import { PlaceholderView } from "@/components/custom/PlaceholderView";
@@ -29,6 +30,13 @@ const PREVIEW_ITEM = graphql(`
         description
         color
       }
+      ... on File {
+        workspaceApp {
+          id
+          name
+          canEdit
+        }
+      }
     }
   }
 `);
@@ -49,7 +57,13 @@ const FilePreviewInner: React.FC<FilePreviewCoreProps> = ({ fileId, isModal, onC
     const { isControlling } = useServiceWorkerReady(true);
     // What the user may do with the file (for Share). A visitor without a session gets
     // nothing here, and then the actions that need access simply do not appear.
-    const { data: itemData } = useQuery(PREVIEW_ITEM, { variables: { id: fileId }, errorPolicy: "ignore" });
+    const { data: itemData, loading: itemLoading } = useQuery(PREVIEW_ITEM, {
+        variables: { id: fileId },
+        errorPolicy: "ignore",
+        fetchPolicy: "cache-and-network",
+    });
+    const item = itemData?.item;
+    const app = item && "workspaceApp" in item ? item.workspaceApp : null;
     const signedIn = !!useAuth().user;
     const [noteOpened] = useMutation(NOTE_OPENED);
     useEffect(() => {
@@ -60,12 +74,15 @@ const FilePreviewInner: React.FC<FilePreviewCoreProps> = ({ fileId, isModal, onC
     const [error, setError] = useState<Error | null>(null);
     const [features, setFeatures] = useState<PreviewFeatures>({});
     const [isContentLoaded, setIsContentLoaded] = useState(false);
+    // Whether the user chose the WorkSpace app for a file that Platrium can show itself.
+    const [editing, setEditing] = useState(false);
     const handleLoaded = useCallback(() => setIsContentLoaded(true), []);
 
     useEffect(() => {
         setIsContentLoaded(false);
         setMetadata(null);
         setError(null);
+        setEditing(false);
     }, [fileId]);
 
     useEffect(() => {
@@ -114,9 +131,9 @@ const FilePreviewInner: React.FC<FilePreviewCoreProps> = ({ fileId, isModal, onC
         fileName: metadata.name,
         mimeType: metadata.mimeType,
         sizeBytes: metadata.sizeBytes,
-        capabilities: itemData?.item?.myCapabilities,
-        parentId: itemData?.item?.parentId,
-        confidentiality: itemData?.item?.confidentiality,
+        capabilities: item?.myCapabilities,
+        parentId: item?.parentId,
+        confidentiality: item?.confidentiality,
     } : null;
 
     const PluginComponent = pluginDefinition?.component;
@@ -124,6 +141,11 @@ const FilePreviewInner: React.FC<FilePreviewCoreProps> = ({ fileId, isModal, onC
 
     const maxMb = (effectiveMaxSize / (1024 * 1024)).toFixed(0);
     const fileMb = metadata?.sizeBytes ? (metadata.sizeBytes / (1024 * 1024)).toFixed(1) : undefined;
+
+    // Files that Platrium has no preview for open in a WorkSpace app at once, if there is one.
+    const noPreview = pluginDefinition === FallbackPlugin;
+    const inApp = !!metadata && !!app && (editing || noPreview);
+    const mayBeInApp = noPreview && !itemData && itemLoading;
 
     const showPluginContent = isControlling && metadata && (isTooLarge || isContentLoaded);
 
@@ -135,6 +157,7 @@ const FilePreviewInner: React.FC<FilePreviewCoreProps> = ({ fileId, isModal, onC
                 features={features}
                 isModal={isModal}
                 onClose={onClose}
+                editIn={app?.canEdit && !inApp ? { name: app.name, onClick: () => setEditing(true) } : undefined}
             />
 
             {/* Content Area - fixed height (flex-1) from frame 1 */}
@@ -146,7 +169,9 @@ const FilePreviewInner: React.FC<FilePreviewCoreProps> = ({ fileId, isModal, onC
                         description={`The following Error Occured: ${error.message}`}
                         variant="error"
                     />
-                ) : !showPluginContent ? (
+                ) : inApp ? (
+                    <WorkspaceAppFrame key={fileId} fileId={fileId} appName={app.name} />
+                ) : !showPluginContent || mayBeInApp ? (
                     <>
                         <PlaceholderView
                             icon={Spinner}
@@ -154,7 +179,7 @@ const FilePreviewInner: React.FC<FilePreviewCoreProps> = ({ fileId, isModal, onC
                             description="We're fetching the information about the file."
                             variant="ghost"
                         />
-                        {fileInfo && PluginComponent && !isTooLarge && (
+                        {fileInfo && PluginComponent && !isTooLarge && !mayBeInApp && (
                             <div className="hidden">
                                 <Suspense fallback={null}>
                                     <PluginComponent
