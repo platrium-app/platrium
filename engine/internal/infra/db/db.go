@@ -39,6 +39,8 @@ type DB struct {
 	*ent.Client
 	sqlDB   *sql.DB
 	dialect string
+	// nameIndexed is true if NameContains can use an index.
+	nameIndexed bool
 	// DriveChanged, if set, is told about every change in a drive after it was committed,
 	// with the drive's new generation. It must not wait for anything: whoever made the
 	// change does.
@@ -78,7 +80,9 @@ func (s source) connect(ctx context.Context, driverName, dialectName string) (*D
 	if err != nil {
 		return nil, fmt.Errorf("failed to open %s database: %w", s.Driver, err)
 	}
-	sqlDB.SetMaxOpenConns(s.MaxOpenConns)
+	if dialectName == dialect.SQLite {
+		sqlDB.SetMaxOpenConns(s.MaxOpenConns)
+	}
 	sqlDB.SetMaxIdleConns(s.MaxIdleConns)
 	sqlDB.SetConnMaxLifetime(s.ConnMaxLifetime)
 
@@ -96,10 +100,20 @@ func (s source) connect(ctx context.Context, driverName, dialectName string) (*D
 	d := &DB{Client: client, sqlDB: sqlDB, dialect: dialectName}
 
 	if s.AutoMigrate {
-		if err := client.Schema.Create(ctx); err != nil {
-			client.Close()
-			return nil, fmt.Errorf("failed to migrate schema: %w", err)
-		}
+		err = d.setUp(ctx)
+	}
+	if err == nil {
+		err = d.withConn(ctx, func(ctx context.Context, conn *sql.Conn) (err error) {
+			d.nameIndexed, err = d.hasNameIndex(ctx, conn)
+			return err
+		})
+	}
+	if err != nil {
+		client.Close()
+		return nil, err
+	}
+	if dialectName != dialect.SQLite { // now that nothing needs a second connection
+		sqlDB.SetMaxOpenConns(s.MaxOpenConns)
 	}
 	return d, nil
 }

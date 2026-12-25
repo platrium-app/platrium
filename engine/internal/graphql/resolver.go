@@ -11,6 +11,7 @@ import (
 	"platrium/internal/infra/queue"
 	"platrium/internal/notifications"
 	"platrium/internal/orchestrator"
+	"platrium/internal/search"
 	"platrium/internal/worker"
 	"platrium/internal/workspace"
 )
@@ -38,4 +39,5 @@ type Resolver struct {
 	Jobs        *worker.JobController
 	Queues      *queue.Controller
 	Workspace   *workspace.Workspace
+	Searcher    *search.Search
 }

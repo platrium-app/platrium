@@ -71,6 +71,10 @@ type SharedItem struct {
 	SharedAt time.Time
 }
 
+// SharedRoot is an item that was shared with a principal. It is a whole drive if both IDs
+// are the same.
+type SharedRoot struct{ DriveID, ItemID string }
+
 // MemberType is the kind of a group member.
 type MemberType string
 

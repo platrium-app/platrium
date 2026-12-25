@@ -31,11 +31,14 @@ The engine also needs `APP_URL` and `PLATRIUM_SECRET_KEY`; see [the dev environm
 `DB_AUTO_MIGRATE` creates and alters tables on startup. It is convenient for development, but production deployments should move to reviewed, versioned migrations and set it to `false`.
 :::
 
+Several engines can start at once. One sets up the database, and the others wait for it. The lock belongs to its connection, so if it dies, the next one goes on. PgBouncer must be in session mode for that, or `DB_DSN` must go around it.
+
 ## Code Layout
 
 ```
 engine/internal/infra/db/
 ├── db.go          Open(), WithTx(), WithTxOpts(), RowLocks(), Rebind()
+├── nameindex.go   the setup lock, and the index for searching names
 ├── schema/        hand-written entity definitions (this is where you edit)
 ├── ent/           generated client, never edited, not committed
 └── dbtest/        isolated databases for tests
@@ -60,11 +63,11 @@ Domain packages keep their own stores (`identity.TenantStore`, `fsops.FSOps`, `a
 
 The schema and queries are written to run unchanged on every supported database:
 
-- Use ent builders for everything. Raw SQL is limited to the ancestor CTE and uses `db.Rebind()` for placeholders.
+- Use ent builders for everything. Raw SQL is limited to the ancestor CTE and [search](../storage-engine/search), and uses `db.Rebind()` for placeholders.
 - IDs are application-generated strings, never `AUTO_INCREMENT`.
 - **ID columns are binary-collated** (`utf8mb4_bin` on MySQL/MariaDB, `ucs_basic` on Postgres). MySQL defaults to case-insensitive collations, which would make IDs differing only by case collide, and Postgres sorts by locale, which would break keyset pagination.
 - Timestamps are UTC, set by the application. MySQL uses `datetime(6)` to keep microseconds.
-- No JSON querying, arrays, partial indexes or engine-specific types. JSON columns are opaque blobs.
+- No JSON querying, arrays, partial indexes or engine-specific types. The one exception is the [second index for names](../storage-engine/search#indexes), which only makes searching faster. JSON columns are opaque blobs.
 - Quote identifiers in raw SQL. `groups` is a reserved word in MySQL 8.
 
 ## Testing

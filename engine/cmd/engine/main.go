@@ -39,6 +39,7 @@ import (
 	"platrium/internal/notifications"
 	"platrium/internal/orchestrator"
 	"platrium/internal/restapi"
+	"platrium/internal/search"
 	"platrium/internal/secrets"
 	"platrium/internal/setup"
 	"platrium/internal/worker"
@@ -271,6 +272,7 @@ func main() {
 		Jobs:        jobController,
 		Queues:      queues,
 		Workspace:   workspace.New(cfg.Workspace, database, fsOps, restAPI.FileTokens),
+		Searcher:    search.New(database, fsOps, authorizer),
 		IdpAdmin:    orchestrator.NewIdpAdmin(userStore, idpStore, oidcStore, oidcClient, oidcEndpoints),
 	}
 	graphqlSrv := newGraphQLServer(tokenStore, graphql.NewExecutableSchema(graphql.Config{Resolvers: gqlResolver, Directives: gqlResolver.Directives()}))

@@ -82,6 +82,27 @@ func (a *Authorizer) RecentlyShared(ctx context.Context, p authz.Principal, limi
 	return a.sharedItems(ctx, p, ids)
 }
 
+// SharedRoots lists where p can look because of a grant to them or their groups.
+func (a *Authorizer) SharedRoots(ctx context.Context, p authz.Principal) ([]authz.SharedRoot, error) {
+	if p.IsAnonymous() {
+		return nil, nil
+	}
+	rows, err := a.db.Grant.Query().Where(sharedWith(p)...).
+		Select(grant.FieldDriveID, grant.FieldResourceID).All(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list shared items: %w", err)
+	}
+	seen := make(map[string]bool, len(rows))
+	var out []authz.SharedRoot
+	for _, g := range rows {
+		if !seen[g.ResourceID] {
+			seen[g.ResourceID] = true
+			out = append(out, authz.SharedRoot{DriveID: g.DriveID, ItemID: g.ResourceID})
+		}
+	}
+	return out, nil
+}
+
 // sharedWith matches the grants behind SharedWithMe.
 func sharedWith(p authz.Principal) []predicate.Grant {
 	return []predicate.Grant{

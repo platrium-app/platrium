@@ -59,6 +59,9 @@ type Sharing interface {
 	// RecentlyShared lists the same items, the latest first and without pages. It leaves
 	// out what p gave themselves, such as a shared drive they created.
 	RecentlyShared(ctx context.Context, p Principal, limit int) ([]SharedItem, error)
+	// SharedRoots lists every item that SharedWithMe does, without what p may do with
+	// it. A search looks in them.
+	SharedRoots(ctx context.Context, p Principal) ([]SharedRoot, error)
 	// ListGrants returns the grants on an item. Requires CapShare.
 	ListGrants(ctx context.Context, actor Principal, itemID string) ([]Grant, error)
 	// ItemAccess returns an item's grants, whether it inherits, and the access

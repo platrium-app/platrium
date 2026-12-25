@@ -1,0 +1,83 @@
+# Searching for files and folders, everywhere the signed-in user can reach.
+
+enum SearchType {
+  FOLDER
+  DOCUMENT
+  SPREADSHEET
+  PRESENTATION
+  PDF
+  IMAGE
+  VIDEO
+  AUDIO
+}
+
+enum SearchPlace {
+  EVERYWHERE
+  "The user's own drive."
+  MY_DRIVE
+  "Items that were shared with the user or their groups, and what is in them. Not whole drives."
+  SHARED_WITH_ME
+}
+
+"Leaves out what doesn't match all of it."
+input SearchFilter {
+  "Any of these."
+  types: [SearchType!]
+  modifiedFrom: DateTime
+  modifiedBefore: DateTime
+  place: SearchPlace
+  "Look in this drive only."
+  driveId: ID
+  "The user who owns the drive. A shared drive has no owner."
+  ownerId: ID
+}
+
+"Where the words were found."
+enum SearchMatch {
+  NAME
+}
+
+"What a search did less of, because its words have only one or two letters."
+enum SearchNarrowing {
+  "While typing: only names that start with the text."
+  NAME_START
+  "Only the drive of the current folder, or the user's own drive without one."
+  CURRENT_DRIVE
+}
+
+type SearchHit {
+  item: DriveItem!
+  "The folders it is in, the drive first, as far up as the user can open them. Empty for an item that was shared itself."
+  location: [Folder!]!
+  "Empty for a search without words."
+  matched: [SearchMatch!]!
+  "The part of the content that matched, if the content did."
+  snippet: String
+}
+
+type SearchHitEdge {
+  cursor: String!
+  node: SearchHit!
+}
+
+type SearchHitConnection {
+  edges: [SearchHitEdge!]!
+  pageInfo: PageInfo!
+  "Null for a search that left nothing out."
+  narrowed: SearchNarrowing
+}
+
+extend type Query {
+  """
+  Finds files and folders whose name has every word of the text, in any order, without
+  regard to case and accents. Without words, the filter alone decides; without both,
+  nothing is found.
+
+  An exact name comes first, wherever it is. Then what is in the current folder, the rest
+  of its drive, and everything else.
+
+  Set typing for a search that is sent while the user still types, and leave it out once
+  they press Enter. It only matters for words of one or two letters.
+  """
+  search(text: String!, filter: SearchFilter, currentFolderId: ID, typing: Boolean! = false, first: Int, after: String): SearchHitConnection!
+}

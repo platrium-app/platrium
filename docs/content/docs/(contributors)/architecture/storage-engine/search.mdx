@@ -1,0 +1,99 @@
+---
+title: Search
+description: How Platrium finds files and folders by name, who sees which hit, and the database indexes behind it.
+---
+
+A search looks at the names of files and folders, everywhere the user can reach. It is one GraphQL query, `search`.
+
+:::info
+The code is in `engine/internal/search`. The API is in `api/graphql/core/search.graphql`, and the indexes are in `engine/internal/infra/db/nameindex.go`.
+:::
+
+```mermaid
+flowchart TD
+    classDef client fill:#ed1a38,stroke:#b91c1c,stroke-width:2px,color:#fff,rx:6px,ry:6px;
+    classDef core fill:#10b981,stroke:#059669,stroke-width:2px,color:#fff,rx:6px,ry:6px;
+    classDef store fill:#f59e0b,stroke:#d97706,stroke-width:2px,color:#fff,rx:6px,ry:6px;
+
+    A["search(text, filter, ...)"]:::client
+    B["Where may the user look?"]:::core
+    C["Find candidates, best first"]:::core
+    D[("drive_items<br/>name_key and its indexes")]:::store
+    E["May the user see each one?<br/>Go on until the page is full"]:::core
+    F["Page of hits, and where they are"]:::client
+
+    A --> B
+    B --> C
+    D --> C
+    C --> E
+    E --> F
+```
+
+## What Matches
+
+Each item has a `name_key` next to its name: the same without case and accents, so that `resume` finds `Résumé.pdf`. An ent hook sets it whenever the name is written. The text is simplified the same way (`engine/internal/namekey`) and split into words. A name must have every word, in any order, also in the middle of a word.
+
+Words of one or two letters match too much, and no index finds them inside names. If the text has a word of three letters or more, short ones just narrow the hits down. If it has none:
+
+- **While typing** (`typing: true`), only names that start with the text are found.
+- **After Enter**, names that have it anywhere are found, but only in the drive of the current folder, or in the user's own drive.
+
+The result says so in `narrowed`, so that an app can tell the user.
+
+Filters leave out what doesn't fit: the type, when it was modified, the place or drive, and who owns the drive. The type of a file comes from its MIME type, or from the end of its name if that says nothing. Filters also work without any words.
+
+## What Comes First
+
+1. A name that is exactly the text, wherever it is. The extension may be missing: `budget` is `Budget.xlsx`.
+2. What is in the current folder and its subfolders.
+3. The rest of its drive.
+4. Everything else.
+
+Within each group, names that start with the text come first, then those where every word starts a word, then the rest. Among equals, the latest comes first.
+
+To sort by folder, the engine takes the best 500 matches in the drive and looks at the folders above them, and asks for the folder's own children separately. In a drive with more matches, some from deep subfolders come with the rest of the drive.
+
+## Who Sees What
+
+A search looks in the drives the user owns, the ones they were added to, and items that were shared with them or their groups, with everything inside. What is open to the whole organization or by link is only found if it is in one of those: a search shouldn't show people files that nobody told them about.
+
+Every candidate then goes through the [same check](../authz/overview) as any other access, and needs `VIEW`. That covers the trash, restricted folders and shares that ended. The engine reads on until the page is full. The folders in `location` stop at the first one that the user can't open.
+
+What was shared is usually little, and the engine lists it to look only there. From 5,000 items on, it looks through the whole drive by name instead, and leaves out what isn't in a shared folder.
+
+A search that takes longer than 5 seconds is stopped.
+
+## Indexes
+
+One index has the names of each drive in order, with all that sorting needs. It answers for exact names and beginnings, and on every database it is enough to find the middle of a name in reasonable time. A second one makes that fast in large drives:
+
+| Database | Second index |
+|---|---|
+| PostgreSQL | Trigrams, with the `pg_trgm` extension |
+| MySQL | Full text, with the `ngram` parser |
+| SQLite | An FTS5 table with trigrams, kept in step by triggers |
+| MariaDB | None |
+
+**Results are the same with and without it.** The engine creates it at startup, right after the tables, unless `DB_AUTO_MIGRATE` is off.
+
+On PostgreSQL, the engine turns on `pg_trgm` itself if its user is allowed to. If not, it writes that to its log and works without. Once an administrator has run `CREATE EXTENSION pg_trgm`, the next start creates the index.
+
+:::warning
+Changes to files wait while the index is created. That takes about 5 seconds for a million items, and only happens if `pg_trgm` is turned on when there are files already. To avoid it, create the index yourself before the restart. The engine then finds it:
+
+```sql
+CREATE INDEX CONCURRENTLY driveitem_name_key_trigram ON drive_items USING gin (name_key gin_trgm_ops);
+```
+
+If that is interrupted, it leaves an index that isn't valid. The engine works without it and says so in its log. Run `DROP INDEX driveitem_name_key_trigram` and create it again, or restart the engine.
+:::
+
+With a million items on PostgreSQL 15, and somebody who can reach half of them, these are the times on a laptop, with all checks:
+
+| Search | Both indexes | First index only |
+|---|---|---|
+| A word that is in a few names | 13 ms | 80 ms |
+| The same, 20 people at once | 49 ms | 161 ms |
+| A word that is in every tenth name | 118 ms | 99 ms |
+| Nothing found | 2 ms | 58 ms |
+| Two letters, while typing | 37 ms | 41 ms |
