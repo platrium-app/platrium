@@ -3,6 +3,8 @@ title: Platrium WorkSpace
 description: How an administrator adds an app, and how a file opens in it.
 ---
 
+import { Tabs, Tab } from 'fumadocs-ui/components/tabs';
+
 With **Platrium WorkSpace**, people open and edit files in other apps without leaving Platrium. An app that works with it is a **WorkSpace app**. Each one has a type, which is how Platrium and the app talk to each other. The type there is today is [WOPI](./wopi.mdx), which needs Conduit.
 
 Each organization has its own apps. Its administrators add them, and nobody in another organization sees or uses them.
@@ -17,30 +19,55 @@ Platrium asks the server which files it opens, and saves the app once it has an 
 
 Without `PLATRIUM_CONDUIT_URL`, the page in the admin console says so, and files don't open in apps.
 
-## Example: Collabora Online
+## Examples
 
-[Collabora Online](https://www.collaboraonline.com/code/) has a free development edition that runs in Docker and speaks WOPI. In this example a proxy or tunnel serves everything over `https`:
+Two editors that run in Docker and speak WOPI. In both examples a proxy or tunnel serves everything over `https`:
 
 | Address | Goes to |
 |---|---|
 | `https://files.example.org` | The engine. It is also `APP_URL`. |
 | `https://conduit.example.org` | Conduit, on port 3100. It is also `PLATRIUM_CONDUIT_URL`. |
-| `https://document-editor.example.org` | Collabora, on port 9980. |
+| `https://document-editor.example.org` | The editor, on port 9980. |
 
-```bash
-docker run -t -p 9980:9980 \
-  -e "aliasgroup1=https://conduit.example.org" \
-  -e "extra_params=--o:ssl.enable=false --o:ssl.termination=true --o:net.frame_ancestors=https://files.example.org" \
-  collabora/code
-```
+Once the editor runs, add it as an app of the type WOPI, with the address `https://document-editor.example.org`. If you put another editor at the same address later, choose **Check again** in the app's menu, because its links are different.
 
-- `aliasgroup1` is where Collabora may take files from, which is Conduit.
-- `net.frame_ancestors` is which pages may show the editor, which is Platrium. Without it the editor stays blank.
-- `ssl.enable=false` and `ssl.termination=true` say that the proxy in front does the `https`.
+<Tabs items={['Collabora Online', 'OnlyOffice']}>
+  <Tab value="Collabora Online">
+  ```bash
+  docker run -t -p 9980:9980 \
+    -e "aliasgroup1=https://conduit.example.org" \
+    -e "extra_params=--o:ssl.enable=false --o:ssl.termination=true --o:net.frame_ancestors=https://files.example.org" \
+    collabora/code
+  ```
 
-If Docker gives you no working IPv6, add `--o:net.proto=IPv4` to `extra_params`. Once Collabora is ready to accept connections, add it as an app of the type WOPI, with the address `https://document-editor.example.org`.
+  - `aliasgroup1` is where Collabora may take files from, which is Conduit.
+  - `net.frame_ancestors` is which pages may show the editor, which is Platrium. Without it the editor stays blank.
+  - `ssl.enable=false` and `ssl.termination=true` say that the proxy in front does the `https`.
 
-If a file doesn't open, look at Conduit's log. It has a line for every request, without the token. `401` or `404` for a file means that Conduit or the engine refused it. If the file got `200` and the editor is still blank, check `net.frame_ancestors`.
+  If Docker gives you no working IPv6, add `--o:net.proto=IPv4` to `extra_params`.
+  </Tab>
+  <Tab value="OnlyOffice">
+  ```bash
+  docker run -t -p 9980:80 \
+    -e WOPI_ENABLED=true \
+    -e "IP_FILTER_RULES=allow conduit.example.org; deny all" \
+    onlyoffice/documentserver
+  ```
+
+  - `WOPI_ENABLED` turns WOPI on. It is off by default.
+  - `IP_FILTER_RULES` is where OnlyOffice may take files from, which is Conduit. It is the name of the host, without `https://`.
+  </Tab>
+</Tabs>
+
+### If a File Doesn't Open
+
+Conduit's log has a line for every request, without the token.
+
+| In the log | Look at |
+|---|---|
+| Nothing | Whether the editor reaches Conduit, and may take files from it: `aliasgroup1` or `IP_FILTER_RULES`. |
+| `401` or `404` for the file | Conduit or the engine refused it. The user may have lost access, or the token has ended. |
+| `200`, and the editor is blank | Whether the editor lets Platrium show it: `net.frame_ancestors`. |
 
 ## What Has to Reach What
 
