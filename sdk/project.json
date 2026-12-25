@@ -106,6 +106,15 @@
                 "{projectRoot}/_generated/**/*.rs"
             ]
         },
+        "e2e": {
+            "executor": "nx:run-commands",
+            "dependsOn": [
+                "engine:_generate_ent"
+            ],
+            "options": {
+                "command": "./sdk/e2e/run.sh"
+            }
+        },
         "build:wasm": {
             "cache": true,
             "executor": "nx:run-commands",

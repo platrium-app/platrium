@@ -49,6 +49,9 @@
         },
         "e2e": {
             "executor": "nx:run-commands",
+            "dependsOn": [
+                "engine:_generate_ent"
+            ],
             "options": {
                 "command": "./sdk/e2e/run.sh cargo test --release --manifest-path conduit/Cargo.toml --test e2e -- --ignored --nocapture"
             }
