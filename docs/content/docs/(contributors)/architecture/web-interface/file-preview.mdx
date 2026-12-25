@@ -48,6 +48,8 @@ flowchart TD
     MenuBar -->|"5. Renders Menus"| UI
 ```
 
+A file that no plugin shows opens in the organization's [office app](../conduit/office-apps.mdx), if one takes it. `FallbackPlugin`, which offers a download, is for the rest.
+
 ### Plugin Registration (`PluginRegistry`)
 
 Every preview plugin implements the `PluginDefinition` interface, declaring its supported MIME types (exact strings like `application/pdf` or wildcard patterns like `image/*`):

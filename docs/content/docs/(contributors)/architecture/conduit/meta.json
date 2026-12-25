@@ -3,6 +3,7 @@
     "pages": [
         "index",
         "wopi",
+        "office-apps",
         "api"
     ]
 }

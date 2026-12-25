@@ -47,6 +47,7 @@ So does `scheduled_jobs`, with one row for each [background job](../platrium-wor
 | `file_versions` | One row per committed upload of a file: its size, type and [manifest](../storage-engine/manifests). | Belongs to `drive_items` (`file_id`). See [File Versions](../storage-engine/versions). |
 | `deleted_items` | The ID of an item that was deleted for good, for apps that still know it. See [The Change Feed](../storage-engine/change-feed). | None. |
 | `confidentiality_tags` | What an organization calls its files, such as "Internal", in order. See [Confidentiality Tags](../storage-engine/confidentiality). | Belongs to `tenants` (`tenant_id`). |
+| `workspace_apps` | The office apps an organization added, each with its address and the file types it opens. See [Office Apps](../conduit/office-apps). | Belongs to `tenants` (`tenant_id`, cascade). |
 | `file_locks` | Who works on a file, one row per file at most. See [File Locks](../storage-engine/locks). | Belongs to `users` (`user_id`) and `drive_items` (`file_id`), both cascade. |
 | `recent_items` | When a user last opened or edited a file. See [Recent Files](../storage-engine/recent-files). | Belongs to `users` and `drive_items` (both cascade). |
 | `purged_versions` | A version that was deleted for good, with its manifest, so its data can be freed later. See [Trash](../storage-engine/trash#the-purge). | None. It outlives the file, the drive and the tenant. |

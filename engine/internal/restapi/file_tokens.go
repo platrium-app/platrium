@@ -14,11 +14,10 @@ import (
 	"platrium/internal/authz"
 )
 
-// How long a file token works. Twelve hours is a long working day in an editor.
+// How long a file token works.
 const (
 	defaultFileTokenLifetime = time.Hour
 	minFileTokenLifetime     = time.Minute
-	maxFileTokenLifetime     = 12 * time.Hour
 )
 
 // fileTokenRoutes are the only ones that take a file token. Every handler here looks at
@@ -109,7 +108,7 @@ func (a *RestAPI) FileTokenCreate(ctx context.Context, request FileTokenCreateRe
 	if req.Lifetime != nil {
 		lifetime = time.Duration(*req.Lifetime) * time.Second
 	}
-	if lifetime < minFileTokenLifetime || lifetime > maxFileTokenLifetime {
+	if lifetime < minFileTokenLifetime || lifetime > token.MaxFileLifetime {
 		return FileTokenCreate400JSONResponse{Message: ptr("lifetime must be between a minute and 12 hours")}, nil
 	}
 

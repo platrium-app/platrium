@@ -12,6 +12,7 @@ import (
 	"platrium/internal/notifications"
 	"platrium/internal/orchestrator"
 	"platrium/internal/worker"
+	"platrium/internal/workspace"
 )
 
 // This file will not be regenerated automatically.
@@ -36,4 +37,5 @@ type Resolver struct {
 	IdpAdmin    *orchestrator.IdpAdmin
 	Jobs        *worker.JobController
 	Queues      *queue.Controller
+	Workspace   *workspace.Workspace
 }

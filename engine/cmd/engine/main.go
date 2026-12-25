@@ -43,6 +43,7 @@ import (
 	"platrium/internal/setup"
 	"platrium/internal/worker"
 	"platrium/internal/worker/jobs"
+	"platrium/internal/workspace"
 	"platrium/ui"
 
 	gqlgraphql "github.com/99designs/gqlgen/graphql"
@@ -269,6 +270,7 @@ func main() {
 		UserAdmin:   orchestrator.NewUserAdmin(database, userStore, idpStore, localUserStore),
 		Jobs:        jobController,
 		Queues:      queues,
+		Workspace:   workspace.New(cfg.Workspace, database, fsOps, restAPI.FileTokens),
 		IdpAdmin:    orchestrator.NewIdpAdmin(userStore, idpStore, oidcStore, oidcClient, oidcEndpoints),
 	}
 	graphqlSrv := newGraphQLServer(tokenStore, graphql.NewExecutableSchema(graphql.Config{Resolvers: gqlResolver, Directives: gqlResolver.Directives()}))

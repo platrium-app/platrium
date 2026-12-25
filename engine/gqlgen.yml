@@ -18,7 +18,7 @@ resolver:
 models:
   DateTime: { model: github.com/99designs/gqlgen/graphql.Time }
   Int64: { model: github.com/99designs/gqlgen/graphql.Int64 }
-  File: { fields: { path: { resolver: true }, versions: { resolver: true } } }
+  File: { fields: { path: { resolver: true }, versions: { resolver: true }, workspaceApp: { resolver: true } } }
   Folder: { fields: { path: { resolver: true } } }
   ItemColor:
     model: platrium/internal/fsops.Color
@@ -60,6 +60,7 @@ models:
       SHARED_DRIVES_CREATE: { value: platrium/internal/authz.PermSharedDrivesCreate }
       POLICIES_MANAGE: { value: platrium/internal/authz.PermPoliciesManage }
       TAGS_MANAGE: { value: platrium/internal/authz.PermTagsManage }
+      WORKSPACE_MANAGE: { value: platrium/internal/authz.PermWorkspaceManage }
       IDP_MANAGE: { value: platrium/internal/authz.PermIdpManage }
       TENANTS_MANAGE: { value: platrium/internal/authz.PermTenantsManage }
       JOBS_MANAGE: { value: platrium/internal/authz.PermJobsManage }

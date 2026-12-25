@@ -155,6 +155,7 @@ type ComplexityRoot struct {
 		UpdatedAt          func(childComplexity int) int
 		VersionID          func(childComplexity int) int
 		Versions           func(childComplexity int) int
+		WorkspaceApp       func(childComplexity int) int
 	}
 
 	FileVersion struct {
@@ -166,6 +167,12 @@ type ComplexityRoot struct {
 		Name           func(childComplexity int) int
 		ReplacedUnseen func(childComplexity int) int
 		Size           func(childComplexity int) int
+	}
+
+	FileWorkspaceApp struct {
+		CanEdit func(childComplexity int) int
+		ID      func(childComplexity int) int
+		Name    func(childComplexity int) int
 	}
 
 	Folder struct {
@@ -254,19 +261,23 @@ type ComplexityRoot struct {
 	}
 
 	Mutation struct {
+		CheckWorkspaceApp          func(childComplexity int, id string) int
 		CopyFile                   func(childComplexity int, fileID string, newParentID string, newName string, versionID *string) int
 		CreateConfidentialityTag   func(childComplexity int, input ConfidentialityTagInput) int
 		CreateFolder               func(childComplexity int, parentID string, name string) int
 		CreateIdentityProvider     func(childComplexity int, input CreateIdentityProviderInput) int
 		CreateLocalUser            func(childComplexity int, input CreateLocalUserInput) int
 		CreateSharedDrive          func(childComplexity int, name string) int
+		CreateWorkspaceApp         func(childComplexity int, input WorkspaceAppInput) int
 		DeleteConfidentialityTag   func(childComplexity int, id string) int
 		DeleteFileVersion          func(childComplexity int, fileID string, versionID string) int
 		DeleteForever              func(childComplexity int, ids []string) int
 		DeleteIdentityProvider     func(childComplexity int, id string) int
 		DeleteItems                func(childComplexity int, ids []string) int
+		DeleteWorkspaceApp         func(childComplexity int, id string) int
 		MoveItem                   func(childComplexity int, id string, newParentID string) int
 		NoteOpened                 func(childComplexity int, fileID string) int
+		OpenInWorkspaceApp         func(childComplexity int, fileID string) int
 		OrderConfidentialityTags   func(childComplexity int, ids []string) int
 		RenameFileVersion          func(childComplexity int, fileID string, versionID string, name *string) int
 		RenameItem                 func(childComplexity int, id string, newName string) int
@@ -282,12 +293,14 @@ type ComplexityRoot struct {
 		SetInheritance             func(childComplexity int, itemID string, inherit bool) int
 		SetSharedDriveCreators     func(childComplexity int, groupIds []string) int
 		SetUserDisabled            func(childComplexity int, id string, disabled bool) int
+		SetWorkspaceAppEnabled     func(childComplexity int, id string, enabled bool) int
 		ShareItem                  func(childComplexity int, input ShareInput) int
 		TestOidcDiscovery          func(childComplexity int, issuer string) int
 		UpdateConfidentialityTag   func(childComplexity int, id string, input ConfidentialityTagInput) int
 		UpdateIdentityProvider     func(childComplexity int, id string, input UpdateIdentityProviderInput) int
 		UpdateOidcConfig           func(childComplexity int, id string, input UpdateOidcConfigInput) int
 		UpdateUser                 func(childComplexity int, id string, input UpdateUserInput) int
+		UpdateWorkspaceApp         func(childComplexity int, id string, input WorkspaceAppInput) int
 	}
 
 	OidcConfig struct {
@@ -311,6 +324,13 @@ type ComplexityRoot struct {
 		ScopesSupported       func(childComplexity int) int
 		SupportsPkce          func(childComplexity int) int
 		TokenEndpoint         func(childComplexity int) int
+	}
+
+	OpenedInWorkspaceApp struct {
+		App    func(childComplexity int) int
+		EndsAt func(childComplexity int) int
+		Link   func(childComplexity int) int
+		Token  func(childComplexity int) int
 	}
 
 	PageInfo struct {
@@ -342,6 +362,8 @@ type ComplexityRoot struct {
 		TenantAuthConfig     func(childComplexity int) int
 		Trash                func(childComplexity int, driveID string, first *int, after *string) int
 		WorkerQueues         func(childComplexity int) int
+		WorkspaceApps        func(childComplexity int) int
+		WorkspaceReady       func(childComplexity int) int
 	}
 
 	QueueAttribute struct {
@@ -436,6 +458,20 @@ type ComplexityRoot struct {
 		OwnerID    func(childComplexity int) int
 		OwnerKind  func(childComplexity int) int
 	}
+
+	WorkspaceApp struct {
+		Enabled         func(childComplexity int) int
+		FileTypes       func(childComplexity int) int
+		FileTypesReadAt func(childComplexity int) int
+		ID              func(childComplexity int) int
+		Name            func(childComplexity int) int
+		URL             func(childComplexity int) int
+	}
+
+	WorkspaceFileType struct {
+		CanEdit   func(childComplexity int) int
+		Extension func(childComplexity int) int
+	}
 }
 
 // endregion ***************************** api!.gotpl *****************************
@@ -445,6 +481,8 @@ type ComplexityRoot struct {
 type FileResolver interface {
 	Versions(ctx context.Context, obj *File) ([]*FileVersion, error)
 	Path(ctx context.Context, obj *File) ([]*Folder, error)
+
+	WorkspaceApp(ctx context.Context, obj *File) (*FileWorkspaceApp, error)
 }
 type FolderResolver interface {
 	Path(ctx context.Context, obj *Folder) ([]*Folder, error)
@@ -484,6 +522,12 @@ type MutationResolver interface {
 	RevokeAccess(ctx context.Context, grantID string) (bool, error)
 	SetGeneralAccess(ctx context.Context, input GeneralAccessInput) (*GeneralAccess, error)
 	SetInheritance(ctx context.Context, itemID string, inherit bool) (bool, error)
+	OpenInWorkspaceApp(ctx context.Context, fileID string) (*OpenedInWorkspaceApp, error)
+	CreateWorkspaceApp(ctx context.Context, input WorkspaceAppInput) (*WorkspaceApp, error)
+	UpdateWorkspaceApp(ctx context.Context, id string, input WorkspaceAppInput) (*WorkspaceApp, error)
+	SetWorkspaceAppEnabled(ctx context.Context, id string, enabled bool) (*WorkspaceApp, error)
+	CheckWorkspaceApp(ctx context.Context, id string) (*WorkspaceApp, error)
+	DeleteWorkspaceApp(ctx context.Context, id string) (bool, error)
 }
 type QueryResolver interface {
 	Item(ctx context.Context, id string) (DriveItem, error)
@@ -509,6 +553,8 @@ type QueryResolver interface {
 	ItemAccess(ctx context.Context, itemID string) (*ItemAccess, error)
 	SharedWithMe(ctx context.Context, first *int, after *string) (*SharedItemConnection, error)
 	TenantAuthConfig(ctx context.Context) (*TenantAuthConfig, error)
+	WorkspaceReady(ctx context.Context) (bool, error)
+	WorkspaceApps(ctx context.Context) ([]*WorkspaceApp, error)
 }
 type SubscriptionResolver interface {
 	RootsChanged(ctx context.Context, rootIds []string) (<-chan []string, error)
@@ -994,6 +1040,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.File.Versions(childComplexity), true
+	case "File.workspaceApp":
+		if e.ComplexityRoot.File.WorkspaceApp == nil {
+			break
+		}
+
+		return e.ComplexityRoot.File.WorkspaceApp(childComplexity), true
 
 	case "FileVersion.createdAt":
 		if e.ComplexityRoot.FileVersion.CreatedAt == nil {
@@ -1043,6 +1095,25 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.FileVersion.Size(childComplexity), true
+
+	case "FileWorkspaceApp.canEdit":
+		if e.ComplexityRoot.FileWorkspaceApp.CanEdit == nil {
+			break
+		}
+
+		return e.ComplexityRoot.FileWorkspaceApp.CanEdit(childComplexity), true
+	case "FileWorkspaceApp.id":
+		if e.ComplexityRoot.FileWorkspaceApp.ID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.FileWorkspaceApp.ID(childComplexity), true
+	case "FileWorkspaceApp.name":
+		if e.ComplexityRoot.FileWorkspaceApp.Name == nil {
+			break
+		}
+
+		return e.ComplexityRoot.FileWorkspaceApp.Name(childComplexity), true
 
 	case "Folder.color":
 		if e.ComplexityRoot.Folder.Color == nil {
@@ -1384,6 +1455,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.Me.UserID(childComplexity), true
 
+	case "Mutation.checkWorkspaceApp":
+		if e.ComplexityRoot.Mutation.CheckWorkspaceApp == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_checkWorkspaceApp_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.CheckWorkspaceApp(childComplexity, args["id"].(string)), true
 	case "Mutation.copyFile":
 		if e.ComplexityRoot.Mutation.CopyFile == nil {
 			break
@@ -1450,6 +1532,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.CreateSharedDrive(childComplexity, args["name"].(string)), true
+	case "Mutation.createWorkspaceApp":
+		if e.ComplexityRoot.Mutation.CreateWorkspaceApp == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_createWorkspaceApp_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.CreateWorkspaceApp(childComplexity, args["input"].(WorkspaceAppInput)), true
 	case "Mutation.deleteConfidentialityTag":
 		if e.ComplexityRoot.Mutation.DeleteConfidentialityTag == nil {
 			break
@@ -1505,6 +1598,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.DeleteItems(childComplexity, args["ids"].([]string)), true
+	case "Mutation.deleteWorkspaceApp":
+		if e.ComplexityRoot.Mutation.DeleteWorkspaceApp == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_deleteWorkspaceApp_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.DeleteWorkspaceApp(childComplexity, args["id"].(string)), true
 	case "Mutation.moveItem":
 		if e.ComplexityRoot.Mutation.MoveItem == nil {
 			break
@@ -1527,6 +1631,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.NoteOpened(childComplexity, args["fileId"].(string)), true
+	case "Mutation.openInWorkspaceApp":
+		if e.ComplexityRoot.Mutation.OpenInWorkspaceApp == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_openInWorkspaceApp_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.OpenInWorkspaceApp(childComplexity, args["fileId"].(string)), true
 	case "Mutation.orderConfidentialityTags":
 		if e.ComplexityRoot.Mutation.OrderConfidentialityTags == nil {
 			break
@@ -1692,6 +1807,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.SetUserDisabled(childComplexity, args["id"].(string), args["disabled"].(bool)), true
+	case "Mutation.setWorkspaceAppEnabled":
+		if e.ComplexityRoot.Mutation.SetWorkspaceAppEnabled == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_setWorkspaceAppEnabled_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.SetWorkspaceAppEnabled(childComplexity, args["id"].(string), args["enabled"].(bool)), true
 	case "Mutation.shareItem":
 		if e.ComplexityRoot.Mutation.ShareItem == nil {
 			break
@@ -1758,6 +1884,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.UpdateUser(childComplexity, args["id"].(string), args["input"].(UpdateUserInput)), true
+	case "Mutation.updateWorkspaceApp":
+		if e.ComplexityRoot.Mutation.UpdateWorkspaceApp == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_updateWorkspaceApp_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.UpdateWorkspaceApp(childComplexity, args["id"].(string), args["input"].(WorkspaceAppInput)), true
 
 	case "OidcConfig.clientId":
 		if e.ComplexityRoot.OidcConfig.ClientID == nil {
@@ -1862,6 +1999,31 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.OidcDiscoveryResult.TokenEndpoint(childComplexity), true
+
+	case "OpenedInWorkspaceApp.app":
+		if e.ComplexityRoot.OpenedInWorkspaceApp.App == nil {
+			break
+		}
+
+		return e.ComplexityRoot.OpenedInWorkspaceApp.App(childComplexity), true
+	case "OpenedInWorkspaceApp.endsAt":
+		if e.ComplexityRoot.OpenedInWorkspaceApp.EndsAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.OpenedInWorkspaceApp.EndsAt(childComplexity), true
+	case "OpenedInWorkspaceApp.link":
+		if e.ComplexityRoot.OpenedInWorkspaceApp.Link == nil {
+			break
+		}
+
+		return e.ComplexityRoot.OpenedInWorkspaceApp.Link(childComplexity), true
+	case "OpenedInWorkspaceApp.token":
+		if e.ComplexityRoot.OpenedInWorkspaceApp.Token == nil {
+			break
+		}
+
+		return e.ComplexityRoot.OpenedInWorkspaceApp.Token(childComplexity), true
 
 	case "PageInfo.endCursor":
 		if e.ComplexityRoot.PageInfo.EndCursor == nil {
@@ -2075,6 +2237,18 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Query.WorkerQueues(childComplexity), true
+	case "Query.workspaceApps":
+		if e.ComplexityRoot.Query.WorkspaceApps == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Query.WorkspaceApps(childComplexity), true
+	case "Query.workspaceReady":
+		if e.ComplexityRoot.Query.WorkspaceReady == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Query.WorkspaceReady(childComplexity), true
 
 	case "QueueAttribute.name":
 		if e.ComplexityRoot.QueueAttribute.Name == nil {
@@ -2384,6 +2558,56 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.WorkerQueue.OwnerKind(childComplexity), true
 
+	case "WorkspaceApp.enabled":
+		if e.ComplexityRoot.WorkspaceApp.Enabled == nil {
+			break
+		}
+
+		return e.ComplexityRoot.WorkspaceApp.Enabled(childComplexity), true
+	case "WorkspaceApp.fileTypes":
+		if e.ComplexityRoot.WorkspaceApp.FileTypes == nil {
+			break
+		}
+
+		return e.ComplexityRoot.WorkspaceApp.FileTypes(childComplexity), true
+	case "WorkspaceApp.fileTypesReadAt":
+		if e.ComplexityRoot.WorkspaceApp.FileTypesReadAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.WorkspaceApp.FileTypesReadAt(childComplexity), true
+	case "WorkspaceApp.id":
+		if e.ComplexityRoot.WorkspaceApp.ID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.WorkspaceApp.ID(childComplexity), true
+	case "WorkspaceApp.name":
+		if e.ComplexityRoot.WorkspaceApp.Name == nil {
+			break
+		}
+
+		return e.ComplexityRoot.WorkspaceApp.Name(childComplexity), true
+	case "WorkspaceApp.url":
+		if e.ComplexityRoot.WorkspaceApp.URL == nil {
+			break
+		}
+
+		return e.ComplexityRoot.WorkspaceApp.URL(childComplexity), true
+
+	case "WorkspaceFileType.canEdit":
+		if e.ComplexityRoot.WorkspaceFileType.CanEdit == nil {
+			break
+		}
+
+		return e.ComplexityRoot.WorkspaceFileType.CanEdit(childComplexity), true
+	case "WorkspaceFileType.extension":
+		if e.ComplexityRoot.WorkspaceFileType.Extension == nil {
+			break
+		}
+
+		return e.ComplexityRoot.WorkspaceFileType.Extension(childComplexity), true
+
 	}
 	return 0, false
 }
@@ -2403,6 +2627,7 @@ func (e *executableSchema) Exec(ctx context.Context) graphql.ResponseHandler {
 		ec.unmarshalInputUpdateIdentityProviderInput,
 		ec.unmarshalInputUpdateOidcConfigInput,
 		ec.unmarshalInputUpdateUserInput,
+		ec.unmarshalInputWorkspaceAppInput,
 	)
 	first := true
 
@@ -3062,6 +3287,7 @@ enum Permission {
   SHARED_DRIVES_CREATE
   POLICIES_MANAGE
   TAGS_MANAGE
+  WORKSPACE_MANAGE
   IDP_MANAGE
   TENANTS_MANAGE
   JOBS_MANAGE
@@ -3324,6 +3550,76 @@ extend type Query {
   tenantAuthConfig: TenantAuthConfig!
 }
 `, BuiltIn: false},
+	{Name: "../../../api/graphql/core/workspace.graphql", Input: `# Platrium Workspace: office apps that open files, such as an office server that speaks WOPI.
+# They are tenant-scoped: each tenant's administrators add their own, and nobody else sees or
+# uses them.
+
+type WorkspaceApp {
+  id: ID!
+  name: String!
+  "Where the app is."
+  url: String!
+  enabled: Boolean!
+  "What it opens, as the app itself said."
+  fileTypes: [WorkspaceFileType!]!
+  fileTypesReadAt: DateTime!
+}
+
+type WorkspaceFileType {
+  "In lower case, without the dot."
+  extension: String!
+  "Whether the app can also edit such a file, and not only show it."
+  canEdit: Boolean!
+}
+
+"The app that opens a file."
+type FileWorkspaceApp {
+  id: ID!
+  name: String!
+  "Whether the user can edit the file in it, and not only view it."
+  canEdit: Boolean!
+}
+
+"A file opened in an app. Send the token to the link in a form's ` + "`" + `access_token` + "`" + `, with ` + "`" + `endsAt` + "`" + ` in ` + "`" + `access_token_ttl` + "`" + `, in milliseconds since 1970."
+type OpenedInWorkspaceApp {
+  app: FileWorkspaceApp!
+  link: String!
+  "Opens this one file, as the user. Never put it into an address."
+  token: String!
+  endsAt: DateTime!
+}
+
+input WorkspaceAppInput {
+  name: String!
+  "The address of the office server. It is read from there which files the app opens."
+  url: String!
+}
+
+extend type File {
+  "The app that opens this file for the user. Null if none does."
+  workspaceApp: FileWorkspaceApp
+}
+
+extend type Query {
+  "Whether this installation can open files in apps. It needs the address of Conduit for that."
+  workspaceReady: Boolean! @requires(permission: WORKSPACE_MANAGE)
+  "The organization's apps, the oldest first. If several open a file, the oldest does."
+  workspaceApps: [WorkspaceApp!]! @requires(permission: WORKSPACE_MANAGE)
+}
+
+extend type Mutation {
+  "Open a file in the app that ` + "`" + `File.workspaceApp` + "`" + ` names. For editing if the user may edit it, else for viewing. Requires DOWNLOAD."
+  openInWorkspaceApp(fileId: ID!): OpenedInWorkspaceApp!
+  "Add an app. Fails if it doesn't answer as one."
+  createWorkspaceApp(input: WorkspaceAppInput!): WorkspaceApp! @requires(permission: WORKSPACE_MANAGE)
+  "Change an app. Reads again which files it opens, and fails if it doesn't answer."
+  updateWorkspaceApp(id: ID!, input: WorkspaceAppInput!): WorkspaceApp! @requires(permission: WORKSPACE_MANAGE)
+  setWorkspaceAppEnabled(id: ID!, enabled: Boolean!): WorkspaceApp! @requires(permission: WORKSPACE_MANAGE)
+  "Read again which files an app opens."
+  checkWorkspaceApp(id: ID!): WorkspaceApp! @requires(permission: WORKSPACE_MANAGE)
+  deleteWorkspaceApp(id: ID!): Boolean! @requires(permission: WORKSPACE_MANAGE)
+}
+`, BuiltIn: false},
 }
 var parsedSchema = gqlparser.MustLoadSchema(sources...)
 
@@ -3555,6 +3851,8 @@ func (ec *executionContext) childFields_File(ctx context.Context, field graphql.
 		return ec.fieldContext_File_createdAt(ctx, field)
 	case "updatedAt":
 		return ec.fieldContext_File_updatedAt(ctx, field)
+	case "workspaceApp":
+		return ec.fieldContext_File_workspaceApp(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type File", field.Name)
 }
@@ -3579,6 +3877,18 @@ func (ec *executionContext) childFields_FileVersion(ctx context.Context, field g
 		return ec.fieldContext_FileVersion_replacedUnseen(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type FileVersion", field.Name)
+}
+
+func (ec *executionContext) childFields_FileWorkspaceApp(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "id":
+		return ec.fieldContext_FileWorkspaceApp_id(ctx, field)
+	case "name":
+		return ec.fieldContext_FileWorkspaceApp_name(ctx, field)
+	case "canEdit":
+		return ec.fieldContext_FileWorkspaceApp_canEdit(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type FileWorkspaceApp", field.Name)
 }
 
 func (ec *executionContext) childFields_Folder(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
@@ -3773,6 +4083,20 @@ func (ec *executionContext) childFields_OidcDiscoveryResult(ctx context.Context,
 	return nil, fmt.Errorf("no field named %q was found under type OidcDiscoveryResult", field.Name)
 }
 
+func (ec *executionContext) childFields_OpenedInWorkspaceApp(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "app":
+		return ec.fieldContext_OpenedInWorkspaceApp_app(ctx, field)
+	case "link":
+		return ec.fieldContext_OpenedInWorkspaceApp_link(ctx, field)
+	case "token":
+		return ec.fieldContext_OpenedInWorkspaceApp_token(ctx, field)
+	case "endsAt":
+		return ec.fieldContext_OpenedInWorkspaceApp_endsAt(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type OpenedInWorkspaceApp", field.Name)
+}
+
 func (ec *executionContext) childFields_PageInfo(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 	switch field.Name {
 	case "hasNextPage":
@@ -3961,6 +4285,34 @@ func (ec *executionContext) childFields_WorkerQueue(ctx context.Context, field g
 	return nil, fmt.Errorf("no field named %q was found under type WorkerQueue", field.Name)
 }
 
+func (ec *executionContext) childFields_WorkspaceApp(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "id":
+		return ec.fieldContext_WorkspaceApp_id(ctx, field)
+	case "name":
+		return ec.fieldContext_WorkspaceApp_name(ctx, field)
+	case "url":
+		return ec.fieldContext_WorkspaceApp_url(ctx, field)
+	case "enabled":
+		return ec.fieldContext_WorkspaceApp_enabled(ctx, field)
+	case "fileTypes":
+		return ec.fieldContext_WorkspaceApp_fileTypes(ctx, field)
+	case "fileTypesReadAt":
+		return ec.fieldContext_WorkspaceApp_fileTypesReadAt(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type WorkspaceApp", field.Name)
+}
+
+func (ec *executionContext) childFields_WorkspaceFileType(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "extension":
+		return ec.fieldContext_WorkspaceFileType_extension(ctx, field)
+	case "canEdit":
+		return ec.fieldContext_WorkspaceFileType_canEdit(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type WorkspaceFileType", field.Name)
+}
+
 func (ec *executionContext) childFields___Directive(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 	switch field.Name {
 	case "name":
@@ -4091,6 +4443,20 @@ func (ec *executionContext) dir_requires_args(ctx context.Context, rawArgs map[s
 	return args, nil
 }
 
+func (ec *executionContext) field_Mutation_checkWorkspaceApp_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "id",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNID2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["id"] = arg0
+	return args, nil
+}
+
 func (ec *executionContext) field_Mutation_copyFile_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
@@ -4207,6 +4573,20 @@ func (ec *executionContext) field_Mutation_createSharedDrive_args(ctx context.Co
 	return args, nil
 }
 
+func (ec *executionContext) field_Mutation_createWorkspaceApp_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "input",
+		func(ctx context.Context, v any) (WorkspaceAppInput, error) {
+			return ec.unmarshalNWorkspaceAppInput2platriumᚋinternalᚋgraphqlᚐWorkspaceAppInput(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["input"] = arg0
+	return args, nil
+}
+
 func (ec *executionContext) field_Mutation_deleteConfidentialityTag_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
@@ -4285,6 +4665,20 @@ func (ec *executionContext) field_Mutation_deleteItems_args(ctx context.Context,
 	return args, nil
 }
 
+func (ec *executionContext) field_Mutation_deleteWorkspaceApp_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "id",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNID2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["id"] = arg0
+	return args, nil
+}
+
 func (ec *executionContext) field_Mutation_moveItem_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
@@ -4308,6 +4702,20 @@ func (ec *executionContext) field_Mutation_moveItem_args(ctx context.Context, ra
 }
 
 func (ec *executionContext) field_Mutation_noteOpened_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "fileId",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNID2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["fileId"] = arg0
+	return args, nil
+}
+
+func (ec *executionContext) field_Mutation_openInWorkspaceApp_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
 	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "fileId",
@@ -4627,6 +5035,28 @@ func (ec *executionContext) field_Mutation_setUserDisabled_args(ctx context.Cont
 	return args, nil
 }
 
+func (ec *executionContext) field_Mutation_setWorkspaceAppEnabled_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "id",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNID2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["id"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "enabled",
+		func(ctx context.Context, v any) (bool, error) {
+			return ec.unmarshalNBoolean2bool(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["enabled"] = arg1
+	return args, nil
+}
+
 func (ec *executionContext) field_Mutation_shareItem_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
@@ -4735,6 +5165,28 @@ func (ec *executionContext) field_Mutation_updateUser_args(ctx context.Context, 
 	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "input",
 		func(ctx context.Context, v any) (UpdateUserInput, error) {
 			return ec.unmarshalNUpdateUserInput2platriumᚋinternalᚋgraphqlᚐUpdateUserInput(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["input"] = arg1
+	return args, nil
+}
+
+func (ec *executionContext) field_Mutation_updateWorkspaceApp_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "id",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNID2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["id"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "input",
+		func(ctx context.Context, v any) (WorkspaceAppInput, error) {
+			return ec.unmarshalNWorkspaceAppInput2platriumᚋinternalᚋgraphqlᚐWorkspaceAppInput(ctx, v)
 		})
 	if err != nil {
 		return nil, err
@@ -6937,6 +7389,38 @@ func (ec *executionContext) fieldContext_File_updatedAt(_ context.Context, field
 	return graphql.NewScalarFieldContext("File", field, false, false, errors.New("field of type DateTime does not have child fields"))
 }
 
+func (ec *executionContext) _File_workspaceApp(ctx context.Context, field graphql.CollectedField, obj *File) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_File_workspaceApp(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.File().WorkspaceApp(ctx, obj)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *FileWorkspaceApp) graphql.Marshaler {
+			return ec.marshalOFileWorkspaceApp2ᚖplatriumᚋinternalᚋgraphqlᚐFileWorkspaceApp(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_File_workspaceApp(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "File",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_FileWorkspaceApp(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _FileVersion_id(ctx context.Context, field graphql.CollectedField, obj *FileVersion) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -7119,6 +7603,75 @@ func (ec *executionContext) _FileVersion_replacedUnseen(ctx context.Context, fie
 }
 func (ec *executionContext) fieldContext_FileVersion_replacedUnseen(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("FileVersion", field, false, false, errors.New("field of type Boolean does not have child fields"))
+}
+
+func (ec *executionContext) _FileWorkspaceApp_id(ctx context.Context, field graphql.CollectedField, obj *FileWorkspaceApp) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_FileWorkspaceApp_id(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNID2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_FileWorkspaceApp_id(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("FileWorkspaceApp", field, false, false, errors.New("field of type ID does not have child fields"))
+}
+
+func (ec *executionContext) _FileWorkspaceApp_name(ctx context.Context, field graphql.CollectedField, obj *FileWorkspaceApp) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_FileWorkspaceApp_name(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Name, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_FileWorkspaceApp_name(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("FileWorkspaceApp", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _FileWorkspaceApp_canEdit(ctx context.Context, field graphql.CollectedField, obj *FileWorkspaceApp) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_FileWorkspaceApp_canEdit(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.CanEdit, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_FileWorkspaceApp_canEdit(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("FileWorkspaceApp", field, false, false, errors.New("field of type Boolean does not have child fields"))
 }
 
 func (ec *executionContext) _Folder_id(ctx context.Context, field graphql.CollectedField, obj *Folder) (ret graphql.Marshaler) {
@@ -10242,6 +10795,360 @@ func (ec *executionContext) fieldContext_Mutation_setInheritance(ctx context.Con
 	return fc, nil
 }
 
+func (ec *executionContext) _Mutation_openInWorkspaceApp(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_openInWorkspaceApp(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().OpenInWorkspaceApp(ctx, fc.Args["fileId"].(string))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *OpenedInWorkspaceApp) graphql.Marshaler {
+			return ec.marshalNOpenedInWorkspaceApp2ᚖplatriumᚋinternalᚋgraphqlᚐOpenedInWorkspaceApp(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_openInWorkspaceApp(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_OpenedInWorkspaceApp(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_openInWorkspaceApp_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_createWorkspaceApp(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_createWorkspaceApp(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().CreateWorkspaceApp(ctx, fc.Args["input"].(WorkspaceAppInput))
+		},
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				permission, err := ec.unmarshalNPermission2platriumᚋinternalᚋauthzᚐPermission(ctx, "WORKSPACE_MANAGE")
+				if err != nil {
+					var zeroVal *WorkspaceApp
+					return zeroVal, err
+				}
+				if ec.Directives.Requires == nil {
+					var zeroVal *WorkspaceApp
+					return zeroVal, errors.New("directive requires is not implemented")
+				}
+				return ec.Directives.Requires(ctx, nil, directive0, permission)
+			}
+
+			next = directive1
+			return next
+		},
+		func(ctx context.Context, selections ast.SelectionSet, v *WorkspaceApp) graphql.Marshaler {
+			return ec.marshalNWorkspaceApp2ᚖplatriumᚋinternalᚋgraphqlᚐWorkspaceApp(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_createWorkspaceApp(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_WorkspaceApp(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_createWorkspaceApp_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_updateWorkspaceApp(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_updateWorkspaceApp(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().UpdateWorkspaceApp(ctx, fc.Args["id"].(string), fc.Args["input"].(WorkspaceAppInput))
+		},
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				permission, err := ec.unmarshalNPermission2platriumᚋinternalᚋauthzᚐPermission(ctx, "WORKSPACE_MANAGE")
+				if err != nil {
+					var zeroVal *WorkspaceApp
+					return zeroVal, err
+				}
+				if ec.Directives.Requires == nil {
+					var zeroVal *WorkspaceApp
+					return zeroVal, errors.New("directive requires is not implemented")
+				}
+				return ec.Directives.Requires(ctx, nil, directive0, permission)
+			}
+
+			next = directive1
+			return next
+		},
+		func(ctx context.Context, selections ast.SelectionSet, v *WorkspaceApp) graphql.Marshaler {
+			return ec.marshalNWorkspaceApp2ᚖplatriumᚋinternalᚋgraphqlᚐWorkspaceApp(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_updateWorkspaceApp(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_WorkspaceApp(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_updateWorkspaceApp_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_setWorkspaceAppEnabled(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_setWorkspaceAppEnabled(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().SetWorkspaceAppEnabled(ctx, fc.Args["id"].(string), fc.Args["enabled"].(bool))
+		},
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				permission, err := ec.unmarshalNPermission2platriumᚋinternalᚋauthzᚐPermission(ctx, "WORKSPACE_MANAGE")
+				if err != nil {
+					var zeroVal *WorkspaceApp
+					return zeroVal, err
+				}
+				if ec.Directives.Requires == nil {
+					var zeroVal *WorkspaceApp
+					return zeroVal, errors.New("directive requires is not implemented")
+				}
+				return ec.Directives.Requires(ctx, nil, directive0, permission)
+			}
+
+			next = directive1
+			return next
+		},
+		func(ctx context.Context, selections ast.SelectionSet, v *WorkspaceApp) graphql.Marshaler {
+			return ec.marshalNWorkspaceApp2ᚖplatriumᚋinternalᚋgraphqlᚐWorkspaceApp(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_setWorkspaceAppEnabled(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_WorkspaceApp(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_setWorkspaceAppEnabled_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_checkWorkspaceApp(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_checkWorkspaceApp(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().CheckWorkspaceApp(ctx, fc.Args["id"].(string))
+		},
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				permission, err := ec.unmarshalNPermission2platriumᚋinternalᚋauthzᚐPermission(ctx, "WORKSPACE_MANAGE")
+				if err != nil {
+					var zeroVal *WorkspaceApp
+					return zeroVal, err
+				}
+				if ec.Directives.Requires == nil {
+					var zeroVal *WorkspaceApp
+					return zeroVal, errors.New("directive requires is not implemented")
+				}
+				return ec.Directives.Requires(ctx, nil, directive0, permission)
+			}
+
+			next = directive1
+			return next
+		},
+		func(ctx context.Context, selections ast.SelectionSet, v *WorkspaceApp) graphql.Marshaler {
+			return ec.marshalNWorkspaceApp2ᚖplatriumᚋinternalᚋgraphqlᚐWorkspaceApp(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_checkWorkspaceApp(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_WorkspaceApp(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_checkWorkspaceApp_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_deleteWorkspaceApp(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_deleteWorkspaceApp(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().DeleteWorkspaceApp(ctx, fc.Args["id"].(string))
+		},
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				permission, err := ec.unmarshalNPermission2platriumᚋinternalᚋauthzᚐPermission(ctx, "WORKSPACE_MANAGE")
+				if err != nil {
+					var zeroVal bool
+					return zeroVal, err
+				}
+				if ec.Directives.Requires == nil {
+					var zeroVal bool
+					return zeroVal, errors.New("directive requires is not implemented")
+				}
+				return ec.Directives.Requires(ctx, nil, directive0, permission)
+			}
+
+			next = directive1
+			return next
+		},
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_deleteWorkspaceApp(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Boolean does not have child fields")
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_deleteWorkspaceApp_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _OidcConfig_issuer(ctx context.Context, field graphql.CollectedField, obj *OidcConfig) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -10640,6 +11547,107 @@ func (ec *executionContext) _OidcDiscoveryResult_supportsPkce(ctx context.Contex
 }
 func (ec *executionContext) fieldContext_OidcDiscoveryResult_supportsPkce(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("OidcDiscoveryResult", field, false, false, errors.New("field of type Boolean does not have child fields"))
+}
+
+func (ec *executionContext) _OpenedInWorkspaceApp_app(ctx context.Context, field graphql.CollectedField, obj *OpenedInWorkspaceApp) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_OpenedInWorkspaceApp_app(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.App, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *FileWorkspaceApp) graphql.Marshaler {
+			return ec.marshalNFileWorkspaceApp2ᚖplatriumᚋinternalᚋgraphqlᚐFileWorkspaceApp(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_OpenedInWorkspaceApp_app(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "OpenedInWorkspaceApp",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_FileWorkspaceApp(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _OpenedInWorkspaceApp_link(ctx context.Context, field graphql.CollectedField, obj *OpenedInWorkspaceApp) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_OpenedInWorkspaceApp_link(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Link, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_OpenedInWorkspaceApp_link(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("OpenedInWorkspaceApp", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _OpenedInWorkspaceApp_token(ctx context.Context, field graphql.CollectedField, obj *OpenedInWorkspaceApp) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_OpenedInWorkspaceApp_token(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Token, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_OpenedInWorkspaceApp_token(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("OpenedInWorkspaceApp", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _OpenedInWorkspaceApp_endsAt(ctx context.Context, field graphql.CollectedField, obj *OpenedInWorkspaceApp) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_OpenedInWorkspaceApp_endsAt(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.EndsAt, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v time.Time) graphql.Marshaler {
+			return ec.marshalNDateTime2timeᚐTime(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_OpenedInWorkspaceApp_endsAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("OpenedInWorkspaceApp", field, false, false, errors.New("field of type DateTime does not have child fields"))
 }
 
 func (ec *executionContext) _PageInfo_hasNextPage(ctx context.Context, field graphql.CollectedField, obj *PageInfo) (ret graphql.Marshaler) {
@@ -11680,6 +12688,97 @@ func (ec *executionContext) fieldContext_Query_tenantAuthConfig(_ context.Contex
 		IsResolver: true,
 		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 			return ec.childFields_TenantAuthConfig(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Query_workspaceReady(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Query_workspaceReady(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.Query().WorkspaceReady(ctx)
+		},
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				permission, err := ec.unmarshalNPermission2platriumᚋinternalᚋauthzᚐPermission(ctx, "WORKSPACE_MANAGE")
+				if err != nil {
+					var zeroVal bool
+					return zeroVal, err
+				}
+				if ec.Directives.Requires == nil {
+					var zeroVal bool
+					return zeroVal, errors.New("directive requires is not implemented")
+				}
+				return ec.Directives.Requires(ctx, nil, directive0, permission)
+			}
+
+			next = directive1
+			return next
+		},
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Query_workspaceReady(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("Query", field, true, true, errors.New("field of type Boolean does not have child fields"))
+}
+
+func (ec *executionContext) _Query_workspaceApps(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Query_workspaceApps(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.Query().WorkspaceApps(ctx)
+		},
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				permission, err := ec.unmarshalNPermission2platriumᚋinternalᚋauthzᚐPermission(ctx, "WORKSPACE_MANAGE")
+				if err != nil {
+					var zeroVal []*WorkspaceApp
+					return zeroVal, err
+				}
+				if ec.Directives.Requires == nil {
+					var zeroVal []*WorkspaceApp
+					return zeroVal, errors.New("directive requires is not implemented")
+				}
+				return ec.Directives.Requires(ctx, nil, directive0, permission)
+			}
+
+			next = directive1
+			return next
+		},
+		func(ctx context.Context, selections ast.SelectionSet, v []*WorkspaceApp) graphql.Marshaler {
+			return ec.marshalNWorkspaceApp2ᚕᚖplatriumᚋinternalᚋgraphqlᚐWorkspaceAppᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Query_workspaceApps(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_WorkspaceApp(ctx, field)
 		},
 	}
 	return fc, nil
@@ -13010,6 +14109,199 @@ func (ec *executionContext) _WorkerQueue_createdAt(ctx context.Context, field gr
 }
 func (ec *executionContext) fieldContext_WorkerQueue_createdAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("WorkerQueue", field, false, false, errors.New("field of type DateTime does not have child fields"))
+}
+
+func (ec *executionContext) _WorkspaceApp_id(ctx context.Context, field graphql.CollectedField, obj *WorkspaceApp) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_WorkspaceApp_id(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNID2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_WorkspaceApp_id(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("WorkspaceApp", field, false, false, errors.New("field of type ID does not have child fields"))
+}
+
+func (ec *executionContext) _WorkspaceApp_name(ctx context.Context, field graphql.CollectedField, obj *WorkspaceApp) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_WorkspaceApp_name(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Name, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_WorkspaceApp_name(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("WorkspaceApp", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _WorkspaceApp_url(ctx context.Context, field graphql.CollectedField, obj *WorkspaceApp) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_WorkspaceApp_url(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.URL, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_WorkspaceApp_url(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("WorkspaceApp", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _WorkspaceApp_enabled(ctx context.Context, field graphql.CollectedField, obj *WorkspaceApp) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_WorkspaceApp_enabled(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Enabled, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_WorkspaceApp_enabled(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("WorkspaceApp", field, false, false, errors.New("field of type Boolean does not have child fields"))
+}
+
+func (ec *executionContext) _WorkspaceApp_fileTypes(ctx context.Context, field graphql.CollectedField, obj *WorkspaceApp) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_WorkspaceApp_fileTypes(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.FileTypes, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*WorkspaceFileType) graphql.Marshaler {
+			return ec.marshalNWorkspaceFileType2ᚕᚖplatriumᚋinternalᚋgraphqlᚐWorkspaceFileTypeᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_WorkspaceApp_fileTypes(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "WorkspaceApp",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_WorkspaceFileType(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _WorkspaceApp_fileTypesReadAt(ctx context.Context, field graphql.CollectedField, obj *WorkspaceApp) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_WorkspaceApp_fileTypesReadAt(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.FileTypesReadAt, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v time.Time) graphql.Marshaler {
+			return ec.marshalNDateTime2timeᚐTime(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_WorkspaceApp_fileTypesReadAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("WorkspaceApp", field, false, false, errors.New("field of type DateTime does not have child fields"))
+}
+
+func (ec *executionContext) _WorkspaceFileType_extension(ctx context.Context, field graphql.CollectedField, obj *WorkspaceFileType) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_WorkspaceFileType_extension(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Extension, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_WorkspaceFileType_extension(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("WorkspaceFileType", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _WorkspaceFileType_canEdit(ctx context.Context, field graphql.CollectedField, obj *WorkspaceFileType) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_WorkspaceFileType_canEdit(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.CanEdit, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_WorkspaceFileType_canEdit(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("WorkspaceFileType", field, false, false, errors.New("field of type Boolean does not have child fields"))
 }
 
 func (ec *executionContext) ___Directive_name(ctx context.Context, field graphql.CollectedField, obj *introspection.Directive) (ret graphql.Marshaler) {
@@ -14671,6 +15963,43 @@ func (ec *executionContext) unmarshalInputUpdateUserInput(ctx context.Context, o
 	return it, nil
 }
 
+func (ec *executionContext) unmarshalInputWorkspaceAppInput(ctx context.Context, obj any) (WorkspaceAppInput, error) {
+	var it WorkspaceAppInput
+	if obj == nil {
+		return it, nil
+	}
+
+	asMap := map[string]any{}
+	for k, v := range obj.(map[string]any) {
+		asMap[k] = v
+	}
+
+	fieldsInOrder := [...]string{"name", "url"}
+	for _, k := range fieldsInOrder {
+		v, ok := asMap[k]
+		if !ok {
+			continue
+		}
+		switch k {
+		case "name":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("name"))
+			data, err := ec.unmarshalNString2string(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Name = data
+		case "url":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("url"))
+			data, err := ec.unmarshalNString2string(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.URL = data
+		}
+	}
+	return it, nil
+}
+
 // endregion **************************** input.gotpl *****************************
 
 // region    ************************** interface.gotpl ***************************
@@ -15575,6 +16904,44 @@ func (ec *executionContext) _File(ctx context.Context, sel ast.SelectionSet, obj
 			if out.Values[i] == graphql.Null {
 				atomic.AddUint32(&out.Invalids, 1)
 			}
+		case "workspaceApp":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._File_workspaceApp(ctx, field, obj)
+				if res == graphql.RequiredNull {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			if field.IsDeferred() {
+				deferredFieldSet.AddField(field)
+				fieldIndex := len(deferredFieldSet.Values) - 1
+				deferredFieldSet.Concurrently(fieldIndex, func(ctx context.Context) graphql.Marshaler {
+					return innerFunc(ctx, deferredFieldSet)
+				})
+
+				for _, deferrable := range field.Deferrables {
+					view, ok := deferLabelToView[deferrable.Label]
+					if !ok {
+						view = deferredFieldSet.NewView()
+						deferLabelToView[deferrable.Label] = view
+					}
+					view.AddIndices(fieldIndex)
+				}
+
+				// don't run the out.Concurrently() call below
+				out.Values[i] = graphql.Null
+				continue
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
 		default:
 			panic("unknown field " + strconv.Quote(field.Name))
 		}
@@ -15645,6 +17012,54 @@ func (ec *executionContext) _FileVersion(ctx context.Context, sel ast.SelectionS
 			}
 		case "replacedUnseen":
 			out.Values[i] = ec._FileVersion_replacedUnseen(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferLabelToView), math.MaxInt32)))
+
+	ec.ProcessDeferredGroup(graphql.DeferredGroup{
+		Defers:   deferLabelToView,
+		Path:     graphql.GetPath(ctx),
+		FieldSet: deferredFieldSet,
+		Context:  ctx,
+	})
+
+	return out
+}
+
+var fileWorkspaceAppImplementors = []string{"FileWorkspaceApp"}
+
+func (ec *executionContext) _FileWorkspaceApp(ctx context.Context, sel ast.SelectionSet, obj *FileWorkspaceApp) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, fileWorkspaceAppImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferredFieldSet := graphql.NewFieldSet(nil)
+	deferLabelToView := make(map[string]*graphql.FieldSetView)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("FileWorkspaceApp")
+		case "id":
+			out.Values[i] = ec._FileWorkspaceApp_id(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "name":
+			out.Values[i] = ec._FileWorkspaceApp_name(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "canEdit":
+			out.Values[i] = ec._FileWorkspaceApp_canEdit(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
@@ -16565,6 +17980,48 @@ func (ec *executionContext) _Mutation(ctx context.Context, sel ast.SelectionSet)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
+		case "openInWorkspaceApp":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_openInWorkspaceApp(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "createWorkspaceApp":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_createWorkspaceApp(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "updateWorkspaceApp":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_updateWorkspaceApp(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "setWorkspaceAppEnabled":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_setWorkspaceAppEnabled(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "checkWorkspaceApp":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_checkWorkspaceApp(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "deleteWorkspaceApp":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_deleteWorkspaceApp(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
 		default:
 			panic("unknown field " + strconv.Quote(field.Name))
 		}
@@ -16714,6 +18171,59 @@ func (ec *executionContext) _OidcDiscoveryResult(ctx context.Context, sel ast.Se
 		case "supportsPkce":
 			out.Values[i] = ec._OidcDiscoveryResult_supportsPkce(ctx, field, obj)
 			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferLabelToView), math.MaxInt32)))
+
+	ec.ProcessDeferredGroup(graphql.DeferredGroup{
+		Defers:   deferLabelToView,
+		Path:     graphql.GetPath(ctx),
+		FieldSet: deferredFieldSet,
+		Context:  ctx,
+	})
+
+	return out
+}
+
+var openedInWorkspaceAppImplementors = []string{"OpenedInWorkspaceApp"}
+
+func (ec *executionContext) _OpenedInWorkspaceApp(ctx context.Context, sel ast.SelectionSet, obj *OpenedInWorkspaceApp) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, openedInWorkspaceAppImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferredFieldSet := graphql.NewFieldSet(nil)
+	deferLabelToView := make(map[string]*graphql.FieldSetView)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("OpenedInWorkspaceApp")
+		case "app":
+			out.Values[i] = ec._OpenedInWorkspaceApp_app(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "link":
+			out.Values[i] = ec._OpenedInWorkspaceApp_link(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "token":
+			out.Values[i] = ec._OpenedInWorkspaceApp_token(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "endsAt":
+			out.Values[i] = ec._OpenedInWorkspaceApp_endsAt(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
 		default:
@@ -17294,6 +18804,50 @@ func (ec *executionContext) _Query(ctx context.Context, sel ast.SelectionSet) gr
 					}
 				}()
 				res = ec._Query_tenantAuthConfig(ctx, field)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			rrm := func(ctx context.Context) graphql.Marshaler {
+				return ec.OperationContext.RootResolverMiddleware(ctx,
+					func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
+		case "workspaceReady":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Query_workspaceReady(ctx, field)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			rrm := func(ctx context.Context) graphql.Marshaler {
+				return ec.OperationContext.RootResolverMiddleware(ctx,
+					func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
+		case "workspaceApps":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Query_workspaceApps(ctx, field)
 				if res == graphql.Null {
 					atomic.AddUint32(&fs.Invalids, 1)
 				}
@@ -18034,6 +19588,112 @@ func (ec *executionContext) _WorkerQueue(ctx context.Context, sel ast.SelectionS
 			}
 		case "createdAt":
 			out.Values[i] = ec._WorkerQueue_createdAt(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferLabelToView), math.MaxInt32)))
+
+	ec.ProcessDeferredGroup(graphql.DeferredGroup{
+		Defers:   deferLabelToView,
+		Path:     graphql.GetPath(ctx),
+		FieldSet: deferredFieldSet,
+		Context:  ctx,
+	})
+
+	return out
+}
+
+var workspaceAppImplementors = []string{"WorkspaceApp"}
+
+func (ec *executionContext) _WorkspaceApp(ctx context.Context, sel ast.SelectionSet, obj *WorkspaceApp) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, workspaceAppImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferredFieldSet := graphql.NewFieldSet(nil)
+	deferLabelToView := make(map[string]*graphql.FieldSetView)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("WorkspaceApp")
+		case "id":
+			out.Values[i] = ec._WorkspaceApp_id(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "name":
+			out.Values[i] = ec._WorkspaceApp_name(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "url":
+			out.Values[i] = ec._WorkspaceApp_url(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "enabled":
+			out.Values[i] = ec._WorkspaceApp_enabled(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "fileTypes":
+			out.Values[i] = ec._WorkspaceApp_fileTypes(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "fileTypesReadAt":
+			out.Values[i] = ec._WorkspaceApp_fileTypesReadAt(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferLabelToView), math.MaxInt32)))
+
+	ec.ProcessDeferredGroup(graphql.DeferredGroup{
+		Defers:   deferLabelToView,
+		Path:     graphql.GetPath(ctx),
+		FieldSet: deferredFieldSet,
+		Context:  ctx,
+	})
+
+	return out
+}
+
+var workspaceFileTypeImplementors = []string{"WorkspaceFileType"}
+
+func (ec *executionContext) _WorkspaceFileType(ctx context.Context, sel ast.SelectionSet, obj *WorkspaceFileType) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, workspaceFileTypeImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferredFieldSet := graphql.NewFieldSet(nil)
+	deferLabelToView := make(map[string]*graphql.FieldSetView)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("WorkspaceFileType")
+		case "extension":
+			out.Values[i] = ec._WorkspaceFileType_extension(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "canEdit":
+			out.Values[i] = ec._WorkspaceFileType_canEdit(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
@@ -18806,6 +20466,16 @@ func (ec *executionContext) marshalNFileVersion2ᚖplatriumᚋinternalᚋgraphql
 	return ec._FileVersion(ctx, sel, v)
 }
 
+func (ec *executionContext) marshalNFileWorkspaceApp2ᚖplatriumᚋinternalᚋgraphqlᚐFileWorkspaceApp(ctx context.Context, sel ast.SelectionSet, v *FileWorkspaceApp) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._FileWorkspaceApp(ctx, sel, v)
+}
+
 func (ec *executionContext) marshalNFolder2ᚕᚖplatriumᚋinternalᚋgraphqlᚐFolderᚄ(ctx context.Context, sel ast.SelectionSet, v []*Folder) graphql.Marshaler {
 	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
 		fc := graphql.GetFieldContext(ctx)
@@ -19192,6 +20862,16 @@ func (ec *executionContext) marshalNOidcDiscoveryResult2ᚖplatriumᚋinternal�
 	return ec._OidcDiscoveryResult(ctx, sel, v)
 }
 
+func (ec *executionContext) marshalNOpenedInWorkspaceApp2ᚖplatriumᚋinternalᚋgraphqlᚐOpenedInWorkspaceApp(ctx context.Context, sel ast.SelectionSet, v *OpenedInWorkspaceApp) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._OpenedInWorkspaceApp(ctx, sel, v)
+}
+
 func (ec *executionContext) marshalNPageInfo2ᚖplatriumᚋinternalᚋgraphqlᚐPageInfo(ctx context.Context, sel ast.SelectionSet, v *PageInfo) graphql.Marshaler {
 	if v == nil {
 		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
@@ -19229,6 +20909,7 @@ var (
 		"SHARED_DRIVES_CREATE": authz.PermSharedDrivesCreate,
 		"POLICIES_MANAGE":      authz.PermPoliciesManage,
 		"TAGS_MANAGE":          authz.PermTagsManage,
+		"WORKSPACE_MANAGE":     authz.PermWorkspaceManage,
 		"IDP_MANAGE":           authz.PermIdpManage,
 		"TENANTS_MANAGE":       authz.PermTenantsManage,
 		"JOBS_MANAGE":          authz.PermJobsManage,
@@ -19243,6 +20924,7 @@ var (
 		authz.PermSharedDrivesCreate: "SHARED_DRIVES_CREATE",
 		authz.PermPoliciesManage:     "POLICIES_MANAGE",
 		authz.PermTagsManage:         "TAGS_MANAGE",
+		authz.PermWorkspaceManage:    "WORKSPACE_MANAGE",
 		authz.PermIdpManage:          "IDP_MANAGE",
 		authz.PermTenantsManage:      "TENANTS_MANAGE",
 		authz.PermJobsManage:         "JOBS_MANAGE",
@@ -19642,6 +21324,63 @@ func (ec *executionContext) marshalNWorkerQueue2ᚖplatriumᚋinternalᚋgraphql
 	return ec._WorkerQueue(ctx, sel, v)
 }
 
+func (ec *executionContext) marshalNWorkspaceApp2ᚕᚖplatriumᚋinternalᚋgraphqlᚐWorkspaceAppᚄ(ctx context.Context, sel ast.SelectionSet, v []*WorkspaceApp) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNWorkspaceApp2ᚖplatriumᚋinternalᚋgraphqlᚐWorkspaceApp(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNWorkspaceApp2ᚖplatriumᚋinternalᚋgraphqlᚐWorkspaceApp(ctx context.Context, sel ast.SelectionSet, v *WorkspaceApp) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._WorkspaceApp(ctx, sel, v)
+}
+
+func (ec *executionContext) unmarshalNWorkspaceAppInput2platriumᚋinternalᚋgraphqlᚐWorkspaceAppInput(ctx context.Context, v any) (WorkspaceAppInput, error) {
+	res, err := ec.unmarshalInputWorkspaceAppInput(ctx, v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNWorkspaceFileType2ᚕᚖplatriumᚋinternalᚋgraphqlᚐWorkspaceFileTypeᚄ(ctx context.Context, sel ast.SelectionSet, v []*WorkspaceFileType) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNWorkspaceFileType2ᚖplatriumᚋinternalᚋgraphqlᚐWorkspaceFileType(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNWorkspaceFileType2ᚖplatriumᚋinternalᚋgraphqlᚐWorkspaceFileType(ctx context.Context, sel ast.SelectionSet, v *WorkspaceFileType) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._WorkspaceFileType(ctx, sel, v)
+}
+
 func (ec *executionContext) marshalN__Directive2githubᚗcomᚋ99designsᚋgqlgenᚋgraphqlᚋintrospectionᚐDirective(ctx context.Context, sel ast.SelectionSet, v introspection.Directive) graphql.Marshaler {
 	return ec.___Directive(ctx, sel, &v)
 }
@@ -19873,6 +21612,13 @@ func (ec *executionContext) marshalODriveMetadata2ᚖplatriumᚋinternalᚋgraph
 		return graphql.Null
 	}
 	return ec._DriveMetadata(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalOFileWorkspaceApp2ᚖplatriumᚋinternalᚋgraphqlᚐFileWorkspaceApp(ctx context.Context, sel ast.SelectionSet, v *FileWorkspaceApp) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return ec._FileWorkspaceApp(ctx, sel, v)
 }
 
 func (ec *executionContext) unmarshalOID2ᚖstring(ctx context.Context, v any) (*string, error) {

@@ -30,7 +30,7 @@ func newTestDB(t *testing.T) *DB {
 }
 
 // tables lists every table, used to wipe a shared real database between tests.
-var tables = []string{"scheduled_jobs", "purged_versions", "file_tokens", "file_locks", "recent_items", "drive_items", "confidentiality_tags", "drives", "drive_followers", "devicepush_targets", "devices", "domains", "grants", "group_members", "group_closures", "policy_groups", "groups", "local_credentials", "users", "idp_providers", "tenants"}
+var tables = []string{"scheduled_jobs", "purged_versions", "file_tokens", "file_locks", "recent_items", "drive_items", "confidentiality_tags", "workspace_apps", "drives", "drive_followers", "devicepush_targets", "devices", "domains", "grants", "group_members", "group_closures", "policy_groups", "groups", "local_credentials", "users", "idp_providers", "tenants"}
 
 func resetTables(t *testing.T, d *DB, driver string) {
 	t.Helper()

@@ -26,6 +26,7 @@ import (
 	"platrium/internal/restapi"
 	"platrium/internal/secrets"
 	"platrium/internal/setup"
+	"platrium/internal/workspace"
 )
 
 // DeploymentType is how many processes make up an installation.
@@ -54,6 +55,8 @@ type Config struct {
 	Trash   fsops.TrashConfig
 	Auth    restapi.AuthConfig
 	Setup   setup.Config
+
+	Workspace workspace.Config
 }
 
 // Problems is everything that is wrong with the settings, one message each.
@@ -102,6 +105,7 @@ func load(environment map[string]string) (Config, error) {
 	problems = append(problems, c.Live.Check()...)
 	problems = append(problems, c.Push.Check()...)
 	problems = append(problems, c.Trash.Check()...)
+	problems = append(problems, c.Workspace.Check()...)
 	problems = append(problems, c.checkDeployment(parts(c))...)
 	if c.Deployment == Cluster {
 		// The one storage backend there is, set up in cmd/engine.

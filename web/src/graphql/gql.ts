@@ -62,10 +62,17 @@ type Documents = {
     "\n  mutation UpdateUser($id: ID!, $input: UpdateUserInput!) {\n    updateUser(id: $id, input: $input) {\n      id\n      displayName\n      role\n      manageable\n      editableFields\n    }\n  }\n": typeof types.UpdateUserDocument,
     "\n  mutation ResetLocalUserPassword($id: ID!, $password: String!) {\n    resetLocalUserPassword(id: $id, password: $password)\n  }\n": typeof types.ResetLocalUserPasswordDocument,
     "\n  mutation SetUserDisabled($id: ID!, $disabled: Boolean!) {\n    setUserDisabled(id: $id, disabled: $disabled) {\n      id\n      disabled\n      disabledAt\n    }\n  }\n": typeof types.SetUserDisabledDocument,
+    "\n  query WorkspaceApps {\n    workspaceReady\n    workspaceApps {\n      id\n      name\n      url\n      enabled\n      fileTypes {\n        extension\n        canEdit\n      }\n      fileTypesReadAt\n    }\n  }\n": typeof types.WorkspaceAppsDocument,
+    "\n  mutation CreateWorkspaceApp($input: WorkspaceAppInput!) {\n    createWorkspaceApp(input: $input) {\n      id\n    }\n  }\n": typeof types.CreateWorkspaceAppDocument,
+    "\n  mutation UpdateWorkspaceApp($id: ID!, $input: WorkspaceAppInput!) {\n    updateWorkspaceApp(id: $id, input: $input) {\n      id\n      name\n      url\n      fileTypes {\n        extension\n        canEdit\n      }\n      fileTypesReadAt\n    }\n  }\n": typeof types.UpdateWorkspaceAppDocument,
+    "\n  mutation SetWorkspaceAppEnabled($id: ID!, $enabled: Boolean!) {\n    setWorkspaceAppEnabled(id: $id, enabled: $enabled) {\n      id\n      enabled\n    }\n  }\n": typeof types.SetWorkspaceAppEnabledDocument,
+    "\n  mutation CheckWorkspaceApp($id: ID!) {\n    checkWorkspaceApp(id: $id) {\n      id\n      fileTypes {\n        extension\n        canEdit\n      }\n      fileTypesReadAt\n    }\n  }\n": typeof types.CheckWorkspaceAppDocument,
+    "\n  mutation DeleteWorkspaceApp($id: ID!) {\n    deleteWorkspaceApp(id: $id)\n  }\n": typeof types.DeleteWorkspaceAppDocument,
     "\n  query GetDrives {\n    drives {\n      id\n      name\n      driveMetadata {\n        driveType\n      }\n    }\n  }\n": typeof types.GetDrivesDocument,
     "\n  query CanCreateSharedDrive {\n    canCreateSharedDrive\n  }\n": typeof types.CanCreateSharedDriveDocument,
     "\n  mutation CreateSharedDrive($name: String!) {\n    createSharedDrive(name: $name) {\n      id\n      name\n    }\n  }\n": typeof types.CreateSharedDriveDocument,
-    "\n  query PreviewItem($id: ID!) {\n    item(id: $id) {\n      id\n      parentId\n      myCapabilities\n      confidentiality {\n        id\n        name\n        description\n        color\n      }\n    }\n  }\n": typeof types.PreviewItemDocument,
+    "\n  query PreviewItem($id: ID!) {\n    item(id: $id) {\n      id\n      parentId\n      myCapabilities\n      confidentiality {\n        id\n        name\n        description\n        color\n      }\n      ... on File {\n        workspaceApp {\n          id\n          name\n          canEdit\n        }\n      }\n    }\n  }\n": typeof types.PreviewItemDocument,
+    "\n  mutation OpenInWorkspaceApp($fileId: ID!) {\n    openInWorkspaceApp(fileId: $fileId) {\n      link\n      token\n      endsAt\n    }\n  }\n": typeof types.OpenInWorkspaceAppDocument,
     "\n  mutation SetFolderColor($id: ID!, $color: ItemColor) {\n    setFolderColor(id: $id, color: $color) {\n      id\n      color\n    }\n  }\n": typeof types.SetFolderColorDocument,
     "\n  query GetFolderInfo($id: ID!) {\n    item(id: $id) {\n      id\n      parentId\n      name\n      type\n      myCapabilities\n      confidentiality {\n        id\n        name\n        description\n        color\n      }\n      ownConfidentiality {\n        id\n      }\n      path {\n        id\n        name\n      }\n    }\n  }\n": typeof types.GetFolderInfoDocument,
     "\n  query GetFolderContents($folderId: ID!, $first: Int, $after: String) {\n    folderContents(folderId: $folderId, first: $first, after: $after) {\n      totalCount\n      pageInfo {\n        hasNextPage\n        endCursor\n      }\n      edges {\n        cursor\n        node {\n          id\n          parentId\n          name\n          type\n          myCapabilities\n          createdAt\n          updatedAt\n          confidentiality {\n            id\n            name\n            description\n            color\n          }\n          ownConfidentiality {\n            id\n          }\n          ... on File {\n            size\n            mimeType\n          }\n          ... on Folder {\n            color\n          }\n        }\n      }\n    }\n  }\n": typeof types.GetFolderContentsDocument,
@@ -126,10 +133,17 @@ const documents: Documents = {
     "\n  mutation UpdateUser($id: ID!, $input: UpdateUserInput!) {\n    updateUser(id: $id, input: $input) {\n      id\n      displayName\n      role\n      manageable\n      editableFields\n    }\n  }\n": types.UpdateUserDocument,
     "\n  mutation ResetLocalUserPassword($id: ID!, $password: String!) {\n    resetLocalUserPassword(id: $id, password: $password)\n  }\n": types.ResetLocalUserPasswordDocument,
     "\n  mutation SetUserDisabled($id: ID!, $disabled: Boolean!) {\n    setUserDisabled(id: $id, disabled: $disabled) {\n      id\n      disabled\n      disabledAt\n    }\n  }\n": types.SetUserDisabledDocument,
+    "\n  query WorkspaceApps {\n    workspaceReady\n    workspaceApps {\n      id\n      name\n      url\n      enabled\n      fileTypes {\n        extension\n        canEdit\n      }\n      fileTypesReadAt\n    }\n  }\n": types.WorkspaceAppsDocument,
+    "\n  mutation CreateWorkspaceApp($input: WorkspaceAppInput!) {\n    createWorkspaceApp(input: $input) {\n      id\n    }\n  }\n": types.CreateWorkspaceAppDocument,
+    "\n  mutation UpdateWorkspaceApp($id: ID!, $input: WorkspaceAppInput!) {\n    updateWorkspaceApp(id: $id, input: $input) {\n      id\n      name\n      url\n      fileTypes {\n        extension\n        canEdit\n      }\n      fileTypesReadAt\n    }\n  }\n": types.UpdateWorkspaceAppDocument,
+    "\n  mutation SetWorkspaceAppEnabled($id: ID!, $enabled: Boolean!) {\n    setWorkspaceAppEnabled(id: $id, enabled: $enabled) {\n      id\n      enabled\n    }\n  }\n": types.SetWorkspaceAppEnabledDocument,
+    "\n  mutation CheckWorkspaceApp($id: ID!) {\n    checkWorkspaceApp(id: $id) {\n      id\n      fileTypes {\n        extension\n        canEdit\n      }\n      fileTypesReadAt\n    }\n  }\n": types.CheckWorkspaceAppDocument,
+    "\n  mutation DeleteWorkspaceApp($id: ID!) {\n    deleteWorkspaceApp(id: $id)\n  }\n": types.DeleteWorkspaceAppDocument,
     "\n  query GetDrives {\n    drives {\n      id\n      name\n      driveMetadata {\n        driveType\n      }\n    }\n  }\n": types.GetDrivesDocument,
     "\n  query CanCreateSharedDrive {\n    canCreateSharedDrive\n  }\n": types.CanCreateSharedDriveDocument,
     "\n  mutation CreateSharedDrive($name: String!) {\n    createSharedDrive(name: $name) {\n      id\n      name\n    }\n  }\n": types.CreateSharedDriveDocument,
-    "\n  query PreviewItem($id: ID!) {\n    item(id: $id) {\n      id\n      parentId\n      myCapabilities\n      confidentiality {\n        id\n        name\n        description\n        color\n      }\n    }\n  }\n": types.PreviewItemDocument,
+    "\n  query PreviewItem($id: ID!) {\n    item(id: $id) {\n      id\n      parentId\n      myCapabilities\n      confidentiality {\n        id\n        name\n        description\n        color\n      }\n      ... on File {\n        workspaceApp {\n          id\n          name\n          canEdit\n        }\n      }\n    }\n  }\n": types.PreviewItemDocument,
+    "\n  mutation OpenInWorkspaceApp($fileId: ID!) {\n    openInWorkspaceApp(fileId: $fileId) {\n      link\n      token\n      endsAt\n    }\n  }\n": types.OpenInWorkspaceAppDocument,
     "\n  mutation SetFolderColor($id: ID!, $color: ItemColor) {\n    setFolderColor(id: $id, color: $color) {\n      id\n      color\n    }\n  }\n": types.SetFolderColorDocument,
     "\n  query GetFolderInfo($id: ID!) {\n    item(id: $id) {\n      id\n      parentId\n      name\n      type\n      myCapabilities\n      confidentiality {\n        id\n        name\n        description\n        color\n      }\n      ownConfidentiality {\n        id\n      }\n      path {\n        id\n        name\n      }\n    }\n  }\n": types.GetFolderInfoDocument,
     "\n  query GetFolderContents($folderId: ID!, $first: Int, $after: String) {\n    folderContents(folderId: $folderId, first: $first, after: $after) {\n      totalCount\n      pageInfo {\n        hasNextPage\n        endCursor\n      }\n      edges {\n        cursor\n        node {\n          id\n          parentId\n          name\n          type\n          myCapabilities\n          createdAt\n          updatedAt\n          confidentiality {\n            id\n            name\n            description\n            color\n          }\n          ownConfidentiality {\n            id\n          }\n          ... on File {\n            size\n            mimeType\n          }\n          ... on Folder {\n            color\n          }\n        }\n      }\n    }\n  }\n": types.GetFolderContentsDocument,
@@ -351,6 +365,30 @@ export function graphql(source: "\n  mutation SetUserDisabled($id: ID!, $disable
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
+export function graphql(source: "\n  query WorkspaceApps {\n    workspaceReady\n    workspaceApps {\n      id\n      name\n      url\n      enabled\n      fileTypes {\n        extension\n        canEdit\n      }\n      fileTypesReadAt\n    }\n  }\n"): (typeof documents)["\n  query WorkspaceApps {\n    workspaceReady\n    workspaceApps {\n      id\n      name\n      url\n      enabled\n      fileTypes {\n        extension\n        canEdit\n      }\n      fileTypesReadAt\n    }\n  }\n"];
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation CreateWorkspaceApp($input: WorkspaceAppInput!) {\n    createWorkspaceApp(input: $input) {\n      id\n    }\n  }\n"): (typeof documents)["\n  mutation CreateWorkspaceApp($input: WorkspaceAppInput!) {\n    createWorkspaceApp(input: $input) {\n      id\n    }\n  }\n"];
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation UpdateWorkspaceApp($id: ID!, $input: WorkspaceAppInput!) {\n    updateWorkspaceApp(id: $id, input: $input) {\n      id\n      name\n      url\n      fileTypes {\n        extension\n        canEdit\n      }\n      fileTypesReadAt\n    }\n  }\n"): (typeof documents)["\n  mutation UpdateWorkspaceApp($id: ID!, $input: WorkspaceAppInput!) {\n    updateWorkspaceApp(id: $id, input: $input) {\n      id\n      name\n      url\n      fileTypes {\n        extension\n        canEdit\n      }\n      fileTypesReadAt\n    }\n  }\n"];
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation SetWorkspaceAppEnabled($id: ID!, $enabled: Boolean!) {\n    setWorkspaceAppEnabled(id: $id, enabled: $enabled) {\n      id\n      enabled\n    }\n  }\n"): (typeof documents)["\n  mutation SetWorkspaceAppEnabled($id: ID!, $enabled: Boolean!) {\n    setWorkspaceAppEnabled(id: $id, enabled: $enabled) {\n      id\n      enabled\n    }\n  }\n"];
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation CheckWorkspaceApp($id: ID!) {\n    checkWorkspaceApp(id: $id) {\n      id\n      fileTypes {\n        extension\n        canEdit\n      }\n      fileTypesReadAt\n    }\n  }\n"): (typeof documents)["\n  mutation CheckWorkspaceApp($id: ID!) {\n    checkWorkspaceApp(id: $id) {\n      id\n      fileTypes {\n        extension\n        canEdit\n      }\n      fileTypesReadAt\n    }\n  }\n"];
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation DeleteWorkspaceApp($id: ID!) {\n    deleteWorkspaceApp(id: $id)\n  }\n"): (typeof documents)["\n  mutation DeleteWorkspaceApp($id: ID!) {\n    deleteWorkspaceApp(id: $id)\n  }\n"];
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
 export function graphql(source: "\n  query GetDrives {\n    drives {\n      id\n      name\n      driveMetadata {\n        driveType\n      }\n    }\n  }\n"): (typeof documents)["\n  query GetDrives {\n    drives {\n      id\n      name\n      driveMetadata {\n        driveType\n      }\n    }\n  }\n"];
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
@@ -363,7 +401,11 @@ export function graphql(source: "\n  mutation CreateSharedDrive($name: String!) 
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
-export function graphql(source: "\n  query PreviewItem($id: ID!) {\n    item(id: $id) {\n      id\n      parentId\n      myCapabilities\n      confidentiality {\n        id\n        name\n        description\n        color\n      }\n    }\n  }\n"): (typeof documents)["\n  query PreviewItem($id: ID!) {\n    item(id: $id) {\n      id\n      parentId\n      myCapabilities\n      confidentiality {\n        id\n        name\n        description\n        color\n      }\n    }\n  }\n"];
+export function graphql(source: "\n  query PreviewItem($id: ID!) {\n    item(id: $id) {\n      id\n      parentId\n      myCapabilities\n      confidentiality {\n        id\n        name\n        description\n        color\n      }\n      ... on File {\n        workspaceApp {\n          id\n          name\n          canEdit\n        }\n      }\n    }\n  }\n"): (typeof documents)["\n  query PreviewItem($id: ID!) {\n    item(id: $id) {\n      id\n      parentId\n      myCapabilities\n      confidentiality {\n        id\n        name\n        description\n        color\n      }\n      ... on File {\n        workspaceApp {\n          id\n          name\n          canEdit\n        }\n      }\n    }\n  }\n"];
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation OpenInWorkspaceApp($fileId: ID!) {\n    openInWorkspaceApp(fileId: $fileId) {\n      link\n      token\n      endsAt\n    }\n  }\n"): (typeof documents)["\n  mutation OpenInWorkspaceApp($fileId: ID!) {\n    openInWorkspaceApp(fileId: $fileId) {\n      link\n      token\n      endsAt\n    }\n  }\n"];
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */

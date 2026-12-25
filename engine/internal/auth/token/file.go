@@ -15,6 +15,10 @@ import (
 // refuses these.
 const FilePrefix = "plf_"
 
+// MaxFileLifetime is how long a file token can work. Twelve hours is a long working day in an
+// editor.
+const MaxFileLifetime = 12 * time.Hour
+
 // LooksLikeFileToken reports whether a bearer value has the shape of a file token.
 func LooksLikeFileToken(v string) bool { return strings.HasPrefix(v, FilePrefix) }
 

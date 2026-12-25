@@ -1,5 +1,6 @@
 import type { ElementType } from "react"
 import {
+  AppWindow,
   Clock,
   Home,
   KeyRound,
@@ -85,6 +86,13 @@ export const ADMIN_FILES_NAV_ITEMS: NavItem[] = [
     icon: ShieldAlert,
     path: `${ADMIN_PATH_PREFIX}/confidentiality`,
     requires: "TAGS_MANAGE",
+  },
+  {
+    id: "admin-workspace",
+    label: "Platrium Workspace",
+    icon: AppWindow,
+    path: `${ADMIN_PATH_PREFIX}/workspace`,
+    requires: "WORKSPACE_MANAGE",
   },
 ]
 
