@@ -77,7 +77,7 @@ func parseAddress(raw string) (*url.URL, error) {
 	u, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil || len(raw) > maxURLLen || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" ||
 		u.User != nil || u.RawQuery != "" || u.Fragment != "" {
-		return nil, fmt.Errorf("%w: enter an address such as https://workdocs.platrium.org", apperr.ErrInvalid)
+		return nil, fmt.Errorf("%w: enter an address such as https://document-editor.platrium.org", apperr.ErrInvalid)
 	}
 	return url.Parse(strings.TrimRight(u.String(), "/"))
 }

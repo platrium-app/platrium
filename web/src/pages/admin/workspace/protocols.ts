@@ -7,7 +7,7 @@ export const PROTOCOLS: Record<
 > = {
   WOPI: {
     label: "WOPI",
-    urlPlaceholder: "https://workdocs.platrium.org",
+    urlPlaceholder: "Ex. https://document-editor.platrium.org",
     needsConduit: true,
   },
 }

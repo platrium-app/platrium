@@ -113,7 +113,7 @@ export function WorkspaceAppDialog({
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 maxLength={60}
-                placeholder="WorkDocs"
+                placeholder="Ex. Document Editor"
                 disabled={loading}
                 required
                 autoFocus
