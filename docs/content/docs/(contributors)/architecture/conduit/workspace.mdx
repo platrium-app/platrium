@@ -17,6 +17,31 @@ Platrium asks the server which files it opens, and saves the app once it has an 
 
 Without `PLATRIUM_CONDUIT_URL`, the page in the admin console says so, and files don't open in apps.
 
+## Example: Collabora Online
+
+[Collabora Online](https://www.collaboraonline.com/code/) has a free development edition that runs in Docker and speaks WOPI. In this example a proxy or tunnel serves everything over `https`:
+
+| Address | Goes to |
+|---|---|
+| `https://files.example.org` | The engine. It is also `APP_URL`. |
+| `https://conduit.example.org` | Conduit, on port 3100. It is also `PLATRIUM_CONDUIT_URL`. |
+| `https://document-editor.example.org` | Collabora, on port 9980. |
+
+```bash
+docker run -t -p 9980:9980 \
+  -e "aliasgroup1=https://conduit.example.org" \
+  -e "extra_params=--o:ssl.enable=false --o:ssl.termination=true --o:net.frame_ancestors=https://files.example.org" \
+  collabora/code
+```
+
+- `aliasgroup1` is where Collabora may take files from, which is Conduit.
+- `net.frame_ancestors` is which pages may show the editor, which is Platrium. Without it the editor stays blank.
+- `ssl.enable=false` and `ssl.termination=true` say that the proxy in front does the `https`.
+
+If Docker gives you no working IPv6, add `--o:net.proto=IPv4` to `extra_params`. Once Collabora is ready to accept connections, add it as an app of the type WOPI, with the address `https://document-editor.example.org`.
+
+If a file doesn't open, look at Conduit's log. It has a line for every request, without the token. `401` or `404` for a file means that Conduit or the engine refused it. If the file got `200` and the editor is still blank, check `net.frame_ancestors`.
+
 ## What Has to Reach What
 
 ```mermaid
