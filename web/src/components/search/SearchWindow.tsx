@@ -1,7 +1,7 @@
 import * as React from "react"
 import { useQuery } from "@apollo/client/react"
 import { useMatch } from "react-router-dom"
-import { TextSearch } from "lucide-react"
+import { Clock, SearchX, TextSearch, type LucideIcon } from "lucide-react"
 
 import {
   ConfidentialityBadge,
@@ -22,6 +22,8 @@ import type { ItemColor, SearchQuery } from "@/graphql/graphql"
 import { useDebouncedValue } from "@/hooks/useDebouncedValue"
 import { errorMessage } from "@/lib/errors"
 import { formatAgo, formatDateTime } from "@/lib/format"
+import { isMac } from "@/lib/platform"
+import { cn } from "@/lib/utils"
 import { GET_DRIVES } from "@/pages/drives/driveQueries"
 import { RECENT_FILES } from "@/pages/recent/recentQueries"
 import { MatchedName } from "./MatchedName"
@@ -99,6 +101,9 @@ export function SearchWindow({
     drive?.name ??
     (folderId ? "this drive" : "My Drive")
 
+  const nameStart = shown?.search.narrowed === "NAME_START"
+  const searchDeeper = () => setDeeper(shown?.text)
+
   // A new search starts at its first result, and more results change nothing.
   const [selected, setSelected] = React.useState("")
   const first = hits
@@ -119,6 +124,7 @@ export function SearchWindow({
   return (
     <Command
       label="Search"
+      className="p-0"
       shouldFilter={false}
       vimBindings={false}
       value={selected}
@@ -130,16 +136,17 @@ export function SearchWindow({
         if (e.key === "Enter" && outdated) e.preventDefault()
       }}
     >
-      <div className="relative">
+      {/* The search box is the head of the window, so it has no box of its own. */}
+      <div className="relative px-2 pt-2 **:data-[slot=input-group]:h-11 **:data-[slot=input-group]:bg-transparent">
         <CommandInput
           ref={input}
           value={typed}
           onValueChange={setTyped}
           placeholder="Search files and folders"
-          className="pr-9 text-base md:text-sm"
+          className="pr-9 text-base"
         />
         {(loading || text !== debounced) && (
-          <Spinner className="absolute top-3.5 right-4 size-4 text-muted-foreground" />
+          <Spinner className="absolute top-6.5 right-6 size-4 text-muted-foreground" />
         )}
       </div>
       <SearchFilterBar
@@ -150,11 +157,10 @@ export function SearchWindow({
       />
       <CommandList
         key={shown ? `${shown.text} ${JSON.stringify(filter)}` : "recent"}
-        className="h-[min(26rem,55dvh)] max-h-none"
+        className="h-[min(26rem,50dvh)] max-h-none border-t p-1 *:[[cmdk-list-sizer]]:flex *:[[cmdk-list-sizer]]:min-h-full *:[[cmdk-list-sizer]]:flex-col"
       >
         {failed ? (
-          <Note>
-            {errorMessage(failed)}
+          <Note icon={SearchX} title={errorMessage(failed)}>
             <Button
               variant="outline"
               size="sm"
@@ -192,23 +198,22 @@ export function SearchWindow({
               />
             )}
             {hits.length === 0 && (
-              <Note>
-                {shown?.search.narrowed === "NAME_START"
-                  ? `No names start with “${shown.text}”`
-                  : "Nothing found"}
+              <Note
+                icon={SearchX}
+                title={
+                  nameStart
+                    ? `No names start with “${shown?.text}”`
+                    : "Nothing found"
+                }
+              >
+                {nameStart && (
+                  <DeeperItem place={place} onSelect={searchDeeper} centered />
+                )}
               </Note>
             )}
-            {shown?.search.narrowed === "NAME_START" && (
+            {hits.length > 0 && nameStart && (
               <CommandGroup>
-                <CommandItem
-                  value={DEEPER}
-                  onSelect={() => setDeeper(shown.text)}
-                >
-                  <TextSearch className="mx-0.5 text-muted-foreground" />
-                  <span className="truncate">
-                    Search inside names in {place}
-                  </span>
-                </CommandItem>
+                <DeeperItem place={place} onSelect={searchDeeper} />
               </CommandGroup>
             )}
             {shown?.search.narrowed === "CURRENT_DRIVE" && (
@@ -230,9 +235,22 @@ export function SearchWindow({
             ))}
           </CommandGroup>
         ) : (
-          files && <Note>Files you open or edit will appear here.</Note>
+          files && (
+            <Note
+              icon={Clock}
+              title="Files you open or edit will appear here"
+            />
+          )
         )}
       </CommandList>
+      <div className="hidden items-center gap-4 border-t px-5 py-2.5 text-xs text-muted-foreground sm:flex">
+        <Key keys="↑↓">Move</Key>
+        <Key keys="↵">Open</Key>
+        <Key keys={isMac ? "⌘↵" : "Ctrl ↵"}>New tab</Key>
+        <span className="ml-auto">
+          <Key keys="Esc">Close</Key>
+        </span>
+      </div>
     </Command>
   )
 }
@@ -325,10 +343,58 @@ function More({ load }: { load: () => Promise<unknown> }) {
   )
 }
 
-function Note({ children }: { children: React.ReactNode }) {
+/** Asks again, for names that have the text anywhere. */
+function DeeperItem({
+  place,
+  onSelect,
+  centered,
+}: {
+  place: string
+  onSelect: () => void
+  /** Looks like a button, for when it is the only choice. */
+  centered?: boolean
+}) {
   return (
-    <div className="flex flex-col items-center gap-3 px-6 py-10 text-center text-sm text-muted-foreground">
+    <CommandItem
+      value={DEEPER}
+      onSelect={onSelect}
+      className={cn(
+        "max-w-full gap-3 [&>svg:last-child]:hidden",
+        centered && "border px-4 text-foreground"
+      )}
+    >
+      <TextSearch className="size-5 text-muted-foreground" />
+      <span className="truncate">Search inside names in {place}</span>
+    </CommandItem>
+  )
+}
+
+/** Fills the empty list. */
+function Note({
+  icon: Icon,
+  title,
+  children,
+}: {
+  icon: LucideIcon
+  title: string
+  children?: React.ReactNode
+}) {
+  return (
+    <div className="m-auto flex max-w-full flex-col items-center gap-4 p-6 text-center text-sm text-muted-foreground">
+      <div className="flex size-12 items-center justify-center rounded-full bg-muted">
+        <Icon className="size-5" />
+      </div>
+      <p className="max-w-full wrap-break-word">{title}</p>
       {children}
     </div>
+  )
+}
+
+function Key({ keys, children }: { keys: string; children: React.ReactNode }) {
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      <kbd className="rounded-md bg-muted px-1.5 py-0.5 font-sans">{keys}</kbd>
+      {children}
+    </span>
   )
 }

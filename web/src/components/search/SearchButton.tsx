@@ -4,10 +4,9 @@ import { SearchIcon } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
+import { isMac } from "@/lib/platform"
 import { FilePreviewDialog } from "@/pages/folder/FilePreviewDialog"
 import { SearchWindow, type FoundItem } from "./SearchWindow"
-
-const isMac = /Mac|iPhone|iPad/.test(navigator.platform)
 
 /** Opens the search, and so does Cmd+K, or Ctrl+K where there is no Cmd. */
 export function SearchButton() {
