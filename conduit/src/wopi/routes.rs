@@ -57,7 +57,10 @@ async fn check_file_info(State(shared): State<Shared>, Path(id): Path<String>, r
         ("X-WOPI-OldLock" = Option<String>, Header, description = "With `LOCK`: the lock that the new one replaces."),
     ),
     responses(
-        (status = 200, description = "Done.", headers(("X-WOPI-Lock" = String, description = "For `GET_LOCK`: the file's lock. Empty if it has none."))),
+        (status = 200, description = "Done.", headers(
+            ("X-WOPI-Lock" = String, description = "For `GET_LOCK`: the file's lock. Empty if it has none."),
+            ("X-WOPI-ItemVersion" = String, description = "For `LOCK` and `UNLOCK`: the current version."),
+        )),
         (status = 400, description = "No `X-WOPI-Lock`, or one that can't be a lock's ID."),
         (status = 409, description = "The file has another lock, or none.", headers(("X-WOPI-Lock" = String, description = "The file's lock. Empty if it has none."))),
         (status = 501, description = "Another `X-WOPI-Override`."),

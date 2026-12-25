@@ -314,6 +314,10 @@ paths:
         '200':
           description: Done.
           headers:
+            X-WOPI-ItemVersion:
+              schema:
+                type: string
+              description: 'For `LOCK` and `UNLOCK`: the current version.'
             X-WOPI-Lock:
               schema:
                 type: string

@@ -348,7 +348,8 @@ async fn an_editor_opens_and_saves_a_file() {
     }
 
     // Saves of every size, each a new version.
-    assert_eq!(editor.ask("LOCK", Some("mine"), None).await, (200, None));
+    let locked = editor.request(Method::POST, "").header("x-wopi-override", "LOCK").header("x-wopi-lock", "mine").send().await.unwrap();
+    assert_eq!(header(&locked, "x-wopi-itemversion"), info["Version"].as_str().unwrap());
     let mut version = info["Version"].clone();
     for (i, len) in [0, 1, CHUNK, 3 * CHUNK + 1].into_iter().enumerate() {
         let data = bytes(50 + i as u64, len);
@@ -493,7 +494,7 @@ async fn many_people_at_once() {
         });
     }
     while let Some(done) = tasks.join_next().await {
-        done.unwrap();
+        assert!(done.is_ok(), "{done:?}: {}", conduit.logged().lines().filter(|l| l.contains("error")).collect::<Vec<_>>().join("\n"));
     }
 }
 
