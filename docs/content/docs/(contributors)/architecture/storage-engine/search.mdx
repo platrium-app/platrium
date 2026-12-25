@@ -36,7 +36,7 @@ Each item has a `name_key` next to its name: the same without case and accents, 
 Words of one or two letters match too much, and no index finds them inside names. If the text has a word of three letters or more, short ones just narrow the hits down. If it has none:
 
 - **While typing** (`typing: true`), only names that start with the text are found.
-- **After Enter**, names that have it anywhere are found, but only in the drive of the current folder, or in the user's own drive.
+- **Without `typing`**, names that have it anywhere are found, but only in the drive of the current folder, or in the user's own drive.
 
 The result says so in `narrowed`, so that an app can tell the user.
 
@@ -62,6 +62,14 @@ Every candidate then goes through the [same check](../authz/overview) as any oth
 What was shared is usually little, and the engine lists it to look only there. From 5,000 items on, it looks through the whole drive by name instead, and leaves out what isn't in a shared folder.
 
 A search that takes longer than 5 seconds is stopped.
+
+## In the Web App
+
+The button at the top right, or Cmd+K (Ctrl+K on Windows and Linux), opens the search window. It shows the recent files until something is typed or a filter is chosen. The code is in `web/src/components/search`.
+
+It asks the engine 200 ms after the last key, with `typing: true` and the open folder as `currentFolderId`, and cancels the request before. The engine finds and sorts, and the window shows the results as they come. More of them load while scrolling. For one or two letters, the last row asks again without `typing`.
+
+Enter opens a folder, or a file's preview. With Cmd or Ctrl it opens in a new tab.
 
 ## Indexes
 
