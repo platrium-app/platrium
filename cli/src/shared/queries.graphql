@@ -1,0 +1,49 @@
+query Me {
+  me {
+    email
+  }
+}
+
+query Drives {
+  drives {
+    id
+    name
+    updatedAt
+  }
+}
+
+query FolderContents($folderId: ID!, $first: Int!, $after: String) {
+  folderContents(folderId: $folderId, first: $first, after: $after) {
+    edges {
+      node {
+        __typename
+        id
+        name
+        updatedAt
+        ... on File {
+          size
+          versionId
+        }
+      }
+    }
+    pageInfo {
+      hasNextPage
+      endCursor
+    }
+  }
+}
+
+query GeneralAccess($itemId: ID!) {
+  itemAccess(itemId: $itemId) {
+    generalAccess {
+      level
+      role
+    }
+  }
+}
+
+mutation SetGeneralAccess($input: GeneralAccessInput!) {
+  setGeneralAccess(input: $input) {
+    level
+  }
+}
