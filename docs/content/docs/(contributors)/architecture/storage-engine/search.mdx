@@ -83,6 +83,18 @@ Enter opens a folder, or a file's preview. With Cmd or Ctrl it opens in a new ta
 
 **To add a page, add it to `nav-config.ts`.** It is then in the sidebar and in the search window, for those who have the permission in `requires`. They are found in the browser, without the engine.
 
+## In the Native Apps
+
+The apps for iPhone, iPad, Mac and Android ask the engine in the same way, with the same filters, and show the recent files before anything is typed. Drives and places whose name matches come first, under "Go To".
+
+| App | Opens with | Code |
+|---|---|---|
+| iPhone | The Search tab, or Search in a folder's menu | `darwin/Platrium/Views/Search` |
+| iPad and Mac | Search in the sidebar, or Cmd+K. In a folder, Cmd+F | `darwin/Platrium/Views/Search` |
+| Android | The magnifying glass in the top bar | `ui/search` in the app's package |
+
+**Opened from a folder, a search lists what is in that folder first.** The filters and the marking of the match are in `Search.swift` of `PlatriumCore`, and in `data/files/Search.kt` on Android.
+
 ## Indexes
 
 One index has the names of each drive in order, with all that sorting needs. It answers for exact names and beginnings, and on every database it is enough to find the middle of a name in reasonable time. A second one makes that fast in large drives:
