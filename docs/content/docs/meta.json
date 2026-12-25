@@ -3,6 +3,7 @@
         "(contributors)",
         "api/graphql",
         "sdk",
+        "cli",
         "api/rest"
     ]
 }

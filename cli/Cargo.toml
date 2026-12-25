@@ -8,5 +8,22 @@ name = "platrium"
 path = "src/main.rs"
 
 [dependencies]
+clap = { version = "4", default-features = false, features = ["std", "derive", "help", "usage", "error-context", "suggestions"] }
+futures = "0.3"
+graphql_client = { version = "0.16", default-features = false }
 platrium-sdk = { path = "../sdk" }
-tokio = { version = "1.52.3", features = ["full"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+rpassword = "8"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tempfile = "3"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal", "time"] }
+unicode-normalization = "0.1"
+
+[build-dependencies]
+graphql_client_codegen = "0.16"
+syn = { version = "2", default-features = false }
+
+[profile.release]
+lto = "thin"
+strip = true

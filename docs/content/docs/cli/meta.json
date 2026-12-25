@@ -1,0 +1,6 @@
+{
+    "root": true,
+    "title": "Command Line",
+    "icon": "SquareTerminal",
+    "description": "Copy, list and share files from scripts and servers"
+}

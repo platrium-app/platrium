@@ -1,0 +1,97 @@
+---
+title: Command Line
+description: Copy, list and share files from scripts, servers and machines without a screen.
+---
+
+`platrium` is a small program for macOS and Linux. Build it from the repository, then put `cli/target/release/platrium` where your shell finds programs:
+
+```bash
+npx nx build cli
+```
+
+## Signing In
+
+Create an app token on the **Devices & Apps** page of the web app, then:
+
+```bash
+platrium login https://files.example.org
+```
+
+It asks for the token and hides what you paste. The token is checked, and saved in `~/.config/platrium/login.json` (or under `XDG_CONFIG_HOME`), which only you can read.
+
+A script can hand over the token on standard input, or in `PLATRIUM_TOKEN`. It is never an argument, because arguments end up in the shell's history.
+
+```bash
+platrium login https://files.example.org < token.txt
+```
+
+With both `PLATRIUM_URL` and `PLATRIUM_TOKEN` set, the other commands need no `login` and save nothing.
+
+`platrium logout` forgets the token and ends it on the server. If you use the same token on another machine, it stops working there too.
+
+## Paths
+
+A path that starts with a colon is on the server. The drive comes first, then the folders:
+
+```text
+:My Drive/Photos/beach.jpg
+```
+
+Put it in quotes if it has spaces. Upper and lower case matter. Several items on the server can have the same name. A path that could mean more than one of them is refused.
+
+## Listing
+
+```bash
+platrium ls                         # the drives
+platrium ls ":Team/Reports"         # what is in a folder
+platrium ls --json ":Team/Reports"  # for scripts
+```
+
+The JSON is a list. Each item has a `type` (`drive`, `folder` or `file`), `name`, `id` and `updatedAt`. Files also have their `size` in bytes and a `versionId`.
+
+## Copying
+
+One side is on the server, and the other is here:
+
+```bash
+platrium cp ./photos ":My Drive/Photos"   # upload
+platrium cp ":Team/Reports" .             # download
+```
+
+Folders are copied with everything in them. If the destination is a folder that exists, the copy goes into it. If not, the last part of the destination is the name of the copy.
+
+- **On the server**, a file that exists gets a new version, and the one before stays in its history. A folder that exists keeps what is in it, and gets what you copy as well. If somebody else changes a file while you upload it, theirs is left alone and you get an error.
+- **Here**, nothing is replaced. If the destination exists, the command stops. A file appears under its name only when it is complete.
+
+Links and other special files inside a folder are left out, with a note for each. If some files fail, the others are still copied, and the command ends with an error.
+
+## Sharing
+
+```bash
+platrium share ":Team/Reports/q4.pdf"            # prints the link
+platrium share --public ":Team/Reports/q4.pdf"   # lets anyone with the link view it
+```
+
+Without `--public`, access doesn't change: the link opens only for people who have access already.
+
+## In Scripts
+
+Only results go to standard output. Errors go to standard error, and progress is shown only in a terminal.
+
+| Exit code | Meaning |
+|---|---|
+| `0` | It worked. |
+| `1` | It failed, or some files were not copied. |
+| `2` | The command was not written correctly. |
+| `3` | You are not signed in, or the server refused the token. |
+| `4` | There is nothing at that path on the server. |
+| `130`, `143` | It was interrupted. |
+
+## Tests
+
+```bash
+npx nx test cli   # without a server
+npx nx e2e cli    # against a real engine
+```
+
+The second one starts a throwaway engine with its own database and storage.
