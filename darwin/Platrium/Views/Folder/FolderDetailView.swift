@@ -395,7 +395,7 @@ struct FolderDetailView: View {
                     }
                 }
             }
-            .alternatingRowBackgrounds(.enabled)
+            .alternatingRowBackgrounds(viewModel.items.isEmpty ? .disabled : .enabled)
             .contextMenu(forSelectionType: String.self) { ids in
                 contextMenuOptions(for: ids)
             } primaryAction: { ids in
