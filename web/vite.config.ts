@@ -44,6 +44,11 @@ export default defineConfig({
   ],
   resolve: {
     alias: {
+      // What this edition adds. Nothing else may import from src/ee.
+      "@edition": path.resolve(
+        __dirname,
+        process.env.VITE_EDITION === "EE" ? "./src/ee/index.tsx" : "./src/edition/community.ts"
+      ),
       "@": path.resolve(__dirname, "./src"),
     },
   },

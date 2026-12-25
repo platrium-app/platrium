@@ -8,7 +8,8 @@ import { PageLoading } from "./components/custom/PageLoading"
 import { PlaceholderView } from "./components/custom/PlaceholderView"
 
 import LoginView from "./pages/LoginView"
-import { ServerInfoProvider } from "./contexts/ServerInfoContext"
+import edition from "@edition"
+import { ADMIN_PATH_PREFIX } from "./components/sidebar/nav-config"
 import { ApolloProvider } from "@apollo/client/react"
 import { client } from "./lib/apollo"
 
@@ -42,120 +43,129 @@ const FilePreviewView = lazy(() =>
 export function App() {
   return (
     <ApolloProvider client={client}>
-      <ServerInfoProvider>
-        <AuthProvider>
-          <BrowserRouter>
-            <SetupGate>
-              <LiveUpdatesProvider>
-                <UploadProvider>
-                  <BreadcrumbProvider>
-                    <Suspense fallback={<PageLoading fullScreen />}>
-                      <Routes>
-                        {/* Auth Routes */}
-                        <Route path="/login" element={<LoginView />} />
-                        <Route path="/login/:alias" element={<LoginView />} />
+      <AuthProvider>
+        <BrowserRouter>
+          <SetupGate>
+            <LiveUpdatesProvider>
+              <UploadProvider>
+                <BreadcrumbProvider>
+                  <Suspense fallback={<PageLoading fullScreen />}>
+                    <Routes>
+                      {/* Auth Routes */}
+                      <Route path="/login" element={<LoginView />} />
+                      <Route path="/login/:alias" element={<LoginView />} />
 
-                        {/* Native apps and CLIs send users here to approve a sign-in. */}
-                        <Route path="/authorize" element={<RequireAuth><AuthorizeView /></RequireAuth>} />
+                      {/* Native apps and CLIs send users here to approve a sign-in. */}
+                      <Route path="/authorize" element={<RequireAuth><AuthorizeView /></RequireAuth>} />
 
-                        <Route path="/file/:id" element={<FilePreviewView />} />
+                      <Route path="/file/:id" element={<FilePreviewView />} />
 
-                        {/*
-                      One layout for every page that can show the app frame, so moving
-                      between a folder and the rest keeps the sidebar mounted (and its
-                      panel slide animating). Folders can be shared with anyone who has
-                      the link, so visitors may try them too; the rest needs a sign-in.
-                    */}
-                        <Route element={<AuthAwareLayout />}>
-                          <Route path="/folder/:id" element={<FolderRootView />} />
+                      {/*
+                    One layout for every page that can show the app frame, so moving
+                    between a folder and the rest keeps the sidebar mounted (and its
+                    panel slide animating). Folders can be shared with anyone who has
+                    the link, so visitors may try them too; the rest needs a sign-in.
+                  */}
+                      <Route element={<AuthAwareLayout />}>
+                        <Route path="/folder/:id" element={<FolderRootView />} />
 
-                          <Route element={<RequireAuth><Outlet /></RequireAuth>}>
-                            <Route path="/" element={<Navigate to="/home" replace />} />
-                            <Route path="/home" element={<HomeView />} />
-                            <Route path="/recent" element={<RecentView />} />
-                            <Route path="/shared" element={<SharedWithMeView />} />
-                            <Route path="/trash" element={<TrashView />} />
-                            <Route path="/shared-drives" element={<SharedDrivesView />} />
-                            <Route path="/settings/devices" element={<DevicesAppsView />} />
+                        <Route element={<RequireAuth><Outlet /></RequireAuth>}>
+                          <Route path="/" element={<Navigate to="/home" replace />} />
+                          <Route path="/home" element={<HomeView />} />
+                          <Route path="/recent" element={<RecentView />} />
+                          <Route path="/shared" element={<SharedWithMeView />} />
+                          <Route path="/trash" element={<TrashView />} />
+                          <Route path="/shared-drives" element={<SharedDrivesView />} />
+                          <Route path="/settings/devices" element={<DevicesAppsView />} />
 
-                            {/* Admin console. The sidebar switches to its own panel under /admin. */}
+                          {/* Admin console. The sidebar switches to its own panel under /admin. */}
+                          <Route
+                            path="/admin"
+                            element={
+                              <RequirePermission permission="USERS_READ">
+                                <Outlet />
+                              </RequirePermission>
+                            }
+                          >
+                            <Route index element={<Navigate to="users" replace />} />
+                            <Route path="users" element={<AdminUsersView />} />
                             <Route
-                              path="/admin"
+                              path="identity-providers"
                               element={
-                                <RequirePermission permission="USERS_READ">
-                                  <Outlet />
+                                <RequirePermission permission="IDP_MANAGE">
+                                  <AdminIdentityProvidersView />
                                 </RequirePermission>
                               }
-                            >
-                              <Route index element={<Navigate to="users" replace />} />
-                              <Route path="users" element={<AdminUsersView />} />
-                              <Route
-                                path="identity-providers"
-                                element={
-                                  <RequirePermission permission="IDP_MANAGE">
-                                    <AdminIdentityProvidersView />
-                                  </RequirePermission>
-                                }
-                              />
-                              <Route
-                                path="confidentiality"
-                                element={
-                                  <RequirePermission permission="TAGS_MANAGE">
-                                    <AdminConfidentialityView />
-                                  </RequirePermission>
-                                }
-                              />
-                              <Route
-                                path="workspace"
-                                element={
-                                  <RequirePermission permission="WORKSPACE_MANAGE">
-                                    <AdminWorkspaceView />
-                                  </RequirePermission>
-                                }
-                              />
-                              <Route
-                                path="jobs"
-                                element={
-                                  <RequirePermission permission="JOBS_MANAGE">
-                                    <AdminJobsView />
-                                  </RequirePermission>
-                                }
-                              />
-                              <Route
-                                path="queues"
-                                element={
-                                  <RequirePermission permission="QUEUES_READ">
-                                    <AdminQueuesView />
-                                  </RequirePermission>
-                                }
-                              />
-                            </Route>
-                            <Route
-                              path="/rawcontent/*"
-                              element={<DownloadFallbackView />}
                             />
-                            <Route path="/rawarchive" element={<DownloadFallbackView />} />
                             <Route
-                              path="*"
+                              path="confidentiality"
                               element={
-                                <PlaceholderView
-                                  icon={TelescopeIcon}
-                                  title="Page Not Found"
-                                  description="We've looked everywhere and the page you're looking for does not exist or has been moved."
-                                />
+                                <RequirePermission permission="TAGS_MANAGE">
+                                  <AdminConfidentialityView />
+                                </RequirePermission>
                               }
                             />
+                            <Route
+                              path="workspace"
+                              element={
+                                <RequirePermission permission="WORKSPACE_MANAGE">
+                                  <AdminWorkspaceView />
+                                </RequirePermission>
+                              }
+                            />
+                            <Route
+                              path="jobs"
+                              element={
+                                <RequirePermission permission="JOBS_MANAGE">
+                                  <AdminJobsView />
+                                </RequirePermission>
+                              }
+                            />
+                            <Route
+                              path="queues"
+                              element={
+                                <RequirePermission permission="QUEUES_READ">
+                                  <AdminQueuesView />
+                                </RequirePermission>
+                              }
+                            />
+                            {edition.adminPages.map(({ id, path, requires, view: View }) => (
+                              <Route
+                                key={id}
+                                path={path.slice(ADMIN_PATH_PREFIX.length + 1)}
+                                element={
+                                  <RequirePermission permission={requires}>
+                                    <View />
+                                  </RequirePermission>
+                                }
+                              />
+                            ))}
                           </Route>
+                          <Route
+                            path="/rawcontent/*"
+                            element={<DownloadFallbackView />}
+                          />
+                          <Route path="/rawarchive" element={<DownloadFallbackView />} />
+                          <Route
+                            path="*"
+                            element={
+                              <PlaceholderView
+                                icon={TelescopeIcon}
+                                title="Page Not Found"
+                                description="We've looked everywhere and the page you're looking for does not exist or has been moved."
+                              />
+                            }
+                          />
                         </Route>
-                      </Routes>
-                    </Suspense>
-                  </BreadcrumbProvider>
-                </UploadProvider>
-              </LiveUpdatesProvider>
-            </SetupGate>
-          </BrowserRouter>
-        </AuthProvider>
-      </ServerInfoProvider>
+                      </Route>
+                    </Routes>
+                  </Suspense>
+                </BreadcrumbProvider>
+              </UploadProvider>
+            </LiveUpdatesProvider>
+          </SetupGate>
+        </BrowserRouter>
+      </AuthProvider>
     </ApolloProvider>
   )
 }

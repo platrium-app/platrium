@@ -19,4 +19,16 @@ export default defineConfig([
       globals: globals.browser,
     },
   },
+  {
+    // The community edition is built without src/ee. What it adds comes in as "@edition".
+    files: ['src/**/*.{ts,tsx}'],
+    ignores: ['src/ee/**'],
+    rules: {
+      'no-restricted-imports': ['error', { patterns: [{ regex: '(^|/)ee(/|$)', message: 'Import "@edition" instead.' }] }],
+      'no-restricted-syntax': ['error', {
+        selector: 'ImportExpression[source.value=/(^|\\u002F)ee(\\u002F|$)/]',
+        message: 'Import "@edition" instead.',
+      }],
+    },
+  },
 ])

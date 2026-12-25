@@ -9,3 +9,14 @@ export function errorMessage(err: unknown): string {
     raw.replace(KIND_PREFIX, "") || "Something went wrong. Please try again."
   )
 }
+
+/** The server's stable error code, whichever shape Apollo wraps the error in. */
+export function errorCode(err: unknown): string | undefined {
+  const e = err as {
+    errors?: { extensions?: { code?: string } }[]
+    graphQLErrors?: { extensions?: { code?: string } }[]
+  }
+  return (
+    e?.errors?.[0]?.extensions?.code ?? e?.graphQLErrors?.[0]?.extensions?.code
+  )
+}

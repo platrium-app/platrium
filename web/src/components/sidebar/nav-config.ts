@@ -15,6 +15,7 @@ import {
   Users,
   Trash2,
 } from "lucide-react"
+import edition from "@edition"
 import type { Permission } from "@/graphql/graphql"
 
 export type NavItem = {
@@ -89,7 +90,7 @@ export const ADMIN_CONSOLE_ENTRY: NavItem = {
 }
 
 /** Admin console pages. Groups joins the first list when group management exists. */
-export const ADMIN_NAV: NavGroup[] = [
+export const ADMIN_NAV: NavGroup[] = withEdition([
   {
     label: "Users & Groups",
     items: [
@@ -153,4 +154,14 @@ export const ADMIN_NAV: NavGroup[] = [
       },
     ],
   },
-]
+])
+
+/** Adds the admin pages of this edition to the groups they name. */
+function withEdition(groups: NavGroup[]): NavGroup[] {
+  for (const page of edition.adminPages) {
+    const group = groups.find((g) => g.label === page.group)
+    if (group) group.items.push(page)
+    else groups.push({ label: page.group, items: [page] })
+  }
+  return groups
+}

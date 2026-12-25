@@ -22,8 +22,7 @@ import { useQuery } from "@apollo/client/react"
 import { ssoErrorMessage } from "@/lib/ssoErrors"
 import { graphql } from "@/graphql"
 import type { GetAuthConfigQuery } from "@/graphql/graphql"
-
-export type IdpProviderInfo = GetAuthConfigQuery["tenantAuthConfig"]["providers"][0]
+import { AuthMessage } from "./AuthMessage"
 
 const GET_AUTH_CONFIG = graphql(`
   query GetAuthConfig {
@@ -41,13 +40,16 @@ const GET_AUTH_CONFIG = graphql(`
   }
 `)
 
-export function SingleTenantLogin({
-  tenantAlias,
-  providers = [],
-}: {
-  tenantAlias?: string
-  providers?: IdpProviderInfo[]
-}) {
+/** Signs in to the server's own organization. */
+export function SingleTenantLogin() {
+  const { data, loading, error } = useQuery(GET_AUTH_CONFIG)
+  if (loading) return <AuthMessage title={<Spinner />} />
+  if (!data) return <AuthMessage title="Couldn't load the sign-in page" description={error?.message} />
+  return <LoginForm config={data.tenantAuthConfig} />
+}
+
+/** The sign-in form of an organization. */
+export function LoginForm({ config }: { config: GetAuthConfigQuery["tenantAuthConfig"] }) {
   const [step, setStep] = useState<"credentials" | "2fa">("credentials")
   const [email, setEmail] = useState("")
   const [password, setPassword] = useState("")
@@ -65,48 +67,8 @@ export function SingleTenantLogin({
     return from ? from.pathname + (from.search || "") : "/home"
   }
 
-  // If providers are passed down (e.g. from an EE wrapper), use them.
-  // Otherwise, fetch the CE auth config.
-  const { data, loading, error } = useQuery(GET_AUTH_CONFIG, {
-    skip: providers.length > 0, // skip CE fetch if providers were injected
-  })
-
-  if (!providers.length && loading) {
-    return (
-      <AuthLayout>
-        <Card>
-          <CardHeader className="text-center">
-            <CardTitle className="text-xl flex justify-center">
-              <Spinner />
-            </CardTitle>
-          </CardHeader>
-        </Card>
-      </AuthLayout>
-    )
-  }
-
-  if (!providers.length && (error || !data)) {
-    return (
-      <AuthLayout>
-        <Card>
-          <CardHeader className="text-center">
-            <CardTitle className="text-xl text-destructive">Error Loading Configuration</CardTitle>
-            <CardDescription>{error?.message || "Failed to load authentication configuration"}</CardDescription>
-          </CardHeader>
-        </Card>
-      </AuthLayout>
-    )
-  }
-
-  const activeProviders: IdpProviderInfo[] = providers.length > 0 
-    ? providers 
-    : (data?.tenantAuthConfig?.providers || [])
-  const activeName: string = providers.length > 0 
-    ? (tenantAlias || "")
-    : (data?.tenantAuthConfig?.name || "")
-
-  const localProvider = activeProviders.find((p: IdpProviderInfo) => p.type === "LOCAL")
-  const externalProviders = activeProviders.filter((p: IdpProviderInfo) => p.type !== "LOCAL")
+  const localProvider = config.providers.find((p) => p.type === "LOCAL")
+  const externalProviders = config.providers.filter((p) => p.type !== "LOCAL")
 
   const handleLocalSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -170,7 +132,7 @@ export function SingleTenantLogin({
       <Card>
         <CardHeader className="text-center">
           <CardTitle className="text-xl">
-            {activeName ? `Sign in to ${activeName}` : "Welcome back"}
+            {`Sign in to ${config.name}`}
           </CardTitle>
           <CardDescription>
             {step === "2fa"

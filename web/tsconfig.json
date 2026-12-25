@@ -6,6 +6,8 @@
   ],
   "compilerOptions": {
     "paths": {
+      // The second one if the enterprise files are not there.
+      "@edition": ["./src/ee/index.tsx", "./src/edition/community.ts"],
       "@/*": ["./src/*"]
     }
   }
