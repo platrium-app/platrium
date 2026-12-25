@@ -45,6 +45,41 @@ pub enum DownloadSessionRefreshError {
     UnknownValue(serde_json::Value),
 }
 
+/// struct for typed errors of method [`file_locks_read`]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum FileLocksReadError {
+    Status401(models::ErrorsUnauthorized),
+    Status404(models::ErrorsNotFound),
+    Status500(models::ErrorsEngineInternal),
+    UnknownValue(serde_json::Value),
+}
+
+/// struct for typed errors of method [`file_locks_release`]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum FileLocksReleaseError {
+    Status401(models::ErrorsUnauthorized),
+    Status403(models::ErrorsForbidden),
+    Status404(models::ErrorsNotFound),
+    Status409(models::FilesFileLockConflict),
+    Status500(models::ErrorsEngineInternal),
+    UnknownValue(serde_json::Value),
+}
+
+/// struct for typed errors of method [`file_locks_take`]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum FileLocksTakeError {
+    Status400(models::ErrorsBadRequest),
+    Status401(models::ErrorsUnauthorized),
+    Status403(models::ErrorsForbidden),
+    Status404(models::ErrorsNotFound),
+    Status409(models::FilesFileLockConflict),
+    Status500(models::ErrorsEngineInternal),
+    UnknownValue(serde_json::Value),
+}
+
 /// struct for typed errors of method [`file_token_create`]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(untagged)]
@@ -221,7 +256,121 @@ pub async fn download_session_refresh(configuration: &configuration::Configurati
     }
 }
 
-/// Creates a token that opens one file and nothing else, for a tool that should not get the user's own token. Not with a file token. It is accepted by the upload and download sessions, for that file only, and by GET /files/token. It never gives more than the user has at that moment.
+/// Says who works on a file. With a file token, only for its file.
+pub async fn file_locks_read(configuration: &configuration::Configuration, file_id: &str) -> Result<models::FilesFileLockResponse, Error<FileLocksReadError>> {
+    // add a prefix to parameters to efficiently prevent name collisions
+    let p_query_file_id = file_id;
+
+    let uri_str = format!("{}/files/lock", configuration.base_path);
+    let mut req_builder = configuration.client.request(reqwest::Method::GET, &uri_str);
+
+    req_builder = req_builder.query(&[("file_id", &p_query_file_id.to_string())]);
+    if let Some(ref user_agent) = configuration.user_agent {
+        req_builder = req_builder.header(reqwest::header::USER_AGENT, user_agent.clone());
+    }
+    if let Some(ref token) = configuration.bearer_access_token {
+        req_builder = req_builder.bearer_auth(token.to_owned());
+    };
+
+    let req = req_builder.build()?;
+    let resp = configuration.client.execute(req).await?;
+
+    let status = resp.status();
+    let content_type = resp
+        .headers()
+        .get("content-type")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("application/octet-stream");
+    let content_type = super::ContentType::from(content_type);
+
+    if !status.is_client_error() && !status.is_server_error() {
+        let content = resp.text().await?;
+        match content_type {
+            ContentType::Json => serde_json::from_str(&content).map_err(Error::from),
+            ContentType::Text => return Err(Error::from(serde_json::Error::custom("Received `text/plain` content type response that cannot be converted to `models::FilesFileLockResponse`"))),
+            ContentType::Unsupported(unknown_type) => return Err(Error::from(serde_json::Error::custom(format!("Received `{unknown_type}` content type response that cannot be converted to `models::FilesFileLockResponse`")))),
+        }
+    } else {
+        let content = resp.text().await?;
+        let entity: Option<FileLocksReadError> = serde_json::from_str(&content).ok();
+        Err(Error::ResponseError(ResponseContent { status, content, entity }))
+    }
+}
+
+/// Takes a lock off a file. Whoever may edit the file and knows the lock's ID can do that.
+pub async fn file_locks_release(configuration: &configuration::Configuration, file_id: &str, lock_id: &str) -> Result<(), Error<FileLocksReleaseError>> {
+    // add a prefix to parameters to efficiently prevent name collisions
+    let p_query_file_id = file_id;
+    let p_query_lock_id = lock_id;
+
+    let uri_str = format!("{}/files/lock", configuration.base_path);
+    let mut req_builder = configuration.client.request(reqwest::Method::DELETE, &uri_str);
+
+    req_builder = req_builder.query(&[("file_id", &p_query_file_id.to_string())]);
+    req_builder = req_builder.query(&[("lock_id", &p_query_lock_id.to_string())]);
+    if let Some(ref user_agent) = configuration.user_agent {
+        req_builder = req_builder.header(reqwest::header::USER_AGENT, user_agent.clone());
+    }
+    if let Some(ref token) = configuration.bearer_access_token {
+        req_builder = req_builder.bearer_auth(token.to_owned());
+    };
+
+    let req = req_builder.build()?;
+    let resp = configuration.client.execute(req).await?;
+
+    let status = resp.status();
+
+    if !status.is_client_error() && !status.is_server_error() {
+        Ok(())
+    } else {
+        let content = resp.text().await?;
+        let entity: Option<FileLocksReleaseError> = serde_json::from_str(&content).ok();
+        Err(Error::ResponseError(ResponseContent { status, content, entity }))
+    }
+}
+
+/// Takes, renews or replaces a file's lock, which ends after 30 minutes. A lock tells others that somebody works on the file. It doesn't stop them from saving. Needs edit access.
+pub async fn file_locks_take(configuration: &configuration::Configuration, files_file_lock_request: models::FilesFileLockRequest) -> Result<models::FilesFileLockResponse, Error<FileLocksTakeError>> {
+    // add a prefix to parameters to efficiently prevent name collisions
+    let p_body_files_file_lock_request = files_file_lock_request;
+
+    let uri_str = format!("{}/files/lock", configuration.base_path);
+    let mut req_builder = configuration.client.request(reqwest::Method::POST, &uri_str);
+
+    if let Some(ref user_agent) = configuration.user_agent {
+        req_builder = req_builder.header(reqwest::header::USER_AGENT, user_agent.clone());
+    }
+    if let Some(ref token) = configuration.bearer_access_token {
+        req_builder = req_builder.bearer_auth(token.to_owned());
+    };
+    req_builder = req_builder.json(&p_body_files_file_lock_request);
+
+    let req = req_builder.build()?;
+    let resp = configuration.client.execute(req).await?;
+
+    let status = resp.status();
+    let content_type = resp
+        .headers()
+        .get("content-type")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("application/octet-stream");
+    let content_type = super::ContentType::from(content_type);
+
+    if !status.is_client_error() && !status.is_server_error() {
+        let content = resp.text().await?;
+        match content_type {
+            ContentType::Json => serde_json::from_str(&content).map_err(Error::from),
+            ContentType::Text => return Err(Error::from(serde_json::Error::custom("Received `text/plain` content type response that cannot be converted to `models::FilesFileLockResponse`"))),
+            ContentType::Unsupported(unknown_type) => return Err(Error::from(serde_json::Error::custom(format!("Received `{unknown_type}` content type response that cannot be converted to `models::FilesFileLockResponse`")))),
+        }
+    } else {
+        let content = resp.text().await?;
+        let entity: Option<FileLocksTakeError> = serde_json::from_str(&content).ok();
+        Err(Error::ResponseError(ResponseContent { status, content, entity }))
+    }
+}
+
+/// Creates a token that opens one file and nothing else, for a tool that should not get the user's own token. Not with a file token. It is accepted by the upload and download sessions and the file's lock, for that file only, and by GET /files/token. It never gives more than the user has at that moment.
 pub async fn file_token_create(configuration: &configuration::Configuration, files_file_token_request: models::FilesFileTokenRequest) -> Result<models::FilesFileTokenResponse, Error<FileTokenCreateError>> {
     // add a prefix to parameters to efficiently prevent name collisions
     let p_body_files_file_token_request = files_file_token_request;

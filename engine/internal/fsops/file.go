@@ -205,11 +205,14 @@ type NewVersion struct {
 	// Force replaces the current version even if it isn't Base. It is then marked as
 	// replaced without having been seen.
 	Force bool
-	C     Content
+	// LockID names the file's lock. The lock knows the base then, and the current version is
+	// replaced as with Force.
+	LockID string
+	C      Content
 }
 
 // AppendVersionTx makes a new version current. It returns the version and the file's
-// folder. Without Force it fails with ErrConflict unless Base is still current.
+// folder. Without Force or LockID it fails with ErrConflict unless Base is still current.
 func AppendVersionTx(ctx context.Context, tx *ent.Tx, tenantID, userID string, nv NewVersion) (*ent.FileVersion, string, error) {
 	// Under the drive's lock, commits to one file happen one at a time, and their
 	// versions' creation times follow commit order.
@@ -221,6 +224,12 @@ func AppendVersionTx(ctx context.Context, tx *ent.Tx, tenantID, userID string, n
 	}
 	if err != nil {
 		return nil, "", err
+	}
+	if nv.LockID != "" {
+		if nv.Base, err = moveLockTx(ctx, tx, nv.FileID, nv.LockID, nv.VersionID); err != nil {
+			return nil, "", err
+		}
+		nv.Force = true
 	}
 	if current := item.CurrentVersionID; current != nil && *current != nv.Base {
 		if !nv.Force {
@@ -340,6 +349,19 @@ func (f *FSOps) getFile(ctx context.Context, p authz.Principal, fileId, versionI
 		return nil, fmt.Errorf("failed to fetch file version: %w", err)
 	}
 	return FileFromEnt(i, v, caps)
+}
+
+// OwnerOf returns whose drive a file is in: a user, or the drive itself if it is a shared
+// one. The caller has checked the access to the file.
+func (f *FSOps) OwnerOf(ctx context.Context, tenantID, fileID string) (string, error) {
+	d, err := f.db.DriveItem.Query().Where(driveitem.ID(fileID), driveitem.TenantID(tenantID)).QueryDrive().Only(ctx)
+	if err != nil {
+		return "", fmt.Errorf("failed to read the file's drive: %w", err)
+	}
+	if d.OwnerID != nil {
+		return *d.OwnerID, nil
+	}
+	return d.ID, nil
 }
 
 // ListFileVersions returns a file's versions, newest first. Requires VIEW.

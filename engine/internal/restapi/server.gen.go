@@ -65,6 +65,15 @@ type ServerInterface interface {
 	// Renew download tickets
 	// (POST /files/downloadsession/refresh)
 	DownloadSessionRefresh(w http.ResponseWriter, r *http.Request)
+	// Release a file's lock
+	// (DELETE /files/lock)
+	FileLocksRelease(w http.ResponseWriter, r *http.Request, params FileLocksReleaseParams)
+	// Look at a file's lock
+	// (GET /files/lock)
+	FileLocksRead(w http.ResponseWriter, r *http.Request, params FileLocksReadParams)
+	// Lock a file
+	// (POST /files/lock)
+	FileLocksTake(w http.ResponseWriter, r *http.Request)
 	// Describe the file token sent
 	// (GET /files/token)
 	FileTokenDescribe(w http.ResponseWriter, r *http.Request)
@@ -191,6 +200,24 @@ func (_ Unimplemented) DownloadSessionInitialize(w http.ResponseWriter, r *http.
 // Renew download tickets
 // (POST /files/downloadsession/refresh)
 func (_ Unimplemented) DownloadSessionRefresh(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Release a file's lock
+// (DELETE /files/lock)
+func (_ Unimplemented) FileLocksRelease(w http.ResponseWriter, r *http.Request, params FileLocksReleaseParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Look at a file's lock
+// (GET /files/lock)
+func (_ Unimplemented) FileLocksRead(w http.ResponseWriter, r *http.Request, params FileLocksReadParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Lock a file
+// (POST /files/lock)
+func (_ Unimplemented) FileLocksTake(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -633,6 +660,117 @@ func (siw *ServerInterfaceWrapper) DownloadSessionRefresh(w http.ResponseWriter,
 	handler.ServeHTTP(w, r)
 }
 
+// FileLocksRelease operation middleware
+func (siw *ServerInterfaceWrapper) FileLocksRelease(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params FileLocksReleaseParams
+
+	// ------------- Required query parameter "file_id" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, true, "file_id", r.URL.Query(), &params.FileId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "file_id"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "file_id", Err: err})
+		}
+		return
+	}
+
+	// ------------- Required query parameter "lock_id" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, true, "lock_id", r.URL.Query(), &params.LockId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "lock_id"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "lock_id", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.FileLocksRelease(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// FileLocksRead operation middleware
+func (siw *ServerInterfaceWrapper) FileLocksRead(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params FileLocksReadParams
+
+	// ------------- Required query parameter "file_id" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, true, "file_id", r.URL.Query(), &params.FileId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "file_id"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "file_id", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.FileLocksRead(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// FileLocksTake operation middleware
+func (siw *ServerInterfaceWrapper) FileLocksTake(w http.ResponseWriter, r *http.Request) {
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.FileLocksTake(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // FileTokenDescribe operation middleware
 func (siw *ServerInterfaceWrapper) FileTokenDescribe(w http.ResponseWriter, r *http.Request) {
 
@@ -1014,6 +1152,15 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/files/downloadsession/refresh", wrapper.DownloadSessionRefresh)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/files/lock", wrapper.FileLocksRelease)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/files/lock", wrapper.FileLocksRead)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/files/lock", wrapper.FileLocksTake)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/files/token", wrapper.FileTokenDescribe)
@@ -1952,6 +2099,262 @@ func (response DownloadSessionRefresh500JSONResponse) VisitDownloadSessionRefres
 	return err
 }
 
+type FileLocksReleaseRequestObject struct {
+	Params FileLocksReleaseParams
+}
+
+type FileLocksReleaseResponseObject interface {
+	VisitFileLocksReleaseResponse(w http.ResponseWriter) error
+}
+
+type FileLocksRelease204Response struct {
+}
+
+func (response FileLocksRelease204Response) VisitFileLocksReleaseResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type FileLocksRelease401JSONResponse ErrorsUnauthorized
+
+func (response FileLocksRelease401JSONResponse) VisitFileLocksReleaseResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type FileLocksRelease403JSONResponse ErrorsForbidden
+
+func (response FileLocksRelease403JSONResponse) VisitFileLocksReleaseResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type FileLocksRelease404JSONResponse ErrorsNotFound
+
+func (response FileLocksRelease404JSONResponse) VisitFileLocksReleaseResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type FileLocksRelease409JSONResponse FilesFileLockConflict
+
+func (response FileLocksRelease409JSONResponse) VisitFileLocksReleaseResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type FileLocksRelease500JSONResponse ErrorsEngineInternal
+
+func (response FileLocksRelease500JSONResponse) VisitFileLocksReleaseResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type FileLocksReadRequestObject struct {
+	Params FileLocksReadParams
+}
+
+type FileLocksReadResponseObject interface {
+	VisitFileLocksReadResponse(w http.ResponseWriter) error
+}
+
+type FileLocksRead200JSONResponse FilesFileLockResponse
+
+func (response FileLocksRead200JSONResponse) VisitFileLocksReadResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type FileLocksRead401JSONResponse ErrorsUnauthorized
+
+func (response FileLocksRead401JSONResponse) VisitFileLocksReadResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type FileLocksRead404JSONResponse ErrorsNotFound
+
+func (response FileLocksRead404JSONResponse) VisitFileLocksReadResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type FileLocksRead500JSONResponse ErrorsEngineInternal
+
+func (response FileLocksRead500JSONResponse) VisitFileLocksReadResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type FileLocksTakeRequestObject struct {
+	Body *FileLocksTakeJSONRequestBody
+}
+
+type FileLocksTakeResponseObject interface {
+	VisitFileLocksTakeResponse(w http.ResponseWriter) error
+}
+
+type FileLocksTake200JSONResponse FilesFileLockResponse
+
+func (response FileLocksTake200JSONResponse) VisitFileLocksTakeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type FileLocksTake400JSONResponse ErrorsBadRequest
+
+func (response FileLocksTake400JSONResponse) VisitFileLocksTakeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type FileLocksTake401JSONResponse ErrorsUnauthorized
+
+func (response FileLocksTake401JSONResponse) VisitFileLocksTakeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type FileLocksTake403JSONResponse ErrorsForbidden
+
+func (response FileLocksTake403JSONResponse) VisitFileLocksTakeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type FileLocksTake404JSONResponse ErrorsNotFound
+
+func (response FileLocksTake404JSONResponse) VisitFileLocksTakeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type FileLocksTake409JSONResponse FilesFileLockConflict
+
+func (response FileLocksTake409JSONResponse) VisitFileLocksTakeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type FileLocksTake500JSONResponse ErrorsEngineInternal
+
+func (response FileLocksTake500JSONResponse) VisitFileLocksTakeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type FileTokenDescribeRequestObject struct {
 }
 
@@ -2598,6 +3001,15 @@ type StrictServerInterface interface {
 	// Renew download tickets
 	// (POST /files/downloadsession/refresh)
 	DownloadSessionRefresh(ctx context.Context, request DownloadSessionRefreshRequestObject) (DownloadSessionRefreshResponseObject, error)
+	// Release a file's lock
+	// (DELETE /files/lock)
+	FileLocksRelease(ctx context.Context, request FileLocksReleaseRequestObject) (FileLocksReleaseResponseObject, error)
+	// Look at a file's lock
+	// (GET /files/lock)
+	FileLocksRead(ctx context.Context, request FileLocksReadRequestObject) (FileLocksReadResponseObject, error)
+	// Lock a file
+	// (POST /files/lock)
+	FileLocksTake(ctx context.Context, request FileLocksTakeRequestObject) (FileLocksTakeResponseObject, error)
 	// Describe the file token sent
 	// (GET /files/token)
 	FileTokenDescribe(ctx context.Context, request FileTokenDescribeRequestObject) (FileTokenDescribeResponseObject, error)
@@ -3102,6 +3514,89 @@ func (sh *strictHandler) DownloadSessionRefresh(w http.ResponseWriter, r *http.R
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(DownloadSessionRefreshResponseObject); ok {
 		if err := validResponse.VisitDownloadSessionRefreshResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// FileLocksRelease operation middleware
+func (sh *strictHandler) FileLocksRelease(w http.ResponseWriter, r *http.Request, params FileLocksReleaseParams) {
+	var request FileLocksReleaseRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.FileLocksRelease(ctx, request.(FileLocksReleaseRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "FileLocksRelease")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(FileLocksReleaseResponseObject); ok {
+		if err := validResponse.VisitFileLocksReleaseResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// FileLocksRead operation middleware
+func (sh *strictHandler) FileLocksRead(w http.ResponseWriter, r *http.Request, params FileLocksReadParams) {
+	var request FileLocksReadRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.FileLocksRead(ctx, request.(FileLocksReadRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "FileLocksRead")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(FileLocksReadResponseObject); ok {
+		if err := validResponse.VisitFileLocksReadResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// FileLocksTake operation middleware
+func (sh *strictHandler) FileLocksTake(w http.ResponseWriter, r *http.Request) {
+	var request FileLocksTakeRequestObject
+
+	var body FileLocksTakeJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.FileLocksTake(ctx, request.(FileLocksTakeRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "FileLocksTake")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(FileLocksTakeResponseObject); ok {
+		if err := validResponse.VisitFileLocksTakeResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

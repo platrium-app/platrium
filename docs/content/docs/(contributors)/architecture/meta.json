@@ -5,11 +5,11 @@
         "storage-engine",
         "database",
         "platrium-worker",
+        "conduit",
         "identity",
         "authn",
         "authz",
         "notifications-broker",
-        "conduit",
         "web-interface",
         "darwin",
         "android"

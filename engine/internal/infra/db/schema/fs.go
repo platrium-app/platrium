@@ -141,6 +141,8 @@ func (DriveItem) Edges() []ent.Edge {
 			Annotations(entsql.OnDelete(entsql.Cascade)),
 		edge.To("file_tokens", FileToken.Type).
 			Annotations(entsql.OnDelete(entsql.Cascade)),
+		edge.To("lock", FileLock.Type).Unique().
+			Annotations(entsql.OnDelete(entsql.Cascade)),
 	}
 }
 

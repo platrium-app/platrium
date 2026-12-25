@@ -4,6 +4,7 @@
         "chunks",
         "manifests",
         "versions",
+        "locks",
         "trash",
         "change-feed",
         "confidentiality",

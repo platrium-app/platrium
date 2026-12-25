@@ -1,9 +1,9 @@
 ---
-title: Conduit
-description: Whole files over plain HTTP, for tools that can't put chunks together.
+title: Introduction
+description: Whole files over plain HTTP, for tools and editors that can't put chunks together.
 ---
 
-Platrium stores files as [chunks](../storage-engine/chunks.mdx), and its apps fetch and send those directly from and to storage. A tool like curl or wget can't do that. **Conduit** is a small program that gives such a tool a file in one piece, and takes one the same way.
+Platrium stores files as [chunks](../storage-engine/chunks.mdx), and its apps fetch and send those directly from and to storage. A tool like curl or wget can't do that. **Conduit** is a small program that gives such a tool a file in one piece, and takes one the same way. It also speaks [WOPI](./wopi.mdx), with which editors for documents open and save files.
 
 The apps never use it, and an installation works without it.
 
@@ -14,7 +14,7 @@ flowchart TD
     classDef store fill:#f59e0b,stroke:#d97706,stroke-width:2px,color:#fff,rx:6px,ry:6px;
     classDef worker fill:#8b5cf6,stroke:#7c3aed,stroke-width:2px,color:#fff,rx:6px,ry:6px;
 
-    Tool["curl or wget"]:::source
+    Tool["curl, wget<br/>or an editor"]:::source
     Apps["Platrium Apps"]:::source
     Conduit["Conduit"]:::worker
     Engine["Engine"]:::core
@@ -73,7 +73,10 @@ wget --content-disposition "http://localhost:3100/file/FILE_ID?access_token=plf_
 | `GET /file/{id}` | The current version of the file, or one range of it. |
 | `HEAD /file/{id}` | The same headers without the content. |
 | `PUT /file/{id}` | Saves the body as a new version of the file. The file must exist. |
+| `/wopi/files/{id}` | For editors, see [WOPI](./wopi.mdx). |
 | `GET /health` | Answers `ok` while Conduit runs. |
+
+The [API pages](/architecture/conduit/api/download) list every header and status. They come from `conduit/openapi.yaml`, which is made from the code with `npx nx openapi conduit`. A test fails if it is out of date.
 
 The token comes in the `Authorization` header or as `access_token` in the address. Conduit refuses every token that isn't a file token, so nobody has to put one that opens more into an address.
 
@@ -93,6 +96,8 @@ The token comes in the `Authorization` header or as `access_token` in the addres
 | `503` | Too many requests at once. |
 
 An upload that breaks off saves nothing. If a download fails halfway, Conduit cuts the connection, so the tool can tell that something is missing.
+
+The WOPI requests answer in WOPI's way, which differs in places.
 
 ## Settings
 
@@ -119,4 +124,4 @@ npx nx test conduit   # headers and connections
 npx nx e2e conduit    # against a real engine
 ```
 
-The second one starts a throwaway engine with its own database and storage. It covers files of every size around a chunk's, ranges, refusals, broken uploads, and many people reading and writing at once.
+The second one starts a throwaway engine with its own database and storage. It covers files of every size around a chunk's, ranges, refusals, broken uploads, editors and their locks, and many people reading and writing at once.

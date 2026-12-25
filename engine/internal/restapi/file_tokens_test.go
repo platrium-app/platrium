@@ -118,6 +118,7 @@ func TestFileTokensAreRefusedByDefault(t *testing.T) {
 	accepted := map[string]bool{
 		"GET /api/files/token":                 true,
 		"POST /api/files/downloadsession/init": true, "POST /api/files/downloadsession/chunks": true, "POST /api/files/downloadsession/refresh": true,
+		"GET /api/files/lock": true, "POST /api/files/lock": true, "DELETE /api/files/lock": true,
 		"POST /api/files/uploadsession/init": true, "POST /api/files/uploadsession/chunks": true, "POST /api/files/uploadsession/commit": true,
 	}
 	seen := 0
@@ -158,7 +159,7 @@ func TestFileTokenOpensOneFile(t *testing.T) {
 
 	status, info := r.do("GET", "/files/token", nil)
 	if status != 200 || info["file_id"] != mine || info["name"] != "report.pdf" || info["version_id"] != *e.file.VersionId ||
-		info["size"] != float64(size(2)) || info["may_write"] != false || info["user_id"] != e.userID {
+		info["size"] != float64(size(2)) || info["may_write"] != false || info["user_id"] != e.userID || info["owner_id"] != e.userID {
 		t.Fatalf("describe: %d %v", status, info)
 	}
 	if _, info := w.do("GET", "/files/token", nil); info["may_write"] != true {

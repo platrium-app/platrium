@@ -526,11 +526,158 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/Files.DownloadRefreshRequest'
+  /files/lock:
+    get:
+      operationId: FileLocks_read
+      summary: Look at a file's lock
+      description: Says who works on a file. With a file token, only for its file.
+      parameters:
+        - name: file_id
+          in: query
+          required: true
+          schema:
+            type: string
+          explode: false
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Files.FileLockResponse'
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Errors.Unauthorized'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Errors.NotFound'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Errors.EngineInternal'
+      tags:
+        - Files
+    post:
+      operationId: FileLocks_take
+      summary: Lock a file
+      description: Takes, renews or replaces a file's lock, which ends after 30 minutes. A lock tells others that somebody works on the file. It doesn't stop them from saving. Needs edit access.
+      parameters: []
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Files.FileLockResponse'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Errors.BadRequest'
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Errors.Unauthorized'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Errors.Forbidden'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Errors.NotFound'
+        '409':
+          description: The file doesn't have the expected lock.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Files.FileLockConflict'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Errors.EngineInternal'
+      tags:
+        - Files
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Files.FileLockRequest'
+    delete:
+      operationId: FileLocks_release
+      summary: Release a file's lock
+      description: Takes a lock off a file. Whoever may edit the file and knows the lock's ID can do that.
+      parameters:
+        - name: file_id
+          in: query
+          required: true
+          schema:
+            type: string
+          explode: false
+        - name: lock_id
+          in: query
+          required: true
+          schema:
+            type: string
+          explode: false
+      responses:
+        '204':
+          description: 'There is no content to send for this request, but the headers may be useful. '
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Errors.Unauthorized'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Errors.Forbidden'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Errors.NotFound'
+        '409':
+          description: The file doesn't have the expected lock.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Files.FileLockConflict'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Errors.EngineInternal'
+      tags:
+        - Files
   /files/token:
     post:
       operationId: FileToken_create
       summary: Create a token for one file
-      description: Creates a token that opens one file and nothing else, for a tool that should not get the user's own token. Not with a file token. It is accepted by the upload and download sessions, for that file only, and by GET /files/token. It never gives more than the user has at that moment.
+      description: Creates a token that opens one file and nothing else, for a tool that should not get the user's own token. Not with a file token. It is accepted by the upload and download sessions and the file's lock, for that file only, and by GET /files/token. It never gives more than the user has at that moment.
       parameters: []
       responses:
         '200':
@@ -1332,6 +1479,68 @@ components:
         - invalid
         - internal
       description: Why one entry of a batch could not be processed. The rest of the batch is unaffected.
+    Files.FileLock:
+      type: object
+      required:
+        - lock_id
+        - user_id
+        - user_name
+        - base_version_id
+        - ends_at
+      properties:
+        lock_id:
+          type: string
+          description: Chosen by whoever took the lock. People who work on a file together share it.
+        user_id:
+          type: string
+          description: Who took it.
+        user_name:
+          type: string
+        holder:
+          type: string
+          description: What they took it with, such as the name of an editor.
+        base_version_id:
+          type: string
+          description: The version that the next save with this lock counts as made from.
+        ends_at:
+          type: string
+          format: date-time
+          description: When it ends, unless it is renewed.
+      description: Says that somebody works on a file.
+    Files.FileLockConflict:
+      type: object
+      properties:
+        message:
+          type: string
+        lock:
+          allOf:
+            - $ref: '#/components/schemas/Files.FileLock'
+          description: The one it has. Absent if it has none.
+      description: The file doesn't have the expected lock.
+    Files.FileLockRequest:
+      type: object
+      required:
+        - file_id
+        - lock_id
+      properties:
+        file_id:
+          type: string
+        lock_id:
+          type: string
+          description: 'The lock to take: 1 to 1024 printable ASCII characters. Choose something that nobody else would.'
+        replaces:
+          type: string
+          description: The lock that the file must have now. The same ID as lock_id renews a lock, and another one replaces that lock. Without it, the file must have no lock, or lock_id already.
+        holder:
+          type: string
+          description: What takes the lock, such as the name of an editor. Up to 255 characters.
+    Files.FileLockResponse:
+      type: object
+      properties:
+        lock:
+          allOf:
+            - $ref: '#/components/schemas/Files.FileLock'
+          description: Absent if the file has no lock.
     Files.FileTokenInfo:
       type: object
       required:
@@ -1341,6 +1550,7 @@ components:
         - mime_type
         - version_id
         - may_write
+        - owner_id
         - user_id
         - user_name
         - ends_at
@@ -1361,6 +1571,9 @@ components:
         may_write:
           type: boolean
           description: Whether the token can save a new version now. False if the user may no longer edit the file.
+        owner_id:
+          type: string
+          description: "Whose drive the file is in: a user's ID, or the drive's own if it is a shared one."
         user_id:
           type: string
           description: Who the token acts as.
@@ -1503,13 +1716,16 @@ components:
           description: Size of the file in bytes. Zero is allowed. Max size 2TiB. Required for files.
         file_id:
           type: string
-          description: An existing file to add a new version to, whatever its name. Needs base_version_id or force.
+          description: An existing file to add a new version to, whatever its name. Needs base_version_id, force or lock_id.
         base_version_id:
           type: string
           description: The version the new content was made from. The commit fails with a conflict if the file has moved on since.
         force:
           type: boolean
           description: 'With file_id: replace whatever version is current, even if it is not base_version_id. That version stays in the history, marked as replaced without having been seen.'
+        lock_id:
+          type: string
+          description: "With file_id: the lock you hold on the file, instead of base_version_id and force. The new content counts as made from the lock's base version, and the lock moves on to the new one. If somebody else saved in between, their version stays in the history, marked as replaced without having been seen. A conflict if the file doesn't have this lock."
         version_name:
           type: string
           description: Optional label for the version this upload creates, such as 'Sent to client'. Up to 255 characters.

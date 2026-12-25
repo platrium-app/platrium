@@ -31,7 +31,7 @@ pub struct FilesUploadEntry {
     /// Size of the file in bytes. Zero is allowed. Max size 2TiB. Required for files.
     #[serde(rename = "file_size", skip_serializing_if = "Option::is_none")]
     pub file_size: Option<i64>,
-    /// An existing file to add a new version to, whatever its name. Needs base_version_id or force.
+    /// An existing file to add a new version to, whatever its name. Needs base_version_id, force or lock_id.
     #[serde(rename = "file_id", skip_serializing_if = "Option::is_none")]
     pub file_id: Option<String>,
     /// The version the new content was made from. The commit fails with a conflict if the file has moved on since.
@@ -40,6 +40,9 @@ pub struct FilesUploadEntry {
     /// With file_id: replace whatever version is current, even if it is not base_version_id. That version stays in the history, marked as replaced without having been seen.
     #[serde(rename = "force", skip_serializing_if = "Option::is_none")]
     pub force: Option<bool>,
+    /// With file_id: the lock you hold on the file, instead of base_version_id and force. The new content counts as made from the lock's base version, and the lock moves on to the new one. If somebody else saved in between, their version stays in the history, marked as replaced without having been seen. A conflict if the file doesn't have this lock.
+    #[serde(rename = "lock_id", skip_serializing_if = "Option::is_none")]
+    pub lock_id: Option<String>,
     /// Optional label for the version this upload creates, such as 'Sent to client'. Up to 255 characters.
     #[serde(rename = "version_name", skip_serializing_if = "Option::is_none")]
     pub version_name: Option<String>,
@@ -58,6 +61,7 @@ impl FilesUploadEntry {
             file_id: None,
             base_version_id: None,
             force: None,
+            lock_id: None,
             version_name: None,
         }
     }

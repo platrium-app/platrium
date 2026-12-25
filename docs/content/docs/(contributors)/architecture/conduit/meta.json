@@ -1,6 +1,8 @@
 {
-    "title": "Conduit",
+    "title": "Conduit Service",
     "pages": [
-        "index"
+        "index",
+        "wopi",
+        "api"
     ]
 }

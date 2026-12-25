@@ -133,7 +133,7 @@ func (api *RestAPI) UploadSessionInitialize(ctx context.Context, request UploadS
 			Ref: e.Ref, Kind: fstransfer.EntryKind(e.Kind),
 			ParentID: deref(e.ParentId), ParentRef: deref(e.ParentRef), Name: deref(e.Name),
 			Size:   deref(e.FileSize),
-			FileID: deref(e.FileId), BaseVersionID: deref(e.BaseVersionId), Force: deref(e.Force),
+			FileID: deref(e.FileId), BaseVersionID: deref(e.BaseVersionId), Force: deref(e.Force), LockID: deref(e.LockId),
 			VersionName: deref(e.VersionName),
 		}
 	}

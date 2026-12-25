@@ -33,6 +33,13 @@
                 "cwd": "conduit"
             }
         },
+        "openapi": {
+            "executor": "nx:run-commands",
+            "options": {
+                "command": "cargo run --quiet -- openapi > openapi.yaml.new && mv openapi.yaml.new openapi.yaml",
+                "cwd": "conduit"
+            }
+        },
         "test": {
             "executor": "nx:run-commands",
             "options": {
@@ -44,6 +51,21 @@
             "executor": "nx:run-commands",
             "options": {
                 "command": "./sdk/e2e/run.sh cargo test --release --manifest-path conduit/Cargo.toml --test e2e -- --ignored --nocapture"
+            }
+        },
+        "wopi-validator": {
+            "executor": "nx:run-commands",
+            "dependsOn": [
+                "build",
+                {
+                    "projects": [
+                        "engine"
+                    ],
+                    "target": "_generate_ent"
+                }
+            ],
+            "options": {
+                "command": "./sdk/e2e/run.sh ./conduit/tests/wopi-validator.sh"
             }
         }
     }

@@ -102,7 +102,7 @@ The signature is an HMAC under a key derived for upload tickets alone, so a tick
 
 A name is just a label. Two files, or two folders, can have the same name in one folder; every operation uses the ID. The server checks only that a name is valid (not empty, at most 255 characters, no `/`, `\` or control characters) and stores it in Unicode NFC, so a name typed on macOS (which decomposes accents) and the same name typed elsewhere are the same string.
 
-So uploading `report.pdf` twice makes two files, and uploading a folder that already exists makes a second folder. To add a **new version** of an existing file, say which file: an entry with `file_id` plus `base_version_id` (or `force`), whatever the file is called now.
+So uploading `report.pdf` twice makes two files, and uploading a folder that already exists makes a second folder. To add a **new version** of an existing file, say which file: an entry with `file_id` plus `base_version_id` (or `force`, or the `lock_id` of a [lock](../architecture/storage-engine/locks)), whatever the file is called now.
 
 When files with the same name are written out together (a folder download), the downloader gives the later ones `name (1).ext`, `name (2).ext`, because a destination holds one thing per path. See [downloads](./download-sessions).
 

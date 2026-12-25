@@ -286,7 +286,7 @@ func (f *Transfers) commitLive(ctx context.Context, tx *ent.Tx, actor authz.Prin
 			continue
 		}
 		_, parent, err := fsops.AppendVersionTx(db.InDrive(ctx, driveOf[cl.FileID]), tx, actor.TenantID, actor.UserID, fsops.NewVersion{
-			FileID: cl.FileID, VersionID: cl.VersionID, Base: cl.BaseVersionID, Force: cl.Force, C: manifests[i],
+			FileID: cl.FileID, VersionID: cl.VersionID, Base: cl.BaseVersionID, Force: cl.Force, LockID: cl.LockID, C: manifests[i],
 		})
 		if err != nil {
 			if ent.IsConstraintError(err) {

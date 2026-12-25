@@ -51,7 +51,7 @@ model UploadEntry {
     @minValue(0)
     file_size?: int64;
 
-    @doc("An existing file to add a new version to, whatever its name. Needs base_version_id or force.")
+    @doc("An existing file to add a new version to, whatever its name. Needs base_version_id, force or lock_id.")
     file_id?: string;
 
     @doc("The version the new content was made from. The commit fails with a conflict if the file has moved on since.")
@@ -59,6 +59,9 @@ model UploadEntry {
 
     @doc("With file_id: replace whatever version is current, even if it is not base_version_id. That version stays in the history, marked as replaced without having been seen.")
     force?: boolean;
+
+    @doc("With file_id: the lock you hold on the file, instead of base_version_id and force. The new content counts as made from the lock's base version, and the lock moves on to the new one. If somebody else saved in between, their version stays in the history, marked as replaced without having been seen. A conflict if the file doesn't have this lock.")
+    lock_id?: string;
 
     @doc("Optional label for the version this upload creates, such as 'Sent to client'. Up to 255 characters.")
     version_name?: string;
@@ -450,6 +453,9 @@ model FileTokenInfo {
     @doc("Whether the token can save a new version now. False if the user may no longer edit the file.")
     may_write: boolean;
 
+    @doc("Whose drive the file is in: a user's ID, or the drive's own if it is a shared one.")
+    owner_id: string;
+
     @doc("Who the token acts as.")
     user_id: string;
 
@@ -462,7 +468,7 @@ model FileTokenInfo {
 interface FileToken {
     @post
     @summary("Create a token for one file")
-    @doc("Creates a token that opens one file and nothing else, for a tool that should not get the user's own token. Not with a file token. It is accepted by the upload and download sessions, for that file only, and by GET /files/token. It never gives more than the user has at that moment.")
+    @doc("Creates a token that opens one file and nothing else, for a tool that should not get the user's own token. Not with a file token. It is accepted by the upload and download sessions and the file's lock, for that file only, and by GET /files/token. It never gives more than the user has at that moment.")
     create(@body body: FileTokenRequest):
         | FileTokenResponse
         | Platrium.Errors.BadRequest
@@ -478,5 +484,97 @@ interface FileToken {
         | FileTokenInfo
         | Platrium.Errors.Unauthorized
         | Platrium.Errors.NotFound
+        | Platrium.Errors.EngineInternal;
+}
+
+/* File Locks */
+
+@doc("Says that somebody works on a file.")
+model FileLock {
+    @doc("Chosen by whoever took the lock. People who work on a file together share it.")
+    lock_id: string;
+
+    @doc("Who took it.")
+    user_id: string;
+
+    user_name: string;
+
+    @doc("What they took it with, such as the name of an editor.")
+    holder?: string;
+
+    @doc("The version that the next save with this lock counts as made from.")
+    base_version_id: string;
+
+    @doc("When it ends, unless it is renewed.")
+    ends_at: utcDateTime;
+}
+
+model FileLockRequest {
+    file_id: string;
+
+    @doc("The lock to take: 1 to 1024 printable ASCII characters. Choose something that nobody else would.")
+    lock_id: string;
+
+    @doc("The lock that the file must have now. The same ID as lock_id renews a lock, and another one replaces that lock. Without it, the file must have no lock, or lock_id already.")
+    replaces?: string;
+
+    @doc("What takes the lock, such as the name of an editor. Up to 255 characters.")
+    holder?: string;
+}
+
+model FileLockResponse {
+    @statusCode _: 200;
+
+    @doc("Absent if the file has no lock.")
+    lock?: FileLock;
+}
+
+model FileLockReleased {
+    @statusCode _: 204;
+}
+
+@doc("The file doesn't have the expected lock.")
+@error
+model FileLockConflict {
+    @statusCode _: 409;
+    message?: string;
+
+    @doc("The one it has. Absent if it has none.")
+    lock?: FileLock;
+}
+
+@route("/files/lock")
+@tag("Files")
+interface FileLocks {
+    @get
+    @summary("Look at a file's lock")
+    @doc("Says who works on a file. With a file token, only for its file.")
+    read(@query file_id: string):
+        | FileLockResponse
+        | Platrium.Errors.Unauthorized
+        | Platrium.Errors.NotFound
+        | Platrium.Errors.EngineInternal;
+
+    @post
+    @summary("Lock a file")
+    @doc("Takes, renews or replaces a file's lock, which ends after 30 minutes. A lock tells others that somebody works on the file. It doesn't stop them from saving. Needs edit access.")
+    take(@body body: FileLockRequest):
+        | FileLockResponse
+        | Platrium.Errors.BadRequest
+        | Platrium.Errors.Unauthorized
+        | Platrium.Errors.Forbidden
+        | Platrium.Errors.NotFound
+        | FileLockConflict
+        | Platrium.Errors.EngineInternal;
+
+    @delete
+    @summary("Release a file's lock")
+    @doc("Takes a lock off a file. Whoever may edit the file and knows the lock's ID can do that.")
+    release(@query file_id: string, @query lock_id: string):
+        | FileLockReleased
+        | Platrium.Errors.Unauthorized
+        | Platrium.Errors.Forbidden
+        | Platrium.Errors.NotFound
+        | FileLockConflict
         | Platrium.Errors.EngineInternal;
 }

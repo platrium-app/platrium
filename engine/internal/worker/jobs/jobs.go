@@ -36,6 +36,7 @@ func All(d Deps) []worker.Handler {
 		worker.Handle(&PurgeExpiredTrash{FSOps: d.FSOps}, worker.Every(time.Hour, PurgeExpiredTrashArgs{})),
 		worker.Handle(&TrimChangeFeed{FSOps: d.FSOps}, worker.Every(24*time.Hour, TrimChangeFeedArgs{})),
 		worker.Handle(&DeleteEndedFileTokens{Tokens: token.NewFileStore(d.DB)}, worker.Every(24*time.Hour, DeleteEndedFileTokensArgs{})),
+		worker.Handle(&DeleteEndedFileLocks{FSOps: d.FSOps}, worker.Every(24*time.Hour, DeleteEndedFileLocksArgs{})),
 		worker.Handle(&ChunkGC{DB: d.DB, Manifests: d.Manifests, Chunks: d.Chunks, Storage: d.Storage}, worker.Every(24*time.Hour, ChunkGCArgs{})),
 		worker.Handle(&ThinVersions{FSOps: d.FSOps}, worker.Batch(thinBatch)),
 		worker.Handle(&PushNotifications{Devices: d.Devices, Sender: d.Push}, worker.Batch(pushBatch)),
