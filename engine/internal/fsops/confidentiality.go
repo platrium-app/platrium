@@ -324,12 +324,10 @@ func (f *FSOps) label(ctx context.Context, tenantID string, items []labeled) err
 		}
 	}
 	parents = slices.Compact(slices.Sorted(slices.Values(parents)))
-	chains := map[string][]string{}
 	tagOf := map[string]*Tag{}
-	for chunk := range slices.Chunk(parents, chainBatch) {
-		if err := f.ancestorChains(ctx, tenantID, chunk, chains); err != nil {
-			return err
-		}
+	chains, err := f.AncestorIDs(ctx, tenantID, parents)
+	if err != nil {
+		return err
 	}
 	var folders []string
 	for _, chain := range chains {

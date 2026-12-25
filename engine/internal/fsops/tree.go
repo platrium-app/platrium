@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"maps"
+	"slices"
 	"strings"
 )
 
@@ -62,6 +63,18 @@ SELECT id FROM ancestors ORDER BY depth ASC`)
 // chainBatch is how many items ancestorChains takes at most, well under every
 // database's limit of parameters.
 const chainBatch = 500
+
+// AncestorIDs returns, for each item that exists, its own ID followed by those of the
+// folders above it, nearest first. It checks no permissions.
+func (f *FSOps) AncestorIDs(ctx context.Context, tenantID string, itemIDs []string) (map[string][]string, error) {
+	chains := make(map[string][]string, len(itemIDs))
+	for chunk := range slices.Chunk(itemIDs, chainBatch) {
+		if err := f.ancestorChains(ctx, tenantID, chunk, chains); err != nil {
+			return nil, err
+		}
+	}
+	return chains, nil
+}
 
 // ancestorChains is ancestorIDs for many items at once. It adds each item's path to
 // out.

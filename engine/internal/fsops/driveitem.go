@@ -133,48 +133,61 @@ func (f *FSOps) GetItemPath(ctx context.Context, p authz.Principal, itemId strin
 	if err != nil {
 		return nil, err
 	}
-	ids, err := f.ancestorIDs(ctx, f.db, tenantID, itemId)
+	paths, err := f.paths(ctx, p, tenantID, []string{itemId})
+	return paths[itemId], err
+}
+
+// ItemPaths is GetItemPath for many items that the actor can open.
+func (f *FSOps) ItemPaths(ctx context.Context, p authz.Principal, itemIDs []string) (map[string][]*Folder, error) {
+	if err := RequireActor(p); err != nil {
+		return nil, err
+	}
+	return f.paths(ctx, p, p.TenantID, itemIDs)
+}
+
+func (f *FSOps) paths(ctx context.Context, p authz.Principal, tenantID string, itemIDs []string) (map[string][]*Folder, error) {
+	chains, err := f.AncestorIDs(ctx, tenantID, itemIDs)
 	if err != nil {
 		return nil, err
 	}
-	if len(ids) <= 1 {
-		return []*Folder{}, nil
+	var ancestors []string
+	for id, chain := range chains {
+		chains[id] = chain[1:] // drop the item itself; nearest parent first
+		ancestors = append(ancestors, chain[1:]...)
 	}
-	ancestors := ids[1:] // drop the item itself; nearest parent first
-
+	ancestors = slices.Compact(slices.Sorted(slices.Values(ancestors)))
 	caps, err := f.authz.CapsMany(ctx, p, ancestors)
 	if err != nil {
 		return nil, err
 	}
-	visible := ancestors[:0:0]
-	for _, id := range ancestors {
-		if !caps[id].Has(authz.CapList) || caps[id] == 0 {
-			break
-		}
-		visible = append(visible, id)
-	}
-	if len(visible) == 0 {
-		return []*Folder{}, nil
-	}
+	visible := slices.DeleteFunc(ancestors, func(id string) bool { return caps[id] == 0 || !caps[id].Has(authz.CapList) })
 
-	rows, err := f.db.DriveItem.Query().
-		Where(driveitem.IDIn(visible...), driveitem.TenantID(tenantID), driveitem.KindEQ(driveitem.KindFOLDER)).
-		All(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("failed to load path folders: %w", err)
-	}
-	byID := make(map[string]*ent.DriveItem, len(rows))
-	for _, r := range rows {
-		byID[r.ID] = r
-	}
-
+	byID := make(map[string]*Folder, len(visible))
 	folders := make([]*Folder, 0, len(visible))
-	for _, id := range slices.Backward(visible) { // root first
-		if r, ok := byID[id]; ok {
-			folders = append(folders, folderFromEnt(r, caps[id]))
+	for chunk := range slices.Chunk(visible, chainBatch) {
+		rows, err := f.db.DriveItem.Query().
+			Where(driveitem.IDIn(chunk...), driveitem.TenantID(tenantID), driveitem.KindEQ(driveitem.KindFOLDER)).
+			All(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("failed to load path folders: %w", err)
+		}
+		for _, r := range rows {
+			byID[r.ID] = folderFromEnt(r, caps[r.ID])
+			folders = append(folders, byID[r.ID])
 		}
 	}
-	return folders, f.label(ctx, tenantID, labelFolders(folders...))
+	paths := make(map[string][]*Folder, len(itemIDs))
+	for _, id := range itemIDs {
+		paths[id] = []*Folder{}
+		for _, above := range chains[id] {
+			if byID[above] == nil {
+				break
+			}
+			paths[id] = append(paths[id], byID[above])
+		}
+		slices.Reverse(paths[id]) // root first
+	}
+	return paths, f.label(ctx, tenantID, labelFolders(folders...))
 }
 
 // listable keeps the children p may see and returns the capabilities p holds

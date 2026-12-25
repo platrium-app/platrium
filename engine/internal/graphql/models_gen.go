@@ -517,6 +517,41 @@ type RoleOption struct {
 	DownloadOptional bool `json:"downloadOptional"`
 }
 
+// Leaves out what doesn't match all of it.
+type SearchFilter struct {
+	// Any of these.
+	Types          []SearchType `json:"types,omitempty"`
+	ModifiedFrom   *time.Time   `json:"modifiedFrom,omitempty"`
+	ModifiedBefore *time.Time   `json:"modifiedBefore,omitempty"`
+	Place          *SearchPlace `json:"place,omitempty"`
+	// Look in this drive only.
+	DriveID *string `json:"driveId,omitempty"`
+	// The user who owns the drive. A shared drive has no owner.
+	OwnerID *string `json:"ownerId,omitempty"`
+}
+
+type SearchHit struct {
+	Item DriveItem `json:"item"`
+	// The folders it is in, the drive first, as far up as the user can open them. Empty for an item that was shared itself.
+	Location []*Folder `json:"location"`
+	// Empty for a search without words.
+	Matched []SearchMatch `json:"matched"`
+	// The part of the content that matched, if the content did.
+	Snippet *string `json:"snippet,omitempty"`
+}
+
+type SearchHitConnection struct {
+	Edges    []*SearchHitEdge `json:"edges"`
+	PageInfo *PageInfo        `json:"pageInfo"`
+	// Null for a search that left nothing out.
+	Narrowed *SearchNarrowing `json:"narrowed,omitempty"`
+}
+
+type SearchHitEdge struct {
+	Cursor string     `json:"cursor"`
+	Node   *SearchHit `json:"node"`
+}
+
 type ServerInfo struct {
 	Version       string `json:"version"`
 	Edition       string `json:"edition"`
@@ -756,6 +791,244 @@ func (e *DriveType) UnmarshalJSON(b []byte) error {
 }
 
 func (e DriveType) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+// Where the words were found.
+type SearchMatch string
+
+const (
+	SearchMatchName SearchMatch = "NAME"
+)
+
+var AllSearchMatch = []SearchMatch{
+	SearchMatchName,
+}
+
+func (e SearchMatch) IsValid() bool {
+	switch e {
+	case SearchMatchName:
+		return true
+	}
+	return false
+}
+
+func (e SearchMatch) String() string {
+	return string(e)
+}
+
+func (e *SearchMatch) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = SearchMatch(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid SearchMatch", str)
+	}
+	return nil
+}
+
+func (e SearchMatch) MarshalGQL(w io.Writer) {
+	_, _ = fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *SearchMatch) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e SearchMatch) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+// What a search did less of, because its words have only one or two letters.
+type SearchNarrowing string
+
+const (
+	// While typing: only names that start with the text.
+	SearchNarrowingNameStart SearchNarrowing = "NAME_START"
+	// Only the drive of the current folder, or the user's own drive without one.
+	SearchNarrowingCurrentDrive SearchNarrowing = "CURRENT_DRIVE"
+)
+
+var AllSearchNarrowing = []SearchNarrowing{
+	SearchNarrowingNameStart,
+	SearchNarrowingCurrentDrive,
+}
+
+func (e SearchNarrowing) IsValid() bool {
+	switch e {
+	case SearchNarrowingNameStart, SearchNarrowingCurrentDrive:
+		return true
+	}
+	return false
+}
+
+func (e SearchNarrowing) String() string {
+	return string(e)
+}
+
+func (e *SearchNarrowing) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = SearchNarrowing(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid SearchNarrowing", str)
+	}
+	return nil
+}
+
+func (e SearchNarrowing) MarshalGQL(w io.Writer) {
+	_, _ = fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *SearchNarrowing) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e SearchNarrowing) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+type SearchPlace string
+
+const (
+	SearchPlaceEverywhere SearchPlace = "EVERYWHERE"
+	// The user's own drive.
+	SearchPlaceMyDrive SearchPlace = "MY_DRIVE"
+	// Items that were shared with the user or their groups, and what is in them. Not whole drives.
+	SearchPlaceSharedWithMe SearchPlace = "SHARED_WITH_ME"
+)
+
+var AllSearchPlace = []SearchPlace{
+	SearchPlaceEverywhere,
+	SearchPlaceMyDrive,
+	SearchPlaceSharedWithMe,
+}
+
+func (e SearchPlace) IsValid() bool {
+	switch e {
+	case SearchPlaceEverywhere, SearchPlaceMyDrive, SearchPlaceSharedWithMe:
+		return true
+	}
+	return false
+}
+
+func (e SearchPlace) String() string {
+	return string(e)
+}
+
+func (e *SearchPlace) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = SearchPlace(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid SearchPlace", str)
+	}
+	return nil
+}
+
+func (e SearchPlace) MarshalGQL(w io.Writer) {
+	_, _ = fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *SearchPlace) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e SearchPlace) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+type SearchType string
+
+const (
+	SearchTypeFolder       SearchType = "FOLDER"
+	SearchTypeDocument     SearchType = "DOCUMENT"
+	SearchTypeSpreadsheet  SearchType = "SPREADSHEET"
+	SearchTypePresentation SearchType = "PRESENTATION"
+	SearchTypePDF          SearchType = "PDF"
+	SearchTypeImage        SearchType = "IMAGE"
+	SearchTypeVideo        SearchType = "VIDEO"
+	SearchTypeAudio        SearchType = "AUDIO"
+)
+
+var AllSearchType = []SearchType{
+	SearchTypeFolder,
+	SearchTypeDocument,
+	SearchTypeSpreadsheet,
+	SearchTypePresentation,
+	SearchTypePDF,
+	SearchTypeImage,
+	SearchTypeVideo,
+	SearchTypeAudio,
+}
+
+func (e SearchType) IsValid() bool {
+	switch e {
+	case SearchTypeFolder, SearchTypeDocument, SearchTypeSpreadsheet, SearchTypePresentation, SearchTypePDF, SearchTypeImage, SearchTypeVideo, SearchTypeAudio:
+		return true
+	}
+	return false
+}
+
+func (e SearchType) String() string {
+	return string(e)
+}
+
+func (e *SearchType) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = SearchType(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid SearchType", str)
+	}
+	return nil
+}
+
+func (e SearchType) MarshalGQL(w io.Writer) {
+	_, _ = fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *SearchType) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e SearchType) MarshalJSON() ([]byte, error) {
 	var buf bytes.Buffer
 	e.MarshalGQL(&buf)
 	return buf.Bytes(), nil

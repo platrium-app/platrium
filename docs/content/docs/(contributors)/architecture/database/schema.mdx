@@ -64,6 +64,7 @@ Files and folders share one table, `drive_items`, with a `kind` of `FOLDER` or `
 | `tenant_id` | The owning tenant. |
 | `kind` | `FOLDER` or `FILE`. |
 | `name` | The name as shown, in Unicode NFC. Names are **not** unique within a folder: items are addressed by `id`. |
+| `name_key` | The name without case and accents, for [searching](../storage-engine/search). An ent hook sets it. |
 | `size`, `mime_type` | File-only. The **current** version's size and type, kept here so listing a folder never touches versions. `NULL` for folders. |
 | `current_version_id` | File-only. Which version is current. `NULL` for folders (all file-only columns are enforced by a `CHECK`). |
 | `trashed_at`, `trashed_by`, `delete_initiated_at` | Set only on an item that was deleted itself, not on what is inside it. See [Trash](../storage-engine/trash). |
@@ -104,7 +105,7 @@ A **drive is inherently a folder**. Its root is a `drive_items` row with no pare
 
 ## Ancestor Queries
 
-Breadcrumbs (`GetItemPath`) and the move cycle check both walk from an item up to its drive root with a single recursive CTE (`fsops/tree.go`). The change feed uses the same one for many items at once. They are the only raw SQL in the filesystem layer. The CTE works identically on Postgres, MySQL 8+, MariaDB and SQLite, scopes every hop to the tenant, and is depth-guarded. The query returns IDs only, and the rows are then loaded through ent.
+Breadcrumbs (`GetItemPath`) and the move cycle check both walk from an item up to its drive root with a single recursive CTE (`fsops/tree.go`). The change feed uses the same one for many items at once. They are the only raw SQL in the filesystem layer. [Search](../storage-engine/search) has its own, which walks down from shared folders. The CTE works identically on Postgres, MySQL 8+, MariaDB and SQLite, scopes every hop to the tenant, and is depth-guarded. The query returns IDs only, and the rows are then loaded through ent.
 
 ## Integrity and Tenant Isolation
 

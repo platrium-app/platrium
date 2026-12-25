@@ -1,12 +1,16 @@
 package schema
 
 import (
+	"context"
+
 	"entgo.io/ent"
 	"entgo.io/ent/dialect/entsql"
 	"entgo.io/ent/schema"
 	"entgo.io/ent/schema/edge"
 	"entgo.io/ent/schema/field"
 	"entgo.io/ent/schema/index"
+
+	"platrium/internal/namekey"
 )
 
 // Drive is the root container of a file tree. Its root folder is a DriveItem
@@ -89,6 +93,8 @@ func (DriveItem) Fields() []ent.Field {
 		field.String("parent_id").MaxLen(idLen).SchemaType(idType).Optional().Nillable(),
 		field.Enum("kind").Values("FOLDER", "FILE").Immutable(),
 		field.String("name").MaxLen(nameLen).NotEmpty(),
+		// The name as a search looks for it (see package namekey). A hook sets it.
+		field.String("name_key").SchemaType(binaryType(nameLen)).Default(""),
 		// When false, grants on ancestors stop applying here: the item is
 		// restricted to its own grants and the owner.
 		field.Bool("inherit_perms").Default(true),
@@ -125,6 +131,20 @@ func (DriveItem) Fields() []ent.Field {
 	}
 }
 
+// Hooks keep name_key in step with the name, whoever writes it.
+func (DriveItem) Hooks() []ent.Hook {
+	return []ent.Hook{func(next ent.Mutator) ent.Mutator {
+		return ent.MutateFunc(func(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+			if name, ok := m.Field("name"); ok {
+				if err := m.SetField("name_key", namekey.Of(name.(string))); err != nil {
+					return nil, err
+				}
+			}
+			return next.Mutate(ctx, m)
+		})
+	}}
+}
+
 func (DriveItem) Edges() []ent.Edge {
 	return []ent.Edge{
 		edge.From("drive", Drive.Type).Ref("items").
@@ -154,6 +174,9 @@ func (DriveItem) Indexes() []ent.Index {
 		index.Fields("drive_id", "generation", "id"),
 		// A drive's trash.
 		index.Fields("drive_id", "trashed_at"),
+		// Searching names. It has all that ranking needs, so the rows aren't read. The
+		// databases that can also get an index for the middle of names (see nameindex.go).
+		index.Fields("drive_id", "name_key", "updated_at", "id"),
 		// Taking a deleted tag off its items.
 		index.Fields("tag_id"),
 		// What has been in the trash for too long.
