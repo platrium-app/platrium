@@ -1,0 +1,247 @@
+openapi: 3.1.0
+info:
+  title: Platrium Conduit
+  description: Whole files over plain HTTP, for tools that can't put chunks together.
+  version: 0.1.0
+servers:
+- url: http://localhost:3100
+paths:
+  /file/{id}:
+    get:
+      tags:
+      - Files
+      summary: Download a file
+      description: Sends the current version of a file, or one range of it. Browsers save it and never show it.
+      operationId: download
+      parameters:
+      - name: id
+        in: path
+        description: The file of the token.
+        required: true
+        schema:
+          type: string
+      - name: Range
+        in: header
+        description: One range of bytes, such as `bytes=0-99`. Several at once are ignored.
+        required: false
+        schema:
+          type:
+          - string
+          - 'null'
+      - name: If-Range
+        in: header
+        description: The `ETag` that the range belongs to. If another version is current, the whole file is sent.
+        required: false
+        schema:
+          type:
+          - string
+          - 'null'
+      - name: If-None-Match
+        in: header
+        description: '`ETag`s that you have already.'
+        required: false
+        schema:
+          type:
+          - string
+          - 'null'
+      responses:
+        '200':
+          description: The whole file.
+          headers:
+            Content-Disposition:
+              schema:
+                type: string
+              description: The name of the file.
+            ETag:
+              schema:
+                type: string
+              description: The ID of the version, in quotes.
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+                description: What a file holds.
+        '206':
+          description: The range.
+          headers:
+            Content-Range:
+              schema:
+                type: string
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+                description: What a file holds.
+        '304':
+          description: You have the current version.
+        '401':
+          description: No file token, or one that has ended.
+        '404':
+          description: There is no such file, or the token doesn't allow this.
+        '416':
+          description: The range starts after the end of the file.
+          headers:
+            Content-Range:
+              schema:
+                type: string
+              description: The size of the file.
+        '502':
+          description: The engine or storage failed.
+        '503':
+          description: Too many requests at once.
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+                format: int32
+              description: Seconds to wait.
+    put:
+      tags:
+      - Files
+      summary: Save a new version
+      description: Saves the body as the next version of a file that exists. If it breaks off, nothing is saved.
+      operationId: save
+      parameters:
+      - name: id
+        in: path
+        description: The file of the token. The token must allow writing.
+        required: true
+        schema:
+          type: string
+      - name: Content-Length
+        in: header
+        description: The size of the file.
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - name: If-Match
+        in: header
+        description: The `ETag` that the new content was made from. Without it, whatever is current is replaced and stays in the history.
+        required: false
+        schema:
+          type:
+          - string
+          - 'null'
+      requestBody:
+        description: The whole file.
+        content:
+          application/octet-stream:
+            schema:
+              type: string
+              format: binary
+              description: What a file holds.
+        required: true
+      responses:
+        '204':
+          description: Saved.
+          headers:
+            ETag:
+              schema:
+                type: string
+              description: The ID of the new version, in quotes.
+        '400':
+          description: A part of a file, or an `If-Match` that isn't one `ETag`.
+        '401':
+          description: No file token, or one that has ended.
+        '404':
+          description: There is no such file, or the token doesn't allow this.
+        '408':
+          description: The body stopped arriving.
+        '409':
+          description: The file has a newer version than the one in `If-Match`.
+        '411':
+          description: No `Content-Length`.
+        '412':
+          description: '`If-None-Match` was sent. Only files that exist can be saved.'
+        '415':
+          description: The body has a content encoding.
+        '502':
+          description: The engine or storage failed.
+        '503':
+          description: Too many requests at once.
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+                format: int32
+              description: Seconds to wait.
+    head:
+      tags:
+      - Files
+      summary: Look at a file
+      description: The headers of a download, without the content.
+      operationId: info
+      parameters:
+      - name: id
+        in: path
+        description: The file of the token.
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: The file is there.
+          headers:
+            Content-Disposition:
+              schema:
+                type: string
+              description: The name of the file.
+            Content-Length:
+              schema:
+                type: integer
+                format: int64
+              description: The size of the file.
+            Content-Type:
+              schema:
+                type: string
+            ETag:
+              schema:
+                type: string
+              description: The ID of the version, in quotes.
+        '401':
+          description: No file token, or one that has ended.
+        '404':
+          description: There is no such file, or the token doesn't allow this.
+        '502':
+          description: The engine or storage failed.
+        '503':
+          description: Too many requests at once.
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+                format: int32
+              description: Seconds to wait.
+  /health:
+    get:
+      tags:
+      - Health
+      summary: Whether Conduit runs
+      operationId: health
+      responses:
+        '200':
+          description: It does.
+          content:
+            text/plain:
+              schema:
+                type: string
+              example: ok
+      security:
+      - {}
+components:
+  securitySchemes:
+    header:
+      type: http
+      scheme: bearer
+      description: A file token.
+    query:
+      type: apiKey
+      in: query
+      name: access_token
+      description: A file token, for tools that can't send a header.
+security:
+- header: []
+- query: []

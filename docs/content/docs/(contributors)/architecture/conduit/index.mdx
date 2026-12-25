@@ -75,6 +75,8 @@ wget --content-disposition "http://localhost:3100/file/FILE_ID?access_token=plf_
 | `PUT /file/{id}` | Saves the body as a new version of the file. The file must exist. |
 | `GET /health` | Answers `ok` while Conduit runs. |
 
+The [API pages](/architecture/conduit/api/download) list every header and status. They come from `conduit/openapi.yaml`, which is made from the code with `npx nx openapi conduit`. A test fails if it is out of date.
+
 The token comes in the `Authorization` header or as `access_token` in the address. Conduit refuses every token that isn't a file token, so nobody has to put one that opens more into an address.
 
 **Versions.** The `ETag` of a file is the ID of its current version. `If-None-Match` answers `304` if nothing changed, and `If-Range` continues a download only if the version is still the same. A `PUT` with `If-Match` is refused if the file has a newer version. Without it, the `PUT` replaces whatever is current, which stays in the file's [history](../storage-engine/versions.mdx).

@@ -12,7 +12,7 @@ export default async function Page(props: { params: Promise<{ slug?: string[] }>
     if (!page) notFound();
 
     // for OpenAPI pages
-    if (page.type === 'api') {
+    if (page.type === 'api' || page.type === 'conduit') {
         return (
             <DocsPage full>
                 <h1 className="text-[1.75em] font-semibold">{page.data.title}</h1>

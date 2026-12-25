@@ -2,7 +2,7 @@ import { docs } from 'collections/server';
 import { loader } from 'fumadocs-core/source';
 import { icons } from 'lucide-react';
 import { createElement, type ComponentProps } from 'react';
-import { openapi } from '@/lib/openapi';
+import { conduit, openapi } from '@/lib/openapi';
 import GraphQLIcon from '@/icons/graphql'
 import { graphql } from '@/lib/graphql';
 
@@ -15,6 +15,9 @@ export const source = loader(
         docs: docs.toFumadocsSource(),
         api: await openapi.staticSource({
             baseDir: 'api/rest',
+        }),
+        conduit: await conduit.staticSource({
+            baseDir: '(contributors)/architecture/conduit/api',
         }),
         graphql: await graphql.staticSource({
             baseDir: 'api/graphql',

@@ -33,6 +33,13 @@
                 "cwd": "conduit"
             }
         },
+        "openapi": {
+            "executor": "nx:run-commands",
+            "options": {
+                "command": "cargo run --quiet -- openapi > openapi.yaml.new && mv openapi.yaml.new openapi.yaml",
+                "cwd": "conduit"
+            }
+        },
         "test": {
             "executor": "nx:run-commands",
             "options": {

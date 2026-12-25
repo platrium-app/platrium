@@ -1,6 +1,7 @@
 {
     "title": "Conduit",
     "pages": [
-        "index"
+        "index",
+        "api"
     ]
 }
