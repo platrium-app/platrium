@@ -31,7 +31,7 @@ flowchart TD
 
 ## What Matches
 
-Each item has a `search_name` next to its name: the same without case and accents, so that `resume` finds `Résumé.pdf`. An ent hook sets it whenever the name is written. The text is simplified the same way (`engine/internal/searchname`) and split into words. A name must have every word, in any order, also in the middle of a word.
+Each item has a `search_name` next to its name: the same without case and accents, so that `resume` finds `Résumé.pdf`. Letters such as ł, ø and æ count as l, o and ae. An ent hook sets it whenever the name is written. The text is simplified the same way (`engine/internal/searchname`) and split into words. A name must have every word, in any order, also in the middle of a word.
 
 Words of one or two letters match too much, and no index finds them inside names. If the text has a word of three letters or more, short ones just narrow the hits down. If it has none:
 
