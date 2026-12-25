@@ -26,55 +26,56 @@ const AuthContext = createContext<AuthContextType>({
   refreshAuth: async () => { },
 })
 
+async function fetchMe(): Promise<{ user: AuthUser | null; needsSetup?: boolean }> {
+  const res = await fetch("/api/auth/me", {
+    headers: {
+      Accept: "application/json",
+    },
+  })
+  if (res.ok) return { user: await res.json() }
+  if (res.status === 503 && (await res.json().catch(() => null))?.code === "SETUP_REQUIRED") {
+    return { user: null, needsSetup: true }
+  }
+  if (res.status !== 401) throw new Error("Failed to fetch user profile")
+  return { user: null }
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null)
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState<Error | null>(null)
   const [needsSetup, setNeedsSetup] = useState(false)
 
-  const fetchMe = async () => {
+  const load = () =>
+    fetchMe()
+      .then((me) => {
+        setUser(me.user)
+        if (me.needsSetup) setNeedsSetup(true)
+      })
+      .catch((err: Error) => {
+        setError(err)
+        setUser(null)
+      })
+      .finally(() => setIsLoading(false))
+
+  const refreshAuth = () => {
     setIsLoading(true)
     setError(null)
-    try {
-      const res = await fetch("/api/auth/me", {
-        headers: {
-          Accept: "application/json",
-        },
-      })
-
-      if (!res.ok) {
-        setUser(null)
-        if (res.status === 503 && (await res.json().catch(() => null))?.code === "SETUP_REQUIRED") {
-          setNeedsSetup(true)
-          return
-        }
-        if (res.status !== 401) {
-          throw new Error("Failed to fetch user profile")
-        }
-        return
-      }
-
-      const data = await res.json()
-      setUser(data)
-    } catch (err: any) {
-      setError(err)
-      setUser(null)
-    } finally {
-      setIsLoading(false)
-    }
+    return load()
   }
 
   useEffect(() => {
-    fetchMe()
+    load()
   }, [])
 
   return (
-    <AuthContext.Provider value={{ user, isLoading, error, needsSetup, refreshAuth: fetchMe }}>
+    <AuthContext.Provider value={{ user, isLoading, error, needsSetup, refreshAuth }}>
       {children}
     </AuthContext.Provider>
   )
 }
 
+// eslint-disable-next-line react-refresh/only-export-components
 export function useAuth() {
   return useContext(AuthContext)
 }

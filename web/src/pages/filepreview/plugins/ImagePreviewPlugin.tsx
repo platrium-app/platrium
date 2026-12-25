@@ -350,6 +350,7 @@ const ImagePreviewPluginComponent: React.FC<FilePreviewPluginProps> = ({ info, o
     );
 };
 
+// eslint-disable-next-line react-refresh/only-export-components
 export const ImagePreviewPlugin: PluginDefinition = {
     id: "image-previewer",
     name: "Image Previewer",

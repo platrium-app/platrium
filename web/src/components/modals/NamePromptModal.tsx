@@ -22,26 +22,31 @@ export interface NamePromptModalProps {
   allowEmpty?: boolean
 }
 
-export function NamePromptModal({
-  isOpen,
+export function NamePromptModal({ isOpen, title, ...form }: NamePromptModalProps) {
+  return (
+    <Dialog open={isOpen} onOpenChange={(open) => !open && form.onClose()}>
+      <DialogContent className="sm:max-w-sm">
+        <DialogHeader>
+          <DialogTitle>{title}</DialogTitle>
+        </DialogHeader>
+        <NameForm {...form} />
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+/** Its own component, so that it starts afresh every time the dialog opens. */
+function NameForm({
   onClose,
   onSubmit,
-  title,
   initialValue = "",
   fieldLabel = "Name",
   submitLabel = "Save",
   allowEmpty,
-}: NamePromptModalProps) {
+}: Omit<NamePromptModalProps, "isOpen" | "title">) {
   const [value, setValue] = React.useState(initialValue)
   const [loading, setLoading] = React.useState(false)
   const [error, setError] = React.useState<string | null>(null)
-
-  React.useEffect(() => {
-    if (isOpen) {
-      setValue(initialValue)
-      setError(null)
-    }
-  }, [isOpen, initialValue])
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -55,41 +60,34 @@ export function NamePromptModal({
     try {
       await onSubmit(value.trim())
       onClose()
-    } catch (err: any) {
-      setError(err.message || "An error occurred")
+    } catch (err) {
+      setError((err instanceof Error && err.message) || "An error occurred")
     } finally {
       setLoading(false)
     }
   }
 
   return (
-    <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="sm:max-w-sm">
-        <DialogHeader>
-          <DialogTitle>{title}</DialogTitle>
-        </DialogHeader>
-        <form onSubmit={handleSubmit} className="flex flex-col gap-4 mt-2">
-          <div className="flex flex-col gap-2">
-            <Input
-              value={value}
-              onChange={(e) => setValue(e.target.value)}
-              placeholder={fieldLabel ? `Enter ${fieldLabel.toLowerCase()}...` : "Enter new name..."}
-              autoFocus
-              disabled={loading}
-            />
-          </div>
-          {error && <p className="text-sm font-medium text-destructive">{error}</p>}
-          <DialogFooter className="mt-4">
-            <Button type="button" variant="outline" onClick={onClose} disabled={loading}>
-              Cancel
-            </Button>
-            <Button type="submit" disabled={loading}>
-              {loading && <Spinner className="mr-2 size-4" />}
-              {submitLabel}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+    <form onSubmit={handleSubmit} className="flex flex-col gap-4 mt-2">
+      <div className="flex flex-col gap-2">
+        <Input
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+          placeholder={fieldLabel ? `Enter ${fieldLabel.toLowerCase()}...` : "Enter new name..."}
+          autoFocus
+          disabled={loading}
+        />
+      </div>
+      {error && <p className="text-sm font-medium text-destructive">{error}</p>}
+      <DialogFooter className="mt-4">
+        <Button type="button" variant="outline" onClick={onClose} disabled={loading}>
+          Cancel
+        </Button>
+        <Button type="submit" disabled={loading}>
+          {loading && <Spinner className="mr-2 size-4" />}
+          {submitLabel}
+        </Button>
+      </DialogFooter>
+    </form>
   )
 }

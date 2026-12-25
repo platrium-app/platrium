@@ -26,6 +26,7 @@ export function BreadcrumbProvider({ children }: { children: React.ReactNode }) 
   )
 }
 
+// eslint-disable-next-line react-refresh/only-export-components
 export function useBreadcrumbs() {
   const context = useContext(BreadcrumbContext)
   if (!context) {
@@ -34,6 +35,7 @@ export function useBreadcrumbs() {
   return context
 }
 
+// eslint-disable-next-line react-refresh/only-export-components
 export function useSetBreadcrumbs(items: BreadcrumbItemType[]) {
   const { setBreadcrumbs } = useBreadcrumbs()
 

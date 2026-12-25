@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useId, useCallback, useMemo, useRef } from "react";
+import React, { createContext, useContext, useState, useEffect, useId, useCallback, useMemo } from "react";
 import type { PluginMenuItem, MenuCategory } from "./PluginDefinition";
 
 interface FilePreviewMenuContextType {
@@ -53,10 +53,12 @@ export const FilePreviewMenuProvider: React.FC<{ children: React.ReactNode }> = 
     );
 };
 
+// eslint-disable-next-line react-refresh/only-export-components
 export const useFilePreviewMenuContext = () => {
     return useContext(FilePreviewMenuContext);
 };
 
+// eslint-disable-next-line react-refresh/only-export-components
 export function useRegisterMenu(
     categoryOrItems: MenuCategory | PluginMenuItem[],
     itemsOrUndefined?: PluginMenuItem[]
@@ -70,17 +72,13 @@ export function useRegisterMenu(
     const registerMenu = context?.registerMenu;
     const unregisterMenu = context?.unregisterMenu;
 
-    const itemsRef = useRef(items);
-    itemsRef.current = items;
-
     // 1. Sync registration & updates with context (backed by registerMenu's deep-equal check)
     useEffect(() => {
-        if (!registerMenu || !itemsRef.current.length) return;
+        if (!registerMenu || !items.length) return;
 
-        const currentItems = itemsRef.current;
         const normalizedItems = category
-            ? currentItems.map((item) => ({ ...item, category }))
-            : currentItems;
+            ? items.map((item) => ({ ...item, category }))
+            : items;
 
         registerMenu(registrationId, normalizedItems);
     });

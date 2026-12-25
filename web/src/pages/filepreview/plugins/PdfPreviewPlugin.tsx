@@ -1,6 +1,7 @@
 import { lazy } from "react"
 import type { PluginDefinition } from "../PluginDefinition"
 
+// eslint-disable-next-line react-refresh/only-export-components
 export const PdfPreviewPlugin: PluginDefinition = {
   id: "pdf-previewer",
   name: "PDF Previewer",

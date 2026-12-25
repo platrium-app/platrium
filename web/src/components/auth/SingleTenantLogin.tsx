@@ -134,7 +134,7 @@ export function SingleTenantLogin({
         } else {
           setErrorMsg(data.message || "Invalid credentials")
         }
-      } catch (err) {
+      } catch {
         setErrorMsg("Network error during login")
       }
     } else {
@@ -154,7 +154,7 @@ export function SingleTenantLogin({
         } else {
           setErrorMsg(data.message || "Invalid MFA code")
         }
-      } catch (err) {
+      } catch {
         setErrorMsg("Network error verifying MFA")
       }
     }
@@ -162,7 +162,7 @@ export function SingleTenantLogin({
 
   const handleIdpClick = (idpId: string) => {
     const params = new URLSearchParams({ idp: idpId, return_to: getReturnUrl() })
-    window.location.href = `/api/auth/login?${params}`
+    window.location.assign(`/api/auth/login?${params}`)
   }
 
   return (

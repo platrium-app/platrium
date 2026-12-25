@@ -88,8 +88,7 @@ const AudioPreviewPluginComponent: React.FC<FilePreviewPluginProps> = ({ info, o
         };
     }, []);
 
-    const resetControlsTimeout = useCallback(() => {
-        setShowControls(true);
+    const hideControlsLater = useCallback(() => {
         if (controlsTimeoutRef.current) clearTimeout(controlsTimeoutRef.current);
         controlsTimeoutRef.current = setTimeout(() => {
             if (isPlaying && !isDraggingRef.current) {
@@ -98,12 +97,22 @@ const AudioPreviewPluginComponent: React.FC<FilePreviewPluginProps> = ({ info, o
         }, 2500);
     }, [isPlaying]);
 
+    const resetControlsTimeout = () => {
+        setShowControls(true);
+        hideControlsLater();
+    };
+
+    const handlePlayingChange = (playing: boolean) => {
+        setIsPlaying(playing);
+        setShowControls(true);
+    };
+
     useEffect(() => {
-        resetControlsTimeout();
+        hideControlsLater();
         return () => {
             if (controlsTimeoutRef.current) clearTimeout(controlsTimeoutRef.current);
         };
-    }, [resetControlsTimeout]);
+    }, [hideControlsLater]);
 
     if (hasError) {
         return (
@@ -131,13 +140,13 @@ const AudioPreviewPluginComponent: React.FC<FilePreviewPluginProps> = ({ info, o
                 className="hidden"
                 onTimeUpdate={handleTimeUpdate}
                 onLoadedMetadata={handleLoadedMetadata}
-                onPlay={() => setIsPlaying(true)}
-                onPause={() => setIsPlaying(false)}
+                onPlay={() => handlePlayingChange(true)}
+                onPause={() => handlePlayingChange(false)}
                 onError={() => {
                     setHasError(true);
                     onLoaded();
                 }}
-                onEnded={() => setIsPlaying(false)}
+                onEnded={() => handlePlayingChange(false)}
             />
 
             {/* Audio Icon / Visualizer Placeholder */}
@@ -235,6 +244,7 @@ const AudioPreviewPluginComponent: React.FC<FilePreviewPluginProps> = ({ info, o
     );
 };
 
+// eslint-disable-next-line react-refresh/only-export-components
 export const AudioPreviewPlugin: PluginDefinition = {
     id: "audio-previewer",
     name: "Audio Previewer",

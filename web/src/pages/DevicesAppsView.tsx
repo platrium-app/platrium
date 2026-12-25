@@ -33,6 +33,12 @@ const EXPIRY_OPTIONS = [
   { label: "No expiry (until unused)", days: 0 },
 ]
 
+async function fetchClients(): Promise<ClientInfo[]> {
+  const res = await fetch("/api/auth/clients")
+  if (!res.ok) throw new Error()
+  return (await res.json()).clients
+}
+
 function formatWhen(iso: string) {
   return new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })
 }
@@ -107,15 +113,10 @@ export default function DevicesAppsView() {
   const [copied, setCopied] = useState(false)
   const [busy, setBusy] = useState(false)
 
-  const load = useCallback(async () => {
-    try {
-      const res = await fetch("/api/auth/clients")
-      if (!res.ok) throw new Error()
-      setClients((await res.json()).clients)
-    } catch {
-      setError("Could not load your devices and apps.")
-    }
-  }, [])
+  const load = useCallback(
+    () => fetchClients().then(setClients, () => setError("Could not load your devices and apps.")),
+    []
+  )
 
   useEffect(() => {
     load()

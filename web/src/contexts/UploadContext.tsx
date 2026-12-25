@@ -14,6 +14,7 @@ interface UploadContextType {
 
 const UploadContext = createContext<UploadContextType | null>(null)
 
+// eslint-disable-next-line react-refresh/only-export-components
 export function useUpload() {
   const context = useContext(UploadContext)
   if (!context) {

@@ -106,8 +106,7 @@ const VideoPreviewPluginComponent: React.FC<FilePreviewPluginProps> = ({ info, o
         };
     }, []);
 
-    const resetControlsTimeout = useCallback(() => {
-        setShowControls(true);
+    const hideControlsLater = useCallback(() => {
         if (controlsTimeoutRef.current) clearTimeout(controlsTimeoutRef.current);
         controlsTimeoutRef.current = setTimeout(() => {
             if (isPlaying && !isDraggingRef.current) {
@@ -116,12 +115,22 @@ const VideoPreviewPluginComponent: React.FC<FilePreviewPluginProps> = ({ info, o
         }, 2500);
     }, [isPlaying]);
 
+    const resetControlsTimeout = () => {
+        setShowControls(true);
+        hideControlsLater();
+    };
+
+    const handlePlayingChange = (playing: boolean) => {
+        setIsPlaying(playing);
+        setShowControls(true);
+    };
+
     useEffect(() => {
-        resetControlsTimeout();
+        hideControlsLater();
         return () => {
             if (controlsTimeoutRef.current) clearTimeout(controlsTimeoutRef.current);
         };
-    }, [resetControlsTimeout]);
+    }, [hideControlsLater]);
 
     if (hasError) {
         return (
@@ -150,14 +159,14 @@ const VideoPreviewPluginComponent: React.FC<FilePreviewPluginProps> = ({ info, o
                 className="w-full h-full object-contain cursor-pointer"
                 onTimeUpdate={handleTimeUpdate}
                 onLoadedMetadata={handleLoadedMetadata}
-                onPlay={() => setIsPlaying(true)}
-                onPause={() => setIsPlaying(false)}
+                onPlay={() => handlePlayingChange(true)}
+                onPause={() => handlePlayingChange(false)}
                 onClick={togglePlay}
                 onError={() => {
                     setHasError(true);
                     onLoaded();
                 }}
-                onEnded={() => setIsPlaying(false)}
+                onEnded={() => handlePlayingChange(false)}
             />
 
             {/* Play overlay animation */}
@@ -250,6 +259,7 @@ const VideoPreviewPluginComponent: React.FC<FilePreviewPluginProps> = ({ info, o
     );
 };
 
+// eslint-disable-next-line react-refresh/only-export-components
 export const VideoPreviewPlugin: PluginDefinition = {
     id: "video-previewer",
     name: "Video Previewer",

@@ -49,7 +49,7 @@ function FolderPicker({ onSelect, selectedId }: { onSelect: (id: string) => void
       })
 
       const children: FileTreeNode[] = []
-      ;(result.data as any).folderContents?.edges?.forEach((edge: any) => {
+      result.data?.folderContents?.edges?.forEach((edge) => {
         if (edge?.node && edge.node.type === "FOLDER") {
           children.push({
             id: edge.node.id,
@@ -89,24 +89,29 @@ export interface TargetPickerModalProps {
   submitLabel?: string
 }
 
-export function TargetPickerModal({
-  isOpen,
+export function TargetPickerModal({ isOpen, title, ...form }: TargetPickerModalProps) {
+  return (
+    <Dialog open={isOpen} onOpenChange={(open) => !open && form.onClose()}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>{title}</DialogTitle>
+        </DialogHeader>
+        <TargetForm {...form} />
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+/** Its own component, so that it starts afresh every time the dialog opens. */
+function TargetForm({
   onClose,
   onSubmit,
-  title,
   initialTargetId = "",
   submitLabel = "Confirm",
-}: TargetPickerModalProps) {
+}: Omit<TargetPickerModalProps, "isOpen" | "title">) {
   const [selectedId, setSelectedId] = React.useState<string | null>(initialTargetId)
   const [loading, setLoading] = React.useState(false)
   const [error, setError] = React.useState<string | null>(null)
-
-  React.useEffect(() => {
-    if (isOpen) {
-      setSelectedId(initialTargetId)
-      setError(null)
-    }
-  }, [isOpen, initialTargetId])
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -120,35 +125,28 @@ export function TargetPickerModal({
     try {
       await onSubmit(selectedId)
       onClose()
-    } catch (err: any) {
-      setError(err.message || "An error occurred")
+    } catch (err) {
+      setError((err instanceof Error && err.message) || "An error occurred")
     } finally {
       setLoading(false)
     }
   }
 
   return (
-    <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle>{title}</DialogTitle>
-        </DialogHeader>
-        <form onSubmit={handleSubmit} className="flex flex-col gap-4 mt-2">
-          <div className="flex flex-col">
-            <FolderPicker selectedId={selectedId} onSelect={setSelectedId} />
-          </div>
-          {error && <p className="text-sm font-medium text-destructive">{error}</p>}
-          <DialogFooter className="mt-4">
-            <Button type="button" variant="outline" onClick={onClose} disabled={loading}>
-              Cancel
-            </Button>
-            <Button type="submit" disabled={loading || !selectedId}>
-              {loading && <Spinner className="mr-2 size-4" />}
-              {submitLabel}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+    <form onSubmit={handleSubmit} className="flex flex-col gap-4 mt-2">
+      <div className="flex flex-col">
+        <FolderPicker selectedId={selectedId} onSelect={setSelectedId} />
+      </div>
+      {error && <p className="text-sm font-medium text-destructive">{error}</p>}
+      <DialogFooter className="mt-4">
+        <Button type="button" variant="outline" onClick={onClose} disabled={loading}>
+          Cancel
+        </Button>
+        <Button type="submit" disabled={loading || !selectedId}>
+          {loading && <Spinner className="mr-2 size-4" />}
+          {submitLabel}
+        </Button>
+      </DialogFooter>
+    </form>
   )
 }

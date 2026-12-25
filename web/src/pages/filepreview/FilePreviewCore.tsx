@@ -79,13 +79,6 @@ const FilePreviewInner: React.FC<FilePreviewCoreProps> = ({ fileId, isModal, onC
     const handleLoaded = useCallback(() => setIsContentLoaded(true), []);
 
     useEffect(() => {
-        setIsContentLoaded(false);
-        setMetadata(null);
-        setError(null);
-        setEditing(false);
-    }, [fileId]);
-
-    useEffect(() => {
         if (!isControlling) return;
 
         const resolveMetadata = async () => {
@@ -217,7 +210,8 @@ const FilePreviewInner: React.FC<FilePreviewCoreProps> = ({ fileId, isModal, onC
 
 export const FilePreviewCore: React.FC<FilePreviewCoreProps> = (props) => {
     return (
-        <FilePreviewMenuProvider>
+        // The key makes another file start afresh.
+        <FilePreviewMenuProvider key={props.fileId}>
             <FilePreviewInner {...props} />
         </FilePreviewMenuProvider>
     );

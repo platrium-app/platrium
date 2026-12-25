@@ -24,18 +24,8 @@ export function useServiceWorkerReady(autoReloadOnReady = true): ServiceWorkerSt
   });
 
   useEffect(() => {
-    if (!status.isSupported) return;
-
     // If SW is already controlling the client, we are ready
-    if (navigator.serviceWorker.controller) {
-      setStatus({
-        isSupported: true,
-        isReady: true,
-        isControlling: true,
-        hasError: false,
-      });
-      return;
-    }
+    if (!status.isSupported || status.isControlling) return;
 
     let isMounted = true;
 
@@ -82,7 +72,7 @@ export function useServiceWorkerReady(autoReloadOnReady = true): ServiceWorkerSt
       isMounted = false;
       navigator.serviceWorker.removeEventListener("controllerchange", onControllerChange);
     };
-  }, [status.isSupported, autoReloadOnReady]);
+  }, [status.isSupported, status.isControlling, autoReloadOnReady]);
 
   return status;
 }
