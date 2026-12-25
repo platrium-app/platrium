@@ -43,7 +43,7 @@ export function SearchFilterBar({ filters, onChange, drive, input }: Props) {
     : PLACES
   return (
     <div
-      className="flex flex-wrap items-center gap-1.5 px-3 pt-1 pb-3"
+      className="flex flex-wrap items-center gap-1.5 px-3 pt-3 pb-2"
       // The list of results listens to the same keys.
       onKeyDown={(e) => {
         if (e.key !== "Escape" && e.key !== "Tab") e.stopPropagation()

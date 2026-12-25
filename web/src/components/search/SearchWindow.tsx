@@ -137,7 +137,7 @@ export function SearchWindow({
       }}
     >
       {/* The search box is the head of the window, so it has no box of its own. */}
-      <div className="relative px-2 pt-2 **:data-[slot=input-group]:h-11 **:data-[slot=input-group]:bg-transparent">
+      <div className="relative border-b p-2 **:data-[slot=input-group]:h-11 **:data-[slot=input-group]:bg-transparent">
         <CommandInput
           ref={input}
           value={typed}
@@ -157,7 +157,7 @@ export function SearchWindow({
       />
       <CommandList
         key={shown ? `${shown.text} ${JSON.stringify(filter)}` : "recent"}
-        className="h-[min(26rem,50dvh)] max-h-none border-t p-1 *:[[cmdk-list-sizer]]:flex *:[[cmdk-list-sizer]]:min-h-full *:[[cmdk-list-sizer]]:flex-col"
+        className="h-[min(26rem,50dvh)] max-h-none p-1 pt-0 *:[[cmdk-list-sizer]]:flex *:[[cmdk-list-sizer]]:min-h-full *:[[cmdk-list-sizer]]:flex-col"
       >
         {failed ? (
           <Note icon={SearchX} title={errorMessage(failed)}>
