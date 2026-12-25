@@ -17,6 +17,7 @@ import (
 	_ "modernc.org/sqlite"             // registers "sqlite"
 
 	"platrium/internal/infra/db/ent"
+	"platrium/internal/infra/db/ent/migrate"
 	_ "platrium/internal/infra/db/ent/runtime" // schema defaults and hooks
 )
 
@@ -162,10 +163,10 @@ func (d *DB) runTx(ctx context.Context, opts *sql.TxOptions, fn func(tx *ent.Tx)
 	return tx.Commit()
 }
 
-// Reset empties the given tables, ignoring foreign keys. It exists for test
+// Reset empties all tables, ignoring foreign keys. It exists for test
 // harnesses that share one real database between tests and must never be
 // called outside tests.
-func (d *DB) Reset(ctx context.Context, tables []string) error {
+func (d *DB) Reset(ctx context.Context) error {
 	conn, err := d.sqlDB.Conn(ctx)
 	if err != nil {
 		return err
@@ -174,19 +175,19 @@ func (d *DB) Reset(ctx context.Context, tables []string) error {
 
 	switch d.dialect {
 	case dialect.Postgres:
-		quoted := make([]string, len(tables))
-		for i, t := range tables {
-			quoted[i] = `"` + t + `"`
+		quoted := make([]string, len(migrate.Tables))
+		for i, t := range migrate.Tables {
+			quoted[i] = `"` + t.Name + `"`
 		}
-		_, err = conn.ExecContext(ctx, "TRUNCATE "+strings.Join(quoted, ", ")+" CASCADE")
+		_, err = conn.ExecContext(ctx, "TRUNCATE "+strings.Join(quoted, ", "))
 		return err
 	case dialect.MySQL:
 		if _, err := conn.ExecContext(ctx, "SET FOREIGN_KEY_CHECKS=0"); err != nil {
 			return err
 		}
 		defer conn.ExecContext(ctx, "SET FOREIGN_KEY_CHECKS=1")
-		for _, t := range tables {
-			if _, err := conn.ExecContext(ctx, "TRUNCATE TABLE `"+t+"`"); err != nil {
+		for _, t := range migrate.Tables {
+			if _, err := conn.ExecContext(ctx, "TRUNCATE TABLE `"+t.Name+"`"); err != nil {
 				return err
 			}
 		}
