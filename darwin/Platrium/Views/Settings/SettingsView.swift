@@ -8,6 +8,7 @@ struct SettingsView: View {
         Form {
             if let account = store.activeAccount, let server = store.activeServer {
                 Section("Account") {
+                    if let name = account.displayName { LabeledContent("Name", value: name) }
                     LabeledContent("Email", value: account.email)
                     LabeledContent("Server", value: server.host)
                     if account.status == .needsReauth {

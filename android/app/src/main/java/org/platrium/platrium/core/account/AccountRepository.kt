@@ -66,7 +66,8 @@ class AccountRepository(private val dao: AccountDao) {
 
     suspend fun setStatus(accountId: String, status: AccountStatus) = dao.setStatus(accountId, status)
 
-    suspend fun setOrganization(accountId: String, name: String) = dao.setOrganization(accountId, name)
+    suspend fun setNames(accountId: String, displayName: String, organization: String) =
+        dao.setNames(accountId, displayName, organization)
 
     /** Forgets an account, and its server too if it was the last one there. */
     suspend fun removeAccount(accountId: String) {

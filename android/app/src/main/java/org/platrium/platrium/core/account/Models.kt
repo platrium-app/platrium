@@ -47,6 +47,8 @@ data class Account(
     @ColumnInfo(name = "remote_tenant_id") val remoteTenantId: String,
     @ColumnInfo(name = "remote_user_id") val remoteUserId: String,
     val email: String,
+    /** The user's name. Null until the server has told it. */
+    @ColumnInfo(name = "display_name") val displayName: String? = null,
     /** The name of the user's organization. Null until the server has told it. */
     val organization: String? = null,
     @ColumnInfo(name = "token_id") val tokenId: String,
@@ -54,7 +56,10 @@ data class Account(
     val status: AccountStatus = AccountStatus.ACTIVE,
     @ColumnInfo(name = "created_at") val createdAt: Long = System.currentTimeMillis(),
     @ColumnInfo(name = "last_used_at") val lastUsedAt: Long = System.currentTimeMillis(),
-)
+) {
+    /** What the avatar has the initials of. */
+    val avatarName: String get() = displayName ?: email
+}
 
 @Entity(tableName = "setting")
 data class Setting(

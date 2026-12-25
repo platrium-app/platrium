@@ -6,7 +6,7 @@ struct AppTabBar: View {
     var body: some View {
         TabView {
             NavigationStack {
-                PhoneHomeView()
+                HomeView(isBesideSidebar: false)
                     .navigationDestination(for: SidebarSelection.self) { DetailView(selection: $0) }
             }
             .tabItem {

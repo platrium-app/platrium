@@ -228,6 +228,7 @@ class GraphQLFilesRepository(private val apollo: ApolloClient) : FilesRepository
     override suspend fun drives(saved: Boolean): DriveList {
         val data = readList(GetDrivesQuery(), saved)
         return DriveList(
+            userName = data.me.displayName,
             organization = data.me.tenantName,
             drives = data.drives.map {
                 Drive(

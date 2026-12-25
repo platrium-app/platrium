@@ -42,6 +42,11 @@ struct SearchView: View {
         text.isEmpty || !filters.isEmpty ? [] : drives.allPlaces.filter { !NameMatch.ranges(of: text, in: $0.title).isEmpty }
     }
 
+    /// Nothing is in the list.
+    private var isEmpty: Bool {
+        text.isEmpty && filters.isEmpty ? viewModel.recent.isEmpty : viewModel.hits.isEmpty && places.isEmpty
+    }
+
     var body: some View {
         ScrollViewReader { proxy in
             List {
@@ -54,6 +59,10 @@ struct SearchView: View {
                     hitsSection
                 }
             }
+            #if os(macOS)
+            // Rows that come into an empty list keep the height of a row with one line.
+            .id(isEmpty)
+            #endif
             // Other results start at the top. Giving the list another ID would interrupt the typing.
             .onChange(of: viewModel.shown) {
                 if let place = places.first {
@@ -190,15 +199,13 @@ struct SearchView: View {
 
     @ViewBuilder
     private var emptyView: some View {
-        if text.isEmpty, filters.isEmpty {
-            if viewModel.recent.isEmpty {
+        if isEmpty {
+            if text.isEmpty, filters.isEmpty {
                 ContentUnavailableView(
                     "Search Your Files", systemImage: "magnifyingglass",
                     description: Text("Find files and folders by name, in every drive and folder you can open.")
                 )
-            }
-        } else if viewModel.hits.isEmpty, places.isEmpty {
-            if viewModel.isSearching {
+            } else if viewModel.isSearching {
                 ProgressView()
             } else if let error = viewModel.errorMessage {
                 ContentUnavailableView {

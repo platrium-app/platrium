@@ -90,7 +90,7 @@ class FakeFiles(vararg items: DriveItem) : FilesRepository {
     private fun get(id: String) = items[id] ?: throw GraphQLException("", "NOT_FOUND")
 
     override suspend fun drives(saved: Boolean): DriveList = list("drives", saved) {
-        DriveList("Acme", items.values.filter { it.isDriveRoot }.map { Drive(it, isShared = it.id != "root", 0, null) }, true)
+        DriveList("Alice", "Acme", items.values.filter { it.isDriveRoot }.map { Drive(it, isShared = it.id != "root", 0, null) }, true)
     }
 
     override suspend fun items(source: ItemSource, after: String?, saved: Boolean): Page<DriveItem> = list(source to after, saved) {

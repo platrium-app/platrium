@@ -34,8 +34,8 @@ class FakeAccountDao : AccountDao {
     override suspend fun setStatus(id: String, status: AccountStatus) {
         accounts.value = accounts.value.map { if (it.id == id) it.copy(status = status) else it }
     }
-    override suspend fun setOrganization(id: String, name: String) {
-        accounts.value = accounts.value.map { if (it.id == id) it.copy(organization = name) else it }
+    override suspend fun setNames(id: String, displayName: String, organization: String) {
+        accounts.value = accounts.value.map { if (it.id == id) it.copy(displayName = displayName, organization = organization) else it }
     }
     override suspend fun deleteAccount(id: String) { accounts.value = accounts.value.filterNot { it.id == id } }
     override suspend fun deleteServerIfUnused(id: String) {
@@ -65,7 +65,7 @@ class AccountRepositoryTest {
         suspend fun save(user: String, tenant: String) = repo.saveAccount(user, server.id, tenant, user, "$user@example.com", "t", null)
         save("a", "t1"); save("b", "t1"); save("c", "t2")
         assertEquals("files.example.com", server.title(dao.accounts.value))
-        repo.setOrganization("a", "Zeta"); repo.setOrganization("b", "Zeta"); repo.setOrganization("c", "Acme")
+        repo.setNames("a", "A", "Zeta"); repo.setNames("b", "B", "Zeta"); repo.setNames("c", "C", "Acme")
         assertEquals("Acme, Zeta", server.title(dao.accounts.value))
     }
 

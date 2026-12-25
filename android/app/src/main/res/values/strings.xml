@@ -257,6 +257,7 @@
 
     <!-- Settings -->
     <string name="settings_account">Account</string>
+    <string name="settings_name">Name</string>
     <string name="settings_email">Email</string>
     <string name="settings_server">Server</string>
     <string name="settings_server_version">Server version</string>

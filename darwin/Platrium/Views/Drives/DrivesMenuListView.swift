@@ -12,8 +12,8 @@ typealias DriveNode = PlatriumGraphQL.GetDrivesListQuery.Data.DriveNode
 final class DrivesViewModel {
     private(set) var privateDrives: [DriveNode] = []
     private(set) var sharedDrives: [DriveNode] = []
-    /// The name of the user's organization.
-    private(set) var organization = ""
+    /// The names of the user and their organization.
+    private(set) var me: PlatriumGraphQL.GetDrivesListQuery.Data.Me?
     private(set) var isLoading = true
     private(set) var errorMessage: String?
     private(set) var canCreateSharedDrive = false
@@ -39,7 +39,7 @@ final class DrivesViewModel {
     func load(apollo: ApolloClient) async {
         privateDrives = []
         sharedDrives = []
-        organization = ""
+        me = nil
         errorMessage = nil
         canCreateSharedDrive = false
         hasTags = false
@@ -56,7 +56,7 @@ final class DrivesViewModel {
     }
 
     private func show(_ data: PlatriumGraphQL.GetDrivesListQuery.Data) {
-        organization = data.me.tenantName
+        me = data.me
         privateDrives = data.driveNodes.filter { $0.driveMetadata?.driveType.value == .private }
         sharedDrives = data.driveNodes.filter { $0.driveMetadata?.driveType.value == .shared }
     }

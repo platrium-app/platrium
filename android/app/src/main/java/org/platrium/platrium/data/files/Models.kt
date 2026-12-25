@@ -74,8 +74,8 @@ data class Drive(
     val name: String get() = item.name
 }
 
-/** The drives of the user, who belongs to [organization]. */
-data class DriveList(val organization: String, val drives: List<Drive>, val canCreateSharedDrive: Boolean)
+/** The drives of the user, who is called [userName] and belongs to [organization]. */
+data class DriveList(val userName: String, val organization: String, val drives: List<Drive>, val canCreateSharedDrive: Boolean)
 
 data class Page<T>(val items: List<T>, val nextCursor: String?)
 

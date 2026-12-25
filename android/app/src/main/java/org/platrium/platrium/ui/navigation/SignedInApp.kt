@@ -75,7 +75,7 @@ fun SignedInApp(session: AccountSession, openAccounts: () -> Unit) {
     TransferNotices(snackbar, onShowTransfers = { showTransfers = true })
 
     val chrome = AppChrome(
-        email = session.account.email,
+        avatarName = session.account.avatarName,
         transfers = transfers,
         snackbar = snackbar,
         openAccounts = openAccounts,

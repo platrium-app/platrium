@@ -31,6 +31,7 @@ fragment TagFields on ConfidentialityTag {
 
 query GetDrives {
   me {
+    displayName
     tenantName
   }
   drives {

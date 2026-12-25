@@ -25,7 +25,7 @@ import org.platrium.platrium.ui.search.SearchOrigin
 
 /** What every screen inside the signed-in app can ask of the shell around it. */
 class AppChrome(
-    val email: String,
+    val avatarName: String,
     val transfers: List<Transfer>,
     val snackbar: SnackbarHostState,
     val openAccounts: () -> Unit,
@@ -64,6 +64,6 @@ fun AppBarActions(searchFrom: SearchOrigin? = null, showSearch: Boolean = true) 
     }
     val label = stringResource(R.string.accounts)
     IconButton(onClick = chrome.openAccounts) {
-        Avatar(chrome.email, Modifier.semantics(mergeDescendants = true) { contentDescription = label })
+        Avatar(chrome.avatarName, Modifier.semantics(mergeDescendants = true) { contentDescription = label })
     }
 }

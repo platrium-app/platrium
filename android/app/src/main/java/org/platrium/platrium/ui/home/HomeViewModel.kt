@@ -20,6 +20,7 @@ import org.platrium.platrium.data.files.unlessCancelled
 import org.platrium.platrium.data.userMessage
 
 data class HomeState(
+    val userName: String = "",
     val organization: String = "",
     /** What the user opened or edited last. */
     val recent: List<DriveItem> = emptyList(),
@@ -90,7 +91,7 @@ class HomeViewModel(
         val opened = recent.await()
         _state.update {
             it.copy(
-                organization = list.organization, recent = opened, drives = list.drives, canCreateSharedDrive = list.canCreateSharedDrive,
+                userName = list.userName, organization = list.organization, recent = opened, drives = list.drives, canCreateSharedDrive = list.canCreateSharedDrive,
                 loading = false, refreshing = false, error = null, offline = false,
             )
         }

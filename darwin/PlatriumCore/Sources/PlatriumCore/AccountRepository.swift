@@ -116,9 +116,11 @@ public struct AccountRepository: Sendable {
         }
     }
 
-    public func setOrganization(_ name: String, forAccount id: String) throws {
+    public func setNames(displayName: String, organization: String, forAccount id: String) throws {
         try writer.write { db in
-            try db.execute(sql: "UPDATE account SET organization = ? WHERE id = ?", arguments: [name, id])
+            try db.execute(
+                sql: "UPDATE account SET display_name = ?, organization = ? WHERE id = ?", arguments: [displayName, organization, id]
+            )
         }
     }
 

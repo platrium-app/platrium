@@ -210,10 +210,10 @@ final class AccountStore {
         }
     }
 
-    /// Keeps the name of the active account's organization, to show it before the server answers.
-    func setOrganization(_ name: String) {
-        guard let activeAccount, !name.isEmpty, activeAccount.organization != name else { return }
-        try? repository.setOrganization(name, forAccount: activeAccount.id)
+    /// Keeps the names of the active account's user and organization, to show them before the server answers.
+    func setNames(displayName: String, organization: String) {
+        guard let activeAccount, activeAccount.displayName != displayName || activeAccount.organization != organization else { return }
+        try? repository.setNames(displayName: displayName, organization: organization, forAccount: activeAccount.id)
         reload()
     }
 

@@ -56,8 +56,8 @@ interface AccountDao {
     @Query("UPDATE account SET status = :status WHERE id = :id")
     suspend fun setStatus(id: String, status: AccountStatus)
 
-    @Query("UPDATE account SET organization = :name WHERE id = :id")
-    suspend fun setOrganization(id: String, name: String)
+    @Query("UPDATE account SET display_name = :displayName, organization = :organization WHERE id = :id")
+    suspend fun setNames(id: String, displayName: String, organization: String)
 
     @Query("DELETE FROM account WHERE id = :id")
     suspend fun deleteAccount(id: String)
@@ -77,8 +77,8 @@ interface AccountDao {
 }
 
 @Database(
-    entities = [Server::class, Account::class, Setting::class], version = 2, exportSchema = true,
-    autoMigrations = [AutoMigration(from = 1, to = 2)],
+    entities = [Server::class, Account::class, Setting::class], version = 3, exportSchema = true,
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3)],
 )
 @TypeConverters(Converters::class)
 abstract class AppDatabase : RoomDatabase() {

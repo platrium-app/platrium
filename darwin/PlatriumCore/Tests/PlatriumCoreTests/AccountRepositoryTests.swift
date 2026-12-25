@@ -46,7 +46,7 @@ final class AccountRepositoryTests: XCTestCase {
         let server = try repo.addServer(url: "https://one.example.com")
         let first = try save(server, user: "alice", id: "original-id")
         try repo.setStatus(.needsReauth, forAccount: first.id)
-        try repo.setOrganization("Acme", forAccount: first.id)
+        try repo.setNames(displayName: "Alice", organization: "Acme", forAccount: first.id)
 
         let again = try repo.saveAccount(
             id: "a-different-id", serverId: server.id, tenantId: "t1", userId: "alice",
@@ -57,6 +57,7 @@ final class AccountRepositoryTests: XCTestCase {
         XCTAssertEqual(again.status, .active)
         XCTAssertEqual(again.tokenId, "tok-new")
         XCTAssertEqual(again.email, "alice@new.example.com")
+        XCTAssertEqual(again.displayName, "Alice")
         XCTAssertEqual(again.organization, "Acme")
         XCTAssertEqual(try repo.accounts().count, 1)
     }
@@ -93,6 +94,8 @@ final class AccountRepositoryTests: XCTestCase {
 
     func testSelectionFallsBackStepByStep() throws {
         let one = try repo.addServer(url: "https://one.example.com")
+        // The dates are kept in milliseconds, and decide which is the first.
+        usleep(2000)
         let two = try repo.addServer(url: "https://two.example.com")
 
         // A server with no accounts can be selected.

@@ -79,8 +79,8 @@ fun HomeScreen(session: AccountSession, onOpenFolder: (String) -> Unit, onOpenPl
         vm.load()
         onPauseOrDispose {}
     }
-    LaunchedEffect(state.organization) {
-        if (state.organization.isNotEmpty()) container.accounts.setOrganization(session.account.id, state.organization)
+    LaunchedEffect(state.userName, state.organization) {
+        if (state.organization.isNotEmpty()) container.accounts.setNames(session.account.id, state.userName, state.organization)
     }
     LaunchedEffect(state.created) {
         state.created?.let {

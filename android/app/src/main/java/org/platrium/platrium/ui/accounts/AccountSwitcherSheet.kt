@@ -80,7 +80,7 @@ fun AccountSwitcherSheet(
                     ListItem(
                         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                         modifier = Modifier.clickable { onSelect(account) },
-                        leadingContent = { Avatar(account.email, size = 40.dp) },
+                        leadingContent = { Avatar(account.avatarName, size = 40.dp) },
                         headlineContent = { Text(account.email) },
                         supportingContent = {
                             if (account.status == AccountStatus.NEEDS_REAUTH) Text(stringResource(R.string.sign_in_again))

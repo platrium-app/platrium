@@ -1,5 +1,6 @@
 query GetDrivesList {
   me {
+    displayName
     tenantName
   }
   driveNodes: drives {

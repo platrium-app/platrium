@@ -7,14 +7,10 @@ struct TransfersToolbarItem: ToolbarContent {
     @Environment(AccountStore.self) private var store
 
     var body: some ToolbarContent {
-        #if os(macOS)
-        ToolbarItem(placement: .primaryAction) { TransfersButton() }
-        #else
         // Around the item, not in it: an item with nothing in it still gets a glass background.
         if !store.transfers.transfers.isEmpty {
             ToolbarItem(placement: .primaryAction) { TransfersButton() }
         }
-        #endif
     }
 }
 
