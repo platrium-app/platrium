@@ -1,4 +1,4 @@
-package namekey
+package searchname
 
 import (
 	"strings"

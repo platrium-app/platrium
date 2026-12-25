@@ -15,7 +15,7 @@ import (
 // match is what an item must be like.
 type match struct {
 	// text is what was typed, and words its words, the longest first. Both are
-	// simplified like name_key.
+	// simplified like search_name.
 	text  string
 	words []string
 	// start is true if only names that start with the text count.
@@ -197,7 +197,7 @@ func (s *Search) countIn(ctx context.Context, roots []authz.SharedRoot) (int, er
 }
 
 // namesIn is names for either some drives or some items. Without filters it only needs
-// the columns of the index on (drive_id, name_key, updated_at, id).
+// the columns of the index on (drive_id, search_name, updated_at, id).
 func (s *Search) namesIn(ctx context.Context, a ask, within scope) ([]candidate, error) {
 	var q statement
 	if len(within.roots) > 0 {
@@ -289,7 +289,7 @@ func (q *statement) rank(m match, exact bool) {
 		q.add("0")
 		return
 	}
-	q.add("CASE WHEN ").like("i.name_key", db.EscapeLike(m.text)+"%")
+	q.add("CASE WHEN ").like("i.search_name", db.EscapeLike(m.text)+"%")
 	q.add(" THEN 0 WHEN ")
 	for i, w := range m.words {
 		if i > 0 {
@@ -300,7 +300,7 @@ func (q *statement) rank(m match, exact bool) {
 		for _, b := range beforeWord {
 			patterns = append(patterns, "%"+db.EscapeLike(b)+w)
 		}
-		q.like("i.name_key", patterns...)
+		q.like("i.search_name", patterns...)
 	}
 	q.add(" THEN 1 ELSE 2 END")
 }
@@ -314,9 +314,9 @@ func (q *statement) names(d *db.DB, a ask) {
 	// The range is for the index. "/" is the character after ".", and in no name.
 	switch {
 	case a.exact:
-		q.add(" AND i.name_key >= ? AND i.name_key < ? AND ", a.text, a.text+"/")
+		q.add(" AND i.search_name >= ? AND i.search_name < ? AND ", a.text, a.text+"/")
 	case a.start:
-		q.add(" AND i.name_key >= ? AND i.name_key < ? AND NOT ", a.text, a.text+"\U0010ffff")
+		q.add(" AND i.search_name >= ? AND i.search_name < ? AND NOT ", a.text, a.text+"\U0010ffff")
 	default:
 		for _, w := range a.words {
 			cond, args := d.NameContains(w)
@@ -324,7 +324,7 @@ func (q *statement) names(d *db.DB, a ask) {
 		}
 		q.add(" AND NOT ")
 	}
-	q.add("(i.name_key = ? OR i.name_key LIKE ?"+db.LikeEscape+" AND i.name_key NOT LIKE ?"+db.LikeEscape+")",
+	q.add("(i.search_name = ? OR i.search_name LIKE ?"+db.LikeEscape+" AND i.search_name NOT LIKE ?"+db.LikeEscape+")",
 		a.text, text+".%", text+".%.%")
 }
 
@@ -349,7 +349,7 @@ func (q *statement) filter(f Filter) {
 		}
 		q.add("i.kind = 'FILE' AND (").like("i.mime_type", fileTypes[t].mime...)
 		// Apps that don't know a type send this one.
-		q.add(" OR (i.mime_type IS NULL OR i.mime_type IN ('', 'application/octet-stream')) AND ").like("i.name_key", fileTypes[t].names...)
+		q.add(" OR (i.mime_type IS NULL OR i.mime_type IN ('', 'application/octet-stream')) AND ").like("i.search_name", fileTypes[t].names...)
 		q.add(")")
 	}
 	q.add(")")

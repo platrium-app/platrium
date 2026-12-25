@@ -18,7 +18,7 @@ flowchart TD
     A["search(text, filter, ...)"]:::client
     B["Where may the user look?"]:::core
     C["Find candidates, best first"]:::core
-    D[("drive_items<br/>name_key and its indexes")]:::store
+    D[("drive_items<br/>search_name and its indexes")]:::store
     E["May the user see each one?<br/>Go on until the page is full"]:::core
     F["Page of hits, and where they are"]:::client
 
@@ -31,7 +31,7 @@ flowchart TD
 
 ## What Matches
 
-Each item has a `name_key` next to its name: the same without case and accents, so that `resume` finds `Résumé.pdf`. An ent hook sets it whenever the name is written. The text is simplified the same way (`engine/internal/namekey`) and split into words. A name must have every word, in any order, also in the middle of a word.
+Each item has a `search_name` next to its name: the same without case and accents, so that `resume` finds `Résumé.pdf`. An ent hook sets it whenever the name is written. The text is simplified the same way (`engine/internal/searchname`) and split into words. A name must have every word, in any order, also in the middle of a word.
 
 Words of one or two letters match too much, and no index finds them inside names. If the text has a word of three letters or more, short ones just narrow the hits down. If it has none:
 
@@ -114,10 +114,10 @@ On PostgreSQL, the engine turns on `pg_trgm` itself if its user is allowed to. I
 Changes to files wait while the index is created. That takes about 5 seconds for a million items, and only happens if `pg_trgm` is turned on when there are files already. To avoid it, create the index yourself before the restart. The engine then finds it:
 
 ```sql
-CREATE INDEX CONCURRENTLY driveitem_name_key_trigram ON drive_items USING gin (name_key gin_trgm_ops);
+CREATE INDEX CONCURRENTLY driveitem_search_name_trigram ON drive_items USING gin (search_name gin_trgm_ops);
 ```
 
-If that is interrupted, it leaves an index that isn't valid. The engine works without it and says so in its log. Run `DROP INDEX driveitem_name_key_trigram` and create it again, or restart the engine.
+If that is interrupted, it leaves an index that isn't valid. The engine works without it and says so in its log. Run `DROP INDEX driveitem_search_name_trigram` and create it again, or restart the engine.
 :::
 
 With a million items on PostgreSQL 15, and somebody who can reach half of them, these are the times on a laptop, with all checks:

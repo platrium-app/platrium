@@ -1,5 +1,5 @@
-// Package namekey simplifies names for searching.
-package namekey
+// Package searchname simplifies names for searching.
+package searchname
 
 import (
 	"strings"
