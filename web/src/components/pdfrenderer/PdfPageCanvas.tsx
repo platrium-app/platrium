@@ -3,7 +3,10 @@ import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs';
 import 'pdfjs-dist/web/pdf_viewer.css';
 
 import { Spinner } from '../ui/spinner';
+import type { PdfDestination } from './pdfTypes';
 import { startPageTrace } from './pdfPerf';
+
+type PdfLinkService = ConstructorParameters<typeof pdfjsLib.AnnotationLayer>[0]['linkService'];
 
 interface PdfPageCanvasProps {
   doc: pdfjsLib.PDFDocumentProxy;
@@ -58,13 +61,12 @@ export const PdfPageCanvas: React.FC<PdfPageCanvasProps> = ({
         const transform =
           outputScale !== 1 ? [outputScale, 0, 0, outputScale, 0, 0] : undefined;
 
-        const renderContext: any = {
+        const renderTask = page.render({
+          canvas,
           canvasContext: canvas.getContext('2d')!,
           transform,
           viewport,
-        };
-
-        const renderTask = page.render(renderContext);
+        });
         renderTaskRef.current = renderTask;
 
         await renderTask.promise;
@@ -109,14 +111,15 @@ export const PdfPageCanvas: React.FC<PdfPageCanvasProps> = ({
             annotationLayerRef.current.innerHTML = '';
 
             const pdfLinkService = {
-              getDestinationHash: (dest: any) => JSON.stringify(dest),
+              getDestinationHash: (dest: PdfDestination) => JSON.stringify(dest),
               getAnchorUrl: (url: string) => url || '',
-              setDocument: () => { },
               executeNamedAction: () => { },
-              cachePageRef: () => { },
-              isPageVisible: () => true,
-              isPageCached: () => true,
-              navigateTo: async (dest: any) => {
+              addLinkAttributes: (link: HTMLAnchorElement, url: string) => {
+                link.href = url;
+                link.target = '_blank';
+                link.rel = 'noopener noreferrer';
+              },
+              goToDestination: async (dest: PdfDestination) => {
                 try {
                   let explicitDest = dest;
                   if (typeof dest === 'string') {
@@ -130,7 +133,7 @@ export const PdfPageCanvas: React.FC<PdfPageCanvasProps> = ({
                   console.warn("Failed to navigate to destination", e);
                 }
               },
-            } as any;
+            } as unknown as PdfLinkService;
 
             const annotationLayer = new pdfjsLib.AnnotationLayer({
               page,
@@ -154,27 +157,10 @@ export const PdfPageCanvas: React.FC<PdfPageCanvasProps> = ({
               renderForms: false,
               linkService: pdfLinkService,
             });
-
-            // Intercept external links to open in a new tab
-            const clickHandler = (e: MouseEvent) => {
-              const target = e.target as HTMLElement;
-              const anchor = target.closest('a');
-              if (anchor && anchor.href && !anchor.href.startsWith(window.location.origin) && !anchor.href.includes('#')) {
-                e.preventDefault();
-                window.open(anchor.href, '_blank', 'noopener,noreferrer');
-              }
-            };
-            annotationLayerRef.current.addEventListener('click', clickHandler);
-            
-            // Clean up handler if the effect re-runs
-            if ((annotationLayerRef.current as any)._clickHandler) {
-              annotationLayerRef.current.removeEventListener('click', (annotationLayerRef.current as any)._clickHandler);
-            }
-            (annotationLayerRef.current as any)._clickHandler = clickHandler;
           }
         }
-      } catch (err: any) {
-        if (err.name === 'RenderingCancelledException') {
+      } catch (err) {
+        if (err instanceof Error && err.name === 'RenderingCancelledException') {
           // Normal cancellation, no need to log
         } else {
           console.error(`Error rendering page ${pageIndex}:`, err);
@@ -197,6 +183,18 @@ export const PdfPageCanvas: React.FC<PdfPageCanvasProps> = ({
   // Default estimates if not loaded yet (assumes standard ~600px width A4 at scale 1)
   const renderWidth = pageDims?.w || 600 * scale;
   const renderHeight = pageDims?.h || 848 * scale;
+
+  // PDF.js sizes what is in its layers with these variables.
+  const layerStyle = {
+    width: renderWidth,
+    height: renderHeight,
+    left: 0,
+    top: 0,
+    position: 'absolute',
+    '--total-scale-factor': scale,
+    '--scale-round-x': '1px',
+    '--scale-round-y': '1px',
+  } as React.CSSProperties;
 
   return (
     <div
@@ -236,12 +234,12 @@ export const PdfPageCanvas: React.FC<PdfPageCanvasProps> = ({
         <div
           ref={textLayerRef}
           className="textLayer"
-          style={{ width: renderWidth, height: renderHeight, left: 0, top: 0, position: 'absolute', zIndex: 1, '--scale-factor': scale } as React.CSSProperties}
+          style={{ ...layerStyle, zIndex: 1 }}
         />
         <div
           ref={annotationLayerRef}
           className="annotationLayer"
-          style={{ width: renderWidth, height: renderHeight, left: 0, top: 0, position: 'absolute', zIndex: 2, pointerEvents: 'none', '--scale-factor': scale } as React.CSSProperties}
+          style={{ ...layerStyle, zIndex: 2, pointerEvents: 'none' }}
         />
       </div>
     </div>

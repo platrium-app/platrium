@@ -13,6 +13,7 @@ import {
 } from '@/components/ui/sidebar';
 import { FileText, Loader2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import type { PdfDestination, PdfOutline } from './pdfTypes';
 
 interface PdfViewerSidebarProps {
   doc: pdfjsLib.PDFDocumentProxy | null;
@@ -21,7 +22,7 @@ interface PdfViewerSidebarProps {
 
 export const PdfViewerSidebar: React.FC<PdfViewerSidebarProps> = ({ doc, onNavigate }) => {
   const { state } = useSidebar();
-  const [outline, setOutline] = useState<any[] | null>(null);
+  const [outline, setOutline] = useState<PdfOutline | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -43,10 +44,10 @@ export const PdfViewerSidebar: React.FC<PdfViewerSidebarProps> = ({ doc, onNavig
     };
   }, [doc]);
 
-  const handleNavigate = async (dest: any) => {
+  const handleNavigate = async (dest: PdfDestination) => {
     if (!doc || !dest) return;
     try {
-      let actualDest = dest;
+      let actualDest: PdfDestination = dest;
       if (typeof dest === 'string') {
         actualDest = await doc.getDestination(dest);
       }
@@ -61,7 +62,7 @@ export const PdfViewerSidebar: React.FC<PdfViewerSidebarProps> = ({ doc, onNavig
     }
   };
 
-  const renderOutlineItems = (items: any[], depth = 0) => {
+  const renderOutlineItems = (items: PdfOutline, depth = 0) => {
     return items.map((item, idx) => (
       <React.Fragment key={`${depth}-${idx}`}>
         <SidebarMenuItem>
