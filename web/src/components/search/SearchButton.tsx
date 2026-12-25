@@ -60,11 +60,11 @@ export function SearchButton() {
         size="sm"
         aria-label="Search"
         onClick={() => setOpen(true)}
-        className="text-muted-foreground"
+        className="text-muted-foreground sm:w-52 sm:justify-start"
       >
         <SearchIcon />
         <span className="hidden sm:inline">Search</span>
-        <kbd className="hidden font-sans text-xs opacity-70 sm:inline">
+        <kbd className="ml-auto hidden font-sans text-xs opacity-70 sm:inline">
           {isMac ? "⌘K" : "Ctrl K"}
         </kbd>
       </Button>
