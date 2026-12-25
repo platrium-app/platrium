@@ -11,12 +11,15 @@ import (
 	"strings"
 	"time"
 
+	atlas "ariga.io/atlas/sql/schema"
 	"entgo.io/ent/dialect"
 	entsql "entgo.io/ent/dialect/sql"
+	entschema "entgo.io/ent/dialect/sql/schema"
 	_ "github.com/jackc/pgx/v5/stdlib" // registers "pgx"
 	_ "modernc.org/sqlite"             // registers "sqlite"
 
 	"platrium/internal/infra/db/ent"
+	"platrium/internal/infra/db/ent/migrate"
 	_ "platrium/internal/infra/db/ent/runtime" // schema defaults and hooks
 )
 
@@ -118,6 +121,34 @@ func (s source) connect(ctx context.Context, driverName, dialectName string) (*D
 	return d, nil
 }
 
+// migrate creates and updates the tables. On Postgres, ent leaves out the collation that
+// a column's type asks for (see schema.binaryType), so this adds it.
+func (d *DB) migrate(ctx context.Context) error {
+	if d.dialect != dialect.Postgres {
+		return d.Schema.Create(ctx)
+	}
+	collations := map[[2]string]string{}
+	for _, t := range migrate.Tables {
+		for _, c := range t.Columns {
+			if _, collation, ok := strings.Cut(c.SchemaType[dialect.Postgres], " COLLATE "); ok {
+				collations[[2]string{t.Name, c.Name}] = collation
+			}
+		}
+	}
+	return d.Schema.Create(ctx, entschema.WithDiffHook(func(next entschema.Differ) entschema.Differ {
+		return entschema.DiffFunc(func(current, desired *atlas.Schema) ([]atlas.Change, error) {
+			for _, t := range desired.Tables {
+				for _, c := range t.Columns {
+					if collation, ok := collations[[2]string{t.Name, c.Name}]; ok {
+						c.SetCollation(collation)
+					}
+				}
+			}
+			return next.Diff(current, desired)
+		})
+	}))
+}
+
 // Close releases the connection pool.
 func (d *DB) Close() error {
 	return d.Client.Close()
@@ -162,10 +193,10 @@ func (d *DB) runTx(ctx context.Context, opts *sql.TxOptions, fn func(tx *ent.Tx)
 	return tx.Commit()
 }
 
-// Reset empties the given tables, ignoring foreign keys. It exists for test
+// Reset empties all tables, ignoring foreign keys. It exists for test
 // harnesses that share one real database between tests and must never be
 // called outside tests.
-func (d *DB) Reset(ctx context.Context, tables []string) error {
+func (d *DB) Reset(ctx context.Context) error {
 	conn, err := d.sqlDB.Conn(ctx)
 	if err != nil {
 		return err
@@ -174,19 +205,19 @@ func (d *DB) Reset(ctx context.Context, tables []string) error {
 
 	switch d.dialect {
 	case dialect.Postgres:
-		quoted := make([]string, len(tables))
-		for i, t := range tables {
-			quoted[i] = `"` + t + `"`
+		quoted := make([]string, len(migrate.Tables))
+		for i, t := range migrate.Tables {
+			quoted[i] = `"` + t.Name + `"`
 		}
-		_, err = conn.ExecContext(ctx, "TRUNCATE "+strings.Join(quoted, ", ")+" CASCADE")
+		_, err = conn.ExecContext(ctx, "TRUNCATE "+strings.Join(quoted, ", "))
 		return err
 	case dialect.MySQL:
 		if _, err := conn.ExecContext(ctx, "SET FOREIGN_KEY_CHECKS=0"); err != nil {
 			return err
 		}
 		defer conn.ExecContext(ctx, "SET FOREIGN_KEY_CHECKS=1")
-		for _, t := range tables {
-			if _, err := conn.ExecContext(ctx, "TRUNCATE TABLE `"+t+"`"); err != nil {
+		for _, t := range migrate.Tables {
+			if _, err := conn.ExecContext(ctx, "TRUNCATE TABLE `"+t.Name+"`"); err != nil {
 				return err
 			}
 		}

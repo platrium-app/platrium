@@ -18,9 +18,6 @@ import (
 	"platrium/internal/infra/db"
 )
 
-// tables lists every table, used to wipe a shared real database between tests.
-var tables = []string{"queues", "scheduled_jobs", "cluster", "purged_versions", "deleted_items", "file_versions", "drive_items", "drives", "auth_tokens", "drive_followers", "devicepush_targets", "devices", "domains", "grants", "group_members", "group_closures", "policy_groups", "groups", "local_credentials", "users", "idp_oidc_configs", "idp_providers", "tenants"}
-
 // Counter counts the SQL statements a database runs.
 type Counter struct{ n atomic.Int64 }
 
@@ -70,7 +67,7 @@ func open(t testing.TB, opts ...db.Option) *db.DB {
 	t.Cleanup(func() { d.Close() })
 
 	if cfg.Driver != "sqlite" {
-		if err := d.Reset(context.Background(), tables); err != nil {
+		if err := d.Reset(context.Background()); err != nil {
 			t.Fatal(err)
 		}
 	}

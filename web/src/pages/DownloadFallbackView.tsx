@@ -1,8 +1,8 @@
-import { Loader2, ShieldAlert } from "lucide-react"
+import { Loader2, ShieldAlert, type LucideProps } from "lucide-react"
 import { PlaceholderView } from "@/components/custom/PlaceholderView"
 import { useServiceWorkerReady } from "@/hooks/useServiceWorkerReady"
 
-const SpinningLoader = (props: any) => (
+const SpinningLoader = (props: LucideProps) => (
   <Loader2 {...props} className={`animate-spin ${props.className || ""}`} />
 )
 

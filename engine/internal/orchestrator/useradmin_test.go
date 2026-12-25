@@ -67,7 +67,7 @@ func newAdminEnv(t *testing.T) *adminEnv {
 		if err != nil {
 			return err
 		}
-		ext, err := tx.User.Create().SetTenantID(acme.ID).SetIdpID(oidc.ID).SetExternalID("sub-1").SetEmail("ext@acme.com").SetDisplayName("Ext").Save(ctx)
+		ext, err := tx.User.Create().SetTenantID(acme.ID).SetIdpID(oidc.ID).SetExternalID("sub-1").SetEmail("ext@acme.com").SetDisplayName("ext").Save(ctx)
 		if err != nil {
 			return err
 		}
@@ -471,7 +471,7 @@ func TestListUsers(t *testing.T) {
 	}
 
 	all, next, total := names(identity.UserFilter{}, nil, 100)
-	if fmt.Sprint(all) != "[Ext ann bob cat dan sue]" || next || total != 6 {
+	if fmt.Sprint(all) != "[ann bob cat dan ext sue]" || next || total != 6 {
 		t.Fatalf("all: %v next=%v total=%d", all, next, total)
 	}
 
@@ -492,20 +492,20 @@ func TestListUsers(t *testing.T) {
 		last := items[len(items)-1]
 		cursor = &identity.UserCursor{DisplayName: last.DisplayName, ID: last.ID}
 	}
-	if fmt.Sprint(walked) != "[Ext ann bob cat dan sue]" {
+	if fmt.Sprint(walked) != "[ann bob cat dan ext sue]" {
 		t.Errorf("paged walk: %v", walked)
 	}
 
 	if got, _, total := names(identity.UserFilter{Search: "AN"}, nil, 100); fmt.Sprint(got) != "[ann dan]" || total != 2 {
 		t.Errorf("search: %v %d (must not see %s's tenant)", got, total, otherUser)
 	}
-	if got, _, _ := names(identity.UserFilter{IdpID: e.oidc}, nil, 100); fmt.Sprint(got) != "[Ext]" {
+	if got, _, _ := names(identity.UserFilter{IdpID: e.oidc}, nil, 100); fmt.Sprint(got) != "[ext]" {
 		t.Errorf("by source: %v", got)
 	}
 	if _, err := e.admin.SetUserDisabled(ctx, super, e.extID, true); err != nil {
 		t.Fatal(err)
 	}
-	if got, _, _ := names(identity.UserFilter{Status: identity.UserStatusDisabled}, nil, 100); fmt.Sprint(got) != "[Ext]" {
+	if got, _, _ := names(identity.UserFilter{Status: identity.UserStatusDisabled}, nil, 100); fmt.Sprint(got) != "[ext]" {
 		t.Errorf("disabled: %v", got)
 	}
 	if _, _, total := names(identity.UserFilter{Status: identity.UserStatusActive}, nil, 100); total != 5 {

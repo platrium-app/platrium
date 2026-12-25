@@ -276,7 +276,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "# This Build Phase Run Script ensures the Rust SDK is built for darwin\n# before the linking and compilation phase thereby, ensuring that local\n# changes to the SDK synced to the Multiplatform App.\n\n# 1. Ensure PATH contains Homebrew, Node, npm, and Cargo\nexport PATH=\"/opt/homebrew/bin:/usr/local/bin:$HOME/.cargo/bin:$PATH\"\n\n# 2. Navigate to workspace root\ncd \"$SRCROOT/..\"\n\n# 3. Run Nx build wrapper directly\n./nx run sdk:build:darwin\n";
+			shellScript = "# This Build Phase Run Script ensures the Rust SDK is built for darwin\n# before the linking and compilation phase thereby, ensuring that local\n# changes to the SDK synced to the Multiplatform App.\n\n# 1. Ensure PATH contains Homebrew, Node, npm, and Cargo\nexport PATH=\"/opt/homebrew/bin:/usr/local/bin:$HOME/.cargo/bin:$PATH\"\n\n# 2. Navigate to workspace root\ncd \"$SRCROOT/..\"\n\n# 3. Run Nx build wrapper directly. The bindings to the API need Docker, which GitHub's Macs don't have.\n./nx run sdk:build:darwin ${CI:+--excludeTaskDependencies}\n";
 		};
 		D97A91AF30684962007C41DB /* ShellScript */ = {
 			isa = PBXShellScriptBuildPhase;

@@ -10,13 +10,7 @@ const logger = createLogger("Platrium SW");
 // Debug builds only: time the SDK's network calls. Must run before the SDK does.
 installFetchTrace();
 
-declare const self: ServiceWorkerGlobalScope & {
-    __WB_MANIFEST: Array<unknown>;
-};
-
-// Workbox injectManifest placeholder
-// @ts-ignore
-const manifest = self.__WB_MANIFEST;
+declare const self: ServiceWorkerGlobalScope;
 
 // Keep track of whether WASM is initialized globally for the Service Worker
 let wasmInitPromise: Promise<unknown> | null = null;

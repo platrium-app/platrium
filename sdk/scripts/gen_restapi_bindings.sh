@@ -13,7 +13,10 @@ echo "Generating Rust SDK bindings using $OPENAPI_FILE ($MODE mode)..."
 
 rm -rf ${PROJECT_ROOT}/_generated/src ${PROJECT_ROOT}/_generated/Cargo.toml
 
-docker run --rm -v "$(pwd)":/local openapitools/openapi-generator-cli generate \
+# Another version of the generator writes other code, so it is always this one.
+GENERATOR="openapitools/openapi-generator-cli@sha256:bcc1ccc493f520345b4dc2476015dc03960b035d22139d2f8154a295c7ff0ed0"
+
+docker run --rm --user "$(id -u):$(id -g)" -v "$(pwd)":/local "$GENERATOR" generate \
   -i /local/${OPENAPI_FILE} \
   -g rust \
   -o /local/${PROJECT_ROOT}/_generated \

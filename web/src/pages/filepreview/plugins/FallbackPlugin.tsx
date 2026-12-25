@@ -7,6 +7,7 @@ import { Download, AlertTriangle } from "lucide-react";
 
 const EMPTY_FEATURES = {};
 
+// eslint-disable-next-line react-refresh/only-export-components
 const FallbackPluginComponent: React.FC<FilePreviewPluginProps> = ({
   info,
   registerFeatures,

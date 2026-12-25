@@ -221,7 +221,7 @@ export async function handleArchiveRequest(event: FetchEvent, url: URL): Promise
     if (ids.length === 0) {
         return new Response('Nothing to download', { status: 400, headers: { 'Server': 'platrium-serviceworker' } });
     }
-    const name = (url.searchParams.get('name') || 'Download.zip').replace(/[\u0000-\u001f\u007f"/\\]/g, '_');
+    const name = (url.searchParams.get('name') || 'Download.zip').replace(/[\p{Cc}"/\\]/gu, '_');
     logger.info(`Archive download of ${ids.length} item(s)`);
     try {
         const client = getClient();

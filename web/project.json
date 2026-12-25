@@ -65,7 +65,7 @@
                 "_generate_graphql_bindings"
             ],
             "options": {
-                "command": "tsc --noEmit",
+                "command": "tsc -b --noEmit",
                 "cwd": "web"
             }
         },

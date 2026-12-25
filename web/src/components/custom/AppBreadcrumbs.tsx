@@ -1,6 +1,6 @@
 import * as React from "react"
 import { Link } from "react-router-dom"
-import { useBreadcrumbs } from "@/contexts/BreadcrumbContext"
+import { useBreadcrumbs, type BreadcrumbItemType } from "@/contexts/BreadcrumbContext"
 import {
   Breadcrumb,
   BreadcrumbItem,
@@ -27,7 +27,7 @@ export function AppBreadcrumbs() {
 
   const ITEMS_TO_DISPLAY = 3
 
-  const renderBreadcrumbItem = (item: any, isLast: boolean, key: string) => {
+  const renderBreadcrumbItem = (item: BreadcrumbItemType, isLast: boolean, key: string) => {
     const Icon = item.icon
     return (
       <React.Fragment key={key}>
