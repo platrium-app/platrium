@@ -1,0 +1,285 @@
+name: Checks
+
+# Builds and tests the parts that a change touches. Jobs of other parts are skipped, and
+# "Result" passes without them, so that one can be made a required check.
+on:
+  pull_request:
+  push:
+    branches: ["main"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  changes:
+    name: Changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      engine: ${{ steps.filter.outputs.engine }}
+      web: ${{ steps.filter.outputs.web }}
+      rust: ${{ steps.filter.outputs.rust }}
+      android: ${{ steps.filter.outputs.android }}
+      apple: ${{ steps.filter.outputs.apple }}
+      docs: ${{ steps.filter.outputs.docs }}
+      generated: ${{ steps.filter.outputs.generated }}
+    steps:
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        id: filter
+        with:
+          token: "" # Compares with git instead of asking GitHub.
+          filters: |
+            ci: &ci
+              - ".github/workflows/checks.yml"
+              - "nx.json"
+            engine:
+              - *ci
+              - "engine/**"
+              - "api/**"
+            web:
+              - *ci
+              - "web/**"
+              - "sdk/**"
+              - "api/graphql/**"
+            rust:
+              - *ci
+              - "sdk/**"
+              - "conduit/**"
+              - "cli/**"
+              - "engine/**"
+              - "api/**"
+            android:
+              - *ci
+              - "android/**"
+              - "sdk/**"
+              - "api/graphql/**"
+            apple:
+              - *ci
+              - "darwin/**"
+              - "sdk/**"
+              - "api/graphql/**"
+            docs:
+              - *ci
+              - "docs/**"
+              - "api/**"
+            generated:
+              - *ci
+              - "api/**"
+              - "engine/**"
+              - "sdk/**"
+
+  engine:
+    name: Engine (${{ matrix.database }})
+    needs: changes
+    if: needs.changes.outputs.engine == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        # The oldest versions that Platrium supports.
+        include:
+          - database: SQLite
+          - database: Postgres 15
+            driver: postgres
+            image: postgres:15
+            port: 5432
+            dsn: postgres://postgres:test@127.0.0.1:5432/test?sslmode=disable
+            ready: pg_isready -h 127.0.0.1
+          - database: MySQL 8.0
+            driver: mysql
+            image: mysql:8.0
+            port: 3306
+            dsn: root:test@tcp(127.0.0.1:3306)/test
+            ready: mysqladmin ping -h 127.0.0.1 -ptest
+          - database: MariaDB 10.6
+            driver: mariadb
+            image: mariadb:10.6
+            port: 3306
+            dsn: root:test@tcp(127.0.0.1:3306)/test
+            ready: mariadb-admin ping -h 127.0.0.1 -ptest
+    services:
+      database:
+        image: ${{ matrix.image }} # None for SQLite.
+        env:
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: test
+          MYSQL_ROOT_PASSWORD: test
+          MYSQL_DATABASE: test
+        ports:
+          - ${{ matrix.port || 1 }}:${{ matrix.port || 1 }}
+        options: >-
+          --health-cmd "${{ matrix.ready }}" --health-interval 3s --health-retries 40
+    steps:
+      - *checkout
+      - &go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: engine/go.mod
+          cache-dependency-path: engine/go.sum
+      - run: ./nx _generate_ent engine
+      - name: Vet and build both editions
+        if: ${{ !matrix.driver }}
+        working-directory: engine
+        run: |
+          go vet ./...
+          go build -o /dev/null ./cmd/engine
+          go build -tags ee -o /dev/null ./cmd/engine
+      # Packages share the tables of a real database, so one is tested at a time.
+      - run: ./nx test engine ${{ matrix.driver && '-- -p=1' }}
+        env:
+          TEST_DB_DRIVER: ${{ matrix.driver }}
+          TEST_DB_DSN: ${{ matrix.dsn }}
+
+  web:
+    name: Web
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - *checkout
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - &rust-cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: sdk
+      - uses: taiki-e/install-action@22bcfa50df7492e061fabef284e558f934ac863e # v2.91.9
+        with:
+          tool: wasm-pack@0.15.0
+      # The bindings to the API are in git, and "Generated code" checks them.
+      - run: ./nx build:wasm sdk --excludeTaskDependencies
+      - run: npm ci
+        working-directory: web
+      - run: ./nx typecheck web
+      - run: ./nx lint web
+      - run: ./nx build web --excludeTaskDependencies
+
+  rust:
+    name: Rust (${{ matrix.project }})
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        project: [sdk, conduit, cli]
+    steps:
+      - *checkout
+      - *go
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: ${{ matrix.project }}
+      - run: ./nx test ${{ matrix.project }} --excludeTaskDependencies
+      - run: ./nx e2e ${{ matrix.project }}
+      - name: Check that openapi.yaml is up to date
+        if: matrix.project == 'conduit'
+        run: ./nx openapi conduit && git diff --exit-code
+
+  android:
+    name: Android
+    needs: changes
+    if: needs.changes.outputs.android == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - *checkout
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+      - *rust-cache
+      - uses: taiki-e/install-action@22bcfa50df7492e061fabef284e558f934ac863e # v2.91.9
+        with:
+          tool: cargo-ndk@4.1.2
+      - run: ./nx build:android sdk
+      - run: ./gradlew testDebugUnitTest assembleDebug
+        working-directory: android
+      - name: Check that the database schemas are up to date
+        run: test -z "$(git status --porcelain)" || { git status; exit 1; }
+
+  apple:
+    name: Apple
+    needs: changes
+    if: needs.changes.outputs.apple == 'true'
+    runs-on: xcode-27
+    timeout-minutes: 60
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
+      APOLLO_CLI: https://github.com/apollographql/apollo-ios/releases/download/2.4.0/apollo-ios-cli.tar.gz
+      APOLLO_CLI_SHA256: c48b2137144bfc823c1b4f219d5b1d7f4f36a059744150e7f2505aa971f0b1fc
+    steps:
+      - *checkout
+      - *rust-cache
+      - run: ./nx build:darwin sdk --excludeTaskDependencies
+      - name: Generate the GraphQL bindings
+        working-directory: darwin
+        run: |
+          curl -fsSL "$APOLLO_CLI" -o "$RUNNER_TEMP/apollo.tar.gz"
+          echo "$APOLLO_CLI_SHA256  $RUNNER_TEMP/apollo.tar.gz" | shasum -a 256 -c
+          tar -xzf "$RUNNER_TEMP/apollo.tar.gz" ./apollo-ios-cli
+          ./apollo-ios-cli generate
+      - run: swift test
+        working-directory: darwin/PlatriumCore
+      - name: Build the app for Mac, iPhone and iPad
+        working-directory: darwin
+        run: |
+          for platform in macOS "iOS Simulator"; do
+            xcodebuild build -quiet -project Platrium.xcodeproj -scheme Platrium \
+              -destination "generic/platform=$platform" CODE_SIGNING_ALLOWED=NO
+          done
+
+  docs:
+    name: Docs
+    needs: changes
+    if: needs.changes.outputs.docs == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - *checkout
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: docs/package-lock.json
+      - run: ./nx build docs
+
+  generated:
+    name: Generated code
+    needs: changes
+    if: needs.changes.outputs.generated == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - *checkout
+      - *go
+      - run: ./nx _generate_restapi_bindings engine
+      - run: ./nx _generate_restapi_bindings sdk
+      - run: ./nx _generate_ent engine
+      - run: ./nx _generate_graphql_bindings engine -c ce
+      - run: ./nx _generate_graphql_bindings engine
+      - name: Compare with git
+        run: git add -A && git diff --cached --exit-code
+
+  result:
+    name: Result
+    needs: [changes, engine, web, rust, android, apple, docs, generated]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - run: ${{ !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
