@@ -84,6 +84,8 @@ Changes to files wait while the index is created. That takes about 5 seconds for
 ```sql
 CREATE INDEX CONCURRENTLY driveitem_name_key_trigram ON drive_items USING gin (name_key gin_trgm_ops);
 ```
+
+If that is interrupted, it leaves an index that isn't valid. The engine works without it and says so in its log. Run `DROP INDEX driveitem_name_key_trigram` and create it again, or restart the engine.
 :::
 
 With a million items on PostgreSQL 15, and somebody who can reach half of them, these are the times on a laptop, with all checks:

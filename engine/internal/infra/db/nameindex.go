@@ -104,7 +104,8 @@ func (d *DB) createNameIndex(ctx context.Context, conn *sql.Conn) error {
 }
 
 func (d *DB) hasNameIndex(ctx context.Context, conn *sql.Conn) (bool, error) {
-	query, args := "SELECT CASE WHEN to_regclass($1) IS NULL THEN 0 ELSE 1 END", []any{nameIndex}
+	// Postgres doesn't use an index that isn't valid.
+	query, args := "SELECT COUNT(*) FROM pg_index WHERE indexrelid = to_regclass($1) AND indisvalid", []any{nameIndex}
 	switch d.dialect {
 	case dialect.MySQL:
 		query = "SELECT COUNT(*) > 0 FROM information_schema.statistics WHERE table_schema = DATABASE() AND table_name = 'drive_items' AND index_name = ?"
@@ -121,6 +122,15 @@ func (d *DB) hasNameIndex(ctx context.Context, conn *sql.Conn) (bool, error) {
 }
 
 func (d *DB) createPostgresIndex(ctx context.Context, conn *sql.Conn) error {
+	// CREATE INDEX CONCURRENTLY by hand leaves an invalid one if it is interrupted, but
+	// also while it is still at work. So this doesn't drop it.
+	var invalid bool
+	if err := conn.QueryRowContext(ctx, "SELECT to_regclass($1) IS NOT NULL", nameIndex).Scan(&invalid); err != nil {
+		return err
+	}
+	if invalid {
+		return fmt.Errorf("%[1]s is there but not valid. If nothing is building it any more, run DROP INDEX %[1]s and restart the engine", nameIndex)
+	}
 	if _, err := conn.ExecContext(ctx, "CREATE EXTENSION IF NOT EXISTS pg_trgm"); err != nil {
 		return err
 	}

@@ -251,3 +251,27 @@ func TestPostgresWithoutTrigrams(t *testing.T) {
 	}
 	open(t, cfg)
 }
+
+// What is left when CREATE INDEX CONCURRENTLY is interrupted.
+func TestInvalidPostgresIndex(t *testing.T) {
+	cfg, _ := emptyDatabase(t)
+	if cfg.DriverName() != "postgres" {
+		t.Skip("only for Postgres")
+	}
+	d := open(t, cfg)
+	seed(t, d, "acme")
+	exec := func(stmt string) {
+		t.Helper()
+		if _, err := d.sqlDB.Exec(stmt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec("UPDATE pg_index SET indisvalid = false WHERE indexrelid = '" + nameIndex + "'::regclass")
+	if again := open(t, cfg); again.nameIndexed || again.countNamed(t, "drive") != 1 {
+		t.Error("an invalid index counts as missing")
+	}
+	exec("DROP INDEX " + nameIndex) // fails if the engine dropped it
+	if again := open(t, cfg); !again.nameIndexed {
+		t.Error("it is created once the invalid one is gone")
+	}
+}
