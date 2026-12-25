@@ -1,7 +1,7 @@
 import PlatriumGraphQL
 import SwiftUI
 
-/// Somewhere to go in the app. The sidebar, the Browse tab and the Go menu all show
+/// Somewhere to go in the app. The sidebar, Home on the iPhone and the Go menu all show
 /// these, so a place added here (or a new drive) appears in each of them.
 struct Place: Identifiable {
     let selection: SidebarSelection
@@ -13,6 +13,7 @@ struct Place: Identifiable {
     var link: some View { NavigationLink(value: selection) { label } }
 
     static let home = Place(selection: .home, title: "Home", systemImage: "house")
+    static let search = Place(selection: .search, title: "Search", systemImage: "magnifyingglass")
     static let sharedDrives = Place(
         selection: .sharedDrivesOverview, title: "Shared Drives", systemImage: "externaldrive.badge.person.crop"
     )
@@ -28,6 +29,8 @@ struct Place: Identifiable {
 }
 
 extension DrivesViewModel {
+    /// Everywhere a search can lead.
+    var allPlaces: [Place] { privatePlaces + [.sharedDrives] + sharedPlaces + Place.locations + [.settings] }
     var privatePlaces: [Place] {
         privateDrives.map { Place(selection: .myDrive(id: $0.id), title: $0.name, systemImage: "externaldrive") }
     }

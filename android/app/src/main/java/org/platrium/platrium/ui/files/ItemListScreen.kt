@@ -64,6 +64,7 @@ import org.platrium.platrium.ui.common.appViewModel
 import org.platrium.platrium.ui.common.rememberContainer
 import org.platrium.platrium.ui.navigation.AppBarActions
 import org.platrium.platrium.ui.navigation.LocalAppChrome
+import org.platrium.platrium.ui.search.SearchOrigin
 
 /** The items in a folder, what others shared with the user, or the recent files. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -151,7 +152,7 @@ fun ItemListScreen(session: AccountSession, source: ItemSource, onOpenFolder: (S
                                 )
                             }
                         }
-                        AppBarActions()
+                        AppBarActions(searchFrom = state.folder?.let { SearchOrigin(it.item.id, topId = (it.path.firstOrNull()?.id ?: it.item.id)) })
                     },
                     scrollBehavior = scrollBehavior,
                 )

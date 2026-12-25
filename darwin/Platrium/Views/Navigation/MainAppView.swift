@@ -1,4 +1,5 @@
 import PlatriumCore
+import PlatriumGraphQL
 import SwiftUI
 
 struct MainAppView: View {
@@ -56,6 +57,9 @@ struct MainAppView: View {
         .task(id: store.activeAccount?.id) {
             if let apollo = store.apollo { await drives.load(apollo: apollo) }
         }
+        .onChange(of: drives.me) { _, me in
+            if let me { store.setNames(displayName: me.displayName, organization: me.tenantName) }
+        }
         .sheet(isPresented: $drives.isCreatingSharedDrive) {
             NamePromptSheet(
                 title: "New Shared Drive", actionTitle: "Create",
@@ -91,8 +95,7 @@ struct MainAppView: View {
             }
         }
         #if os(macOS)
-        // Accounts are switched from the menu bar.
-        .toolbar { TransfersToolbarItem() }
+        .toolbar { AccountToolbar() }
         #endif
         // For the menu bar.
         .focusedSceneValue(navigator)

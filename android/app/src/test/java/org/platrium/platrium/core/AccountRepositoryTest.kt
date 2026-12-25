@@ -13,6 +13,7 @@ import org.platrium.platrium.core.account.AccountRepository
 import org.platrium.platrium.core.account.AccountStatus
 import org.platrium.platrium.core.account.Server
 import org.platrium.platrium.core.account.Setting
+import org.platrium.platrium.core.account.title
 
 /** An in-memory [AccountDao]. */
 class FakeAccountDao : AccountDao {
@@ -32,6 +33,9 @@ class FakeAccountDao : AccountDao {
     override suspend fun upsert(account: Account) { accounts.value = accounts.value.filterNot { it.id == account.id } + account }
     override suspend fun setStatus(id: String, status: AccountStatus) {
         accounts.value = accounts.value.map { if (it.id == id) it.copy(status = status) else it }
+    }
+    override suspend fun setNames(id: String, displayName: String, organization: String) {
+        accounts.value = accounts.value.map { if (it.id == id) it.copy(displayName = displayName, organization = organization) else it }
     }
     override suspend fun deleteAccount(id: String) { accounts.value = accounts.value.filterNot { it.id == id } }
     override suspend fun deleteServerIfUnused(id: String) {
@@ -53,6 +57,16 @@ class AccountRepositoryTest {
         assertEquals(a.id, b.id)
         assertEquals(1, dao.servers.value.size)
         assertEquals("files.example.com", a.name)
+    }
+
+    @Test
+    fun aServerIsCalledByItsOrganizations() = runTest {
+        val server = repo.addServer("files.example.com")
+        suspend fun save(user: String, tenant: String) = repo.saveAccount(user, server.id, tenant, user, "$user@example.com", "t", null)
+        save("a", "t1"); save("b", "t1"); save("c", "t2")
+        assertEquals("files.example.com", server.title(dao.accounts.value))
+        repo.setNames("a", "A", "Zeta"); repo.setNames("b", "B", "Zeta"); repo.setNames("c", "C", "Acme")
+        assertEquals("Acme, Zeta", server.title(dao.accounts.value))
     }
 
     @Test

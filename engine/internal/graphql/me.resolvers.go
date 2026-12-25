@@ -27,9 +27,15 @@ func (r *queryResolver) Me(ctx context.Context) (*Me, error) {
 		return nil, err
 	}
 
+	tenant, err := r.TenantStore.GetTenant(ctx, u.TenantID)
+	if err != nil {
+		return nil, err
+	}
+
 	me := &Me{
 		UserID:          u.ID,
 		TenantID:        u.TenantID,
+		TenantName:      tenant.Name,
 		Email:           u.Email,
 		DisplayName:     u.DisplayName,
 		Role:            u.Role,

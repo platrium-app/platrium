@@ -192,7 +192,7 @@ class LiveServerTest {
         files.allItems(ItemSource.Folder(drive)).firstOrNull { !it.isFolder }?.let { file ->
             files.noteOpened(file.id)
             assertEquals(file.id, files.items(ItemSource.Recent).items.first().id)
-            assertNotNull(files.home(3).recent.first().activity)
+            assertNotNull(files.recentFiles(3).first().activity)
         }
         files.moveToTrash(listOf(top))
     }

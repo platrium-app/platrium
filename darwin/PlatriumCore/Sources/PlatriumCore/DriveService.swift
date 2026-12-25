@@ -60,6 +60,30 @@ public struct DriveService: Sendable {
         }
     }
 
+    /// Finds files and folders by name. `typing` is for a search the user hasn't finished: it looks
+    /// for words of one or two letters only where a name starts with them.
+    public func search(
+        _ text: String, filters: SearchFilters = .init(), currentFolderId: String? = nil, typing: Bool = false,
+        after cursor: String? = nil, pageSize: Int32 = 20
+    ) async throws -> SearchPage {
+        let query = SearchQuery(
+            text: text, filter: filters.input(), currentFolderId: currentFolderId.map { .some($0) } ?? .none,
+            typing: typing, first: .some(pageSize), after: cursor.map { .some($0) } ?? .none
+        )
+        let page = try SharingService.data(from: try await apollo.fetch(query: query, cachePolicy: .networkOnly)).search
+        let narrowed: SearchPage.Narrowing? = switch page.narrowed?.value {
+        case .nameStart: .nameStart
+        case .currentDrive: .currentDrive
+        case nil: nil
+        }
+        return SearchPage(
+            hits: page.edges.map {
+                SearchHit(entry: Self.entry($0.node.item.fragments.driveEntryFields), location: $0.node.location.map(\.name))
+            },
+            nextCursor: page.pageInfo.hasNextPage ? page.pageInfo.endCursor : nil, narrowed: narrowed
+        )
+    }
+
     /// The organization's confidentiality tags, the least confidential first.
     public func confidentialityTags(saved: Bool = false) async throws -> [ConfidentialityTag] {
         let query = GetConfidentialityTagsQuery()

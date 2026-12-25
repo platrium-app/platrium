@@ -44,6 +44,7 @@ export const client = new ApolloClient({
           adminUsers: relayStylePagination(["search", "sourceId", "status"]),
           sharedWithMe: relayStylePagination(),
           recentFiles: relayStylePagination(),
+          search: relayStylePagination(["text", "filter", "currentFolderId", "typing"]),
           trash: relayStylePagination(["driveId"]),
         },
       },

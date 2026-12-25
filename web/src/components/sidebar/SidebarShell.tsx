@@ -11,6 +11,7 @@ import {
 import { NavUser } from "@/components/custom/SignedInUserControl"
 import PlatriumLogo from "@/assets/PlatriumLogo"
 import { useAuth } from "@/contexts/AuthContext"
+import { usePermissions } from "@/hooks/usePermissions"
 
 /** The parts of the sidebar that stay put: the logo on top, the signed-in user at the bottom. */
 export function SidebarShell({
@@ -19,6 +20,7 @@ export function SidebarShell({
 }: ComponentProps<typeof Sidebar> & { children: ReactNode }) {
   const navigate = useNavigate()
   const { user } = useAuth()
+  const { me } = usePermissions()
 
   return (
     <Sidebar {...props}>
@@ -34,8 +36,7 @@ export function SidebarShell({
               </div>
               <div className="grid flex-1 text-left text-sm leading-tight">
                 <span className="truncate font-medium">Platrium</span>
-                {/* TODO: Add Tenant Name here (Future GraphQL APIs) */}
-                <span className="truncate text-xs"></span>
+                <span className="truncate text-xs text-muted-foreground">{me?.tenantName}</span>
               </div>
             </div>
           </SidebarMenuItem>

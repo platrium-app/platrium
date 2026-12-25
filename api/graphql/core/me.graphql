@@ -23,6 +23,8 @@ enum Permission {
 type Me {
   userId: ID!
   tenantId: ID!
+  "The name of the user's organization."
+  tenantName: String!
   email: String!
   displayName: String!
   role: String!

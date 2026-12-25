@@ -13,13 +13,14 @@ import {
   CREATE_SHARED_DRIVE,
   GET_DRIVES,
 } from "./driveQueries"
+import { useDrives } from "./useDrives"
 
 /** Every shared drive the signed-in user can open, with a way to start a new one. */
 export default function SharedDrivesView() {
   useSetBreadcrumbs([{ label: "Shared drives", icon: BookUser }])
   const navigate = useNavigate()
 
-  const { data, loading } = useQuery(GET_DRIVES)
+  const { sharedDrives: drives, loading } = useDrives()
   // Only admins, and members of the groups an admin allowed, can create shared drives.
   const { data: canCreate } = useQuery(CAN_CREATE_SHARED_DRIVE)
   const [createSharedDrive] = useMutation(CREATE_SHARED_DRIVE, {
@@ -27,10 +28,6 @@ export default function SharedDrivesView() {
     awaitRefetchQueries: true,
   })
   const [newOpen, setNewOpen] = React.useState(false)
-
-  const drives = (data?.drives ?? []).filter(
-    (d) => d.driveMetadata?.driveType === "SHARED"
-  )
 
   const handleCreate = async (name: string) => {
     const result = await createSharedDrive({ variables: { name } })

@@ -51,7 +51,7 @@ struct AccountSwitcherSheet: View {
                             Label("Add Account", systemImage: "person.badge.plus")
                         }
                     } header: {
-                        Text(server.name)
+                        Text(store.title(of: server))
                     } footer: {
                         Text(server.url)
                     }

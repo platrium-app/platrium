@@ -24,7 +24,7 @@ import (
 // It only makes searching faster. Results are the same without it.
 
 const (
-	nameIndex = "driveitem_name_key_trigram"
+	nameIndex = "driveitem_search_name_trigram"
 	// indexedLen is the shortest word that the index is asked for, in characters.
 	indexedLen = 3
 	// setupLock keeps engines that start together from setting up the database at once.
@@ -139,7 +139,7 @@ func (d *DB) createPostgresIndex(ctx context.Context, conn *sql.Conn) error {
 	if err := conn.QueryRowContext(ctx, "SELECT quote_ident(nspname) FROM pg_extension JOIN pg_namespace n ON n.oid = extnamespace WHERE extname = 'pg_trgm'").Scan(&schema); err != nil {
 		return err
 	}
-	_, err := conn.ExecContext(ctx, "CREATE INDEX IF NOT EXISTS "+nameIndex+" ON drive_items USING gin (name_key "+schema+".gin_trgm_ops)")
+	_, err := conn.ExecContext(ctx, "CREATE INDEX IF NOT EXISTS "+nameIndex+" ON drive_items USING gin (search_name "+schema+".gin_trgm_ops)")
 	return err
 }
 
@@ -150,7 +150,7 @@ func createMySQLIndex(ctx context.Context, conn *sql.Conn) error {
 		return err
 	}
 	defer conn.ExecContext(context.WithoutCancel(ctx), "SET SESSION innodb_ft_enable_stopword = DEFAULT")
-	_, err := conn.ExecContext(ctx, "CREATE FULLTEXT INDEX "+nameIndex+" ON drive_items (name_key) WITH PARSER ngram")
+	_, err := conn.ExecContext(ctx, "CREATE FULLTEXT INDEX "+nameIndex+" ON drive_items (search_name) WITH PARSER ngram")
 	return err
 }
 
@@ -160,7 +160,7 @@ func createSQLiteIndex(ctx context.Context, conn *sql.Conn) error {
 		return err
 	}
 	defer tx.Rollback()
-	const add = "INSERT INTO drive_item_names_fts (rowid, name_key) SELECT id, new.name_key FROM drive_item_names WHERE item_id = new.id;"
+	const add = "INSERT INTO drive_item_names_fts (rowid, search_name) SELECT id, new.search_name FROM drive_item_names WHERE item_id = new.id;"
 	const remove = "DELETE FROM drive_item_names_fts WHERE rowid = (SELECT id FROM drive_item_names WHERE item_id = old.id);"
 	for _, stmt := range []string{
 		"DROP TRIGGER IF EXISTS drive_item_names_insert",
@@ -170,11 +170,11 @@ func createSQLiteIndex(ctx context.Context, conn *sql.Conn) error {
 		"DROP TABLE IF EXISTS drive_item_names",
 		// FTS5 rows have a number, and SQLite may change those of drive_items.
 		"CREATE TABLE drive_item_names (id INTEGER PRIMARY KEY, item_id TEXT NOT NULL UNIQUE)",
-		"CREATE VIRTUAL TABLE drive_item_names_fts USING fts5(name_key, tokenize='trigram', content='', contentless_delete=1)",
+		"CREATE VIRTUAL TABLE drive_item_names_fts USING fts5(search_name, tokenize='trigram', content='', contentless_delete=1)",
 		"INSERT INTO drive_item_names (item_id) SELECT id FROM drive_items",
-		"INSERT INTO drive_item_names_fts (rowid, name_key) SELECT n.id, i.name_key FROM drive_item_names n JOIN drive_items i ON i.id = n.item_id",
+		"INSERT INTO drive_item_names_fts (rowid, search_name) SELECT n.id, i.search_name FROM drive_item_names n JOIN drive_items i ON i.id = n.item_id",
 		"CREATE TRIGGER drive_item_names_insert AFTER INSERT ON drive_items BEGIN INSERT INTO drive_item_names (item_id) VALUES (new.id); " + add + " END",
-		"CREATE TRIGGER drive_item_names_update AFTER UPDATE OF name_key ON drive_items WHEN old.name_key <> new.name_key BEGIN " + remove + " " + add + " END",
+		"CREATE TRIGGER drive_item_names_update AFTER UPDATE OF search_name ON drive_items WHEN old.search_name <> new.search_name BEGIN " + remove + " " + add + " END",
 		"CREATE TRIGGER drive_item_names_delete AFTER DELETE ON drive_items BEGIN " + remove + " DELETE FROM drive_item_names WHERE item_id = old.id; END",
 	} {
 		if _, err := tx.ExecContext(ctx, stmt); err != nil {
@@ -185,9 +185,9 @@ func createSQLiteIndex(ctx context.Context, conn *sql.Conn) error {
 }
 
 // NameContains is the condition for items, called i in the query, that have a word
-// anywhere in their name_key. It has ? placeholders, see Rebind.
+// anywhere in their search_name. It has ? placeholders, see Rebind.
 func (d *DB) NameContains(word string) (string, []any) {
-	cond, args := "i.name_key LIKE ?"+LikeEscape, []any{"%" + EscapeLike(word) + "%"}
+	cond, args := "i.search_name LIKE ?"+LikeEscape, []any{"%" + EscapeLike(word) + "%"}
 	// Postgres and MySQL split names where there is no letter or digit.
 	run := longestRun(word)
 	switch {
@@ -196,11 +196,11 @@ func (d *DB) NameContains(word string) (string, []any) {
 		// It uses the index by itself, even for a word that is too short. Then it reads
 		// all of it, which takes far longer than the one that has names in order.
 		if utf8.RuneCountInString(run) < indexedLen {
-			cond = "i.name_key || '' LIKE ?" + LikeEscape
+			cond = "i.search_name || '' LIKE ?" + LikeEscape
 		}
 	case d.dialect == dialect.MySQL:
 		if utf8.RuneCountInString(run) >= indexedLen {
-			return "MATCH (i.name_key) AGAINST (? IN BOOLEAN MODE) AND " + cond, append([]any{`"` + run + `"`}, args...)
+			return "MATCH (i.search_name) AGAINST (? IN BOOLEAN MODE) AND " + cond, append([]any{`"` + run + `"`}, args...)
 		}
 	case utf8.RuneCountInString(word) >= indexedLen: // SQLite
 		return "i.id IN (SELECT item_id FROM drive_item_names WHERE id IN (SELECT rowid FROM drive_item_names_fts WHERE drive_item_names_fts MATCH ?)) AND " + cond,

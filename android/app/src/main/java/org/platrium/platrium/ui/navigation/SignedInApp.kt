@@ -22,6 +22,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.LocalContext
@@ -32,13 +33,14 @@ import org.platrium.platrium.core.network.AccountSession
 import org.platrium.platrium.ui.common.rememberContainer
 import org.platrium.platrium.data.files.ItemSource
 import org.platrium.platrium.ui.common.appViewModel
-import org.platrium.platrium.ui.files.BrowseScreen
 import org.platrium.platrium.ui.files.ItemListScreen
 import org.platrium.platrium.ui.files.KeptFilesScreen
 import org.platrium.platrium.ui.files.OperationsViewModel
 import org.platrium.platrium.ui.files.itemActionHost
 import org.platrium.platrium.ui.home.HomeScreen
 import org.platrium.platrium.ui.preview.PreviewScreen
+import org.platrium.platrium.ui.search.SearchOrigin
+import org.platrium.platrium.ui.search.SearchScreen
 import org.platrium.platrium.ui.settings.ClientsScreen
 import org.platrium.platrium.ui.settings.SettingsScreen
 import org.platrium.platrium.ui.transfers.TransferNotices
@@ -73,11 +75,14 @@ fun SignedInApp(session: AccountSession, openAccounts: () -> Unit) {
     TransferNotices(snackbar, onShowTransfers = { showTransfers = true })
 
     val chrome = AppChrome(
-        email = session.account.email,
+        avatarName = session.account.avatarName,
         transfers = transfers,
         snackbar = snackbar,
         openAccounts = openAccounts,
         openTransfers = { showTransfers = true },
+        openSearch = {
+            if (it == null) nav.navigateTopLevel(TopLevel.Search) else nav.navigate(Routes.search(it)) { launchSingleTop = true }
+        },
         act = act,
         hasTags = operations.tags.isNotEmpty(),
         createFolder = operations::createFolder,
@@ -86,6 +91,12 @@ fun SignedInApp(session: AccountSession, openAccounts: () -> Unit) {
 
     val backStack by nav.currentBackStackEntryAsState()
     val currentRoute = backStack?.destination?.route
+    // The one that everything since was opened from.
+    var topLevel by rememberSaveable { mutableStateOf(TopLevel.Home) }
+    LaunchedEffect(backStack?.id) {
+        val isFolderSearch = backStack?.arguments?.getString("folder") != null
+        TopLevel.entries.firstOrNull { it.route == currentRoute?.substringBefore('?') && !isFolderSearch }?.let { topLevel = it }
+    }
     // On every page that is opened, for its menus.
     LaunchedEffect(backStack?.id) { operations.refreshTags() }
 
@@ -93,11 +104,13 @@ fun SignedInApp(session: AccountSession, openAccounts: () -> Unit) {
         NavigationSuiteScaffold(
             navigationSuiteItems = {
                 TopLevel.entries.forEach { dest ->
-                    // Folders, previews and the trash are all opened from Browse.
-                    val selected = backStack != null && dest == topLevelOf(currentRoute)
+                    val selected = dest == topLevel
                     item(
                         selected = selected,
-                        onClick = { nav.navigateTopLevel(dest.route) },
+                        onClick = {
+                            // Once more goes back to its start.
+                            if (selected) nav.popBackStack(dest.route, inclusive = false) else nav.navigateTopLevel(dest)
+                        },
                         icon = { Icon(if (selected) dest.selectedIcon else dest.icon, contentDescription = null) },
                         label = { Text(stringResource(dest.label)) },
                     )
@@ -107,15 +120,13 @@ fun SignedInApp(session: AccountSession, openAccounts: () -> Unit) {
             Box(Modifier.fillMaxSize()) {
                 val back: () -> Unit = { nav.popBackStack() }
                 val openFolder: (String) -> Unit = { nav.navigate(Routes.folder(it)) }
-                val openRecent: () -> Unit = { nav.navigate(Routes.RECENT) }
-                val openShared: () -> Unit = { nav.navigate(Routes.SHARED) }
+                val openPlace: (Place) -> Unit = { nav.navigate(it.route) }
                 NavHost(nav, startDestination = Routes.HOME, modifier = Modifier.fillMaxSize()) {
-                    composable(Routes.HOME) { HomeScreen(session, onOpenRecent = openRecent, onOpenShared = openShared) }
-                    composable(Routes.BROWSE) {
-                        BrowseScreen(
-                            session, onOpenFolder = openFolder, onOpenRecent = openRecent, onOpenShared = openShared,
-                            onOpenTrash = { nav.navigate(Routes.TRASH) }, onOpenKept = { nav.navigate(Routes.KEPT) },
-                        )
+                    composable(Routes.HOME) { HomeScreen(session, openFolder, openPlace) }
+                    composable(Routes.SEARCH, listOf("folder", "top").map { navArgument(it) { nullable = true } }) { entry ->
+                        val folder = entry.arguments?.getString("folder")
+                        val origin = folder?.let { SearchOrigin(it, entry.arguments?.getString("top") ?: it) }
+                        SearchScreen(session, origin, openFolder, openPlace, back)
                     }
                     composable(Routes.RECENT) { ItemListScreen(session, ItemSource.Recent, openFolder, back) }
                     composable(Routes.SHARED) { ItemListScreen(session, ItemSource.SharedWithMe, openFolder, back) }
@@ -149,14 +160,8 @@ fun SignedInApp(session: AccountSession, openAccounts: () -> Unit) {
 
 private val NavBackStackEntry.itemId: String get() = arguments?.getString("id").orEmpty()
 
-private fun topLevelOf(route: String?): TopLevel = when (route) {
-    Routes.SETTINGS, Routes.DEVICES, Routes.TOKENS -> TopLevel.Settings
-    Routes.HOME -> TopLevel.Home
-    else -> TopLevel.Browse
-}
-
-private fun NavHostController.navigateTopLevel(route: String) {
-    navigate(route) {
+private fun NavHostController.navigateTopLevel(to: TopLevel) {
+    navigate(to.route) {
         popUpTo(graph.findStartDestination().id) { saveState = true }
         launchSingleTop = true
         restoreState = true

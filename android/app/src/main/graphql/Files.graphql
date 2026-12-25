@@ -30,6 +30,10 @@ fragment TagFields on ConfidentialityTag {
 }
 
 query GetDrives {
+  me {
+    displayName
+    tenantName
+  }
   drives {
     ...ItemFields
     driveMetadata {
@@ -74,23 +78,6 @@ fragment RecentFields on RecentFile {
   edited
   file {
     ...ItemFields
-  }
-}
-
-query GetHome($first: Int) {
-  recentFiles(first: $first) {
-    edges {
-      node {
-        ...RecentFields
-      }
-    }
-  }
-  recentlyShared(first: $first) {
-    role
-    sharedAt
-    item {
-      ...ItemFields
-    }
   }
 }
 
@@ -250,5 +237,26 @@ mutation DeleteForever($ids: [ID!]!) {
     id
     code
     message
+  }
+}
+
+query Search($text: String!, $filter: SearchFilter, $currentFolderId: ID, $typing: Boolean!, $first: Int, $after: String) {
+  search(text: $text, filter: $filter, currentFolderId: $currentFolderId, typing: $typing, first: $first, after: $after) {
+    edges {
+      node {
+        item {
+          ...ItemFields
+        }
+        location {
+          id
+          name
+        }
+      }
+    }
+    pageInfo {
+      hasNextPage
+      endCursor
+    }
+    narrowed
   }
 }

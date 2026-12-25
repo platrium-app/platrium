@@ -101,9 +101,9 @@ class SharingRepository(private val apollo: ApolloClient) {
             AccessLevelOption(it.level, it.label, it.blurb, it.roles, it.supportsExpiry)
         }
 
-    suspend fun searchDirectory(query: String, excludeAccessToItemId: String): List<Subject> =
+    suspend fun searchDirectory(query: String, excludeAccessToItemId: String? = null): List<Subject> =
         apollo.query(
-            SearchDirectoryQuery(query, Optional.present(8), Optional.present(excludeAccessToItemId)),
+            SearchDirectoryQuery(query, Optional.present(8), Optional.presentIfNotNull(excludeAccessToItemId)),
         ).execute().dataOrFail().searchDirectory.map { Subject(it.type, it.id, it.name, it.email) }
 
     suspend fun share(

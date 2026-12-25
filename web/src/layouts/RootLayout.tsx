@@ -2,6 +2,7 @@ import { Suspense } from "react"
 import { AppSidebar } from "@/components/sidebar/AppSidebar"
 import { AppBreadcrumbs } from "@/components/custom/AppBreadcrumbs"
 import { PageLoading } from "@/components/custom/PageLoading"
+import { SearchButton } from "@/components/search/SearchButton"
 import { Separator } from "@/components/ui/separator"
 import {
   SidebarInset,
@@ -30,7 +31,10 @@ export default function RootLayout() {
             orientation="vertical"
             className="mr-2 data-[orientation=vertical]:h-full"
           />
-          <AppBreadcrumbs />
+          <div className="min-w-0 flex-1">
+            <AppBreadcrumbs />
+          </div>
+          <SearchButton />
         </header>
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden p-4">
           <div

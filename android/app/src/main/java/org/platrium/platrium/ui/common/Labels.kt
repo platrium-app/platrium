@@ -78,7 +78,6 @@ fun Activity.text(): String = stringResource(
     when (kind) {
         Activity.Kind.OPENED -> R.string.activity_opened
         Activity.Kind.EDITED -> R.string.activity_edited
-        Activity.Kind.SHARED -> R.string.activity_shared
     },
     formatAgo(at),
 )

@@ -15,6 +15,8 @@ struct NavigationCommands: Commands {
         CommandMenu("Go") {
             Group {
                 items([.home])
+                Button(Place.search.title, systemImage: Place.search.systemImage) { navigator?.go(to: .search) }
+                    .keyboardShortcut("k")
                 Divider()
                 items(drives?.privatePlaces ?? [])
                 Divider()

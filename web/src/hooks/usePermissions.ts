@@ -7,6 +7,7 @@ export const GET_ME = graphql(`
     me {
       userId
       tenantId
+      tenantName
       email
       displayName
       role

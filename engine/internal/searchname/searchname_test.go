@@ -1,4 +1,4 @@
-package namekey
+package searchname
 
 import (
 	"strings"
@@ -13,6 +13,14 @@ func TestOf(t *testing.T) {
 		"Re\u0301sume\u0301.pdf":  "resume.pdf",
 		"STRASSE":                 "strasse",
 		"Straße":                  "strasse",
+		"Łódź":                    "lodz",
+		"ØRE Ǿ":                   "ore o",
+		"Đà Nẵng":                 "da nang",
+		"Işık":                    "isik",
+		"Ægir Œuvre Ǽ":            "aegir oeuvre ae",
+		"Þórður Ħal":              "thordur hal",
+		"Müller":                  "muller", // not "mueller"
+		"हिन्दी":                  "हिन्दी",
 		"ΟΔΟΣ":                    Of("οδος"),
 		"İstanbul":                "istanbul",
 		"ﬁle Ａ":                   "file a",
@@ -30,6 +38,6 @@ func TestOf(t *testing.T) {
 		}
 	}
 	if n := utf8.RuneCountInString(Of(strings.Repeat("\ufdfa", 255))); n != maxLen {
-		t.Errorf("a key of %d characters doesn't fit", n)
+		t.Errorf("a name of %d characters doesn't fit", n)
 	}
 }

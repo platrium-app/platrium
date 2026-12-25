@@ -1,13 +1,17 @@
+// Every page the user can go to. The sidebar, the profile menu and the search window
+// all show these lists, so a page that is added here is in all of them.
 import type { ElementType } from "react"
 import {
   AppWindow,
+  BookUser,
   Clock,
   Home,
   KeyRound,
   Layers,
   ListChecks,
   ShieldAlert,
-  ShieldCheck,
+  Settings,
+  Smartphone,
   Users,
   Trash2,
 } from "lucide-react"
@@ -21,6 +25,9 @@ export type NavItem = {
   /** Shown only to users holding this permission. */
   requires?: Permission
 }
+
+/** Pages that are shown together. */
+export type NavGroup = { label?: string; items: NavItem[] }
 
 /** Which sidebar panel is showing. The URL decides, so deep links and back/forward just work. */
 export type SidebarPanelId = "main" | "admin"
@@ -37,79 +44,113 @@ export function panelFor(pathname: string): SidebarPanelId {
     : "main"
 }
 
-export const MAIN_NAV_ITEMS: NavItem[] = [
-  { id: "home", label: "Home", icon: Home, path: "/home" },
-  { id: "recent", label: "Recent", icon: Clock, path: "/recent" },
+/** The everyday pages. The drives follow them in the sidebar. */
+export const MAIN_NAV: NavGroup[] = [
+  {
+    items: [
+      { id: "home", label: "Home", icon: Home, path: "/home" },
+      { id: "recent", label: "Recent", icon: Clock, path: "/recent" },
+    ],
+  },
+  {
+    label: "Locations",
+    items: [
+      { id: "shared", label: "Shared with me", icon: Users, path: "/shared" },
+      { id: "trash", label: "Trash", icon: Trash2, path: "/trash" },
+    ],
+  },
 ]
 
-export const LOCATIONS_NAV_ITEMS: NavItem[] = [
-  { id: "shared", label: "Shared with me", icon: Users, path: "/shared" },
-  { id: "trash", label: "Trash", icon: Trash2, path: "/trash" },
+/** The list of all shared drives. */
+export const SHARED_DRIVES_ENTRY: NavItem = {
+  id: "shared-drives",
+  label: "Shared Drives",
+  icon: BookUser,
+  path: "/shared-drives",
+}
+
+/** The user's own settings, in the profile menu. */
+export const ACCOUNT_NAV_ITEMS: NavItem[] = [
+  {
+    id: "devices",
+    label: "Devices & Apps",
+    icon: Smartphone,
+    path: "/settings/devices",
+  },
 ]
 
-/** The way into the admin console, shown at the bottom of the main panel. */
+/** The way into the admin console, in the profile menu. */
 export const ADMIN_CONSOLE_ENTRY: NavItem = {
   id: "admin-console",
-  label: "Admin console",
-  icon: ShieldCheck,
+  label: "Admin Console",
+  icon: Settings,
   path: `${ADMIN_PATH_PREFIX}/users`,
   requires: "USERS_READ",
 }
 
-/** Admin console pages. Groups joins this list when group management exists. */
-export const ADMIN_NAV_ITEMS: NavItem[] = [
+/** Admin console pages. Groups joins the first list when group management exists. */
+export const ADMIN_NAV: NavGroup[] = [
   {
-    id: "admin-users",
-    label: "Users",
-    icon: Users,
-    path: `${ADMIN_PATH_PREFIX}/users`,
-    requires: "USERS_READ",
-  },
-]
-
-/** How people sign in. */
-export const ADMIN_SIGN_IN_NAV_ITEMS: NavItem[] = [
-  {
-    id: "admin-identity-providers",
-    label: "Identity Providers",
-    icon: KeyRound,
-    path: `${ADMIN_PATH_PREFIX}/identity-providers`,
-    requires: "IDP_MANAGE",
-  },
-]
-
-/** What applies to everyone's files. */
-export const ADMIN_FILES_NAV_ITEMS: NavItem[] = [
-  {
-    id: "admin-confidentiality",
-    label: "Confidentiality",
-    icon: ShieldAlert,
-    path: `${ADMIN_PATH_PREFIX}/confidentiality`,
-    requires: "TAGS_MANAGE",
+    label: "Users & Groups",
+    items: [
+      {
+        id: "admin-users",
+        label: "Users",
+        icon: Users,
+        path: `${ADMIN_PATH_PREFIX}/users`,
+        requires: "USERS_READ",
+      },
+    ],
   },
   {
-    id: "admin-workspace",
-    label: "Platrium WorkSpace",
-    icon: AppWindow,
-    path: `${ADMIN_PATH_PREFIX}/workspace`,
-    requires: "WORKSPACE_MANAGE",
-  },
-]
-
-/** Pages about the whole installation. Only administrators of the native tenant hold these permissions. */
-export const ADMIN_CLUSTER_NAV_ITEMS: NavItem[] = [
-  {
-    id: "admin-jobs",
-    label: "Jobs",
-    icon: ListChecks,
-    path: `${ADMIN_PATH_PREFIX}/jobs`,
-    requires: "JOBS_MANAGE",
+    label: "Auth & Directory Sync",
+    items: [
+      {
+        id: "admin-identity-providers",
+        label: "Identity Providers",
+        icon: KeyRound,
+        path: `${ADMIN_PATH_PREFIX}/identity-providers`,
+        requires: "IDP_MANAGE",
+      },
+    ],
   },
   {
-    id: "admin-queues",
-    label: "Queues",
-    icon: Layers,
-    path: `${ADMIN_PATH_PREFIX}/queues`,
-    requires: "QUEUES_READ",
+    label: "Files",
+    items: [
+      {
+        id: "admin-confidentiality",
+        label: "Confidentiality",
+        icon: ShieldAlert,
+        path: `${ADMIN_PATH_PREFIX}/confidentiality`,
+        requires: "TAGS_MANAGE",
+      },
+      {
+        id: "admin-workspace",
+        label: "Platrium WorkSpace",
+        icon: AppWindow,
+        path: `${ADMIN_PATH_PREFIX}/workspace`,
+        requires: "WORKSPACE_MANAGE",
+      },
+    ],
+  },
+  {
+    // Only administrators of the native tenant hold these permissions.
+    label: "Cluster Administration",
+    items: [
+      {
+        id: "admin-jobs",
+        label: "Jobs",
+        icon: ListChecks,
+        path: `${ADMIN_PATH_PREFIX}/jobs`,
+        requires: "JOBS_MANAGE",
+      },
+      {
+        id: "admin-queues",
+        label: "Queues",
+        icon: Layers,
+        path: `${ADMIN_PATH_PREFIX}/queues`,
+        requires: "QUEUES_READ",
+      },
+    ],
   },
 ]

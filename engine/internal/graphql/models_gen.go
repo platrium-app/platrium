@@ -405,8 +405,10 @@ type ItemRef struct {
 
 // The signed-in user, with what they may do. Clients show or hide admin features from `permissions`, never from `role`.
 type Me struct {
-	UserID      string             `json:"userId"`
-	TenantID    string             `json:"tenantId"`
+	UserID   string `json:"userId"`
+	TenantID string `json:"tenantId"`
+	// The name of the user's organization.
+	TenantName  string             `json:"tenantName"`
 	Email       string             `json:"email"`
 	DisplayName string             `json:"displayName"`
 	Role        string             `json:"role"`

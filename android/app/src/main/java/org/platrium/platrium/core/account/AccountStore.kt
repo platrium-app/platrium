@@ -77,6 +77,10 @@ class AccountStore(
         return server to details
     }
 
+    /** Keeps the names of an account's user and organization, to show them before the server answers. */
+    suspend fun setNames(accountId: String, displayName: String, organization: String) =
+        repository.setNames(accountId, displayName, organization)
+
     suspend fun signIn(server: Server): SignInResult {
         val result = signIn.signIn(server, authenticator::authenticate)
         repository.setActive(result.account.id)

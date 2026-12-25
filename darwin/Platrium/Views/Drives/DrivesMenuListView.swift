@@ -12,6 +12,8 @@ typealias DriveNode = PlatriumGraphQL.GetDrivesListQuery.Data.DriveNode
 final class DrivesViewModel {
     private(set) var privateDrives: [DriveNode] = []
     private(set) var sharedDrives: [DriveNode] = []
+    /// The names of the user and their organization.
+    private(set) var me: PlatriumGraphQL.GetDrivesListQuery.Data.Me?
     private(set) var isLoading = true
     private(set) var errorMessage: String?
     private(set) var canCreateSharedDrive = false
@@ -37,6 +39,7 @@ final class DrivesViewModel {
     func load(apollo: ApolloClient) async {
         privateDrives = []
         sharedDrives = []
+        me = nil
         errorMessage = nil
         canCreateSharedDrive = false
         hasTags = false
@@ -45,16 +48,17 @@ final class DrivesViewModel {
         let mine = generation
         // Show the last drives while the new ones are on their way.
         if let saved = try? await apollo.saved(PlatriumGraphQL.GetDrivesListQuery()), mine == generation {
-            show(saved.driveNodes)
+            show(saved)
             isLoading = false
         }
         guard mine == generation else { return }
         await refresh(apollo: apollo)
     }
 
-    private func show(_ drives: [DriveNode]) {
-        privateDrives = drives.filter { $0.driveMetadata?.driveType.value == .private }
-        sharedDrives = drives.filter { $0.driveMetadata?.driveType.value == .shared }
+    private func show(_ data: PlatriumGraphQL.GetDrivesListQuery.Data) {
+        me = data.me
+        privateDrives = data.driveNodes.filter { $0.driveMetadata?.driveType.value == .private }
+        sharedDrives = data.driveNodes.filter { $0.driveMetadata?.driveType.value == .shared }
     }
 
     /// Reads the drives again, keeping the old list on screen meanwhile.
@@ -64,13 +68,13 @@ final class DrivesViewModel {
         async let mayCreate = try? DriveService(apollo: apollo).canCreateSharedDrive()
         async let tags = try? DriveService(apollo: apollo).confidentialityTags()
         do {
-            let drives = try await apollo.read(PlatriumGraphQL.GetDrivesListQuery()).driveNodes
+            let data = try await apollo.read(PlatriumGraphQL.GetDrivesListQuery())
             let allowed = await mayCreate ?? false
             let hasTags = await tags.map { !$0.isEmpty } ?? self.hasTags
             guard mine == generation else { return }
             canCreateSharedDrive = allowed
             self.hasTags = hasTags
-            show(drives)
+            show(data)
             errorMessage = nil
         } catch {
             guard mine == generation, !(error is CancellationError) else { return }

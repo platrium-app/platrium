@@ -37,10 +37,11 @@ fun SettingsScreen(
 ) {
     Scaffold(
         snackbarHost = { SnackbarHost(LocalAppChrome.current.snackbar) },
-        topBar = { TopAppBar(title = { Text(stringResource(R.string.nav_settings)) }, actions = { AppBarActions() }) },
+        topBar = { TopAppBar(title = { Text(stringResource(R.string.nav_settings)) }, actions = { AppBarActions(showSearch = false) }) },
     ) { padding ->
         Column(Modifier.padding(padding).verticalScroll(rememberScrollState())) {
             Section(R.string.settings_account) {
+                session.account.displayName?.let { Row(R.string.settings_name, it) }
                 Row(R.string.settings_email, session.account.email)
                 Row(
                     R.string.settings_status,
