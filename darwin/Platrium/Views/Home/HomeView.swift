@@ -5,8 +5,6 @@ import SwiftUI
 struct HomeView: View {
     @Environment(AccountStore.self) private var store
     @State private var home = HomeViewModel()
-    @State private var previewer = FilePreviewer()
-    @State private var info: DriveEntry?
 
     private var service: DriveService? { store.apollo.map { DriveService(apollo: $0) } }
 
@@ -27,10 +25,7 @@ struct HomeView: View {
             if home.isLoading { ProgressView("Loading…") }
         }
         .navigationTitle("Home")
-        .filePreviews(previewer)
-        .sheet(item: $info) { entry in
-            if let service { ItemInfoSheet(entry: entry, service: service) }
-        }
+        .opensEntries(onOpen: reload)
         .refreshable { await reload() }
         .onReceive(store.changes) { changes in
             if changes.touch((home.recent + home.shared).map(\.id)) { Task { await reload() } }
@@ -57,7 +52,11 @@ struct HomeView: View {
     private func section(_ entries: [DriveEntry], of place: Place, empty: String) -> some View {
         Section {
             if !entries.isEmpty {
-                ForEach(entries) { row($0) }
+                ForEach(entries) { entry in
+                    EntryLink(entry: entry) {
+                        EntryRow(entry: entry) { Text(entry.activityText ?? "") }
+                    }
+                }
             } else if let error = home.errorMessage {
                 Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.secondary)
             } else if !home.isLoading {
@@ -73,45 +72,6 @@ struct HomeView: View {
                         .foregroundStyle(.tint)
                 }
             }
-        }
-    }
-
-    @ViewBuilder
-    private func row(_ entry: DriveEntry) -> some View {
-        Group {
-            if entry.isFolder {
-                NavigationLink(value: SidebarSelection.folder(entry)) { label(entry) }
-            } else {
-                Button {
-                    open(entry)
-                } label: {
-                    label(entry)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-            }
-        }
-        .contextMenu {
-            Button("Get Info", systemImage: "info.circle") { info = entry }
-        }
-    }
-
-    private func label(_ entry: DriveEntry) -> some View {
-        EntryRow(entry: entry) { Text(entry.activityText ?? "") }
-    }
-
-    private func open(_ entry: DriveEntry) {
-        guard let context = store.transferContext, let service, entry.capabilities.can(Capability.download) else {
-            info = entry
-            return
-        }
-        // Only what is in Finder or Files can be downloaded there.
-        let isHere = store.localFiles.downloaded.contains(entry.id)
-        previewer.open(entry, isInFinder: isHere, localFiles: store.localFiles, context: context)
-        Task {
-            await service.noteOpened(fileId: entry.id)
-            await reload()
         }
     }
 

@@ -13,6 +13,7 @@ struct Place: Identifiable {
     var link: some View { NavigationLink(value: selection) { label } }
 
     static let home = Place(selection: .home, title: "Home", systemImage: "house")
+    static let search = Place(selection: .search, title: "Search", systemImage: "magnifyingglass")
     static let sharedDrives = Place(
         selection: .sharedDrivesOverview, title: "Shared Drives", systemImage: "externaldrive.badge.person.crop"
     )
@@ -28,6 +29,8 @@ struct Place: Identifiable {
 }
 
 extension DrivesViewModel {
+    /// Everywhere a search can lead.
+    var allPlaces: [Place] { privatePlaces + [.sharedDrives] + sharedPlaces + Place.locations + [.settings] }
     var privatePlaces: [Place] {
         privateDrives.map { Place(selection: .myDrive(id: $0.id), title: $0.name, systemImage: "externaldrive") }
     }

@@ -279,6 +279,9 @@ struct FolderDetailView: View {
         // The Mac has it in the window's toolbar, on every page.
         TransfersToolbarItem(hidesWhenEmpty: true)
         #endif
+        #if os(macOS)
+        ToolbarItem(placement: .primaryAction) { searchLink }
+        #endif
         if canCreate {
             AddToolbarItem(actions: addActions)
         }
@@ -298,6 +301,7 @@ struct FolderDetailView: View {
         ToolbarItem(placement: .primaryAction) {
             Menu {
                 #if os(iOS)
+                searchLink
                 Button {
                     withAnimation { editMode = editMode.isEditing ? .inactive : .active }
                     if !editMode.isEditing { selection = [] }
@@ -334,6 +338,17 @@ struct FolderDetailView: View {
                 Label("More", systemImage: "ellipsis")
             }
             .menuIndicator(.hidden)
+        }
+    }
+
+    @ViewBuilder
+    private var searchLink: some View {
+        if let folderId {
+            NavigationLink(value: SidebarSelection.searchFrom(
+                SearchOrigin(folderId: folderId, driveName: isInFinder ? viewModel.path.first?.name : nil)
+            )) { Place.search.label }
+                .keyboardShortcut("f")
+                .help("Search, with this folder first")
         }
     }
 

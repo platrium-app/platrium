@@ -25,7 +25,19 @@ struct TagBadge: View {
 /// A file or folder in a list with room for two lines.
 struct EntryRow<Subtitle: View>: View {
     let entry: DriveEntry
+    /// What was searched for. Where it is in the name is marked.
+    var match = ""
     @ViewBuilder let subtitle: Subtitle
+
+    private var name: AttributedString {
+        var name = AttributedString(entry.name)
+        for found in NameMatch.ranges(of: match, in: entry.name) {
+            guard let range = Range(found, in: name) else { continue }
+            name[range].foregroundColor = .accentColor
+            name[range].inlinePresentationIntent = .stronglyEmphasized
+        }
+        return name
+    }
 
     var body: some View {
         HStack(spacing: 12) {
@@ -36,7 +48,7 @@ struct EntryRow<Subtitle: View>: View {
 
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
-                    Text(entry.name)
+                    Text(name)
                         .font(.body)
                         .lineLimit(1)
                     TagBadge(tag: entry.confidentiality)

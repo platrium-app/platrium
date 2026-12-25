@@ -10,6 +10,10 @@ struct DetailView: View {
             switch selection {
             case .home:
                 HomeView()
+            case .search:
+                SearchView(isFocused: true)
+            case .searchFrom(let origin):
+                SearchView(origin: origin, isFocused: true)
             case .myDrive(let id):
                 FolderDetailView(source: .folder(id: id))
             case .sharedDrivesOverview:

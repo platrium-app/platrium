@@ -66,9 +66,9 @@ public struct SharingService: Sendable {
     }
 
     /// People and groups matching `query`, leaving out anyone who already has access to `itemId`.
-    public func search(_ query: String, excludingAccessTo itemId: String) async throws -> [DirectoryPerson] {
+    public func search(_ query: String, excludingAccessTo itemId: String? = nil) async throws -> [DirectoryPerson] {
         let response = try await apollo.fetch(
-            query: SearchDirectoryQuery(query: query, first: .some(8), exclude: .some(itemId)),
+            query: SearchDirectoryQuery(query: query, first: .some(8), exclude: itemId.map { .some($0) } ?? .none),
             cachePolicy: .networkOnly
         )
         return try Self.data(from: response).searchDirectory.map {

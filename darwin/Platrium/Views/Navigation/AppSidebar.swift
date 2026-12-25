@@ -9,6 +9,7 @@ struct AppSidebar: View {
         List(selection: $selection) {
             Section {
                 Place.home.link
+                Place.search.link
             }
 
             Section("Drives") {

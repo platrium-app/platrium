@@ -45,6 +45,14 @@ struct AppTabBar: View {
             }
 
             NavigationStack {
+                SearchView()
+                    .navigationDestination(for: SidebarSelection.self) { DetailView(selection: $0) }
+            }
+            .tabItem {
+                Place.search.label
+            }
+
+            NavigationStack {
                 SettingsView()
                     .navigationDestination(for: SidebarSelection.self) { DetailView(selection: $0) }
             }

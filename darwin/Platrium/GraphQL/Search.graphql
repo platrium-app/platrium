@@ -1,0 +1,20 @@
+query Search($text: String!, $filter: SearchFilter, $currentFolderId: ID, $typing: Boolean!, $first: Int, $after: String) {
+  search(text: $text, filter: $filter, currentFolderId: $currentFolderId, typing: $typing, first: $first, after: $after) {
+    edges {
+      node {
+        item {
+          ...DriveEntryFields
+        }
+        location {
+          id
+          name
+        }
+      }
+    }
+    pageInfo {
+      hasNextPage
+      endCursor
+    }
+    narrowed
+  }
+}
