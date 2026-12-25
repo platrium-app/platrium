@@ -1,17 +1,17 @@
 ---
-title: Office Apps
-description: How an administrator adds an office server, and how a file opens in it.
+title: Platrium WorkSpace
+description: How an administrator adds an app, and how a file opens in it.
 ---
 
-With **Platrium Workspace**, people open documents in an office server without leaving Platrium. Any office server that speaks [WOPI](./wopi.mdx) works.
+With **Platrium WorkSpace**, people open and edit files in other apps without leaving Platrium. An app that works with it is a **WorkSpace app**. Each one has a type, which is how Platrium and the app talk to each other. The type there is today is [WOPI](./wopi.mdx), which needs Conduit.
 
 Each organization has its own apps. Its administrators add them, and nobody in another organization sees or uses them.
 
 ## Adding an App
 
-1. Run [Conduit](./index.mdx), and set `PLATRIUM_CONDUIT_URL` on the engine to the address at which the office server reaches it, such as `http://conduit:3100`.
-2. Allow Conduit's address in the office server's own settings, if it has a list of the servers it takes files from. The same goes for Platrium's own address, if it limits which pages may show it in a frame.
-3. In the admin console, open **Platrium Workspace** and choose **Add app**. Enter a name and the address of the office server, such as `https://office.example.com`.
+1. Run [Conduit](./index.mdx), and set `PLATRIUM_CONDUIT_URL` on the engine to the address at which the app reaches it, such as `http://conduit:3100`.
+2. Allow Conduit's address in the app's own settings, if it has a list of the servers it takes files from. The same goes for Platrium's own address, if it limits which pages may show it in a frame.
+3. In the admin console, open **Platrium WorkSpace** and choose **Add WorkSpace app**. Choose the type, and enter a name and the address of the app, such as `https://workdocs.platrium.org`.
 
 Platrium asks the server which files it opens, and saves the app once it has an answer. There are no file types to enter.
 
@@ -26,22 +26,22 @@ flowchart TD
     classDef worker fill:#8b5cf6,stroke:#7c3aed,stroke-width:2px,color:#fff,rx:6px,ry:6px;
 
     Browser["Browser"]:::source
-    Office["Office server"]:::source
+    App["WorkSpace app"]:::source
     Engine["Engine"]:::core
     Conduit["Conduit"]:::worker
 
     Browser --> Engine
-    Browser -->|"The app's address"| Office
-    Engine -->|"The app's address"| Office
-    Office -->|"PLATRIUM_CONDUIT_URL"| Conduit
+    Browser -->|"The app's address"| App
+    Engine -->|"The app's address"| App
+    App -->|"PLATRIUM_CONDUIT_URL"| Conduit
     Conduit -->|"ENGINE_URL"| Engine
 ```
 
-- The app's address is used by the engine and by people's browsers, so it has to work for both. An address inside the network is fine if both are in it. The office server decides which address the frame opens, so check its own setting for its public address if the frame stays empty.
-- People's browsers never talk to Conduit. Its address can be one that only the office server knows.
+- The app's address is used by the engine and by people's browsers, so it has to work for both. An address inside the network is fine if both are in it. The app decides which address the frame opens, so check its own setting for its public address if the frame stays empty.
+- People's browsers never talk to Conduit. Its address can be one that only the app knows.
 - Conduit also has to reach the storage at the addresses that the engine gives out. With an attached disk, that is `APP_URL`.
-- If Platrium is served over `https`, the office server has to be as well. Browsers don't show an `http` page inside an `https` one.
-- `localhost` inside a container is that container. An office server in Docker reaches a Conduit on the same machine at `http://host.docker.internal:3100`, for example.
+- If Platrium is served over `https`, the app has to be as well. Browsers don't show an `http` page inside an `https` one.
+- `localhost` inside a container is that container. A WOPI server in Docker reaches a Conduit on the same machine at `http://host.docker.internal:3100`, for example.
 
 ## Opening a File
 
@@ -58,16 +58,16 @@ flowchart TD
     Ask["openInWorkspaceApp"]:::source --> Check["The engine checks access<br/>and chooses the app"]:::core
     Check --> Token["It makes a file token<br/>and the app's link"]:::core
     Token --> Form["The web app posts the token<br/>to the link, in a frame"]:::source
-    Form --> Editor["The office server opens the file<br/>through Conduit"]:::worker
+    Form --> Editor["The app opens the file<br/>through Conduit"]:::worker
 ```
 
 - The [file token](../authn/file-tokens.mdx) opens this one file for 12 hours. It can save only if the user may edit the file and the app was opened for editing. Conduit and the engine check the user's access again on every request.
-- The token goes to the office server in the body of a form, as WOPI wants it. It is in no address of Platrium's, so it is in no history and no log.
-- The link comes from the office server. The engine adds `WOPISrc`, the file's address at Conduit.
+- The token goes to the app in the body of a form, as WOPI wants it. It is in no address of Platrium's, so it is in no history and no log.
+- The link comes from the app. The engine adds `WOPISrc`, the file's address at Conduit.
 
 ## File Types
 
-An office server lists what it views and edits at `/hosting/discovery`. The engine keeps the list in `workspace_apps`, and reads it again when an administrator saves the app or chooses **Check again**, and when somebody opens a file and the list is more than a day old. If the server doesn't answer then, the old list is used.
+A WOPI server lists what it views and edits at `/hosting/discovery`. The engine keeps the list in `workspace_apps`, and reads it again when an administrator saves the app or chooses **Check again**, and when somebody opens a file and the list is more than a day old. If the server doesn't answer then, the old list is used.
 
 Actions that need more than Conduit offers, which is locks and saving, are left out.
 

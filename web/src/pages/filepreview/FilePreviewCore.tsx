@@ -74,7 +74,7 @@ const FilePreviewInner: React.FC<FilePreviewCoreProps> = ({ fileId, isModal, onC
     const [error, setError] = useState<Error | null>(null);
     const [features, setFeatures] = useState<PreviewFeatures>({});
     const [isContentLoaded, setIsContentLoaded] = useState(false);
-    // Whether the user chose the office app for a file that Platrium can show itself.
+    // Whether the user chose the WorkSpace app for a file that Platrium can show itself.
     const [editing, setEditing] = useState(false);
     const handleLoaded = useCallback(() => setIsContentLoaded(true), []);
 
@@ -142,7 +142,7 @@ const FilePreviewInner: React.FC<FilePreviewCoreProps> = ({ fileId, isModal, onC
     const maxMb = (effectiveMaxSize / (1024 * 1024)).toFixed(0);
     const fileMb = metadata?.sizeBytes ? (metadata.sizeBytes / (1024 * 1024)).toFixed(1) : undefined;
 
-    // Files that Platrium has no preview for open in an office app at once, if there is one.
+    // Files that Platrium has no preview for open in a WorkSpace app at once, if there is one.
     const noPreview = pluginDefinition === FallbackPlugin;
     const inApp = !!metadata && !!app && (editing || noPreview);
     const mayBeInApp = noPreview && !itemData && itemLoading;

@@ -467,6 +467,7 @@ type ComplexityRoot struct {
 		FileTypesReadAt func(childComplexity int) int
 		ID              func(childComplexity int) int
 		Name            func(childComplexity int) int
+		Protocol        func(childComplexity int) int
 		URL             func(childComplexity int) int
 	}
 
@@ -2602,6 +2603,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.WorkspaceApp.Name(childComplexity), true
+	case "WorkspaceApp.protocol":
+		if e.ComplexityRoot.WorkspaceApp.Protocol == nil {
+			break
+		}
+
+		return e.ComplexityRoot.WorkspaceApp.Protocol(childComplexity), true
 	case "WorkspaceApp.url":
 		if e.ComplexityRoot.WorkspaceApp.URL == nil {
 			break
@@ -3564,13 +3571,20 @@ extend type Query {
   tenantAuthConfig: TenantAuthConfig!
 }
 `, BuiltIn: false},
-	{Name: "../../../../api/graphql/core/workspace.graphql", Input: `# Platrium Workspace: office apps that open files, such as an office server that speaks WOPI.
+	{Name: "../../../../api/graphql/core/workspace.graphql", Input: `# Platrium WorkSpace: apps that open files, such as a WOPI server.
 # They are tenant-scoped: each tenant's administrators add their own, and nobody else sees or
 # uses them.
+
+"How Platrium and an app talk to each other."
+enum WorkspaceProtocol {
+  "Needs Conduit."
+  WOPI
+}
 
 type WorkspaceApp {
   id: ID!
   name: String!
+  protocol: WorkspaceProtocol!
   "Where the app is."
   url: String!
   enabled: Boolean!
@@ -3605,7 +3619,8 @@ type OpenedInWorkspaceApp {
 
 input WorkspaceAppInput {
   name: String!
-  "The address of the office server. It is read from there which files the app opens."
+  protocol: WorkspaceProtocol!
+  "The address of the app. It is read from there which files the app opens."
   url: String!
 }
 
@@ -4309,6 +4324,8 @@ func (ec *executionContext) childFields_WorkspaceApp(ctx context.Context, field 
 		return ec.fieldContext_WorkspaceApp_id(ctx, field)
 	case "name":
 		return ec.fieldContext_WorkspaceApp_name(ctx, field)
+	case "protocol":
+		return ec.fieldContext_WorkspaceApp_protocol(ctx, field)
 	case "url":
 		return ec.fieldContext_WorkspaceApp_url(ctx, field)
 	case "enabled":
@@ -14233,6 +14250,29 @@ func (ec *executionContext) fieldContext_WorkspaceApp_name(_ context.Context, fi
 	return graphql.NewScalarFieldContext("WorkspaceApp", field, false, false, errors.New("field of type String does not have child fields"))
 }
 
+func (ec *executionContext) _WorkspaceApp_protocol(ctx context.Context, field graphql.CollectedField, obj *graphql1.WorkspaceApp) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_WorkspaceApp_protocol(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Protocol, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v graphql1.WorkspaceProtocol) graphql.Marshaler {
+			return ec.marshalNWorkspaceProtocol2platriumᚋinternalᚋgraphqlᚐWorkspaceProtocol(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_WorkspaceApp_protocol(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("WorkspaceApp", field, false, false, errors.New("field of type WorkspaceProtocol does not have child fields"))
+}
+
 func (ec *executionContext) _WorkspaceApp_url(ctx context.Context, field graphql.CollectedField, obj *graphql1.WorkspaceApp) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -16050,7 +16090,7 @@ func (ec *executionContext) unmarshalInputWorkspaceAppInput(ctx context.Context,
 		asMap[k] = v
 	}
 
-	fieldsInOrder := [...]string{"name", "url"}
+	fieldsInOrder := [...]string{"name", "protocol", "url"}
 	for _, k := range fieldsInOrder {
 		v, ok := asMap[k]
 		if !ok {
@@ -16064,6 +16104,13 @@ func (ec *executionContext) unmarshalInputWorkspaceAppInput(ctx context.Context,
 				return it, err
 			}
 			it.Name = data
+		case "protocol":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("protocol"))
+			data, err := ec.unmarshalNWorkspaceProtocol2platriumᚋinternalᚋgraphqlᚐWorkspaceProtocol(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Protocol = data
 		case "url":
 			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("url"))
 			data, err := ec.unmarshalNString2string(ctx, v)
@@ -19732,6 +19779,11 @@ func (ec *executionContext) _WorkspaceApp(ctx context.Context, sel ast.Selection
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
+		case "protocol":
+			out.Values[i] = ec._WorkspaceApp_protocol(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
 		case "url":
 			out.Values[i] = ec._WorkspaceApp_url(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
@@ -21477,6 +21529,16 @@ func (ec *executionContext) marshalNWorkspaceFileType2ᚖplatriumᚋinternalᚋg
 		return graphql.Null
 	}
 	return ec._WorkspaceFileType(ctx, sel, v)
+}
+
+func (ec *executionContext) unmarshalNWorkspaceProtocol2platriumᚋinternalᚋgraphqlᚐWorkspaceProtocol(ctx context.Context, v any) (graphql1.WorkspaceProtocol, error) {
+	var res graphql1.WorkspaceProtocol
+	err := res.UnmarshalGQL(v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNWorkspaceProtocol2platriumᚋinternalᚋgraphqlᚐWorkspaceProtocol(ctx context.Context, sel ast.SelectionSet, v graphql1.WorkspaceProtocol) graphql.Marshaler {
+	return v
 }
 
 func (ec *executionContext) marshalN__Directive2githubᚗcomᚋ99designsᚋgqlgenᚋgraphqlᚋintrospectionᚐDirective(ctx context.Context, sel ast.SelectionSet, v introspection.Directive) graphql.Marshaler {

@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
 import { useSetBreadcrumbs } from "@/contexts/BreadcrumbContext"
 import { errorMessage } from "@/lib/errors"
+import { ConduitDocsLink } from "./ConduitNote"
 import { WorkspaceAppDialog } from "./WorkspaceAppDialog"
 import { WorkspaceAppsTable, type AppAction } from "./WorkspaceAppsTable"
 import {
@@ -21,11 +22,11 @@ type OpenDialog =
   | { kind: "create" }
   | { kind: "edit" | "disable" | "delete"; app: WorkspaceAppNode }
 
-/** The office apps in which the organization's people open files. */
+/** The WorkSpace apps in which the organization's people open files. */
 export default function AdminWorkspaceView() {
   useSetBreadcrumbs([
     { label: "Admin console", icon: ShieldCheck },
-    { label: "Platrium Workspace", icon: AppWindow },
+    { label: "Platrium WorkSpace", icon: AppWindow },
   ])
 
   const { data, loading, error } = useQuery(WORKSPACE_APPS, {
@@ -61,7 +62,7 @@ export default function AdminWorkspaceView() {
   const add = (
     <Button onClick={() => setDialog({ kind: "create" })}>
       <Plus className="size-4" />
-      <span>Add app</span>
+      <span>Add WorkSpace app</span>
     </Button>
   )
 
@@ -81,27 +82,30 @@ export default function AdminWorkspaceView() {
       ) : !data?.workspaceReady ? (
         <PlaceholderView
           icon={AppWindow}
-          title="Platrium Workspace isn't set up"
-          description="Office apps read and save files through Conduit. The administrator of this server has to run it, and set PLATRIUM_CONDUIT_URL to its address."
+          title="Platrium WorkSpace isn't set up"
+          description="WorkSpace apps open and save files through Platrium Conduit. The administrator of this server has to run it, and set PLATRIUM_CONDUIT_URL to its address."
+          action={
+            <p className="text-sm">
+              <ConduitDocsLink />
+            </p>
+          }
         />
       ) : apps.length === 0 ? (
         <PlaceholderView
           icon={AppWindow}
-          title="No apps yet"
-          description="Add an office server, and people can open and edit documents without leaving Platrium."
+          title="No compatible apps yet"
+          description="Add an app that works with Platrium WorkSpace, such as a WOPI server, and people can open and edit their files right here."
           action={add}
         />
       ) : (
         <>
           <div className="flex shrink-0 flex-wrap items-center gap-2 pb-3">
             <p className="max-w-xl text-sm text-muted-foreground">
-              Documents open in these apps, inside Platrium. If several can open
-              a file, the one that was added first does.
+              Files open in these WorkSpace apps, right inside Platrium. If
+              several can open a file, the one that was added first does.
             </p>
             <div className="ml-auto flex items-center gap-3">
-              {checking && (
-                <Spinner className="size-4 text-muted-foreground" />
-              )}
+              {checking && <Spinner className="size-4 text-muted-foreground" />}
               {add}
             </div>
           </div>

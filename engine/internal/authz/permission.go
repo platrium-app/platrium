@@ -25,7 +25,7 @@ const (
 
 	PermTagsManage Permission = "tags.manage" // define the organization's confidentiality tags
 
-	PermWorkspaceManage Permission = "workspace.manage" // choose the office apps that the organization's files open in
+	PermWorkspaceManage Permission = "workspace.manage" // choose the WorkSpace apps that the organization's files open in
 
 	PermIdpManage Permission = "idp.manage" // configure the organization's identity providers (who can sign in, and how)
 

@@ -89,7 +89,7 @@ export const ADMIN_FILES_NAV_ITEMS: NavItem[] = [
   },
   {
     id: "admin-workspace",
-    label: "Platrium Workspace",
+    label: "Platrium WorkSpace",
     icon: AppWindow,
     path: `${ADMIN_PATH_PREFIX}/workspace`,
     requires: "WORKSPACE_MANAGE",

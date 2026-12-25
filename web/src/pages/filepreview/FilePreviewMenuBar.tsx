@@ -27,7 +27,7 @@ interface FilePreviewMenuBarProps {
     features?: PreviewFeatures;
     isModal?: boolean;
     onClose?: () => void;
-    /** The office app that can edit the file, if it isn't open in there. */
+    /** The WorkSpace app that can edit the file, if it isn't open in there. */
     editIn?: { name: string; onClick: () => void };
 }
 

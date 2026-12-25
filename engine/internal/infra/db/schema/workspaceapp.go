@@ -7,7 +7,7 @@ import (
 	"entgo.io/ent/schema/index"
 )
 
-// WorkspaceApp is an office app that a tenant's administrators added, in which people
+// WorkspaceApp is an app that a tenant's administrators added, in which people
 // open files.
 type WorkspaceApp struct{ ent.Schema }
 
@@ -18,7 +18,7 @@ func (WorkspaceApp) Fields() []ent.Field {
 		field.String("tenant_id").MaxLen(idLen).SchemaType(idType).Immutable(),
 		field.String("name").MaxLen(nameLen).NotEmpty(),
 		// How Platrium and the app talk to each other.
-		field.String("protocol").MaxLen(16).NotEmpty().Immutable(),
+		field.String("protocol").MaxLen(16).NotEmpty(),
 		// Where the app is.
 		field.String("url").MaxLen(2048).NotEmpty(),
 		field.Bool("enabled").Default(true),

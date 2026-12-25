@@ -626,8 +626,9 @@ type WorkerQueue struct {
 }
 
 type WorkspaceApp struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
+	ID       string            `json:"id"`
+	Name     string            `json:"name"`
+	Protocol WorkspaceProtocol `json:"protocol"`
 	// Where the app is.
 	URL     string `json:"url"`
 	Enabled bool   `json:"enabled"`
@@ -637,8 +638,9 @@ type WorkspaceApp struct {
 }
 
 type WorkspaceAppInput struct {
-	Name string `json:"name"`
-	// The address of the office server. It is read from there which files the app opens.
+	Name     string            `json:"name"`
+	Protocol WorkspaceProtocol `json:"protocol"`
+	// The address of the app. It is read from there which files the app opens.
 	URL string `json:"url"`
 }
 
@@ -870,6 +872,61 @@ func (e *UserStatus) UnmarshalJSON(b []byte) error {
 }
 
 func (e UserStatus) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+// How Platrium and an app talk to each other.
+type WorkspaceProtocol string
+
+const (
+	// Needs Conduit.
+	WorkspaceProtocolWopi WorkspaceProtocol = "WOPI"
+)
+
+var AllWorkspaceProtocol = []WorkspaceProtocol{
+	WorkspaceProtocolWopi,
+}
+
+func (e WorkspaceProtocol) IsValid() bool {
+	switch e {
+	case WorkspaceProtocolWopi:
+		return true
+	}
+	return false
+}
+
+func (e WorkspaceProtocol) String() string {
+	return string(e)
+}
+
+func (e *WorkspaceProtocol) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = WorkspaceProtocol(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid WorkspaceProtocol", str)
+	}
+	return nil
+}
+
+func (e WorkspaceProtocol) MarshalGQL(w io.Writer) {
+	_, _ = fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *WorkspaceProtocol) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e WorkspaceProtocol) MarshalJSON() ([]byte, error) {
 	var buf bytes.Buffer
 	e.MarshalGQL(&buf)
 	return buf.Bytes(), nil

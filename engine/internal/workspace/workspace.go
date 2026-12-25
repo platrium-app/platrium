@@ -1,4 +1,4 @@
-// Package workspace lets people open files in office apps, which their organization's
+// Package workspace lets people open files in WorkSpace apps, which their organization's
 // administrators add. An app gets a link and a token for one file, and reads and saves the
 // file through Conduit.
 package workspace
@@ -15,7 +15,7 @@ import (
 
 // Config is where the apps find the files.
 type Config struct {
-	ConduitURL string `env:"PLATRIUM_CONDUIT_URL" help:"Where office servers reach Conduit, such as http://conduit:3100. Without it, files can't be opened in office apps."`
+	ConduitURL string `env:"PLATRIUM_CONDUIT_URL" help:"Where WOPI servers reach Conduit, such as http://conduit:3100. Without it, files can't be opened in Platrium WorkSpace."`
 }
 
 func (c Config) Check() []string {

@@ -15,17 +15,17 @@ func TestWorkspaceThroughGraphQL(t *testing.T) {
 	h := newHarness(t)
 	h.r.Workspace = workspace.New(workspace.Config{ConduitURL: "http://conduit:3100"}, h.db, h.r.FSOps, token.NewFileStore(h.db))
 	do := h.adminClient(t)
-	office := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		fmt.Fprint(w, `<wopi-discovery><net-zone name="external-http"><app name="Text">
-			<action name="edit" ext="txt" urlsrc="http://office/edit?"/><action name="view" ext="txt" urlsrc="http://office/view?"/>
+			<action name="edit" ext="txt" urlsrc="http://workdocs/edit?"/><action name="view" ext="txt" urlsrc="http://workdocs/view?"/>
 		</app></net-zone></wopi-discovery>`)
 	}))
-	defer office.Close()
+	defer server.Close()
 
-	create := `mutation { createWorkspaceApp(input: {name: "Office", url: "` + office.URL + `"}) { id name url enabled fileTypes { extension canEdit } } }`
+	create := `mutation { createWorkspaceApp(input: {protocol: WOPI, name: "WorkDocs", url: "` + server.URL + `"}) { id name url enabled fileTypes { extension canEdit } } }`
 	for _, q := range []string{
 		create, `query { workspaceApps { id } }`, `query { workspaceReady }`,
-		`mutation { updateWorkspaceApp(id: "x", input: {name: "X", url: "` + office.URL + `"}) { id } }`,
+		`mutation { updateWorkspaceApp(id: "x", input: {protocol: WOPI, name: "X", url: "` + server.URL + `"}) { id } }`,
 		`mutation { setWorkspaceAppEnabled(id: "x", enabled: false) { id } }`,
 		`mutation { checkWorkspaceApp(id: "x") { id } }`, `mutation { deleteWorkspaceApp(id: "x") }`,
 	} {
@@ -49,7 +49,7 @@ func TestWorkspaceThroughGraphQL(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := fmt.Sprint(resp["item"]); got != fmt.Sprintf("map[workspaceApp:map[canEdit:true id:%s name:Office]]", app["id"]) {
+	if got := fmt.Sprint(resp["item"]); got != fmt.Sprintf("map[workspaceApp:map[canEdit:true id:%s name:WorkDocs]]", app["id"]) {
 		t.Errorf("the owner's file: %s", got)
 	}
 
@@ -69,7 +69,7 @@ func TestWorkspaceThroughGraphQL(t *testing.T) {
 	}
 	opened := resp["openInWorkspaceApp"].(map[string]any)
 	link, _ := opened["link"].(string)
-	if !strings.HasPrefix(link, "http://office/view?WOPISrc=http%3A%2F%2Fconduit%3A3100%2F") || !token.LooksLikeFileToken(opened["token"].(string)) {
+	if !strings.HasPrefix(link, "http://workdocs/view?WOPISrc=http%3A%2F%2Fconduit%3A3100%2F") || !token.LooksLikeFileToken(opened["token"].(string)) {
 		t.Errorf("opened: %v", opened)
 	}
 	share(true)

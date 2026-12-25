@@ -23,14 +23,14 @@ import (
 	"platrium/internal/infra/kvstore"
 )
 
-// office is a fake office server. %s in what it answers is its own address.
-type office struct {
+// wopiServer is a fake one. %s in what it answers is its own address.
+type wopiServer struct {
 	*httptest.Server
 	answer string
 	reads  int
 }
 
-const officeAnswer = `<?xml version="1.0" encoding="utf-8"?>
+const discoveryAnswer = `<?xml version="1.0" encoding="utf-8"?>
 <wopi-discovery>
   <net-zone name="internal-http"><app name="Word"><action name="edit" ext="docx" urlsrc="http://inside/edit"/></app></net-zone>
   <net-zone name="external-http">
@@ -47,9 +47,9 @@ const officeAnswer = `<?xml version="1.0" encoding="utf-8"?>
   </net-zone>
 </wopi-discovery>`
 
-func newOffice(t *testing.T) *office {
+func newWOPIServer(t *testing.T) *wopiServer {
 	t.Helper()
-	o := &office{answer: officeAnswer}
+	o := &wopiServer{answer: discoveryAnswer}
 	o.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != discoveryPath {
 			http.NotFound(w, r)
@@ -143,13 +143,13 @@ const (
 )
 
 func TestAnAppOpensWhatItSaysItDoes(t *testing.T) {
-	e, o := newEnv(t), newOffice(t)
+	e, o := newEnv(t), newWOPIServer(t)
 	p, _ := e.person(t, "acme")
-	app, err := e.CreateApp(t.Context(), p.TenantID, AppInput{Name: " Office ", URL: o.URL + "/"})
+	app, err := e.CreateApp(t.Context(), p.TenantID, AppInput{Protocol: WOPI, Name: " WorkDocs ", URL: o.URL + "/"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if app.Name != "Office" || app.URL != o.URL || !app.Enabled || len(app.FileTypes) != 4 {
+	if app.Name != "WorkDocs" || app.URL != o.URL || !app.Enabled || len(app.FileTypes) != 4 {
 		t.Errorf("app: %+v", app)
 	}
 	for _, c := range []struct {
@@ -181,11 +181,11 @@ func TestAnAppOpensWhatItSaysItDoes(t *testing.T) {
 }
 
 func TestOpenGivesATokenForWhatTheUserMayDo(t *testing.T) {
-	e, o := newEnv(t), newOffice(t)
+	e, o := newEnv(t), newWOPIServer(t)
 	ctx := t.Context()
 	p, drive := e.person(t, "acme")
 	docx, doc, txt := e.file(t, p, drive, "a.docx"), e.file(t, p, drive, "a.doc"), e.file(t, p, drive, "a.txt")
-	if _, err := e.CreateApp(ctx, p.TenantID, AppInput{Name: "Office", URL: o.URL}); err != nil {
+	if _, err := e.CreateApp(ctx, p.TenantID, AppInput{Protocol: WOPI, Name: "WorkDocs", URL: o.URL}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -220,11 +220,11 @@ func TestOpenGivesATokenForWhatTheUserMayDo(t *testing.T) {
 }
 
 func TestTenantsNeverMeet(t *testing.T) {
-	e, o := newEnv(t), newOffice(t)
+	e, o := newEnv(t), newWOPIServer(t)
 	ctx := t.Context()
 	acme, acmeDrive := e.person(t, "acme")
 	other, otherDrive := e.person(t, "other")
-	app, err := e.CreateApp(ctx, acme.TenantID, AppInput{Name: "Office", URL: o.URL})
+	app, err := e.CreateApp(ctx, acme.TenantID, AppInput{Protocol: WOPI, Name: "WorkDocs", URL: o.URL})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -242,7 +242,7 @@ func TestTenantsNeverMeet(t *testing.T) {
 	if _, err := e.Open(ctx, other, e.file(t, acme, acmeDrive, "a.docx"), ""); !errors.Is(err, apperr.ErrNotFound) {
 		t.Errorf("another tenant opened the file: %v", err)
 	}
-	_, updated := e.UpdateApp(ctx, other.TenantID, app.ID, AppInput{Name: "Mine", URL: o.URL})
+	_, updated := e.UpdateApp(ctx, other.TenantID, app.ID, AppInput{Protocol: WOPI, Name: "Mine", URL: o.URL})
 	_, disabled := e.SetAppEnabled(ctx, other.TenantID, app.ID, false)
 	_, checked := e.CheckApp(ctx, other.TenantID, app.ID)
 	for what, err := range map[string]error{
@@ -253,7 +253,7 @@ func TestTenantsNeverMeet(t *testing.T) {
 		}
 	}
 	apps, err := e.Apps(ctx, acme.TenantID)
-	if err != nil || len(apps) != 1 || apps[0].Name != "Office" || !apps[0].Enabled {
+	if err != nil || len(apps) != 1 || apps[0].Name != "WorkDocs" || !apps[0].Enabled {
 		t.Errorf("the app changed: %+v, %v", apps, err)
 	}
 	if o.reads != reads {
@@ -262,11 +262,11 @@ func TestTenantsNeverMeet(t *testing.T) {
 }
 
 func TestOldFileTypesAreReadAgainOnOpening(t *testing.T) {
-	e, o := newEnv(t), newOffice(t)
+	e, o := newEnv(t), newWOPIServer(t)
 	ctx := t.Context()
 	p, drive := e.person(t, "acme")
 	file := e.file(t, p, drive, "a.docx")
-	if _, err := e.CreateApp(ctx, p.TenantID, AppInput{Name: "Office", URL: o.URL}); err != nil {
+	if _, err := e.CreateApp(ctx, p.TenantID, AppInput{Protocol: WOPI, Name: "WorkDocs", URL: o.URL}); err != nil {
 		t.Fatal(err)
 	}
 	open := func(reads int) *Opened {
@@ -288,7 +288,7 @@ func TestOldFileTypesAreReadAgainOnOpening(t *testing.T) {
 	age()
 	o.answer = ""
 	open(2) // the server is broken, so the old list is used
-	o.answer = strings.ReplaceAll(officeAnswer, "/edit?", "/edit-new?")
+	o.answer = strings.ReplaceAll(discoveryAnswer, "/edit?", "/edit-new?")
 	if got := open(3); !strings.Contains(got.Link, "/edit-new?") {
 		t.Errorf("link: %s", got.Link)
 	}
@@ -296,14 +296,14 @@ func TestOldFileTypesAreReadAgainOnOpening(t *testing.T) {
 }
 
 func TestTheOldestAppThatEditsOpensAFile(t *testing.T) {
-	e, o := newEnv(t), newOffice(t)
+	e, o := newEnv(t), newWOPIServer(t)
 	ctx := t.Context()
 	p, _ := e.person(t, "acme")
-	viewer := newOffice(t)
-	viewer.answer = strings.ReplaceAll(officeAnswer, `name="edit"`, `name="other"`)
+	viewer := newWOPIServer(t)
+	viewer.answer = strings.ReplaceAll(discoveryAnswer, `name="edit"`, `name="other"`)
 	var ids []string
 	for i, url := range []string{viewer.URL, o.URL, o.URL} {
-		a, err := e.CreateApp(ctx, p.TenantID, AppInput{Name: fmt.Sprint(i), URL: url})
+		a, err := e.CreateApp(ctx, p.TenantID, AppInput{Protocol: WOPI, Name: fmt.Sprint(i), URL: url})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -327,8 +327,8 @@ func TestTheOldestAppThatEditsOpensAFile(t *testing.T) {
 	expect(writer, "0")
 }
 
-func TestWhatIsNoOfficeServerIsRefused(t *testing.T) {
-	e, o := newEnv(t), newOffice(t)
+func TestWhatIsNoWOPIServerIsRefused(t *testing.T) {
+	e, o := newEnv(t), newWOPIServer(t)
 	p, _ := e.person(t, "acme")
 	loops := 0
 	loop := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -340,14 +340,14 @@ func TestWhatIsNoOfficeServerIsRefused(t *testing.T) {
 	gone.Close()
 	refused := func(what, url string) {
 		t.Helper()
-		_, err := e.CreateApp(context.Background(), p.TenantID, AppInput{Name: "X", URL: url})
+		_, err := e.CreateApp(context.Background(), p.TenantID, AppInput{Protocol: WOPI, Name: "X", URL: url})
 		if !errors.Is(err, apperr.ErrInvalid) {
 			t.Errorf("%s: %v", what, err)
 		} else if s := err.Error(); strings.Contains(s, "secret") || strings.Contains(s, "500") || strings.Contains(s, "127.0.0.1") {
 			t.Errorf("%s: the error tells too much: %s", what, s)
 		}
 	}
-	for _, url := range []string{"", "office.example.com", "file:///etc/passwd", "ftp://office", "http://", "http://u:p@office", o.URL + "?a=b", o.URL + "#a"} {
+	for _, url := range []string{"", "workdocs.platrium.org", "file:///etc/passwd", "ftp://workdocs", "http://", "http://u:p@workdocs", o.URL + "?a=b", o.URL + "#a"} {
 		refused(url, url)
 	}
 	refused("nobody there", gone.URL)
@@ -359,7 +359,7 @@ func TestWhatIsNoOfficeServerIsRefused(t *testing.T) {
 		"an error":    "",
 		"a page":      "<html><body>secret-of-the-inside</body></html>",
 		"no files":    "<wopi-discovery></wopi-discovery>",
-		"too much":    officeAnswer[:len(officeAnswer)-20] + strings.Repeat(" ", maxDiscovery),
+		"too much":    discoveryAnswer[:len(discoveryAnswer)-20] + strings.Repeat(" ", maxDiscovery),
 		"no document": "secret-of-the-inside",
 	} {
 		o.answer = answer
@@ -371,11 +371,11 @@ func TestWhatIsNoOfficeServerIsRefused(t *testing.T) {
 }
 
 func TestWithoutConduitNothingOpens(t *testing.T) {
-	e, o := newEnv(t), newOffice(t)
+	e, o := newEnv(t), newWOPIServer(t)
 	ctx := t.Context()
 	p, drive := e.person(t, "acme")
 	file := e.file(t, p, drive, "a.docx")
-	if _, err := e.CreateApp(ctx, p.TenantID, AppInput{Name: "Office", URL: o.URL}); err != nil {
+	if _, err := e.CreateApp(ctx, p.TenantID, AppInput{Protocol: WOPI, Name: "WorkDocs", URL: o.URL}); err != nil {
 		t.Fatal(err)
 	}
 	w := New(Config{}, e.db, e.files, e.tokens)

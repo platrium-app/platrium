@@ -7,11 +7,9 @@ package graphql
 
 import (
 	"context"
-	"strings"
-
 	"platrium/internal/auth/session"
 	"platrium/internal/authz"
-	"platrium/internal/workspace"
+	"strings"
 )
 
 // WorkspaceApp is the resolver for the workspaceApp field.
@@ -52,7 +50,7 @@ func (r *mutationResolver) CreateWorkspaceApp(ctx context.Context, input Workspa
 	if err != nil {
 		return nil, err
 	}
-	return mapWorkspaceApp(r.Workspace.CreateApp(ctx, p.TenantID, workspace.AppInput(input)))
+	return mapWorkspaceApp(r.Workspace.CreateApp(ctx, p.TenantID, toWorkspaceAppInput(input)))
 }
 
 // UpdateWorkspaceApp is the resolver for the updateWorkspaceApp field.
@@ -61,7 +59,7 @@ func (r *mutationResolver) UpdateWorkspaceApp(ctx context.Context, id string, in
 	if err != nil {
 		return nil, err
 	}
-	return mapWorkspaceApp(r.Workspace.UpdateApp(ctx, p.TenantID, id, workspace.AppInput(input)))
+	return mapWorkspaceApp(r.Workspace.UpdateApp(ctx, p.TenantID, id, toWorkspaceAppInput(input)))
 }
 
 // SetWorkspaceAppEnabled is the resolver for the setWorkspaceAppEnabled field.

@@ -7,6 +7,7 @@ export const WORKSPACE_APPS = graphql(`
     workspaceApps {
       id
       name
+      protocol
       url
       enabled
       fileTypes {
@@ -35,6 +36,7 @@ export const UPDATE_WORKSPACE_APP = graphql(`
     updateWorkspaceApp(id: $id, input: $input) {
       id
       name
+      protocol
       url
       fileTypes {
         extension

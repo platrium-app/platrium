@@ -26,7 +26,11 @@ func mapWorkspaceApp(a *workspace.App, err error) (*WorkspaceApp, error) {
 	}
 	slices.SortFunc(types, func(x, y *WorkspaceFileType) int { return strings.Compare(x.Extension, y.Extension) })
 	return &WorkspaceApp{
-		ID: a.ID, Name: a.Name, URL: a.URL, Enabled: a.Enabled,
+		ID: a.ID, Name: a.Name, Protocol: WorkspaceProtocol(a.Protocol), URL: a.URL, Enabled: a.Enabled,
 		FileTypes: types, FileTypesReadAt: a.FileTypesReadAt,
 	}, nil
+}
+
+func toWorkspaceAppInput(in WorkspaceAppInput) workspace.AppInput {
+	return workspace.AppInput{Name: in.Name, URL: in.URL, Protocol: workspace.Protocol(in.Protocol)}
 }

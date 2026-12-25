@@ -1,10 +1,17 @@
-# Platrium Workspace: office apps that open files, such as an office server that speaks WOPI.
+# Platrium WorkSpace: apps that open files, such as a WOPI server.
 # They are tenant-scoped: each tenant's administrators add their own, and nobody else sees or
 # uses them.
+
+"How Platrium and an app talk to each other."
+enum WorkspaceProtocol {
+  "Needs Conduit."
+  WOPI
+}
 
 type WorkspaceApp {
   id: ID!
   name: String!
+  protocol: WorkspaceProtocol!
   "Where the app is."
   url: String!
   enabled: Boolean!
@@ -39,7 +46,8 @@ type OpenedInWorkspaceApp {
 
 input WorkspaceAppInput {
   name: String!
-  "The address of the office server. It is read from there which files the app opens."
+  protocol: WorkspaceProtocol!
+  "The address of the app. It is read from there which files the app opens."
   url: String!
 }
 

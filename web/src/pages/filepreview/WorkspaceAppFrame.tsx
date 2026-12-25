@@ -21,7 +21,7 @@ const OPEN_IN_WORKSPACE_APP = graphql(`
 
 type Opened = OpenInWorkspaceAppMutation["openInWorkspaceApp"]
 
-const FRAME = "office_frame"
+const FRAME = "workspace_frame"
 
 /**
  * Sends the token to the app in a form, as WOPI wants it. So it is in no address, and with
@@ -48,7 +48,7 @@ function submitTo(frame: string, { link, token, endsAt }: Opened) {
   form.remove()
 }
 
-/** A file open in the office app that the server chooses for it. */
+/** A file open in the WorkSpace app that the server chooses for it. */
 export function WorkspaceAppFrame({
   fileId,
   appName,

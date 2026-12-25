@@ -17,7 +17,7 @@ import (
 	"platrium/internal/apperr"
 )
 
-// What an office server that speaks WOPI opens is in its discovery document. Microsoft
+// What a WOPI server opens is in its discovery document. Microsoft
 // describes it: https://learn.microsoft.com/microsoft-365/cloud-storage-partner-program/online/discovery
 
 const (
@@ -32,7 +32,7 @@ const (
 // reason is in the log.
 var (
 	errNoAnswer = fmt.Errorf("%w: nothing answers at this address. Platrium's server has to reach it", apperr.ErrInvalid)
-	errNoOffice = fmt.Errorf("%w: what answers at this address isn't an office server that speaks WOPI", apperr.ErrInvalid)
+	errNoWOPI   = fmt.Errorf("%w: what answers at this address isn't a WOPI server", apperr.ErrInvalid)
 )
 
 func newHTTPClient() *http.Client {
@@ -47,7 +47,7 @@ func newHTTPClient() *http.Client {
 	}
 }
 
-// readFileTypes asks an office server what it opens.
+// readFileTypes asks a WOPI server what it opens.
 func (w *Workspace) readFileTypes(ctx context.Context, address string) ([]FileType, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address+discoveryPath, nil)
 	if err != nil {
@@ -61,12 +61,12 @@ func (w *Workspace) readFileTypes(ctx context.Context, address string) ([]FileTy
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		log.Printf("failed to read WOPI discovery from %s: status %d", address, resp.StatusCode)
-		return nil, errNoOffice
+		return nil, errNoWOPI
 	}
 	types, err := parseDiscovery(io.LimitReader(resp.Body, maxDiscovery))
 	if err != nil {
 		log.Printf("failed to read WOPI discovery from %s: %v", address, err)
-		return nil, errNoOffice
+		return nil, errNoWOPI
 	}
 	return types, nil
 }
@@ -89,7 +89,7 @@ type discovery struct {
 // zones are the addresses that a server can have, the best one for a browser first.
 var zones = []string{"external-https", "external-http", "internal-https", "internal-http"}
 
-// parseDiscovery returns what an office server views and edits. It leaves out what needs more
+// parseDiscovery returns what a WOPI server views and edits. It leaves out what needs more
 // than Conduit can do.
 func parseDiscovery(r io.Reader) ([]FileType, error) {
 	var d discovery

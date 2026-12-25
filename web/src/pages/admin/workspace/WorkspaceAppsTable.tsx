@@ -18,6 +18,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { formatAgo } from "@/lib/format"
 import { cn } from "@/lib/utils"
+import { PROTOCOLS } from "./protocols"
 import type { WorkspaceAppNode } from "./workspaceQueries"
 
 // 12 columns; the menu always takes the last, so it stays at the right edge at
@@ -98,7 +99,7 @@ function whatItOpens(app: WorkspaceAppNode) {
     .join(" · ")
 }
 
-/** The organization's office apps. */
+/** The organization's WorkSpace apps. */
 export function WorkspaceAppsTable({
   apps,
   onAction,
@@ -126,7 +127,7 @@ export function WorkspaceAppsTable({
             <div className={cn("min-w-0", COL.app)}>
               <div className="truncate font-medium">{app.name}</div>
               <div className="truncate text-xs text-muted-foreground">
-                {app.url}
+                {PROTOCOLS[app.protocol].label} · {app.url}
               </div>
             </div>
             <div

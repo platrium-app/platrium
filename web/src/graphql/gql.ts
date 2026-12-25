@@ -62,9 +62,9 @@ type Documents = {
     "\n  mutation UpdateUser($id: ID!, $input: UpdateUserInput!) {\n    updateUser(id: $id, input: $input) {\n      id\n      displayName\n      role\n      manageable\n      editableFields\n    }\n  }\n": typeof types.UpdateUserDocument,
     "\n  mutation ResetLocalUserPassword($id: ID!, $password: String!) {\n    resetLocalUserPassword(id: $id, password: $password)\n  }\n": typeof types.ResetLocalUserPasswordDocument,
     "\n  mutation SetUserDisabled($id: ID!, $disabled: Boolean!) {\n    setUserDisabled(id: $id, disabled: $disabled) {\n      id\n      disabled\n      disabledAt\n    }\n  }\n": typeof types.SetUserDisabledDocument,
-    "\n  query WorkspaceApps {\n    workspaceReady\n    workspaceApps {\n      id\n      name\n      url\n      enabled\n      fileTypes {\n        extension\n        canEdit\n      }\n      fileTypesReadAt\n    }\n  }\n": typeof types.WorkspaceAppsDocument,
+    "\n  query WorkspaceApps {\n    workspaceReady\n    workspaceApps {\n      id\n      name\n      protocol\n      url\n      enabled\n      fileTypes {\n        extension\n        canEdit\n      }\n      fileTypesReadAt\n    }\n  }\n": typeof types.WorkspaceAppsDocument,
     "\n  mutation CreateWorkspaceApp($input: WorkspaceAppInput!) {\n    createWorkspaceApp(input: $input) {\n      id\n    }\n  }\n": typeof types.CreateWorkspaceAppDocument,
-    "\n  mutation UpdateWorkspaceApp($id: ID!, $input: WorkspaceAppInput!) {\n    updateWorkspaceApp(id: $id, input: $input) {\n      id\n      name\n      url\n      fileTypes {\n        extension\n        canEdit\n      }\n      fileTypesReadAt\n    }\n  }\n": typeof types.UpdateWorkspaceAppDocument,
+    "\n  mutation UpdateWorkspaceApp($id: ID!, $input: WorkspaceAppInput!) {\n    updateWorkspaceApp(id: $id, input: $input) {\n      id\n      name\n      protocol\n      url\n      fileTypes {\n        extension\n        canEdit\n      }\n      fileTypesReadAt\n    }\n  }\n": typeof types.UpdateWorkspaceAppDocument,
     "\n  mutation SetWorkspaceAppEnabled($id: ID!, $enabled: Boolean!) {\n    setWorkspaceAppEnabled(id: $id, enabled: $enabled) {\n      id\n      enabled\n    }\n  }\n": typeof types.SetWorkspaceAppEnabledDocument,
     "\n  mutation CheckWorkspaceApp($id: ID!) {\n    checkWorkspaceApp(id: $id) {\n      id\n      fileTypes {\n        extension\n        canEdit\n      }\n      fileTypesReadAt\n    }\n  }\n": typeof types.CheckWorkspaceAppDocument,
     "\n  mutation DeleteWorkspaceApp($id: ID!) {\n    deleteWorkspaceApp(id: $id)\n  }\n": typeof types.DeleteWorkspaceAppDocument,
@@ -133,9 +133,9 @@ const documents: Documents = {
     "\n  mutation UpdateUser($id: ID!, $input: UpdateUserInput!) {\n    updateUser(id: $id, input: $input) {\n      id\n      displayName\n      role\n      manageable\n      editableFields\n    }\n  }\n": types.UpdateUserDocument,
     "\n  mutation ResetLocalUserPassword($id: ID!, $password: String!) {\n    resetLocalUserPassword(id: $id, password: $password)\n  }\n": types.ResetLocalUserPasswordDocument,
     "\n  mutation SetUserDisabled($id: ID!, $disabled: Boolean!) {\n    setUserDisabled(id: $id, disabled: $disabled) {\n      id\n      disabled\n      disabledAt\n    }\n  }\n": types.SetUserDisabledDocument,
-    "\n  query WorkspaceApps {\n    workspaceReady\n    workspaceApps {\n      id\n      name\n      url\n      enabled\n      fileTypes {\n        extension\n        canEdit\n      }\n      fileTypesReadAt\n    }\n  }\n": types.WorkspaceAppsDocument,
+    "\n  query WorkspaceApps {\n    workspaceReady\n    workspaceApps {\n      id\n      name\n      protocol\n      url\n      enabled\n      fileTypes {\n        extension\n        canEdit\n      }\n      fileTypesReadAt\n    }\n  }\n": types.WorkspaceAppsDocument,
     "\n  mutation CreateWorkspaceApp($input: WorkspaceAppInput!) {\n    createWorkspaceApp(input: $input) {\n      id\n    }\n  }\n": types.CreateWorkspaceAppDocument,
-    "\n  mutation UpdateWorkspaceApp($id: ID!, $input: WorkspaceAppInput!) {\n    updateWorkspaceApp(id: $id, input: $input) {\n      id\n      name\n      url\n      fileTypes {\n        extension\n        canEdit\n      }\n      fileTypesReadAt\n    }\n  }\n": types.UpdateWorkspaceAppDocument,
+    "\n  mutation UpdateWorkspaceApp($id: ID!, $input: WorkspaceAppInput!) {\n    updateWorkspaceApp(id: $id, input: $input) {\n      id\n      name\n      protocol\n      url\n      fileTypes {\n        extension\n        canEdit\n      }\n      fileTypesReadAt\n    }\n  }\n": types.UpdateWorkspaceAppDocument,
     "\n  mutation SetWorkspaceAppEnabled($id: ID!, $enabled: Boolean!) {\n    setWorkspaceAppEnabled(id: $id, enabled: $enabled) {\n      id\n      enabled\n    }\n  }\n": types.SetWorkspaceAppEnabledDocument,
     "\n  mutation CheckWorkspaceApp($id: ID!) {\n    checkWorkspaceApp(id: $id) {\n      id\n      fileTypes {\n        extension\n        canEdit\n      }\n      fileTypesReadAt\n    }\n  }\n": types.CheckWorkspaceAppDocument,
     "\n  mutation DeleteWorkspaceApp($id: ID!) {\n    deleteWorkspaceApp(id: $id)\n  }\n": types.DeleteWorkspaceAppDocument,
@@ -365,7 +365,7 @@ export function graphql(source: "\n  mutation SetUserDisabled($id: ID!, $disable
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
-export function graphql(source: "\n  query WorkspaceApps {\n    workspaceReady\n    workspaceApps {\n      id\n      name\n      url\n      enabled\n      fileTypes {\n        extension\n        canEdit\n      }\n      fileTypesReadAt\n    }\n  }\n"): (typeof documents)["\n  query WorkspaceApps {\n    workspaceReady\n    workspaceApps {\n      id\n      name\n      url\n      enabled\n      fileTypes {\n        extension\n        canEdit\n      }\n      fileTypesReadAt\n    }\n  }\n"];
+export function graphql(source: "\n  query WorkspaceApps {\n    workspaceReady\n    workspaceApps {\n      id\n      name\n      protocol\n      url\n      enabled\n      fileTypes {\n        extension\n        canEdit\n      }\n      fileTypesReadAt\n    }\n  }\n"): (typeof documents)["\n  query WorkspaceApps {\n    workspaceReady\n    workspaceApps {\n      id\n      name\n      protocol\n      url\n      enabled\n      fileTypes {\n        extension\n        canEdit\n      }\n      fileTypesReadAt\n    }\n  }\n"];
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
@@ -373,7 +373,7 @@ export function graphql(source: "\n  mutation CreateWorkspaceApp($input: Workspa
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
-export function graphql(source: "\n  mutation UpdateWorkspaceApp($id: ID!, $input: WorkspaceAppInput!) {\n    updateWorkspaceApp(id: $id, input: $input) {\n      id\n      name\n      url\n      fileTypes {\n        extension\n        canEdit\n      }\n      fileTypesReadAt\n    }\n  }\n"): (typeof documents)["\n  mutation UpdateWorkspaceApp($id: ID!, $input: WorkspaceAppInput!) {\n    updateWorkspaceApp(id: $id, input: $input) {\n      id\n      name\n      url\n      fileTypes {\n        extension\n        canEdit\n      }\n      fileTypesReadAt\n    }\n  }\n"];
+export function graphql(source: "\n  mutation UpdateWorkspaceApp($id: ID!, $input: WorkspaceAppInput!) {\n    updateWorkspaceApp(id: $id, input: $input) {\n      id\n      name\n      protocol\n      url\n      fileTypes {\n        extension\n        canEdit\n      }\n      fileTypesReadAt\n    }\n  }\n"): (typeof documents)["\n  mutation UpdateWorkspaceApp($id: ID!, $input: WorkspaceAppInput!) {\n    updateWorkspaceApp(id: $id, input: $input) {\n      id\n      name\n      protocol\n      url\n      fileTypes {\n        extension\n        canEdit\n      }\n      fileTypesReadAt\n    }\n  }\n"];
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
