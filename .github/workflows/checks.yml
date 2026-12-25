@@ -164,8 +164,8 @@ jobs:
       - run: npm ci
         working-directory: web
       - run: ./nx typecheck web
-      - run: ./nx lint web
       - run: ./nx build web --excludeTaskDependencies
+      - run: ./nx lint web
 
   rust:
     name: Rust (${{ matrix.project }})
