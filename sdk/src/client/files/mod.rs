@@ -1,4 +1,6 @@
 pub mod download;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod locks;
 pub mod upload;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod engine_tests;
@@ -9,6 +11,8 @@ pub(crate) mod zip;
 pub(crate) mod testutil;
 
 pub use download::*;
+#[cfg(not(target_arch = "wasm32"))]
+pub use locks::*;
 pub use upload::*;
 
 use crate::net::manager::NetworkTransferManager;

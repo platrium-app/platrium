@@ -352,8 +352,8 @@ pub(crate) enum Target {
     /// New files and folders under a folder.
     Folder(String),
     /// The next version of an existing file. Unless `force` is set, the server
-    /// refuses the commit if the file has moved on.
-    Version { file_id: String, base_version_id: Option<String>, force: bool },
+    /// refuses the commit if the file has moved on. A lock replaces the other two.
+    Version { file_id: String, base_version_id: Option<String>, force: bool, lock_id: Option<String> },
 }
 
 /// A file with a ticket, being uploaded.
@@ -484,7 +484,7 @@ impl ApiInner {
                 return Err(PlatriumError::InternalError("Transfer cancelled".into()));
             }
             let range = start..(start + PLAN_PAGE).min(n);
-            let page = if let Target::Version { file_id, base_version_id, force } = target {
+            let page = if let Target::Version { file_id, base_version_id, force, lock_id } = target {
                 let it = &items[0];
                 let mut e = models::FilesUploadEntry::new("0".into(), models::FilesUploadEntryKind::File);
                 e.name = Some(it.name.clone());
@@ -492,6 +492,7 @@ impl ApiInner {
                 e.file_id = Some(file_id.clone());
                 e.base_version_id = base_version_id.clone();
                 e.force = force.then_some(true);
+                e.lock_id = lock_id.clone();
                 e.version_name = options.version_name.clone();
                 tree::Page { entries: vec![e], items: vec![0], orphans: vec![] }
             } else {
@@ -938,7 +939,7 @@ fn label_for(items: &[Item<FileSource>]) -> String {
 // ---------------------------------------------------------------------------
 
 /// Turns the one outcome of a single-file upload into the result or typed error callers expect.
-fn single(result: BatchUploadResult) -> Result<UploadResult, PlatriumError> {
+pub(crate) fn single(result: BatchUploadResult) -> Result<UploadResult, PlatriumError> {
     let Some(o) = result.outcomes.into_iter().next() else {
         return Err(PlatriumError::InternalError("the upload produced no result".into()));
     };
@@ -962,7 +963,7 @@ fn single(result: BatchUploadResult) -> Result<UploadResult, PlatriumError> {
 }
 
 /// A source's one file as a batch entry.
-fn entry_of(source: &UploadSource) -> InEntry<FileSource> {
+pub(crate) fn entry_of(source: &UploadSource) -> InEntry<FileSource> {
     InEntry {
         path: source.file_name.clone(),
         kind: Kind::File,
@@ -1024,7 +1025,7 @@ impl Api {
     ) -> Result<UploadResult, PlatriumError> {
         let inner = self.0.clone();
         let opts = UploadOptions { version_name, ..Default::default() };
-        let target = Target::Version { file_id, base_version_id: Some(base_version_id), force: false };
+        let target = Target::Version { file_id, base_version_id: Some(base_version_id), force: false, lock_id: None };
         single(inner.run_upload(target, vec![entry_of(source)], &opts).await?)
     }
 
@@ -1044,7 +1045,7 @@ impl Api {
     ) -> Result<UploadResult, PlatriumError> {
         let inner = self.0.clone();
         let opts = UploadOptions { version_name, ..Default::default() };
-        let target = Target::Version { file_id, base_version_id, force: true };
+        let target = Target::Version { file_id, base_version_id, force: true, lock_id: None };
         single(inner.run_upload(target, vec![entry_of(source)], &opts).await?)
     }
 

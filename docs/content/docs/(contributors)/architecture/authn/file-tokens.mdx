@@ -27,12 +27,13 @@ A file token can't make another one. `GET /api/files/token` with a file token sa
 
 `session.Bearer` accepts only `plt_` tokens, so the whole REST API and GraphQL refuse a file token without having to know about it. A route that is added later does too.
 
-`AcceptFileTokens` in `internal/restapi/file_tokens.go` lists the few routes that take one: the download and upload sessions, and `GET /files/token`. It runs before the session middleware and takes the `Authorization` and `Cookie` headers off the request. What it puts in the context is no session, so a handler that doesn't ask for the file token sees a visitor.
+`AcceptFileTokens` in `internal/restapi/file_tokens.go` lists the few routes that take one: the download and upload sessions, the file's [lock](../storage-engine/locks.mdx), and `GET /files/token`. It runs before the session middleware and takes the `Authorization` and `Cookie` headers off the request. What it puts in the context is no session, so a handler that doesn't ask for the file token sees a visitor.
 
 Each of these handlers compares the file of the request with the token's:
 
 - A download opens exactly that file in its current version. Any other file is `404`, even one that is shared with everyone.
 - An upload has to be exactly one new version of that file, and needs `may_write`.
+- A lock has to be one on that file. Taking and releasing it needs `may_write`.
 - [Tickets](../storage-engine/chunks.mdx) for another file are refused.
 
 A test sends a file token to every route of the router and expects `401` from all but the listed ones.

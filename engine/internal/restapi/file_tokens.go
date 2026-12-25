@@ -26,6 +26,9 @@ const (
 // session.Bearer refuses the token, because it doesn't know it.
 var fileTokenRoutes = map[string]bool{
 	"GET /files/token":                    true,
+	"GET /files/lock":                     true,
+	"POST /files/lock":                    true,
+	"DELETE /files/lock":                  true,
 	"POST /files/downloadsession/init":    true,
 	"POST /files/downloadsession/chunks":  true,
 	"POST /files/downloadsession/refresh": true,
@@ -152,6 +155,10 @@ func (a *RestAPI) FileTokenDescribe(ctx context.Context, _ FileTokenDescribeRequ
 	if err != nil {
 		return nil, err
 	}
+	owner, err := a.FSOps.OwnerOf(ctx, g.TenantID, file.ID)
+	if err != nil {
+		return nil, err
+	}
 	user, err := a.UserStore.Get(ctx, g.TenantID, g.UserID)
 	if err != nil {
 		return nil, err
@@ -159,6 +166,7 @@ func (a *RestAPI) FileTokenDescribe(ctx context.Context, _ FileTokenDescribeRequ
 	return FileTokenDescribe200JSONResponse{
 		FileId: file.ID, Name: file.Name, Size: file.Size, MimeType: file.MimeType, VersionId: file.VersionID,
 		MayWrite: g.MayWrite && file.Caps.Has(authz.CapEdit),
+		OwnerId:  owner,
 		UserId:   user.ID, UserName: user.DisplayName, EndsAt: g.EndsAt,
 	}, nil
 }

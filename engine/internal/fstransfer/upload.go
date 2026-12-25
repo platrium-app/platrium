@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"time"
 
 	nanoid "github.com/matoous/go-nanoid/v2"
 
@@ -11,6 +12,7 @@ import (
 	"platrium/internal/fsops"
 	"platrium/internal/infra/db/ent"
 	"platrium/internal/infra/db/ent/driveitem"
+	"platrium/internal/infra/db/ent/filelock"
 )
 
 // Bulk upload is planned, then committed.
@@ -71,10 +73,11 @@ type PlanEntry struct {
 
 	// FileID asks for a new version of that file regardless of names. It needs
 	// BaseVersionID (the version the content was made from, checked at commit)
-	// or Force.
+	// or Force, or LockID instead of the two (see fsops.TakeLock).
 	FileID        string
 	BaseVersionID string
 	Force         bool
+	LockID        string
 	VersionName   string
 }
 
@@ -102,6 +105,7 @@ type UploadClaims struct {
 	MimeType      string `json:"m"`
 	BaseVersionID string `json:"b,omitempty"`
 	Force         bool   `json:"x,omitempty"`
+	LockID        string `json:"k,omitempty"`
 	VersionName   string `json:"l,omitempty"`
 }
 
@@ -171,8 +175,11 @@ func (f *Transfers) PlanUploads(ctx context.Context, params PlanParams) ([]*Plan
 		case e.Kind == EntryFile && (e.Size < 0 || e.Size > MaxFileSize):
 			pe.Err = fmt.Errorf("%w: file size must be between 0 and %d bytes", fsops.ErrInvalid, MaxFileSize)
 			continue
-		case e.FileID != "" && e.BaseVersionID == "" && !e.Force:
-			pe.Err = fmt.Errorf("%w: a new version needs base_version_id or force", fsops.ErrInvalid)
+		case e.FileID != "" && e.BaseVersionID == "" && !e.Force && e.LockID == "":
+			pe.Err = fmt.Errorf("%w: a new version needs base_version_id, force or lock_id", fsops.ErrInvalid)
+			continue
+		case e.LockID != "" && (e.FileID == "" || e.BaseVersionID != "" || e.Force):
+			pe.Err = fmt.Errorf("%w: lock_id is for a new version, without base_version_id and force", fsops.ErrInvalid)
 			continue
 		case e.FileID == "" && (e.ParentID == "") == (e.ParentRef == ""):
 			pe.Err = fmt.Errorf("%w: exactly one of parent_id and parent_ref is required", fsops.ErrInvalid)
@@ -354,6 +361,14 @@ func (f *Transfers) explicitFiles(ctx context.Context, p authz.Principal, entrie
 	for _, r := range found {
 		rows[r.ID] = r
 	}
+	locks, err := f.db.FileLock.Query().Where(filelock.FileIDIn(ids...), filelock.EndsAtGT(time.Now().UTC())).All(ctx)
+	if err != nil {
+		return err
+	}
+	lockOf := make(map[string]string, len(locks))
+	for _, l := range locks {
+		lockOf[l.FileID] = l.LockID
+	}
 	for _, i := range idx {
 		e, pe := entries[i], out[i]
 		row := rows[e.FileID]
@@ -361,10 +376,14 @@ func (f *Transfers) explicitFiles(ctx context.Context, p authz.Principal, entrie
 			pe.Err = fmt.Errorf("%w: file not found", fsops.ErrNotFound)
 			continue
 		}
+		if e.LockID != "" && e.LockID != lockOf[e.FileID] {
+			pe.Err = fmt.Errorf("%w: the file doesn't have this lock", fsops.ErrConflict)
+			continue
+		}
 		pe.Name = row.Name
 		pe.Claims = &UploadClaims{
 			Action: ActionNewVersion, FileID: row.ID, VersionID: nanoid.Must(),
-			BaseVersionID: e.BaseVersionID, Force: e.Force,
+			BaseVersionID: e.BaseVersionID, Force: e.Force, LockID: e.LockID,
 		}
 	}
 	return nil

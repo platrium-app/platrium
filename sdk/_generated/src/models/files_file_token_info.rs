@@ -29,6 +29,9 @@ pub struct FilesFileTokenInfo {
     /// Whether the token can save a new version now. False if the user may no longer edit the file.
     #[serde(rename = "may_write")]
     pub may_write: bool,
+    /// Whose drive the file is in: a user's ID, or the drive's own if it is a shared one.
+    #[serde(rename = "owner_id")]
+    pub owner_id: String,
     /// Who the token acts as.
     #[serde(rename = "user_id")]
     pub user_id: String,
@@ -40,7 +43,7 @@ pub struct FilesFileTokenInfo {
 
 impl FilesFileTokenInfo {
     /// What a file token is for.
-    pub fn new(file_id: String, name: String, size: i64, mime_type: String, version_id: String, may_write: bool, user_id: String, user_name: String, ends_at: chrono::DateTime<chrono::FixedOffset>) -> FilesFileTokenInfo {
+    pub fn new(file_id: String, name: String, size: i64, mime_type: String, version_id: String, may_write: bool, owner_id: String, user_id: String, user_name: String, ends_at: chrono::DateTime<chrono::FixedOffset>) -> FilesFileTokenInfo {
         FilesFileTokenInfo {
             file_id,
             name,
@@ -48,6 +51,7 @@ impl FilesFileTokenInfo {
             mime_type,
             version_id,
             may_write,
+            owner_id,
             user_id,
             user_name,
             ends_at,

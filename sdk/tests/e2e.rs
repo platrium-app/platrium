@@ -332,3 +332,31 @@ async fn a_large_file_uploads_dedupes_and_reads_by_range() {
     ranged.stream_range_to(&DownloadDestination::new(fd), start, end).await.unwrap();
     assert_eq!(&std::fs::read(rp).unwrap()[start as usize..=end as usize], &data[start as usize..=end as usize]);
 }
+
+#[tokio::test]
+#[ignore = "needs a running engine: use sdk/e2e/run.sh"]
+async fn locks_over_the_real_protocol() {
+    use platrium_sdk::client::files::LockError;
+    let env = env();
+    let source = |data: &'static [u8]| {
+        let content = futures::stream::iter([Ok::<_, String>(bytes::Bytes::from_static(data))]);
+        UploadSource::from_stream("locked.txt".into(), data.len() as u64, content)
+    };
+    let file = env.api.upload(env.root.clone(), &source(b"one"), None).await.unwrap();
+    let id = file.file_id.clone();
+    assert!(env.api.lock(&id).await.unwrap().is_none());
+    let take = async |lock: &str, replaces: Option<&str>| env.api.take_lock(id.clone(), lock.into(), replaces.map(Into::into), Some("test".into())).await;
+    assert!(matches!(take("a b&c", Some("a b&c")).await, Err(LockError::Locked(None))));
+    take("a b&c", None).await.unwrap();
+    let lock = env.api.lock(&id).await.unwrap().unwrap();
+    assert_eq!((lock.lock_id.as_str(), lock.holder.as_deref(), &lock.base_version_id), ("a b&c", Some("test"), &file.version_id));
+    assert!(matches!(take("other", None).await, Err(LockError::Locked(Some(l))) if l.lock_id == "a b&c"));
+    assert!(matches!(take("", None).await, Err(LockError::Failed(PlatriumError::BadRequest(_)))));
+
+    let saved = env.api.upload_with_lock(id.clone(), "a b&c".into(), &source(b"two")).await.unwrap();
+    assert_eq!(env.api.lock(&id).await.unwrap().unwrap().base_version_id, saved.version_id);
+    let refused = env.api.upload_with_lock(id.clone(), "other".into(), &source(b"three")).await;
+    assert!(matches!(refused, Err(PlatriumError::Conflict(_))), "{refused:?}");
+    env.api.release_lock(&id, "a b&c").await.unwrap();
+    assert!(matches!(env.api.release_lock(&id, "a b&c").await, Err(LockError::Locked(None))));
+}

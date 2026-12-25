@@ -32,6 +32,7 @@ type VersionParams struct {
 	VersionName   string
 	BaseVersionID string
 	Force         bool
+	LockID        string
 }
 
 // CreateFile plans and commits one new file and returns its ID.
@@ -49,7 +50,7 @@ func CreateFile(ctx context.Context, f *fstransfer.Transfers, p FileParams) (str
 // CommitVersion plans and commits new content for an existing file.
 func CommitVersion(ctx context.Context, f *fstransfer.Transfers, p VersionParams) (*fsops.FileVersion, error) {
 	res, err := planAndCommit(ctx, f, p.Actor, fstransfer.PlanEntry{
-		Ref: "v", Kind: fstransfer.EntryFile, FileID: p.FileID, BaseVersionID: p.BaseVersionID, Force: p.Force,
+		Ref: "v", Kind: fstransfer.EntryFile, FileID: p.FileID, BaseVersionID: p.BaseVersionID, Force: p.Force, LockID: p.LockID,
 		Size: p.Size, MimeType: p.MimeType, VersionName: p.VersionName,
 	}, p.HexHashes)
 	if err != nil {

@@ -1,0 +1,68 @@
+---
+title: File Locks
+description: How an app says that somebody works on a file, and what that does to saving.
+---
+
+A **lock** says that a file is being worked on. An editor takes one when somebody opens a file, renews it while they work, and releases it when they close it. A file has at most one, and other editors can see who holds it.
+
+A lock keeps two editors apart. **It doesn't stop anybody from saving.** Someone who saves the same file from Finder still can, and both saves become [versions](./versions.mdx).
+
+:::info
+The rules are in `engine/internal/fsops/locks.go`, the API is in `internal/restapi/file_locks.go`.
+:::
+
+## Taking One
+
+All requests go to `/api/files/lock`, with the user's own sign-in or a [file token](../authn/file-tokens.mdx) for the file.
+
+| Request | What it does | Needs |
+|---|---|---|
+| `GET ?file_id=` | Says which lock the file has, if any. | View |
+| `POST` | Takes, renews or replaces a lock. | Edit |
+| `DELETE ?file_id=&lock_id=` | Releases it. | Edit |
+
+```json
+{ "file_id": "...", "lock_id": "report-7f3a", "replaces": "...", "holder": "My Editor" }
+```
+
+Whoever takes a lock chooses its `lock_id`. People who work on a file together share one, so it isn't tied to a user: anyone who may edit the file can renew or release it by its ID.
+
+`replaces` is the lock that the file must have at that moment:
+
+| `replaces` | The file must have | What happens |
+|---|---|---|
+| Left out | No lock, or `lock_id` | The lock is taken, or renewed. |
+| The same as `lock_id` | `lock_id` | It is renewed. |
+| Another ID | That lock | `lock_id` takes its place. |
+
+If the file has something else, the answer is `409` with the lock it has. If it has none, `lock` is left out.
+
+A lock ends **30 minutes** after it was taken or last renewed.
+
+## Saving With One
+
+A lock remembers its **base version**: the one that the work is based on. That is the current version when the lock is taken.
+
+An upload of a new version can name the lock with `lock_id`, instead of `base_version_id` and `force`. The new version counts as made from the lock's base. In the same transaction, the new version becomes the base of the next save.
+
+```mermaid
+flowchart TD
+    classDef source fill:#3b82f6,stroke:#2563eb,stroke-width:2px,color:#fff,rx:6px,ry:6px;
+    classDef core fill:#10b981,stroke:#059669,stroke-width:2px,color:#fff,rx:6px,ry:6px;
+    classDef store fill:#f59e0b,stroke:#d97706,stroke-width:2px,color:#fff,rx:6px,ry:6px;
+
+    A["An editor takes a lock<br/>base: version 1"]:::source
+    B["The editor saves version 2<br/>base: version 2"]:::core
+    C["Finder saves version 3<br/>base: still version 2"]:::source
+    D["The editor saves version 4<br/>base: version 4"]:::core
+    E[("Version 3 stays in the history,<br/>marked as replaced unseen")]:::store
+
+    A --> B --> C --> D
+    D -->|"version 3 is not the base"| E
+```
+
+If the file has another lock or none when the upload starts, the file fails with `conflict` and nothing is saved. A lock that ends while the content is on its way still counts, unless somebody else has taken the file by then.
+
+**Coming back.** A lock that has ended stays in the table for a day. If an editor that lost its connection takes it again under the same ID, it goes on from the old base. What others saved in the meantime is then still marked. The [job](../platrium-worker/index.mdx) `delete_ended_file_locks` deletes the older ones.
+
+All changes to a lock hold the drive's lock, as every save does. So of two editors that ask at the same time one gets the file, and the base is never out of date.

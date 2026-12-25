@@ -496,6 +496,52 @@ type FilesDownloadSessionRefreshResponse struct {
 // FilesEntryErrorCode Why one entry of a batch could not be processed. The rest of the batch is unaffected.
 type FilesEntryErrorCode string
 
+// FilesFileLock Says that somebody works on a file.
+type FilesFileLock struct {
+	// BaseVersionId The version that the next save with this lock counts as made from.
+	BaseVersionId string `json:"base_version_id"`
+
+	// EndsAt When it ends, unless it is renewed.
+	EndsAt time.Time `json:"ends_at"`
+
+	// Holder What they took it with, such as the name of an editor.
+	Holder *string `json:"holder,omitempty"`
+
+	// LockId Chosen by whoever took the lock. People who work on a file together share it.
+	LockId string `json:"lock_id"`
+
+	// UserId Who took it.
+	UserId   string `json:"user_id"`
+	UserName string `json:"user_name"`
+}
+
+// FilesFileLockConflict The file doesn't have the expected lock.
+type FilesFileLockConflict struct {
+	// Lock The one it has. Absent if it has none.
+	Lock    *FilesFileLock `json:"lock,omitempty"`
+	Message *string        `json:"message,omitempty"`
+}
+
+// FilesFileLockRequest defines model for Files.FileLockRequest.
+type FilesFileLockRequest struct {
+	FileId string `json:"file_id"`
+
+	// Holder What takes the lock, such as the name of an editor. Up to 255 characters.
+	Holder *string `json:"holder,omitempty"`
+
+	// LockId The lock to take: 1 to 1024 printable ASCII characters. Choose something that nobody else would.
+	LockId string `json:"lock_id"`
+
+	// Replaces The lock that the file must have now. The same ID as lock_id renews a lock, and another one replaces that lock. Without it, the file must have no lock, or lock_id already.
+	Replaces *string `json:"replaces,omitempty"`
+}
+
+// FilesFileLockResponse defines model for Files.FileLockResponse.
+type FilesFileLockResponse struct {
+	// Lock Absent if the file has no lock.
+	Lock *FilesFileLock `json:"lock,omitempty"`
+}
+
 // FilesFileTokenInfo What a file token is for.
 type FilesFileTokenInfo struct {
 	EndsAt time.Time `json:"ends_at"`
@@ -505,6 +551,9 @@ type FilesFileTokenInfo struct {
 	MayWrite bool   `json:"may_write"`
 	MimeType string `json:"mime_type"`
 	Name     string `json:"name"`
+
+	// OwnerId Whose drive the file is in: a user's ID, or the drive's own if it is a shared one.
+	OwnerId string `json:"owner_id"`
 
 	// Size Size of the current version in bytes.
 	Size int64 `json:"size"`
@@ -594,7 +643,7 @@ type FilesUploadEntry struct {
 	// BaseVersionId The version the new content was made from. The commit fails with a conflict if the file has moved on since.
 	BaseVersionId *string `json:"base_version_id,omitempty"`
 
-	// FileId An existing file to add a new version to, whatever its name. Needs base_version_id or force.
+	// FileId An existing file to add a new version to, whatever its name. Needs base_version_id, force or lock_id.
 	FileId *string `json:"file_id,omitempty"`
 
 	// FileSize Size of the file in bytes. Zero is allowed. Max size 2TiB. Required for files.
@@ -605,6 +654,9 @@ type FilesUploadEntry struct {
 
 	// Kind What an entry of an upload is.
 	Kind FilesUploadEntryKind `json:"kind"`
+
+	// LockId With file_id: the lock you hold on the file, instead of base_version_id and force. The new content counts as made from the lock's base version, and the lock moves on to the new one. If somebody else saved in between, their version stays in the history, marked as replaced without having been seen. A conflict if the file doesn't have this lock.
+	LockId *string `json:"lock_id,omitempty"`
 
 	// Name Name of the file or folder. Names need not be unique: items are addressed by ID. Ignored with file_id.
 	Name *string `json:"name,omitempty"`
@@ -821,6 +873,17 @@ type AuthIdpRedirectParams struct {
 	ReturnTo *string `form:"return_to,omitempty" json:"return_to,omitempty"`
 }
 
+// FileLocksReleaseParams defines parameters for FileLocksRelease.
+type FileLocksReleaseParams struct {
+	FileId string `form:"file_id" json:"file_id"`
+	LockId string `form:"lock_id" json:"lock_id"`
+}
+
+// FileLocksReadParams defines parameters for FileLocksRead.
+type FileLocksReadParams struct {
+	FileId string `form:"file_id" json:"file_id"`
+}
+
 // SyncChangesParams defines parameters for SyncChanges.
 type SyncChangesParams struct {
 	// Since A token from the roots, or next from the last page.
@@ -856,6 +919,9 @@ type DownloadSessionInitializeJSONRequestBody = FilesDownloadSessionInitRequest
 
 // DownloadSessionRefreshJSONRequestBody defines body for DownloadSessionRefresh for application/json ContentType.
 type DownloadSessionRefreshJSONRequestBody = FilesDownloadRefreshRequest
+
+// FileLocksTakeJSONRequestBody defines body for FileLocksTake for application/json ContentType.
+type FileLocksTakeJSONRequestBody = FilesFileLockRequest
 
 // FileTokenCreateJSONRequestBody defines body for FileTokenCreate for application/json ContentType.
 type FileTokenCreateJSONRequestBody = FilesFileTokenRequest

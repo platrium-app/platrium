@@ -75,7 +75,7 @@ sequenceDiagram
 
 No lock is held during the long upload, and nobody silently loses their work. A conflict comes back **on that file only**, never as a failed request, and the SDK surfaces it as a typed `Conflict` error. The loser can then **overwrite** (`force`: replace whatever is current, as a new version, so the other's version stays in the history) or save their copy under another name.
 
-An upload with `force` can still say which version it was based on. If another one is current by then, that version is marked `replaced_unseen`: somebody replaced it without having seen it. The history shows the mark, so the people involved can find out and take over what is missing. Finder, Files and other apps on Android save this way, because they can't ask the user what to do.
+An upload with `force` can still say which version it was based on. If another one is current by then, that version is marked `replaced_unseen`: somebody replaced it without having seen it. The history shows the mark, so the people involved can find out and take over what is missing. Finder, Files and other apps on Android save this way, because they can't ask the user what to do. An editor that holds a [lock](./locks.mdx) names that instead, and the lock knows the base.
 
 **Saving the same contents again adds no version.** If the current version already has these contents, the commit answers with that one. So an upload whose answer got lost can simply be repeated.
 
