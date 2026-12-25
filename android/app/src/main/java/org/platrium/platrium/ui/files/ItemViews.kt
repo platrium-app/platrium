@@ -54,7 +54,11 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
@@ -62,6 +66,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import org.platrium.platrium.R
 import org.platrium.platrium.data.files.DriveItem
+import org.platrium.platrium.data.files.nameMatches
 import org.platrium.platrium.ui.common.TagBadge
 import org.platrium.platrium.ui.common.formatBytes
 import org.platrium.platrium.ui.common.formatDate
@@ -121,7 +126,15 @@ private fun Modifier.itemGestures(item: DriveItem, gestures: ItemGestures): Modi
 }
 
 @Composable
-fun ItemRow(item: DriveItem, gestures: ItemGestures, modifier: Modifier = Modifier) {
+fun ItemRow(
+    item: DriveItem,
+    gestures: ItemGestures,
+    modifier: Modifier = Modifier,
+    /** What was searched for. Where it is in the name is marked. */
+    match: String = "",
+    /** The folders it is in, where that isn't clear. */
+    location: String? = null,
+) {
     val selected = item.id in gestures.selectedIds
     ListItem(
         modifier = modifier.itemGestures(item, gestures),
@@ -129,8 +142,8 @@ fun ItemRow(item: DriveItem, gestures: ItemGestures, modifier: Modifier = Modifi
             containerColor = if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
         ),
         leadingContent = { ItemIcon(item, selected) },
-        headlineContent = { Text(item.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-        supportingContent = { Subtitle(item, item.id in gestures.keptIds) },
+        headlineContent = { Text(marked(item.name, match), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        supportingContent = { Subtitle(item, item.id in gestures.keptIds, location) },
         trailingContent = { if (!gestures.selecting) MoreButton(item, gestures) },
     )
 }
@@ -167,7 +180,7 @@ private fun ItemIcon(item: DriveItem, selected: Boolean, modifier: Modifier = Mo
 }
 
 @Composable
-private fun Subtitle(item: DriveItem, kept: Boolean) {
+private fun Subtitle(item: DriveItem, kept: Boolean, location: String? = null) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         if (kept) {
             Icon(
@@ -176,8 +189,14 @@ private fun Subtitle(item: DriveItem, kept: Boolean) {
             )
         }
         item.confidentiality?.let { TagBadge(it) }
+        if (location != null) {
+            Text(
+                location, Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.MiddleEllipsis,
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
         Text(
-            item.subtitle(), maxLines = 1, overflow = TextOverflow.Ellipsis,
+            if (location == null) item.subtitle() else "· ${formatDate(item.updatedAt)}", maxLines = 1, overflow = TextOverflow.Ellipsis,
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
@@ -187,6 +206,18 @@ private fun Subtitle(item: DriveItem, kept: Boolean) {
 private fun MoreButton(item: DriveItem, gestures: ItemGestures) {
     IconButton(onClick = { gestures.onMore(item) }) {
         Icon(Icons.Outlined.MoreVert, contentDescription = stringResource(R.string.more_options_for, item.name))
+    }
+}
+
+/** A name with the parts marked that a search for [match] found. */
+@Composable
+private fun marked(name: String, match: String): AnnotatedString {
+    val style = SpanStyle(color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+    return remember(name, match, style) {
+        buildAnnotatedString {
+            append(name)
+            nameMatches(name, match).forEach { addStyle(style, it.first, it.last + 1) }
+        }
     }
 }
 

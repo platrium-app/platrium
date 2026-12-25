@@ -24,6 +24,9 @@ import org.platrium.platrium.data.files.DriveItem
 import org.platrium.platrium.data.files.DriveList
 import org.platrium.platrium.data.files.FileVersion
 import org.platrium.platrium.data.files.FilesRepository
+import org.platrium.platrium.data.files.SearchHit
+import org.platrium.platrium.data.files.SearchPage
+import org.platrium.platrium.data.files.SearchQuery
 import org.platrium.platrium.data.files.GraphQLException
 import org.platrium.platrium.data.files.ItemDetails
 import org.platrium.platrium.data.files.HomeLists
@@ -104,6 +107,18 @@ class FakeFiles(vararg items: DriveItem) : FilesRepository {
 
     override suspend fun home(count: Int, saved: Boolean): HomeLists = list("home", saved) {
         HomeLists(opened.mapNotNull { items[it] }.take(count), shared.take(count))
+    }
+
+    /** Every search that was sent. */
+    val searches = mutableListOf<SearchQuery>()
+
+    override suspend fun search(query: SearchQuery, after: String?): SearchPage {
+        searches += query
+        check()
+        val found = items.values.filter { query.text.lowercase() in it.name.lowercase() }
+        val start = after?.toInt() ?: 0
+        val end = start + pageSize
+        return SearchPage(found.drop(start).take(pageSize).map { SearchHit(it, emptyList()) }, if (end < found.size) "$end" else null)
     }
 
     override suspend fun confidentialityTags(saved: Boolean): List<ConfidentialityTag> = list("tags", saved) { tags }

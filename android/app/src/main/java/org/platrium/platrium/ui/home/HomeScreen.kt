@@ -23,9 +23,6 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -41,13 +38,10 @@ import org.platrium.platrium.ui.common.EmptyState
 import org.platrium.platrium.ui.common.LoadingBox
 import org.platrium.platrium.ui.common.appViewModel
 import org.platrium.platrium.ui.common.rememberContainer
-import org.platrium.platrium.ui.files.ItemAction
-import org.platrium.platrium.ui.files.ItemActionsSheet
 import org.platrium.platrium.ui.files.ItemGestures
 import org.platrium.platrium.ui.files.ItemRow
 import org.platrium.platrium.ui.files.OfflineNotice
-import org.platrium.platrium.ui.files.actionsFor
-import org.platrium.platrium.ui.files.canOpen
+import org.platrium.platrium.ui.files.itemMenuGestures
 import org.platrium.platrium.ui.navigation.AppBarActions
 import org.platrium.platrium.ui.navigation.LocalAppChrome
 
@@ -59,10 +53,7 @@ fun HomeScreen(session: AccountSession, onOpenRecent: () -> Unit, onOpenShared: 
     val vm = appViewModel(key = "home-${session.key}") { HomeViewModel(session.files, session.account.id, it.changes) }
     val state by vm.state.collectAsStateWithLifecycle()
     val version by container.changes.version.collectAsStateWithLifecycle()
-    val kept by container.kept.kept.collectAsStateWithLifecycle()
-    val keptIds = remember(kept, session.account.id) { kept[session.account.id].orEmpty().map { it.itemId }.toSet() }
     val chrome = LocalAppChrome.current
-    var menuFor by remember { mutableStateOf<DriveItem?>(null) }
     val (recent, shared) = state.lists
     val isEmpty = recent.isEmpty() && shared.isEmpty()
 
@@ -72,14 +63,7 @@ fun HomeScreen(session: AccountSession, onOpenRecent: () -> Unit, onOpenShared: 
     }
     LaunchedEffect(state.error) { state.error?.takeIf { !isEmpty && !state.offline }?.let { chrome.snackbar.showSnackbar(it) } }
 
-    val gestures = ItemGestures(
-        selectedIds = emptySet(), keptIds = keptIds,
-        onOpen = { chrome.act(if (it.canOpen) ItemAction.OPEN else ItemAction.INFO, listOf(it)) },
-        // Nothing is selected here, so a long press shows what can be done.
-        onToggle = { menuFor = it },
-        onMore = { menuFor = it },
-        canSelect = false,
-    )
+    val gestures = itemMenuGestures(session.account.id)
     Scaffold(
         snackbarHost = { SnackbarHost(chrome.snackbar) },
         topBar = { TopAppBar(title = { Text(stringResource(R.string.nav_home)) }, actions = { AppBarActions() }) },
@@ -96,14 +80,6 @@ fun HomeScreen(session: AccountSession, onOpenRecent: () -> Unit, onOpenShared: 
                 }
             }
         }
-    }
-
-    menuFor?.let { item ->
-        val on = listOf(item)
-        ItemActionsSheet(
-            on, actionsFor(on, keptIds, canMove = false, hasTags = chrome.hasTags),
-            onAction = { menuFor = null; chrome.act(it, on) }, onDismiss = { menuFor = null },
-        )
     }
 }
 

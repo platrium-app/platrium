@@ -22,6 +22,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.LocalContext
@@ -39,6 +40,8 @@ import org.platrium.platrium.ui.files.OperationsViewModel
 import org.platrium.platrium.ui.files.itemActionHost
 import org.platrium.platrium.ui.home.HomeScreen
 import org.platrium.platrium.ui.preview.PreviewScreen
+import org.platrium.platrium.ui.search.SearchOrigin
+import org.platrium.platrium.ui.search.SearchScreen
 import org.platrium.platrium.ui.settings.ClientsScreen
 import org.platrium.platrium.ui.settings.SettingsScreen
 import org.platrium.platrium.ui.transfers.TransferNotices
@@ -78,6 +81,7 @@ fun SignedInApp(session: AccountSession, openAccounts: () -> Unit) {
         snackbar = snackbar,
         openAccounts = openAccounts,
         openTransfers = { showTransfers = true },
+        openSearch = { nav.navigate(Routes.search(it)) { launchSingleTop = true } },
         act = act,
         hasTags = operations.tags.isNotEmpty(),
         createFolder = operations::createFolder,
@@ -107,15 +111,14 @@ fun SignedInApp(session: AccountSession, openAccounts: () -> Unit) {
             Box(Modifier.fillMaxSize()) {
                 val back: () -> Unit = { nav.popBackStack() }
                 val openFolder: (String) -> Unit = { nav.navigate(Routes.folder(it)) }
-                val openRecent: () -> Unit = { nav.navigate(Routes.RECENT) }
-                val openShared: () -> Unit = { nav.navigate(Routes.SHARED) }
+                val openPlace: (Place) -> Unit = { nav.navigate(it.route) }
                 NavHost(nav, startDestination = Routes.HOME, modifier = Modifier.fillMaxSize()) {
-                    composable(Routes.HOME) { HomeScreen(session, onOpenRecent = openRecent, onOpenShared = openShared) }
-                    composable(Routes.BROWSE) {
-                        BrowseScreen(
-                            session, onOpenFolder = openFolder, onOpenRecent = openRecent, onOpenShared = openShared,
-                            onOpenTrash = { nav.navigate(Routes.TRASH) }, onOpenKept = { nav.navigate(Routes.KEPT) },
-                        )
+                    composable(Routes.HOME) { HomeScreen(session, onOpenRecent = { openPlace(Place.Recent) }, onOpenShared = { openPlace(Place.Shared) }) }
+                    composable(Routes.BROWSE) { BrowseScreen(session, onOpenFolder = openFolder, onOpenPlace = openPlace) }
+                    composable(Routes.SEARCH, listOf("folder", "top").map { navArgument(it) { nullable = true } }) { entry ->
+                        val folder = entry.arguments?.getString("folder")
+                        val origin = folder?.let { SearchOrigin(it, entry.arguments?.getString("top") ?: it) }
+                        SearchScreen(session, origin, openFolder, openPlace, back)
                     }
                     composable(Routes.RECENT) { ItemListScreen(session, ItemSource.Recent, openFolder, back) }
                     composable(Routes.SHARED) { ItemListScreen(session, ItemSource.SharedWithMe, openFolder, back) }

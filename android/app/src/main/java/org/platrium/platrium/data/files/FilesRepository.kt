@@ -33,6 +33,7 @@ import org.platrium.platrium.graphql.RenameFileVersionMutation
 import org.platrium.platrium.graphql.RenameItemMutation
 import org.platrium.platrium.graphql.RestoreFileVersionMutation
 import org.platrium.platrium.graphql.RestoreItemsMutation
+import org.platrium.platrium.graphql.SearchQuery as ServerSearchQuery
 import org.platrium.platrium.graphql.SetConfidentialityMutation
 import org.platrium.platrium.graphql.SetFolderColorMutation
 import org.platrium.platrium.graphql.SharedWithMeQuery
@@ -41,6 +42,10 @@ import org.platrium.platrium.graphql.fragment.RecentFields
 import org.platrium.platrium.graphql.fragment.TagFields
 import org.platrium.platrium.graphql.type.DriveItemType
 import org.platrium.platrium.graphql.type.DriveType
+import org.platrium.platrium.graphql.type.SearchFilter
+import org.platrium.platrium.graphql.type.SearchNarrowing
+import org.platrium.platrium.graphql.type.SearchPlace
+import org.platrium.platrium.graphql.type.SearchType
 import org.platrium.platrium.graphql.type.ItemColor as ServerColor
 
 /** Lists and changes files, folders and drives. Failures are [GraphQLException]s. */
@@ -57,6 +62,9 @@ interface FilesRepository {
 
     /** The first [count] of the recent files, and of what was shared with the user. */
     suspend fun home(count: Int, saved: Boolean = false): HomeLists
+
+    /** Finds files and folders by name. */
+    suspend fun search(query: SearchQuery, after: String? = null): SearchPage
 
     /** The organization's confidentiality tags, the least confidential first. */
     suspend fun confidentialityTags(saved: Boolean = false): List<ConfidentialityTag>
@@ -155,6 +163,25 @@ internal fun ItemFields.toDriveItem(sharedRole: String? = null) = DriveItem(
 
 private fun TagFields.toTag() = ConfidentialityTag(id, name, description, ItemColor.of(color.rawValue))
 
+internal fun SearchFilters.toServer(): SearchFilter? {
+    if (isEmpty) return null
+    val range = modified?.range()
+    return SearchFilter(
+        types = Optional.presentIfNotNull(kind?.let { listOf(SearchType.safeValueOf(it.name)) }),
+        modifiedFrom = Optional.presentIfNotNull(range?.first?.toString()),
+        modifiedBefore = Optional.presentIfNotNull(range?.second?.toString()),
+        place = Optional.presentIfNotNull(
+            when (place) {
+                SearchFilters.Place.MyDrive -> SearchPlace.MY_DRIVE
+                SearchFilters.Place.SharedWithMe -> SearchPlace.SHARED_WITH_ME
+                is SearchFilters.Place.Drive, null -> null
+            },
+        ),
+        driveId = Optional.presentIfNotNull((place as? SearchFilters.Place.Drive)?.id),
+        ownerId = Optional.presentIfNotNull(owner?.id),
+    )
+}
+
 private fun RecentFields.toDriveItem() =
     file.itemFields.toDriveItem().copy(activity = Activity(if (edited) Activity.Kind.EDITED else Activity.Kind.OPENED, at))
 
@@ -245,6 +272,25 @@ class GraphQLFilesRepository(private val apollo: ApolloClient) : FilesRepository
             recent = data.recentFiles.edges.map { it.node.recentFields.toDriveItem() },
             shared = data.recentlyShared.map {
                 it.item.itemFields.toDriveItem(sharedRole = it.role).copy(activity = Activity(Activity.Kind.SHARED, it.sharedAt))
+            },
+        )
+    }
+
+    override suspend fun search(query: SearchQuery, after: String?): SearchPage {
+        val page = read(
+            ServerSearchQuery(
+                text = query.text, filter = Optional.presentIfNotNull(query.filters.toServer()),
+                currentFolderId = Optional.presentIfNotNull(query.folderId), typing = query.typing,
+                first = Optional.present(SEARCH_PAGE_SIZE), after = Optional.presentIfNotNull(after),
+            ),
+        ).search
+        return SearchPage(
+            hits = page.edges.map { edge -> SearchHit(edge.node.item.itemFields.toDriveItem(), edge.node.location.map { it.name }) },
+            nextCursor = page.pageInfo.endCursor?.takeIf { page.pageInfo.hasNextPage },
+            narrowed = when (page.narrowed) {
+                SearchNarrowing.NAME_START -> Narrowing.NAME_START
+                SearchNarrowing.CURRENT_DRIVE -> Narrowing.CURRENT_DRIVE
+                else -> null
             },
         )
     }
@@ -343,5 +389,6 @@ class GraphQLFilesRepository(private val apollo: ApolloClient) : FilesRepository
 
     private companion object {
         const val PAGE_SIZE = 200
+        const val SEARCH_PAGE_SIZE = 20
     }
 }

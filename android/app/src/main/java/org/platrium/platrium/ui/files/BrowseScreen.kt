@@ -8,11 +8,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.DownloadForOffline
-import androidx.compose.material.icons.outlined.FolderShared
 import androidx.compose.material.icons.outlined.MoreVert
-import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
@@ -33,6 +29,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -51,16 +48,14 @@ import org.platrium.platrium.ui.common.formatBytes
 import org.platrium.platrium.ui.common.rememberContainer
 import org.platrium.platrium.ui.navigation.AppBarActions
 import org.platrium.platrium.ui.navigation.LocalAppChrome
+import org.platrium.platrium.ui.navigation.Place
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BrowseScreen(
     session: AccountSession,
     onOpenFolder: (String) -> Unit,
-    onOpenRecent: () -> Unit,
-    onOpenShared: () -> Unit,
-    onOpenTrash: () -> Unit,
-    onOpenKept: () -> Unit,
+    onOpenPlace: (Place) -> Unit,
 ) {
     val container = rememberContainer()
     val vm = appViewModel(key = "drives-${session.key}") { DrivesViewModel(session.files, session.account.id, it.changes) }
@@ -122,16 +117,14 @@ fun BrowseScreen(
                         }
                         items(drives, key = { it.id }) { DriveRow(it, onOpenFolder, onMore = { menuFor = it }) }
                         item { SectionHeader(stringResource(R.string.locations)) }
-                        item { PlaceRow(stringResource(R.string.recent), Icons.Outlined.Schedule, onOpenRecent) }
-                        item { PlaceRow(stringResource(R.string.shared_with_me), Icons.Outlined.FolderShared, onOpenShared) }
-                        if (hasKept) {
-                            item {
-                                PlaceRow(stringResource(R.string.on_this_device), Icons.Outlined.DownloadForOffline, onOpenKept)
+                        val places = Place.entries.filter {
+                            when (it) {
+                                Place.Kept -> hasKept
+                                Place.Trash -> state.drives.isNotEmpty()
+                                else -> true
                             }
                         }
-                        if (state.drives.isNotEmpty()) {
-                            item { PlaceRow(stringResource(R.string.trash), Icons.Outlined.Delete, onOpenTrash) }
-                        }
+                        items(places, key = { it.route }) { PlaceRow(stringResource(it.label), it.icon) { onOpenPlace(it) } }
                     }
                 }
             }
@@ -159,7 +152,7 @@ fun BrowseScreen(
 }
 
 @Composable
-private fun SectionHeader(text: String) {
+fun SectionHeader(text: String) {
     Text(
         text,
         style = MaterialTheme.typography.labelLarge,
@@ -169,7 +162,7 @@ private fun SectionHeader(text: String) {
 }
 
 @Composable
-private fun PlaceRow(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, onClick: () -> Unit) {
+fun PlaceRow(label: String, icon: ImageVector, onClick: () -> Unit) {
     ListItem(
         modifier = Modifier.clickable(onClick = onClick),
         leadingContent = { Icon(icon, null) },
@@ -177,7 +170,7 @@ private fun PlaceRow(label: String, icon: androidx.compose.ui.graphics.vector.Im
     )
 }
 
-private fun driveIcon(drive: Drive) = if (drive.isShared) SharedDriveIcon else DriveIcon
+fun driveIcon(drive: Drive) = if (drive.isShared) SharedDriveIcon else DriveIcon
 
 @Composable
 private fun DriveRow(drive: Drive, onOpen: (String) -> Unit, onMore: () -> Unit) {
