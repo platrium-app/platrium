@@ -116,6 +116,12 @@ public struct AccountRepository: Sendable {
         }
     }
 
+    public func setOrganization(_ name: String, forAccount id: String) throws {
+        try writer.write { db in
+            try db.execute(sql: "UPDATE account SET organization = ? WHERE id = ?", arguments: [name, id])
+        }
+    }
+
     /// Forgets an account, and its server too when it was the last account there:
     /// the app has no use for a server nobody is signed in to. Unknown ids are ignored.
     public func removeAccount(id: String) throws {

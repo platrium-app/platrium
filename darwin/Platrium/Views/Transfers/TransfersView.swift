@@ -5,14 +5,16 @@ import SwiftUI
 /// The toolbar button that shows how transfers are going: a popover on the Mac, a sheet on iPhone.
 struct TransfersToolbarItem: ToolbarContent {
     @Environment(AccountStore.self) private var store
-    /// Leaves the button out while there is nothing to show, where space is short.
-    var hidesWhenEmpty = false
 
     var body: some ToolbarContent {
+        #if os(macOS)
+        ToolbarItem(placement: .primaryAction) { TransfersButton() }
+        #else
         // Around the item, not in it: an item with nothing in it still gets a glass background.
-        if !hidesWhenEmpty || !store.transfers.transfers.isEmpty {
+        if !store.transfers.transfers.isEmpty {
             ToolbarItem(placement: .primaryAction) { TransfersButton() }
         }
+        #endif
     }
 }
 

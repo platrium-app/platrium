@@ -67,7 +67,10 @@ import org.platrium.platrium.ui.navigation.Place
 /** Where a search was started: a folder, and the topmost folder above it that the user can see. */
 data class SearchOrigin(val folderId: String, val topId: String)
 
-/** Finds files and folders in everything the user can open, and the places in the app. */
+/**
+ * Finds files and folders in everything the user can open, and the places in the app. Without an
+ * [origin], it is one of the top-level destinations.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SearchScreen(session: AccountSession, origin: SearchOrigin?, onOpenFolder: (String) -> Unit, onOpenPlace: (Place) -> Unit, onBack: () -> Unit) {
@@ -80,7 +83,7 @@ fun SearchScreen(session: AccountSession, origin: SearchOrigin?, onOpenFolder: (
     val gestures = itemMenuGestures(session.account.id)
     val keyboard = LocalFocusManager.current
     val focus = remember { FocusRequester() }
-    var focused by rememberSaveable { mutableStateOf(false) }
+    var focused by rememberSaveable { mutableStateOf(origin == null) }
 
     LaunchedEffect(Unit) {
         if (!focused) focus.requestFocus()
@@ -110,7 +113,8 @@ fun SearchScreen(session: AccountSession, origin: SearchOrigin?, onOpenFolder: (
                     )
                 },
                 navigationIcon = {
-                    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.back)) }
+                    if (origin == null) Icon(Icons.Outlined.Search, null, Modifier.padding(12.dp))
+                    else IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.back)) }
                 },
                 actions = {
                     if (state.typed.isNotEmpty()) {

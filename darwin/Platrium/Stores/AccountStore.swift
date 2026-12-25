@@ -149,6 +149,12 @@ final class AccountStore {
         accounts.filter { $0.serverId == server.id }
     }
 
+    /// What to call a server: the organizations of the accounts on it, or its address until they are known.
+    func title(of server: Server) -> String {
+        let names = Set(accounts(for: server).compactMap(\.organization))
+        return names.isEmpty ? server.name : names.sorted().formatted(.list(type: .and))
+    }
+
     // MARK: Servers and accounts
 
     /// Checks that the address is a Platrium server, then remembers it and makes it the active server.
@@ -202,6 +208,13 @@ final class AccountStore {
                 logger.error("Could not end the session on the server: \(error.localizedDescription, privacy: .public)")
             }
         }
+    }
+
+    /// Keeps the name of the active account's organization, to show it before the server answers.
+    func setOrganization(_ name: String) {
+        guard let activeAccount, !name.isEmpty, activeAccount.organization != name else { return }
+        try? repository.setOrganization(name, forAccount: activeAccount.id)
+        reload()
     }
 
     /// The server (or the vault) said this account's token no longer works.

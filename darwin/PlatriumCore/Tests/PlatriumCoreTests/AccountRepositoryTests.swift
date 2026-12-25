@@ -46,6 +46,7 @@ final class AccountRepositoryTests: XCTestCase {
         let server = try repo.addServer(url: "https://one.example.com")
         let first = try save(server, user: "alice", id: "original-id")
         try repo.setStatus(.needsReauth, forAccount: first.id)
+        try repo.setOrganization("Acme", forAccount: first.id)
 
         let again = try repo.saveAccount(
             id: "a-different-id", serverId: server.id, tenantId: "t1", userId: "alice",
@@ -56,6 +57,7 @@ final class AccountRepositoryTests: XCTestCase {
         XCTAssertEqual(again.status, .active)
         XCTAssertEqual(again.tokenId, "tok-new")
         XCTAssertEqual(again.email, "alice@new.example.com")
+        XCTAssertEqual(again.organization, "Acme")
         XCTAssertEqual(try repo.accounts().count, 1)
     }
 

@@ -277,7 +277,7 @@ struct FolderDetailView: View {
     private var toolbarContent: some ToolbarContent {
         #if os(iOS)
         // The Mac has it in the window's toolbar, on every page.
-        TransfersToolbarItem(hidesWhenEmpty: true)
+        TransfersToolbarItem()
         #endif
         #if os(macOS)
         ToolbarItem(placement: .primaryAction) { searchLink }

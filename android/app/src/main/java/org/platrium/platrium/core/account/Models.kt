@@ -47,6 +47,8 @@ data class Account(
     @ColumnInfo(name = "remote_tenant_id") val remoteTenantId: String,
     @ColumnInfo(name = "remote_user_id") val remoteUserId: String,
     val email: String,
+    /** The name of the user's organization. Null until the server has told it. */
+    val organization: String? = null,
     @ColumnInfo(name = "token_id") val tokenId: String,
     @ColumnInfo(name = "device_id") val deviceId: String?,
     val status: AccountStatus = AccountStatus.ACTIVE,
@@ -59,6 +61,10 @@ data class Setting(
     @PrimaryKey val key: String,
     val value: String,
 )
+
+/** What to call this server: the organizations of the [accounts] on it, or its address until they are known. */
+fun Server.title(accounts: List<Account>): String =
+    accounts.filter { it.serverId == id }.mapNotNull { it.organization }.distinct().sorted().joinToString().ifEmpty { name }
 
 /** What the UI should treat as selected. */
 data class Selection(val server: Server?, val account: Account?)

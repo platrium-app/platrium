@@ -22,8 +22,5 @@ fun List<ConfidentialityTag>.mayChange(item: DriveItem, to: String?): Boolean =
 
 /** Why something is in a list of recent items. */
 data class Activity(val kind: Kind, val at: String) {
-    enum class Kind { OPENED, EDITED, SHARED }
+    enum class Kind { OPENED, EDITED }
 }
-
-/** What the home screen shows: the files the user opened or edited, and what was shared with them, the latest first. */
-data class HomeLists(val recent: List<DriveItem> = emptyList(), val shared: List<DriveItem> = emptyList())

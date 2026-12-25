@@ -1,5 +1,6 @@
 package org.platrium.platrium.ui.files
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -9,9 +10,11 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -61,8 +64,8 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import org.platrium.platrium.R
 import org.platrium.platrium.data.files.DriveItem
@@ -164,6 +167,23 @@ private fun ItemCard(item: DriveItem, gestures: ItemGestures, modifier: Modifier
                 }
                 if (!gestures.selecting) MoreButton(item, gestures)
             }
+        }
+    }
+}
+
+/** A file's icon, large, with the name below it. For a row that scrolls sideways. */
+@Composable
+fun ItemTile(item: DriveItem, gestures: ItemGestures, modifier: Modifier = Modifier) {
+    Card(modifier.width(176.dp)) {
+        Column(Modifier.itemGestures(item, gestures)) {
+            Box(
+                Modifier.fillMaxWidth().height(96.dp).background(MaterialTheme.colorScheme.secondaryContainer),
+                contentAlignment = Alignment.Center,
+            ) { ItemIcon(item, selected = false, Modifier.size(40.dp)) }
+            Text(
+                item.name, Modifier.padding(horizontal = 12.dp, vertical = 10.dp), maxLines = 1, overflow = TextOverflow.MiddleEllipsis,
+                style = MaterialTheme.typography.labelLarge,
+            )
         }
     }
 }

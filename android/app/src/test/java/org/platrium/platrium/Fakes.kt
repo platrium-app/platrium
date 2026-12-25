@@ -29,7 +29,6 @@ import org.platrium.platrium.data.files.SearchPage
 import org.platrium.platrium.data.files.SearchQuery
 import org.platrium.platrium.data.files.GraphQLException
 import org.platrium.platrium.data.files.ItemDetails
-import org.platrium.platrium.data.files.HomeLists
 import org.platrium.platrium.data.files.ItemColor
 import org.platrium.platrium.data.files.ItemSource
 import org.platrium.platrium.data.files.Page
@@ -91,7 +90,7 @@ class FakeFiles(vararg items: DriveItem) : FilesRepository {
     private fun get(id: String) = items[id] ?: throw GraphQLException("", "NOT_FOUND")
 
     override suspend fun drives(saved: Boolean): DriveList = list("drives", saved) {
-        DriveList(items.values.filter { it.isDriveRoot }.map { Drive(it, isShared = it.id != "root", 0, null) }, true)
+        DriveList("Acme", items.values.filter { it.isDriveRoot }.map { Drive(it, isShared = it.id != "root", 0, null) }, true)
     }
 
     override suspend fun items(source: ItemSource, after: String?, saved: Boolean): Page<DriveItem> = list(source to after, saved) {
@@ -105,8 +104,8 @@ class FakeFiles(vararg items: DriveItem) : FilesRepository {
         Page(all.drop(start).take(pageSize), if (end < all.size) "$end" else null)
     }
 
-    override suspend fun home(count: Int, saved: Boolean): HomeLists = list("home", saved) {
-        HomeLists(opened.mapNotNull { items[it] }.take(count), shared.take(count))
+    override suspend fun recentFiles(count: Int, saved: Boolean): List<DriveItem> = list("home", saved) {
+        opened.mapNotNull { items[it] }.take(count)
     }
 
     /** Every search that was sent. */

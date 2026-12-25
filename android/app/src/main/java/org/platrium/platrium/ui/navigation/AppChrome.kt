@@ -43,11 +43,13 @@ class AppChrome(
 
 val LocalAppChrome = staticCompositionLocalOf<AppChrome> { error("AppChrome not provided") }
 
-/** The top-bar actions shared by every screen: search, transfers, and the account switcher. */
+/** The top-bar actions shared by every screen: search, where the navigation bar isn't enough, transfers, and the account switcher. */
 @Composable
-fun AppBarActions(searchFrom: SearchOrigin? = null) {
+fun AppBarActions(searchFrom: SearchOrigin? = null, showSearch: Boolean = true) {
     val chrome = LocalAppChrome.current
-    IconButton(onClick = { chrome.openSearch(searchFrom) }) { Icon(Icons.Outlined.Search, stringResource(R.string.search)) }
+    if (showSearch) {
+        IconButton(onClick = { chrome.openSearch(searchFrom) }) { Icon(Icons.Outlined.Search, stringResource(R.string.search)) }
+    }
     if (chrome.transfers.isNotEmpty()) {
         val active = chrome.transfers.count { it.state.isActive }
         val failed = chrome.transfers.any { it.state.isFailure }

@@ -68,9 +68,7 @@ struct SearchView: View {
         .scrollDismissesKeyboard(.immediately)
         #endif
         .overlay { emptyView }
-        .safeAreaInset(edge: .top, spacing: 0) {
-            SearchFilterBar(filters: $filters).background(.bar)
-        }
+        .topBar { SearchFilterBar(filters: $filters) }
         .navigationTitle(Place.search.title)
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
@@ -222,6 +220,18 @@ struct SearchView: View {
                     if viewModel.narrowed == .nameStart { insideNamesButton }
                 }
             }
+        }
+    }
+}
+
+private extension View {
+    /// Keeps a bar above the list, which fades out below it where the system can do that.
+    @ViewBuilder
+    func topBar(@ViewBuilder content: () -> some View) -> some View {
+        if #available(iOS 26, macOS 26, *) {
+            safeAreaBar(edge: .top, spacing: 0, content: content)
+        } else {
+            safeAreaInset(edge: .top, spacing: 0) { content().background(.bar) }
         }
     }
 }

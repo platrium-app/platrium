@@ -1,18 +1,23 @@
 package org.platrium.platrium.ui.home
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -23,82 +28,175 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.Alignment
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.platrium.platrium.R
 import org.platrium.platrium.core.network.AccountSession
-import org.platrium.platrium.data.files.DriveItem
+import org.platrium.platrium.data.files.Capability
+import org.platrium.platrium.data.files.Drive
+import org.platrium.platrium.ui.common.DriveIcon
 import org.platrium.platrium.ui.common.EmptyState
 import org.platrium.platrium.ui.common.LoadingBox
 import org.platrium.platrium.ui.common.appViewModel
+import org.platrium.platrium.ui.common.formatBytes
 import org.platrium.platrium.ui.common.rememberContainer
-import org.platrium.platrium.ui.files.ItemGestures
-import org.platrium.platrium.ui.files.ItemRow
-import org.platrium.platrium.ui.files.OfflineNotice
+import org.platrium.platrium.ui.files.ItemAction
+import org.platrium.platrium.ui.files.ItemActionsSheet
+import org.platrium.platrium.ui.files.ItemTile
+import org.platrium.platrium.ui.files.NameDialog
+import org.platrium.platrium.ui.files.PlaceRow
+import org.platrium.platrium.ui.files.SectionHeader
+import org.platrium.platrium.ui.files.driveIcon
 import org.platrium.platrium.ui.files.itemMenuGestures
 import org.platrium.platrium.ui.navigation.AppBarActions
 import org.platrium.platrium.ui.navigation.LocalAppChrome
+import org.platrium.platrium.ui.navigation.Place
 
-/** Where people start: what they worked on last, and what others shared with them. */
+/** Where people start: what they worked on last, and everywhere to go. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HomeScreen(session: AccountSession, onOpenRecent: () -> Unit, onOpenShared: () -> Unit) {
+fun HomeScreen(session: AccountSession, onOpenFolder: (String) -> Unit, onOpenPlace: (Place) -> Unit) {
     val container = rememberContainer()
     val vm = appViewModel(key = "home-${session.key}") { HomeViewModel(session.files, session.account.id, it.changes) }
     val state by vm.state.collectAsStateWithLifecycle()
     val version by container.changes.version.collectAsStateWithLifecycle()
+    val kept by container.kept.kept.collectAsStateWithLifecycle()
     val chrome = LocalAppChrome.current
-    val (recent, shared) = state.lists
-    val isEmpty = recent.isEmpty() && shared.isEmpty()
+    val gestures = itemMenuGestures(session.account.id)
+    var naming by rememberSaveable { mutableStateOf(false) }
+    var menuFor by remember { mutableStateOf<Drive?>(null) }
+    val hasKept = kept[session.account.id].orEmpty().isNotEmpty()
 
     LifecycleResumeEffect(version) {
         vm.load()
         onPauseOrDispose {}
     }
-    LaunchedEffect(state.error) { state.error?.takeIf { !isEmpty && !state.offline }?.let { chrome.snackbar.showSnackbar(it) } }
+    LaunchedEffect(state.organization) {
+        if (state.organization.isNotEmpty()) container.accounts.setOrganization(session.account.id, state.organization)
+    }
+    LaunchedEffect(state.created) {
+        state.created?.let {
+            vm.createdOpened()
+            onOpenFolder(it)
+        }
+    }
+    LaunchedEffect(state.error) { state.error?.takeIf { state.drives.isNotEmpty() && !state.offline }?.let { chrome.snackbar.showSnackbar(it) } }
 
-    val gestures = itemMenuGestures(session.account.id)
     Scaffold(
         snackbarHost = { SnackbarHost(chrome.snackbar) },
-        topBar = { TopAppBar(title = { Text(stringResource(R.string.nav_home)) }, actions = { AppBarActions() }) },
+        topBar = {
+            TopAppBar(
+                title = {
+                    Column {
+                        Text(stringResource(R.string.nav_home))
+                        Text(
+                            if (state.offline) stringResource(R.string.server_unreachable) else state.organization,
+                            style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            color = if (state.offline) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                },
+                actions = { AppBarActions(showSearch = false) },
+            )
+        },
     ) { padding ->
         PullToRefreshBox(state.refreshing, vm::refresh, Modifier.padding(padding).fillMaxSize()) {
             when {
                 state.loading -> LoadingBox()
-                isEmpty && state.error != null ->
-                    EmptyState(Icons.Outlined.Home, state.error.orEmpty(), actionLabel = stringResource(R.string.retry), onAction = vm::refresh)
+                // Without a connection, what is kept on this device can still be opened.
+                state.drives.isEmpty() && state.error != null && !hasKept -> EmptyState(
+                    DriveIcon, state.error.orEmpty(), actionLabel = stringResource(R.string.retry), onAction = vm::retry,
+                )
                 else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
-                    if (state.offline) item { OfflineNotice() }
-                    section(R.string.recent, R.string.recent_empty, recent, gestures, onOpenRecent)
-                    section(R.string.shared_with_me, R.string.shared_empty, shared, gestures, onOpenShared)
+                    if (state.recent.isNotEmpty()) {
+                        item {
+                            SectionHeader(stringResource(R.string.recent)) {
+                                TextButton(onClick = { onOpenPlace(Place.Recent) }) { Text(stringResource(R.string.see_all)) }
+                            }
+                            LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                items(state.recent, key = { it.id }) { ItemTile(it, gestures, Modifier.animateItem()) }
+                            }
+                        }
+                    }
+                    item {
+                        SectionHeader(stringResource(R.string.drives)) {
+                            if (state.creating) CircularProgressIndicator(Modifier.padding(12.dp).size(24.dp))
+                            else if (state.canCreateSharedDrive) {
+                                IconButton(onClick = { naming = true }) { Icon(Icons.Outlined.Add, stringResource(R.string.new_shared_drive)) }
+                            }
+                        }
+                        if (state.drives.isEmpty()) {
+                            Text(
+                                state.error ?: stringResource(R.string.drives_empty), Modifier.padding(16.dp),
+                                color = if (state.error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    // The user's own drives come first.
+                    items(state.drives.sortedBy { it.isShared }, key = { it.id }) { DriveRow(it, onOpenFolder, onMore = { menuFor = it }) }
+                    item { SectionHeader(stringResource(R.string.locations)) }
+                    val places = Place.entries.filter {
+                        when (it) {
+                            Place.Recent -> false // above
+                            Place.Kept -> hasKept
+                            Place.Trash -> state.drives.isNotEmpty()
+                            Place.Shared -> true
+                        }
+                    }
+                    items(places, key = { it.route }) { PlaceRow(stringResource(it.label), it.icon) { onOpenPlace(it) } }
                 }
             }
         }
     }
+
+    menuFor?.let { drive ->
+        val on = listOf(drive.item)
+        // A drive isn't downloaded whole from here; its folders and files are.
+        val actions = listOfNotNull(
+            ItemAction.OPEN,
+            ItemAction.SHARE.takeIf { drive.item.can(Capability.SHARE) },
+            ItemAction.RENAME.takeIf { drive.isShared && drive.item.can(Capability.EDIT) },
+            ItemAction.CONFIDENTIALITY.takeIf { chrome.hasTags && drive.item.can(Capability.EDIT) },
+            ItemAction.INFO,
+        )
+        ItemActionsSheet(on, actions, icon = driveIcon(drive), onAction = { menuFor = null; chrome.act(it, on) }, onDismiss = { menuFor = null })
+    }
+    if (naming) {
+        NameDialog(
+            title = stringResource(R.string.new_shared_drive), initial = "", confirmLabel = stringResource(R.string.create),
+            onConfirm = { naming = false; vm.createSharedDrive(it) }, onDismiss = { naming = false },
+        )
+    }
 }
 
-private fun LazyListScope.section(title: Int, empty: Int, items: List<DriveItem>, gestures: ItemGestures, onSeeAll: () -> Unit) {
-    item(key = title) {
-        Row(
-            Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 16.dp, end = 8.dp, top = 8.dp),
-            horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(stringResource(title), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
-            if (items.isNotEmpty()) TextButton(onClick = onSeeAll) { Text(stringResource(R.string.see_all)) }
-        }
-        if (items.isEmpty()) {
-            Text(
-                stringResource(empty), Modifier.padding(horizontal = 16.dp),
-                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+@Composable
+private fun DriveRow(drive: Drive, onOpen: (String) -> Unit, onMore: () -> Unit) {
+    ListItem(
+        modifier = Modifier.clickable { onOpen(drive.id) },
+        leadingContent = {
+            Icon(
+                driveIcon(drive), contentDescription = null, tint = MaterialTheme.colorScheme.primary,
             )
-        }
-    }
-    // The same file can be in both.
-    items(items, key = { "$title-${it.id}" }) { ItemRow(it, gestures, Modifier.animateItem()) }
+        },
+        headlineContent = { Text(drive.name) },
+        supportingContent = drive.storageUsed?.let { used ->
+            {
+                Text(
+                    drive.storageQuota?.let { stringResource(R.string.storage_used_of, formatBytes(used), formatBytes(it)) }
+                        ?: stringResource(R.string.storage_used, formatBytes(used)),
+                )
+            }
+        },
+        trailingContent = {
+            IconButton(onClick = onMore) { Icon(Icons.Outlined.MoreVert, stringResource(R.string.more_options_for, drive.name)) }
+        },
+    )
 }

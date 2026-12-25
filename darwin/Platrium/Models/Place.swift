@@ -1,7 +1,7 @@
 import PlatriumGraphQL
 import SwiftUI
 
-/// Somewhere to go in the app. The sidebar, the Browse tab and the Go menu all show
+/// Somewhere to go in the app. The sidebar, Home on the iPhone and the Go menu all show
 /// these, so a place added here (or a new drive) appears in each of them.
 struct Place: Identifiable {
     let selection: SidebarSelection

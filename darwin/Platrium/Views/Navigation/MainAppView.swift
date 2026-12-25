@@ -56,6 +56,7 @@ struct MainAppView: View {
         .task(id: store.activeAccount?.id) {
             if let apollo = store.apollo { await drives.load(apollo: apollo) }
         }
+        .onChange(of: drives.organization) { _, name in store.setOrganization(name) }
         .sheet(isPresented: $drives.isCreatingSharedDrive) {
             NamePromptSheet(
                 title: "New Shared Drive", actionTitle: "Create",

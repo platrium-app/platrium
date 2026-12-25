@@ -1,7 +1,8 @@
 import PlatriumCore
 import SwiftUI
 
-/// What the user worked on last, and what others shared with them.
+/// Home on the Mac and iPad, beside the sidebar: what the user worked on last, and what others
+/// shared with them. The iPhone has `PhoneHomeView`.
 struct HomeView: View {
     @Environment(AccountStore.self) private var store
     @State private var home = HomeViewModel()
@@ -10,7 +11,7 @@ struct HomeView: View {
 
     var body: some View {
         List {
-            if home.isOffline {
+            if home.isOffline, !(home.recent.isEmpty && home.shared.isEmpty) {
                 OfflineNotice()
                     .listRowSeparator(.hidden)
                     .listRowBackground(Color.clear)
@@ -91,10 +92,13 @@ final class HomeViewModel {
     private(set) var isOffline = false
 
     /// How many of each to show.
-    private static let count: Int32 = 6
+    private var count: Int32 { withShared ? 6 : 10 }
+    private let withShared: Bool
     private var account: String?
     /// Bumped by every load, so an answer that arrives late can't replace a newer one.
     private var generation = 0
+
+    init(withShared: Bool = true) { self.withShared = withShared }
 
     /// Keeps what is on screen if it is of the same account.
     func load(account: String?, using service: DriveService) async {
@@ -103,7 +107,7 @@ final class HomeViewModel {
             (recent, shared, isLoading, isOffline, errorMessage) = ([], [], true, false, nil)
             generation += 1
             let mine = generation
-            if let saved = try? await Self.read(using: service, saved: true), mine == generation {
+            if let saved = try? await read(using: service, saved: true), mine == generation {
                 show(saved)
             }
             guard mine == generation else { return }
@@ -115,23 +119,23 @@ final class HomeViewModel {
         generation += 1
         let mine = generation
         do {
-            let lists = try await Self.read(using: service, saved: false)
+            let lists = try await read(using: service, saved: false)
             guard mine == generation else { return }
             show(lists)
             (isOffline, errorMessage) = (false, nil)
         } catch {
             guard mine == generation, !(error is CancellationError), (error as? URLError)?.code != .cancelled else { return }
             errorMessage = error.localizedDescription
-            isOffline = error is URLError && !(recent.isEmpty && shared.isEmpty)
+            isOffline = error is URLError
             isLoading = false
         }
     }
 
     private typealias Lists = (recent: [DriveEntry], shared: [DriveEntry])
 
-    private static func read(using service: DriveService, saved: Bool) async throws -> Lists {
+    private func read(using service: DriveService, saved: Bool) async throws -> Lists {
         async let recent = service.entries(in: .recent, pageSize: count, saved: saved).entries
-        async let shared = service.recentlyShared(count: count, saved: saved)
+        async let shared = withShared ? service.recentlyShared(count: count, saved: saved) : []
         return try await (recent, shared)
     }
 

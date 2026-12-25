@@ -77,8 +77,8 @@ The Mac and iPhone apps are one SwiftUI target. Screens, sheets, view models and
 
 - **One screen for every list of items.** `FolderDetailView` shows whatever its `DriveEntrySource` names: a folder (*My Drive*, a shared drive, any subfolder), *Shared with me*, or the [recent files](../storage-engine/recent-files). All get the same rows, context menu and paging, so an action added once works everywhere.
 - **Services hold the API calls.** `DriveService` in `PlatriumCore` lists items, creates folders and shared drives, renames, and fetches details. It maps the generated GraphQL types into plain values and turns GraphQL errors into typed ones, so its tests run against a live engine without any UI.
-- **Home** (`HomeView`) shows the first few recent files and what was shared last, with a link to each whole list. It reads them again each time it appears.
-- **One list of places.** `Place` describes everything the user can go to: Home, the drives, *Recent*, *Shared with me*, Trash and Settings. The sidebar, the iPhone Browse tab and the Mac's *Go* menu all read it, with the drives coming from `DrivesViewModel`, so a new drive appears in each of them by itself. `Navigator` holds where a window is; the menus act on the one in front.
+- **Home** starts with the first few recent files. On iPhone (`PhoneHomeView`) the drives and locations follow, and under the title is the name of the organization, or that the server can't be reached. The Mac and iPad have those in the sidebar, so `HomeView` shows what was shared last instead. Both read the files again each time they appear.
+- **One list of places.** `Place` describes everything the user can go to: Home, the drives, *Recent*, *Shared with me*, Trash and Settings. The sidebar, Home on iPhone and the Mac's *Go* menu all read it, with the drives coming from `DrivesViewModel`, so a new drive appears in each of them by itself. `Navigator` holds where a window is; the menus act on the one in front.
 - **The "+" follows the page.** `AddToolbarItem` sits at the top right. It takes a list of actions: one is a plain button, several are a menu. On *Shared Drives* it opens the New Shared Drive sheet; inside a folder it offers *New Folder*, *Upload Files*, *Upload Folder* and, on iPhone and iPad, *Upload Photos*. It is hidden when the user isn't allowed to add anything.
 - **Get Info** shows an item's kind, MIME type, size, location, dates and number of saved versions, and the storage used on a drive.
 - **Folder Color** and **Confidentiality** are in the item menu, for those who may [change them](../storage-engine/confidentiality#who-may-change-a-tag). `TagBadge` shows a tag next to the name.
@@ -112,7 +112,7 @@ The File Provider extension doesn't use this cache. It has [its own database](./
 
 ### Switching Accounts
 
-On the Mac, accounts are switched from the *Accounts* menu in the menu bar. On iPhone, a button on *Home* and *Browse* opens the Accounts sheet. Both can also open that sheet from Settings.
+On the Mac, accounts are switched from the *Accounts* menu in the menu bar. On iPhone, the user's initials on *Home* open the Accounts sheet, which lists the accounts by organization. The app keeps the name of the organization with the account, to show it before the server answers. Both can also open that sheet from Settings.
 
 ### Removing an Account
 

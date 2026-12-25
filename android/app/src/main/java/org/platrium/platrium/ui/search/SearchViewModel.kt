@@ -73,7 +73,7 @@ class SearchViewModel(
     fun appeared(version: Long) {
         viewModelScope.launch {
             unlessCancelled {
-                val recent = files.home(RECENT).recent
+                val recent = files.recentFiles(RECENT)
                 _state.update { it.copy(recent = recent) }
             }
         }

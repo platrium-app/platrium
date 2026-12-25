@@ -33,7 +33,6 @@ import org.platrium.platrium.core.network.AccountSession
 import org.platrium.platrium.ui.common.rememberContainer
 import org.platrium.platrium.data.files.ItemSource
 import org.platrium.platrium.ui.common.appViewModel
-import org.platrium.platrium.ui.files.BrowseScreen
 import org.platrium.platrium.ui.files.ItemListScreen
 import org.platrium.platrium.ui.files.KeptFilesScreen
 import org.platrium.platrium.ui.files.OperationsViewModel
@@ -81,7 +80,9 @@ fun SignedInApp(session: AccountSession, openAccounts: () -> Unit) {
         snackbar = snackbar,
         openAccounts = openAccounts,
         openTransfers = { showTransfers = true },
-        openSearch = { nav.navigate(Routes.search(it)) { launchSingleTop = true } },
+        openSearch = {
+            if (it == null) nav.navigateTopLevel(TopLevel.Search) else nav.navigate(Routes.search(it)) { launchSingleTop = true }
+        },
         act = act,
         hasTags = operations.tags.isNotEmpty(),
         createFolder = operations::createFolder,
@@ -90,6 +91,12 @@ fun SignedInApp(session: AccountSession, openAccounts: () -> Unit) {
 
     val backStack by nav.currentBackStackEntryAsState()
     val currentRoute = backStack?.destination?.route
+    // The one that everything since was opened from.
+    var topLevel by rememberSaveable { mutableStateOf(TopLevel.Home) }
+    LaunchedEffect(backStack?.id) {
+        val isFolderSearch = backStack?.arguments?.getString("folder") != null
+        TopLevel.entries.firstOrNull { it.route == currentRoute?.substringBefore('?') && !isFolderSearch }?.let { topLevel = it }
+    }
     // On every page that is opened, for its menus.
     LaunchedEffect(backStack?.id) { operations.refreshTags() }
 
@@ -97,11 +104,13 @@ fun SignedInApp(session: AccountSession, openAccounts: () -> Unit) {
         NavigationSuiteScaffold(
             navigationSuiteItems = {
                 TopLevel.entries.forEach { dest ->
-                    // Folders, previews and the trash are all opened from Browse.
-                    val selected = backStack != null && dest == topLevelOf(currentRoute)
+                    val selected = dest == topLevel
                     item(
                         selected = selected,
-                        onClick = { nav.navigateTopLevel(dest.route) },
+                        onClick = {
+                            // Once more goes back to its start.
+                            if (selected) nav.popBackStack(dest.route, inclusive = false) else nav.navigateTopLevel(dest)
+                        },
                         icon = { Icon(if (selected) dest.selectedIcon else dest.icon, contentDescription = null) },
                         label = { Text(stringResource(dest.label)) },
                     )
@@ -113,8 +122,7 @@ fun SignedInApp(session: AccountSession, openAccounts: () -> Unit) {
                 val openFolder: (String) -> Unit = { nav.navigate(Routes.folder(it)) }
                 val openPlace: (Place) -> Unit = { nav.navigate(it.route) }
                 NavHost(nav, startDestination = Routes.HOME, modifier = Modifier.fillMaxSize()) {
-                    composable(Routes.HOME) { HomeScreen(session, onOpenRecent = { openPlace(Place.Recent) }, onOpenShared = { openPlace(Place.Shared) }) }
-                    composable(Routes.BROWSE) { BrowseScreen(session, onOpenFolder = openFolder, onOpenPlace = openPlace) }
+                    composable(Routes.HOME) { HomeScreen(session, openFolder, openPlace) }
                     composable(Routes.SEARCH, listOf("folder", "top").map { navArgument(it) { nullable = true } }) { entry ->
                         val folder = entry.arguments?.getString("folder")
                         val origin = folder?.let { SearchOrigin(it, entry.arguments?.getString("top") ?: it) }
@@ -152,14 +160,8 @@ fun SignedInApp(session: AccountSession, openAccounts: () -> Unit) {
 
 private val NavBackStackEntry.itemId: String get() = arguments?.getString("id").orEmpty()
 
-private fun topLevelOf(route: String?): TopLevel = when (route) {
-    Routes.SETTINGS, Routes.DEVICES, Routes.TOKENS -> TopLevel.Settings
-    Routes.HOME -> TopLevel.Home
-    else -> TopLevel.Browse
-}
-
-private fun NavHostController.navigateTopLevel(route: String) {
-    navigate(route) {
+private fun NavHostController.navigateTopLevel(to: TopLevel) {
+    navigate(to.route) {
         popUpTo(graph.findStartDestination().id) { saveState = true }
         launchSingleTop = true
         restoreState = true

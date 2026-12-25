@@ -22,7 +22,6 @@ import org.platrium.platrium.graphql.GetDrivesQuery
 import org.platrium.platrium.graphql.GetConfidentialityTagsQuery
 import org.platrium.platrium.graphql.GetFileVersionsQuery
 import org.platrium.platrium.graphql.GetFolderContentsQuery
-import org.platrium.platrium.graphql.GetHomeQuery
 import org.platrium.platrium.graphql.GetItemDetailsQuery
 import org.platrium.platrium.graphql.GetItemQuery
 import org.platrium.platrium.graphql.GetRecentFilesQuery
@@ -60,8 +59,8 @@ interface FilesRepository {
 
     suspend fun item(id: String): DriveItem
 
-    /** The first [count] of the recent files, and of what was shared with the user. */
-    suspend fun home(count: Int, saved: Boolean = false): HomeLists
+    /** The first [count] of the files the user opened or edited, the latest first. */
+    suspend fun recentFiles(count: Int, saved: Boolean = false): List<DriveItem>
 
     /** Finds files and folders by name. */
     suspend fun search(query: SearchQuery, after: String? = null): SearchPage
@@ -229,6 +228,7 @@ class GraphQLFilesRepository(private val apollo: ApolloClient) : FilesRepository
     override suspend fun drives(saved: Boolean): DriveList {
         val data = readList(GetDrivesQuery(), saved)
         return DriveList(
+            organization = data.me.tenantName,
             drives = data.drives.map {
                 Drive(
                     item = it.itemFields.toDriveItem(),
@@ -266,15 +266,8 @@ class GraphQLFilesRepository(private val apollo: ApolloClient) : FilesRepository
         }
     }
 
-    override suspend fun home(count: Int, saved: Boolean): HomeLists {
-        val data = readList(GetHomeQuery(Optional.present(count)), saved)
-        return HomeLists(
-            recent = data.recentFiles.edges.map { it.node.recentFields.toDriveItem() },
-            shared = data.recentlyShared.map {
-                it.item.itemFields.toDriveItem(sharedRole = it.role).copy(activity = Activity(Activity.Kind.SHARED, it.sharedAt))
-            },
-        )
-    }
+    override suspend fun recentFiles(count: Int, saved: Boolean): List<DriveItem> =
+        readList(GetRecentFilesQuery(Optional.present(count)), saved).recentFiles.edges.map { it.node.recentFields.toDriveItem() }
 
     override suspend fun search(query: SearchQuery, after: String?): SearchPage {
         val page = read(

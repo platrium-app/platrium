@@ -30,7 +30,7 @@ struct PlatriumApp: App {
                 ForEach(store.servers) { server in
                     let accounts = store.accounts(for: server)
                     if !accounts.isEmpty {
-                        Section(server.name) {
+                        Section(store.title(of: server)) {
                             ForEach(accounts) { account in
                                 Toggle(account.email, isOn: Binding(
                                     get: { account.id == store.activeAccount?.id },

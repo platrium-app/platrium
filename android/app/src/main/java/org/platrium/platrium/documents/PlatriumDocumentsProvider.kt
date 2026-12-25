@@ -69,7 +69,7 @@ class PlatriumDocumentsProvider : DocumentsProvider() {
                 .add(Root.COLUMN_ROOT_ID, account.id)
                 .add(Root.COLUMN_DOCUMENT_ID, DocumentId(account.id, null).toString())
                 .add(Root.COLUMN_TITLE, requireContext().getString(R.string.app_name))
-                .add(Root.COLUMN_SUMMARY, "${account.email} · ${server.name}")
+                .add(Root.COLUMN_SUMMARY, "${account.email} · ${account.organization ?: server.name}")
                 .add(Root.COLUMN_ICON, R.mipmap.ic_launcher)
                 .add(Root.COLUMN_FLAGS, Root.FLAG_SUPPORTS_CREATE or Root.FLAG_SUPPORTS_IS_CHILD)
         }

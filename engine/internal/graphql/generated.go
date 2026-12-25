@@ -257,6 +257,7 @@ type ComplexityRoot struct {
 		Permissions     func(childComplexity int) int
 		Role            func(childComplexity int) int
 		TenantID        func(childComplexity int) int
+		TenantName      func(childComplexity int) int
 		UserID          func(childComplexity int) int
 	}
 
@@ -1469,6 +1470,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Me.TenantID(childComplexity), true
+	case "Me.tenantName":
+		if e.ComplexityRoot.Me.TenantName == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Me.TenantName(childComplexity), true
 	case "Me.userId":
 		if e.ComplexityRoot.Me.UserID == nil {
 			break
@@ -3394,6 +3401,8 @@ enum Permission {
 type Me {
   userId: ID!
   tenantId: ID!
+  "The name of the user's organization."
+  tenantName: String!
   email: String!
   displayName: String!
   role: String!
@@ -4235,6 +4244,8 @@ func (ec *executionContext) childFields_Me(ctx context.Context, field graphql.Co
 		return ec.fieldContext_Me_userId(ctx, field)
 	case "tenantId":
 		return ec.fieldContext_Me_tenantId(ctx, field)
+	case "tenantName":
+		return ec.fieldContext_Me_tenantName(ctx, field)
 	case "email":
 		return ec.fieldContext_Me_email(ctx, field)
 	case "displayName":
@@ -9174,6 +9185,29 @@ func (ec *executionContext) _Me_tenantId(ctx context.Context, field graphql.Coll
 }
 func (ec *executionContext) fieldContext_Me_tenantId(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("Me", field, false, false, errors.New("field of type ID does not have child fields"))
+}
+
+func (ec *executionContext) _Me_tenantName(ctx context.Context, field graphql.CollectedField, obj *Me) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Me_tenantName(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.TenantName, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Me_tenantName(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("Me", field, false, false, errors.New("field of type String does not have child fields"))
 }
 
 func (ec *executionContext) _Me_email(ctx context.Context, field graphql.CollectedField, obj *Me) (ret graphql.Marshaler) {
@@ -18344,6 +18378,11 @@ func (ec *executionContext) _Me(ctx context.Context, sel ast.SelectionSet, obj *
 			}
 		case "tenantId":
 			out.Values[i] = ec._Me_tenantId(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "tenantName":
+			out.Values[i] = ec._Me_tenantName(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}

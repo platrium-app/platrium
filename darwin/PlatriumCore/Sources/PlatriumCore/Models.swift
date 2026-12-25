@@ -46,6 +46,8 @@ public struct Account: Codable, Hashable, Identifiable, Sendable, FetchableRecor
     public var remoteTenantId: String
     public var remoteUserId: String
     public var email: String
+    /// The name of the user's organization. Nil until the server has told it.
+    public var organization: String?
     /// The server's id for this credential (`auth_tokens.id`).
     public var tokenId: String
     /// Set when the sign-in registered a device.
@@ -60,6 +62,7 @@ public struct Account: Codable, Hashable, Identifiable, Sendable, FetchableRecor
         remoteTenantId: String,
         remoteUserId: String,
         email: String,
+        organization: String? = nil,
         tokenId: String,
         deviceId: String?,
         status: AccountStatus = .active,
@@ -71,6 +74,7 @@ public struct Account: Codable, Hashable, Identifiable, Sendable, FetchableRecor
         self.remoteTenantId = remoteTenantId
         self.remoteUserId = remoteUserId
         self.email = email
+        self.organization = organization
         self.tokenId = tokenId
         self.deviceId = deviceId
         self.status = status

@@ -30,6 +30,9 @@ fragment TagFields on ConfidentialityTag {
 }
 
 query GetDrives {
+  me {
+    tenantName
+  }
   drives {
     ...ItemFields
     driveMetadata {
@@ -74,23 +77,6 @@ fragment RecentFields on RecentFile {
   edited
   file {
     ...ItemFields
-  }
-}
-
-query GetHome($first: Int) {
-  recentFiles(first: $first) {
-    edges {
-      node {
-        ...RecentFields
-      }
-    }
-  }
-  recentlyShared(first: $first) {
-    role
-    sharedAt
-    item {
-      ...ItemFields
-    }
   }
 }
 

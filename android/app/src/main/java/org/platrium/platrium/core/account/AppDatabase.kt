@@ -1,6 +1,7 @@
 package org.platrium.platrium.core.account
 
 import android.content.Context
+import androidx.room.AutoMigration
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Query
@@ -55,6 +56,9 @@ interface AccountDao {
     @Query("UPDATE account SET status = :status WHERE id = :id")
     suspend fun setStatus(id: String, status: AccountStatus)
 
+    @Query("UPDATE account SET organization = :name WHERE id = :id")
+    suspend fun setOrganization(id: String, name: String)
+
     @Query("DELETE FROM account WHERE id = :id")
     suspend fun deleteAccount(id: String)
 
@@ -72,7 +76,10 @@ interface AccountDao {
     suspend fun deleteSetting(key: String)
 }
 
-@Database(entities = [Server::class, Account::class, Setting::class], version = 1, exportSchema = true)
+@Database(
+    entities = [Server::class, Account::class, Setting::class], version = 2, exportSchema = true,
+    autoMigrations = [AutoMigration(from = 1, to = 2)],
+)
 @TypeConverters(Converters::class)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun accounts(): AccountDao

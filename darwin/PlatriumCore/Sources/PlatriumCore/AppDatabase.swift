@@ -86,6 +86,10 @@ public final class AppDatabase: Sendable {
             }
         }
 
+        migrator.registerMigration("v2") { db in
+            try db.alter(table: "account") { $0.add(column: "organization", .text) }
+        }
+
         return migrator
     }
 }
