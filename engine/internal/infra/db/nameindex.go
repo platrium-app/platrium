@@ -36,7 +36,7 @@ const (
 // wait. The lock belongs to the connection, so it is free again if that engine dies.
 func (d *DB) setUp(ctx context.Context) error {
 	if d.dialect == dialect.SQLite { // one process, and one connection
-		if err := d.Schema.Create(ctx); err != nil {
+		if err := d.migrate(ctx); err != nil {
 			return fmt.Errorf("failed to migrate schema: %w", err)
 		}
 		return d.withConn(ctx, d.createNameIndex)
@@ -57,7 +57,7 @@ func (d *DB) setUp(ctx context.Context) error {
 		}
 		defer conn.ExecContext(context.WithoutCancel(ctx), unlock, setupLock)
 
-		if err := d.Schema.Create(ctx); err != nil {
+		if err := d.migrate(ctx); err != nil {
 			return fmt.Errorf("failed to migrate schema: %w", err)
 		}
 		return d.createNameIndex(ctx, conn)
@@ -144,12 +144,6 @@ func (d *DB) createPostgresIndex(ctx context.Context, conn *sql.Conn) error {
 }
 
 func createMySQLIndex(ctx context.Context, conn *sql.Conn) error {
-	// The index remembers this. Else it leaves out every pair of letters with an "a" or
-	// an "i" in it, because those are English stop words.
-	if _, err := conn.ExecContext(ctx, "SET SESSION innodb_ft_enable_stopword = OFF"); err != nil {
-		return err
-	}
-	defer conn.ExecContext(context.WithoutCancel(ctx), "SET SESSION innodb_ft_enable_stopword = DEFAULT")
 	_, err := conn.ExecContext(ctx, "CREATE FULLTEXT INDEX "+nameIndex+" ON drive_items (search_name) WITH PARSER ngram")
 	return err
 }

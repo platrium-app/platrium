@@ -63,6 +63,13 @@ func (d mysqlDriver) Open(ctx context.Context) (*DB, error) {
 	// Required so DATETIME columns scan into time.Time, in UTC.
 	my.ParseTime = true
 	my.Loc = time.UTC
+	// Else the index of names leaves out every pair of letters with an "a" or an "i" in
+	// it, because those are English stop words. The index takes this from the connection
+	// that creates it, and again from any that rebuilds the table, so all of them have it.
+	if my.Params == nil {
+		my.Params = map[string]string{}
+	}
+	my.Params["innodb_ft_enable_stopword"] = "OFF"
 	d.DSN = my.FormatDSN()
 	return d.connect(ctx, "mysql", dialect.MySQL)
 }

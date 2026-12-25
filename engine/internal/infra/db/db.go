@@ -11,8 +11,10 @@ import (
 	"strings"
 	"time"
 
+	atlas "ariga.io/atlas/sql/schema"
 	"entgo.io/ent/dialect"
 	entsql "entgo.io/ent/dialect/sql"
+	entschema "entgo.io/ent/dialect/sql/schema"
 	_ "github.com/jackc/pgx/v5/stdlib" // registers "pgx"
 	_ "modernc.org/sqlite"             // registers "sqlite"
 
@@ -117,6 +119,34 @@ func (s source) connect(ctx context.Context, driverName, dialectName string) (*D
 		sqlDB.SetMaxOpenConns(s.MaxOpenConns)
 	}
 	return d, nil
+}
+
+// migrate creates and updates the tables. On Postgres, ent leaves out the collation that
+// a column's type asks for (see schema.binaryType), so this adds it.
+func (d *DB) migrate(ctx context.Context) error {
+	if d.dialect != dialect.Postgres {
+		return d.Schema.Create(ctx)
+	}
+	collations := map[[2]string]string{}
+	for _, t := range migrate.Tables {
+		for _, c := range t.Columns {
+			if _, collation, ok := strings.Cut(c.SchemaType[dialect.Postgres], " COLLATE "); ok {
+				collations[[2]string{t.Name, c.Name}] = collation
+			}
+		}
+	}
+	return d.Schema.Create(ctx, entschema.WithDiffHook(func(next entschema.Differ) entschema.Differ {
+		return entschema.DiffFunc(func(current, desired *atlas.Schema) ([]atlas.Change, error) {
+			for _, t := range desired.Tables {
+				for _, c := range t.Columns {
+					if collation, ok := collations[[2]string{t.Name, c.Name}]; ok {
+						c.SetCollation(collation)
+					}
+				}
+			}
+			return next.Diff(current, desired)
+		})
+	}))
 }
 
 // Close releases the connection pool.

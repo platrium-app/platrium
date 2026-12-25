@@ -3,11 +3,12 @@ package db
 import (
 	"context"
 	"fmt"
-	"strings"
+	"slices"
 	"testing"
 
 	"platrium/internal/infra/db/ent"
 	"platrium/internal/infra/db/ent/drive"
+	"platrium/internal/infra/db/ent/tenant"
 )
 
 // newTestDB opens an isolated database. SQLite names are unique per test so
@@ -24,40 +25,11 @@ func newTestDB(t *testing.T) *DB {
 	}
 	t.Cleanup(func() { d.Close() })
 	if cfg.Driver != "sqlite" {
-		resetTables(t, d, cfg.Driver)
+		if err := d.Reset(context.Background()); err != nil {
+			t.Fatal(err)
+		}
 	}
 	return d
-}
-
-// tables lists every table, used to wipe a shared real database between tests.
-var tables = []string{"scheduled_jobs", "purged_versions", "file_tokens", "file_locks", "recent_items", "drive_items", "confidentiality_tags", "workspace_apps", "drives", "drive_followers", "devicepush_targets", "devices", "domains", "grants", "group_members", "group_closures", "policy_groups", "groups", "local_credentials", "users", "idp_providers", "tenants"}
-
-func resetTables(t *testing.T, d *DB, driver string) {
-	t.Helper()
-	ctx := Unguarded(context.Background())
-	switch driver {
-	case "postgres":
-		if _, err := d.sqlDB.ExecContext(ctx, "TRUNCATE "+strings.Join(tables, ", ")+" CASCADE"); err != nil {
-			t.Fatal(err)
-		}
-	default: // mysql, mariadb
-		conn, err := d.sqlDB.Conn(ctx)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer conn.Close()
-		if _, err := conn.ExecContext(ctx, "SET FOREIGN_KEY_CHECKS=0"); err != nil {
-			t.Fatal(err)
-		}
-		for _, tbl := range tables {
-			if _, err := conn.ExecContext(ctx, "TRUNCATE TABLE `"+tbl+"`"); err != nil {
-				t.Fatal(err)
-			}
-		}
-		if _, err := conn.ExecContext(ctx, "SET FOREIGN_KEY_CHECKS=1"); err != nil {
-			t.Fatal(err)
-		}
-	}
 }
 
 type fixture struct {
@@ -227,6 +199,22 @@ func TestIDsAreCaseSensitive(t *testing.T) {
 	got, err := d.Tenant.Get(ctx, "Ab")
 	if err != nil || got.ID != "Ab" {
 		t.Fatalf("lookup by exact-case id: %+v %v", got, err)
+	}
+}
+
+// Lists are read in pages by ID, and Go sorts by bytes too. So the database must, whatever
+// its language is.
+func TestIDsSortByBytes(t *testing.T) {
+	ctx := Unguarded(context.Background())
+	d := newTestDB(t)
+	want := []string{"-a", "B", "C", "_b", "a", "c"}
+	for i, id := range want {
+		if err := d.Tenant.Create().SetID(id).SetAlias(fmt.Sprintf("t%d", i)).SetName(id).Exec(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, err := d.Tenant.Query().Order(tenant.ByID()).IDs(ctx); err != nil || !slices.Equal(got, want) {
+		t.Errorf("order = %q, %v", got, err)
 	}
 }
 
