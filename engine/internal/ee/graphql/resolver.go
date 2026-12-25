@@ -1,8 +1,34 @@
+//go:build ee
+
 package eegraphql
 
-// This file will not be regenerated automatically.
-//
-// It serves as dependency injection for your app, add any dependencies you require
-// here.
+import (
+	"github.com/99designs/gqlgen/graphql"
 
-type Resolver struct{}
+	core "platrium/internal/graphql"
+)
+
+// Resolver answers the enterprise schema, which is the core one with more in it. The
+// core's fields go to the core's own resolvers, so only what is new is written here.
+type Resolver struct{ Core *core.Resolver }
+
+// NewSchema returns the enterprise GraphQL API.
+func NewSchema(r *Resolver) graphql.ExecutableSchema {
+	return NewExecutableSchema(Config{Resolvers: r, Directives: DirectiveRoot{Requires: r.Core.Requires}})
+}
+
+func (r *Resolver) File() FileResolver                 { return r.Core.File() }
+func (r *Resolver) Folder() FolderResolver             { return r.Core.Folder() }
+func (r *Resolver) Subscription() SubscriptionResolver { return r.Core.Subscription() }
+func (r *Resolver) Query() QueryResolver               { return &queryResolver{r.Core.Query(), r} }
+func (r *Resolver) Mutation() MutationResolver         { return &mutationResolver{r.Core.Mutation(), r} }
+
+type queryResolver struct {
+	core.QueryResolver
+	*Resolver
+}
+
+type mutationResolver struct {
+	core.MutationResolver
+	*Resolver
+}

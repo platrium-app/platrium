@@ -275,7 +275,7 @@ func main() {
 		Searcher:    search.New(database, fsOps, authorizer),
 		IdpAdmin:    orchestrator.NewIdpAdmin(userStore, idpStore, oidcStore, oidcClient, oidcEndpoints),
 	}
-	graphqlSrv := newGraphQLServer(tokenStore, graphql.NewExecutableSchema(graphql.Config{Resolvers: gqlResolver, Directives: gqlResolver.Directives()}))
+	graphqlSrv := newGraphQLServer(tokenStore, graphQLSchema(gqlResolver))
 
 	graphqlSrv.SetErrorPresenter(graphql.ErrorPresenter)
 

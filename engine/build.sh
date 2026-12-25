@@ -37,7 +37,6 @@ GO_VERSION=$(go version 2>/dev/null | awk '{print $3}' || echo "unknown")
 TARGET_ARCH="$(go env GOOS 2>/dev/null || echo "unknown")"/"$(go env GOARCH 2>/dev/null || echo "unknown")"
 
 LDFLAGS="-X platrium/internal/build.Version=${VERSION} \
--X platrium/internal/build.Edition=${EDITION} \
 -X platrium/internal/build.Environment=${ENVIRONMENT} \
 -X platrium/internal/build.BuildTime=${BUILD_TIME} \
 -X platrium/internal/build.BuiltBy=${BUILT_BY} \
@@ -56,7 +55,7 @@ fi
 
 if [ "$SERVE_MODE" = true ]; then
   echo "Serving Platrium Core (${EDITION} Edition)..."
-  exec go run ${TAG_FLAG} -ldflags "${LDFLAGS}" cmd/engine/main.go
+  exec go run ${TAG_FLAG} -ldflags "${LDFLAGS}" ./cmd/engine
 else
   echo "Building Platrium Core (${EDITION} Edition)..."
   echo "  Version:    ${VERSION}"
@@ -64,5 +63,5 @@ else
   echo "  Build Time: ${BUILD_TIME}"
 
   mkdir -p bin
-  go build ${TAG_FLAG} -ldflags "${LDFLAGS}" -o bin/engine cmd/engine/main.go
+  go build ${TAG_FLAG} -ldflags "${LDFLAGS}" -o bin/engine ./cmd/engine
 fi

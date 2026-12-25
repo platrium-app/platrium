@@ -9,11 +9,14 @@ package eegraphql
 
 import (
 	"context"
-	"fmt"
 	graphql1 "platrium/internal/graphql"
 )
 
 // TenantAuthConfigByAlias is the resolver for the tenantAuthConfigByAlias field.
 func (r *queryResolver) TenantAuthConfigByAlias(ctx context.Context, alias string) (*graphql1.TenantAuthConfig, error) {
-	panic(fmt.Errorf("not implemented: TenantAuthConfigByAlias - tenantAuthConfigByAlias"))
+	cfg, err := r.Core.TenantStore.GetPublicTenantAuthConfig(ctx, alias)
+	if err != nil {
+		return nil, err
+	}
+	return graphql1.MapPublicTenantAuthConfig(cfg), nil
 }

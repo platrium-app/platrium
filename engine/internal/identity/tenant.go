@@ -145,7 +145,7 @@ func (r *TenantStore) GetPublicTenantAuthConfig(ctx context.Context, alias strin
 	t, err := q.Only(ctx)
 	if err != nil {
 		if ent.IsNotFound(err) {
-			return nil, fmt.Errorf("tenant not found")
+			return nil, fmt.Errorf("%w: tenant", ErrNotFound)
 		}
 		return nil, fmt.Errorf("failed to query tenant auth config: %w", err)
 	}
