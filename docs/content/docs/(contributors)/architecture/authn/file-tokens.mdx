@@ -21,7 +21,7 @@ It is a random secret, `plf_` followed by 256 bits, stored as a SHA-256 hash in 
 | `may_write` | Whether the token can save new versions. The user must be allowed to edit the file. Off if left out. |
 | `lifetime` | Seconds until it ends, from a minute to 12 hours. An hour if left out. |
 
-Opening a file in a [WorkSpace app](../conduit/workspace.mdx) makes one too.
+Opening a file in a [WorkSpace app](../conduit/wopi.mdx#platrium-workspace) makes one too.
 
 A file token can't make another one. `GET /api/files/token` with a file token says what it is for.
 
