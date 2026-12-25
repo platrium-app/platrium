@@ -17,9 +17,6 @@ pub enum Refusals {
     /// There is no such file, or the token doesn't allow this.
     #[response(status = 404)]
     NotFound,
-    /// The engine or storage failed.
-    #[response(status = 502)]
-    Failed,
     /// Too many requests at once.
     #[response(status = 503, headers(("Retry-After" = i32, description = "Seconds to wait.")))]
     Busy,

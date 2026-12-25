@@ -12,6 +12,10 @@ pub enum Error {
     Conflict,
     /// The engine refused the request.
     Refused,
+    /// A body whose length the client didn't say.
+    NoLength,
+    /// A body that isn't the file as it is.
+    Encoded,
     /// The client stopped sending.
     CutShort,
     /// The engine or its storage failed. What they said is logged, and not passed on.

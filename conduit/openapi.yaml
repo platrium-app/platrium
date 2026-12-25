@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Platrium Conduit
-  description: Whole files over plain HTTP, for tools that can't put chunks together.
+  description: Whole files over plain HTTP, for tools that can't put chunks together, and WOPI for editors.
   version: 0.1.0
 servers:
 - url: http://localhost:3100
@@ -231,7 +231,315 @@ paths:
               example: ok
       security:
       - {}
+  /wopi/files/{id}:
+    get:
+      tags:
+      - WOPI
+      summary: CheckFileInfo
+      description: |-
+        Tells an editor about the file and what the user may do with it. See
+        [Microsoft's page](https://learn.microsoft.com/microsoft-365/cloud-storage-partner-program/rest/files/checkfileinfo).
+      operationId: check-file-info
+      parameters:
+      - name: id
+        in: path
+        description: The file of the token.
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: The file.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FileInfo'
+        '401':
+          description: No file token, or one that has ended.
+        '404':
+          description: There is no such file, or the token doesn't allow this.
+        '500':
+          description: The engine or storage failed.
+        '503':
+          description: Too many requests at once.
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+                format: int32
+              description: Seconds to wait.
+    post:
+      tags:
+      - WOPI
+      summary: Lock, Unlock and GetLock
+      description: |-
+        Changes the file's lock, or says which one it has. A lock ends after 30 minutes unless it is
+        refreshed. See Microsoft's pages on
+        [Lock](https://learn.microsoft.com/microsoft-365/cloud-storage-partner-program/rest/files/lock),
+        [RefreshLock](https://learn.microsoft.com/microsoft-365/cloud-storage-partner-program/rest/files/refreshlock),
+        [Unlock](https://learn.microsoft.com/microsoft-365/cloud-storage-partner-program/rest/files/unlock),
+        [UnlockAndRelock](https://learn.microsoft.com/microsoft-365/cloud-storage-partner-program/rest/files/unlockandrelock) and
+        [GetLock](https://learn.microsoft.com/microsoft-365/cloud-storage-partner-program/rest/files/getlock).
+      operationId: change-lock
+      parameters:
+      - name: id
+        in: path
+        description: The file of the token. The token must allow writing, but for `GET_LOCK`.
+        required: true
+        schema:
+          type: string
+      - name: X-WOPI-Override
+        in: header
+        description: '`LOCK`, `REFRESH_LOCK`, `UNLOCK` or `GET_LOCK`.'
+        required: true
+        schema:
+          type: string
+      - name: X-WOPI-Lock
+        in: header
+        description: The ID of the lock. For all but `GET_LOCK`.
+        required: false
+        schema:
+          type:
+          - string
+          - 'null'
+      - name: X-WOPI-OldLock
+        in: header
+        description: 'With `LOCK`: the lock that the new one replaces.'
+        required: false
+        schema:
+          type:
+          - string
+          - 'null'
+      responses:
+        '200':
+          description: Done.
+          headers:
+            X-WOPI-Lock:
+              schema:
+                type: string
+              description: 'For `GET_LOCK`: the file''s lock. Empty if it has none.'
+        '400':
+          description: No `X-WOPI-Lock`, or one that can't be a lock's ID.
+        '401':
+          description: No file token, or one that has ended.
+        '404':
+          description: There is no such file, or the token doesn't allow this.
+        '409':
+          description: The file has another lock, or none.
+          headers:
+            X-WOPI-Lock:
+              schema:
+                type: string
+              description: The file's lock. Empty if it has none.
+        '500':
+          description: The engine or storage failed.
+        '501':
+          description: Another `X-WOPI-Override`.
+        '503':
+          description: Too many requests at once.
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+                format: int32
+              description: Seconds to wait.
+  /wopi/files/{id}/contents:
+    get:
+      tags:
+      - WOPI
+      summary: GetFile
+      description: |-
+        Sends the current version of the file. See
+        [Microsoft's page](https://learn.microsoft.com/microsoft-365/cloud-storage-partner-program/rest/files/getfile).
+      operationId: get-file
+      parameters:
+      - name: id
+        in: path
+        description: The file of the token.
+        required: true
+        schema:
+          type: string
+      - name: X-WOPI-MaxExpectedSize
+        in: header
+        description: The largest file that the editor takes. 4 GB if left out.
+        required: false
+        schema:
+          type:
+          - integer
+          - 'null'
+          format: int64
+      responses:
+        '200':
+          description: The whole file.
+          headers:
+            X-WOPI-ItemVersion:
+              schema:
+                type: string
+              description: Its version.
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+                description: What a file holds.
+        '401':
+          description: No file token, or one that has ended.
+        '404':
+          description: There is no such file, or the token doesn't allow this.
+        '412':
+          description: The file is larger than the editor takes.
+        '500':
+          description: The engine or storage failed.
+        '503':
+          description: Too many requests at once.
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+                format: int32
+              description: Seconds to wait.
+    post:
+      tags:
+      - WOPI
+      summary: PutFile
+      description: |-
+        Saves the body as the next version of the file. The editor must hold the file's lock, unless the
+        file is empty and has none. See
+        [Microsoft's page](https://learn.microsoft.com/microsoft-365/cloud-storage-partner-program/rest/files/putfile).
+      operationId: put-file
+      parameters:
+      - name: id
+        in: path
+        description: The file of the token. The token must allow writing.
+        required: true
+        schema:
+          type: string
+      - name: X-WOPI-Override
+        in: header
+        description: '`PUT`.'
+        required: false
+        schema:
+          type:
+          - string
+          - 'null'
+      - name: X-WOPI-Lock
+        in: header
+        description: The lock that the editor holds.
+        required: false
+        schema:
+          type:
+          - string
+          - 'null'
+      - name: Content-Length
+        in: header
+        description: The size of the file.
+        required: true
+        schema:
+          type: integer
+          format: int64
+      requestBody:
+        description: The whole file.
+        content:
+          application/octet-stream:
+            schema:
+              type: string
+              format: binary
+              description: What a file holds.
+        required: true
+      responses:
+        '200':
+          description: Saved.
+          headers:
+            X-WOPI-ItemVersion:
+              schema:
+                type: string
+              description: The new version.
+        '401':
+          description: No file token, or one that has ended.
+        '404':
+          description: There is no such file, or the token doesn't allow this.
+        '408':
+          description: The body stopped arriving.
+        '409':
+          description: The file has another lock, or none.
+          headers:
+            X-WOPI-Lock:
+              schema:
+                type: string
+              description: The file's lock. Empty if it has none.
+        '411':
+          description: No `Content-Length`.
+        '415':
+          description: The body has a content encoding.
+        '500':
+          description: The engine or storage failed.
+        '501':
+          description: Another `X-WOPI-Override`.
+        '503':
+          description: Too many requests at once.
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+                format: int32
+              description: Seconds to wait.
 components:
+  schemas:
+    FileInfo:
+      type: object
+      description: What an editor has to know about a file and its user.
+      required:
+      - BaseFileName
+      - OwnerId
+      - Size
+      - UserId
+      - UserFriendlyName
+      - Version
+      - UserCanWrite
+      - ReadOnly
+      - UserCanNotWriteRelative
+      - SupportsUpdate
+      - SupportsLocks
+      - SupportsGetLock
+      - SupportsExtendedLockLength
+      properties:
+        BaseFileName:
+          type: string
+          description: The name of the file.
+        OwnerId:
+          type: string
+          description: |-
+            Whose drive the file is in. Not the ID that Platrium uses elsewhere, because WOPI allows
+            letters and digits only.
+        ReadOnly:
+          type: boolean
+        Size:
+          type: integer
+          format: int64
+          description: Bytes.
+        SupportsExtendedLockLength:
+          type: boolean
+          description: Lock IDs can have 1024 characters.
+        SupportsGetLock:
+          type: boolean
+        SupportsLocks:
+          type: boolean
+        SupportsUpdate:
+          type: boolean
+        UserCanNotWriteRelative:
+          type: boolean
+          description: 'Always true: an editor can''t make new files.'
+        UserCanWrite:
+          type: boolean
+          description: Whether the user may save.
+        UserFriendlyName:
+          type: string
+        UserId:
+          type: string
+          description: Who the token acts as, written like `OwnerId`.
+        Version:
+          type: string
+          description: The current version. Another one for every save.
   securitySchemes:
     header:
       type: http

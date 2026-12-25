@@ -5,9 +5,12 @@ use std::pin::Pin;
 use std::task::{Context, Poll, ready};
 
 use axum::body::Body;
+use axum::http::{HeaderValue, header};
+use axum::response::Response;
 use bytes::Bytes;
 use futures::{Stream, StreamExt};
 use platrium_sdk::client::files::{DownloadDestination, DownloadSession};
+use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 use platrium_sdk::errors::PlatriumError;
 use tokio::task::JoinHandle;
 
@@ -40,6 +43,20 @@ impl Engine {
 }
 
 impl File {
+    /// An answer without the content. Files come from anyone, so a browser must save them and not
+    /// run them.
+    pub fn response(&self) -> Response {
+        let mut response = Response::new(Body::empty());
+        let h = response.headers_mut();
+        h.insert(header::CONTENT_DISPOSITION, content_disposition(&self.name));
+        h.insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static("sandbox"));
+        h.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
+        h.insert(header::CONTENT_TYPE, self.mime_type.parse().unwrap_or(HeaderValue::from_static("application/octet-stream")));
+        h.insert(header::REFERRER_POLICY, HeaderValue::from_static("no-referrer"));
+        h.insert(header::CACHE_CONTROL, HeaderValue::from_static("private, no-cache"));
+        response
+    }
+
     /// `length` bytes of it, from `from` on.
     pub fn content(self, from: u64, length: u64) -> Body {
         if length == 0 {
@@ -92,5 +109,26 @@ impl<S: Stream<Item = Bytes> + Unpin> Stream for Download<S> {
 impl<S> Drop for Download<S> {
     fn drop(&mut self) {
         self.task.abort();
+    }
+}
+
+/// Makes a browser save the file under its name and never show it.
+fn content_disposition(name: &str) -> HeaderValue {
+    // What RFC 8187 allows as it is.
+    const ENCODED: &AsciiSet = &NON_ALPHANUMERIC.remove(b'-').remove(b'.').remove(b'_').remove(b'~');
+    let plain: String = name.chars().map(|c| if matches!(c, ' '..='~') && !matches!(c, '"' | '\\' | '%') { c } else { '_' }).collect();
+    let value = format!("attachment; filename=\"{plain}\"; filename*=UTF-8''{}", utf8_percent_encode(name, ENCODED));
+    HeaderValue::from_str(&value).unwrap_or(HeaderValue::from_static("attachment"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_survive_and_cannot_add_headers() {
+        let d = |name: &str| content_disposition(name).to_str().unwrap().to_string();
+        assert_eq!(d("a b.txt"), "attachment; filename=\"a b.txt\"; filename*=UTF-8''a%20b.txt");
+        assert_eq!(d("é\"\r\n;.txt"), "attachment; filename=\"____;.txt\"; filename*=UTF-8''%C3%A9%22%0D%0A%3B.txt");
     }
 }

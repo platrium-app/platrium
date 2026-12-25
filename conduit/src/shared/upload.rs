@@ -16,13 +16,18 @@ use super::{Engine, STALLED};
 pub enum Base {
     /// The new content was made from this one. If another is current, nothing is saved.
     Version(String),
+    /// The one that this lock of the file stands for. Whatever is current is replaced, and marked
+    /// if it is another.
+    Lock(String),
     /// Nobody knows. Whatever is current is replaced.
     Unknown,
 }
 
-/// How long the body of a request is, if the client says so.
-pub fn length(headers: &HeaderMap) -> Option<u64> {
-    headers.get(header::CONTENT_LENGTH)?.to_str().ok()?.parse().ok()
+/// The size of the file that a request brings.
+pub fn size(headers: &HeaderMap) -> Result<u64, Error> {
+    let length = headers.get(header::CONTENT_LENGTH).and_then(|v| v.to_str().ok()).and_then(|v| v.parse().ok());
+    let size = length.ok_or(Error::NoLength)?;
+    if headers.contains_key(header::CONTENT_ENCODING) { Err(Error::Encoded) } else { Ok(size) }
 }
 
 impl Engine {
@@ -32,6 +37,7 @@ impl Engine {
         let source = UploadSource::from_stream(String::new(), size, received(content, cut_short.clone()));
         let saved = match base {
             Base::Version(version) => self.0.upload_version(id, version, &source, None).await,
+            Base::Lock(lock) => self.0.upload_with_lock(id, lock, &source).await,
             Base::Unknown => self.0.overwrite(id, &source, None, None).await,
         };
         match saved {

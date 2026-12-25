@@ -289,6 +289,174 @@ async fn an_upload_that_stops_saves_nothing() {
     assert_eq!(conduit.get(&file, &[]).await.text().await.unwrap(), "first");
 }
 
+/// An editor that has a file open over WOPI.
+struct Editor<'a> {
+    conduit: &'a Conduit,
+    file: File,
+}
+
+impl Editor<'_> {
+    fn request(&self, method: Method, contents: &str) -> RequestBuilder {
+        // Editors send the token in the address.
+        self.conduit.http.request(method, format!("{}/wopi/files/{}{contents}?access_token={}", self.conduit.url, self.file.id, self.file.token))
+    }
+
+    /// The status, and the lock in the answer.
+    async fn ask(&self, what: &str, lock: Option<&str>, old: Option<&str>) -> (u16, Option<String>) {
+        let request = self.request(Method::POST, "").header("x-wopi-override", what).header("x-wopi-requestingapplication", "Test Editor");
+        let request = lock.into_iter().fold(request, |r, l| r.header("x-wopi-lock", l));
+        lock_in(&old.into_iter().fold(request, |r, l| r.header("x-wopi-oldlock", l)).send().await.unwrap())
+    }
+
+    async fn put(&self, lock: Option<&str>, data: Vec<u8>) -> Response {
+        let request = self.request(Method::POST, "/contents").header("x-wopi-override", "PUT").header("content-length", data.len()).body(data);
+        lock.into_iter().fold(request, |r, l| r.header("x-wopi-lock", l)).send().await.unwrap()
+    }
+
+    async fn info(&self) -> Value {
+        answer(self.request(Method::GET, "")).await
+    }
+}
+
+fn lock_in(response: &Response) -> (u16, Option<String>) {
+    let lock = response.headers().get("x-wopi-lock").map(|v| v.to_str().unwrap().to_string());
+    (response.status().as_u16(), lock)
+}
+
+#[tokio::test]
+#[ignore = "needs a running engine: use sdk/e2e/run.sh"]
+async fn an_editor_opens_and_saves_a_file() {
+    let conduit = Conduit::start(&[]).await;
+    let me = User::owner();
+    let first = bytes(5, CHUNK + 5);
+    let editor = Editor { conduit: &conduit, file: me.file("plan.docx", &first).await };
+
+    let info = editor.info().await;
+    assert_eq!((&info["BaseFileName"], &info["Size"]), (&json!("plan.docx"), &json!(first.len())));
+    for yes in ["UserCanWrite", "UserCanNotWriteRelative", "SupportsUpdate", "SupportsLocks", "SupportsGetLock", "SupportsExtendedLockLength"] {
+        assert_eq!(info[yes], true, "{yes}");
+    }
+    assert_eq!((&info["ReadOnly"], &info["OwnerId"]), (&json!(false), &info["UserId"]));
+    assert!(info["UserId"].as_str().unwrap().chars().all(|c| c.is_ascii_alphanumeric()), "{info}");
+
+    let got = editor.request(Method::GET, "/contents").send().await.unwrap();
+    assert_eq!((header(&got, "x-wopi-itemversion"), header(&got, "content-security-policy")), (info["Version"].as_str().unwrap(), "sandbox"));
+    assert!(got.bytes().await.unwrap() == first);
+    for (most, status) in [(first.len() - 1, 412), (first.len(), 200)] {
+        let got = editor.request(Method::GET, "/contents").header("x-wopi-maxexpectedsize", most).send().await.unwrap();
+        assert_eq!(got.status(), status);
+    }
+
+    // Saves of every size, each a new version.
+    assert_eq!(editor.ask("LOCK", Some("mine"), None).await, (200, None));
+    let mut version = info["Version"].clone();
+    for (i, len) in [0, 1, CHUNK, 3 * CHUNK + 1].into_iter().enumerate() {
+        let data = bytes(50 + i as u64, len);
+        let saved = editor.put(Some("mine"), data.clone()).await;
+        assert_eq!(lock_in(&saved), (200, None), "{len} bytes");
+        let info = editor.info().await;
+        assert_eq!((&info["Version"], &info["Size"]), (&json!(header(&saved, "x-wopi-itemversion")), &json!(len)));
+        assert_ne!(info["Version"], version);
+        version = info["Version"].clone();
+        let got = editor.request(Method::GET, "/contents").send().await.unwrap();
+        assert!(got.bytes().await.unwrap() == data, "{len} bytes changed");
+    }
+
+    // Somebody else saves, from Finder or with curl. The editor saves over it and it is marked.
+    assert_eq!(conduit.put(&editor.file, b"theirs".to_vec()).await.status(), StatusCode::NO_CONTENT);
+    assert_eq!(editor.put(Some("mine"), b"mine".to_vec()).await.status(), StatusCode::OK);
+    let versions = graphql(&me.token, "query($id: ID!) { item(id: $id) { ... on File { versions { size replacedUnseen } } } }", json!({ "id": editor.file.id })).await;
+    let marked: Vec<_> = versions["item"]["versions"].as_array().unwrap().iter().filter(|v| v["replacedUnseen"] == true).map(|v| &v["size"]).collect();
+    assert_eq!(marked, [6], "{versions}");
+
+    let logged = conduit.logged();
+    assert!(logged.contains(&format!("POST /wopi/files/{}/contents 200", editor.file.id)), "{logged}");
+    assert!(!logged.contains("plf_") && !logged.contains("access_token"), "{logged}");
+}
+
+/// What Microsoft's pages say about each answer.
+#[tokio::test]
+#[ignore = "needs a running engine: use sdk/e2e/run.sh"]
+async fn locks_answer_as_wopi_says() {
+    let conduit = Conduit::start(&[]).await;
+    let me = User::owner();
+    let editor = Editor { conduit: &conduit, file: me.file("plan.docx", b"first").await };
+    let (none, a, b) = (Some(String::new()), Some("a".to_string()), Some("b".to_string()));
+
+    // No lock: the header is there and empty.
+    assert_eq!(editor.ask("GET_LOCK", None, None).await, (200, none.clone()));
+    assert_eq!(editor.ask("UNLOCK", Some("a"), None).await, (409, none.clone()));
+    assert_eq!(editor.ask("REFRESH_LOCK", Some("a"), None).await, (409, none.clone()));
+    assert_eq!(editor.ask("LOCK", Some("b"), Some("a")).await, (409, none.clone()));
+    for lock in [None, Some("a")] {
+        assert_eq!(lock_in(&editor.put(lock, b"new".to_vec()).await), (409, none.clone()), "saved without a lock");
+    }
+
+    assert_eq!(editor.ask("LOCK", Some("a"), None).await, (200, None));
+    assert_eq!(editor.ask("GET_LOCK", None, None).await, (200, a.clone()));
+    assert_eq!(editor.ask("LOCK", Some("a"), None).await, (200, None));
+    assert_eq!(editor.ask("REFRESH_LOCK", Some("a"), None).await, (200, None));
+    assert_eq!(editor.ask("LOCK", Some("b"), None).await, (409, a.clone()));
+    assert_eq!(editor.ask("REFRESH_LOCK", Some("b"), None).await, (409, a.clone()));
+    assert_eq!(editor.ask("UNLOCK", Some("b"), None).await, (409, a.clone()));
+    assert_eq!(editor.ask("LOCK", Some("c"), Some("b")).await, (409, a.clone()));
+    // Large enough that the answer would come before all of it was sent.
+    for lock in [None, Some("b")] {
+        assert_eq!(lock_in(&editor.put(lock, bytes(1, 10 * CHUNK)).await), (409, a.clone()), "saved with {lock:?}");
+    }
+    assert_eq!(conduit.get(&editor.file, &[]).await.text().await.unwrap(), "first");
+
+    assert_eq!(editor.ask("LOCK", Some("b"), Some("a")).await, (200, None));
+    assert_eq!(editor.ask("GET_LOCK", None, None).await, (200, b.clone()));
+    let lock = answer(Client::new().get(format!("{}/files/lock?file_id={}", engine(), editor.file.id)).bearer_auth(&me.token)).await;
+    assert_eq!(lock["lock"]["holder"], "Test Editor");
+    assert_eq!(editor.ask("UNLOCK", Some("b"), None).await, (200, None));
+
+    // As long as they get, and with the characters that Office uses.
+    let long = format!("{{\"S\":\"{}\"}}", "x".repeat(1016));
+    assert_eq!(long.len(), 1024);
+    assert_eq!(editor.ask("LOCK", Some(&long), None).await, (200, None));
+    assert_eq!(editor.ask("GET_LOCK", None, None).await, (200, Some(long.clone())));
+    assert_eq!(editor.ask("UNLOCK", Some(&long), None).await, (200, None));
+
+    for what in ["LOCK", "REFRESH_LOCK", "UNLOCK"] {
+        assert_eq!((editor.ask(what, None, None).await.0, editor.ask(what, Some(""), None).await.0), (400, 400), "{what}");
+    }
+    for what in ["PUT_RELATIVE", "RENAME_FILE", "DELETE", "PUT", ""] {
+        assert_eq!(editor.ask(what, Some("a"), None).await.0, 501, "{what}");
+    }
+
+    // Only an empty file can be saved without a lock.
+    let new = Editor { conduit: &conduit, file: me.file("new.docx", b"").await };
+    assert_eq!(new.put(None, b"text".to_vec()).await.status(), StatusCode::OK);
+    assert_eq!(lock_in(&new.put(None, b"more".to_vec()).await), (409, none));
+}
+
+#[tokio::test]
+#[ignore = "needs a running engine: use sdk/e2e/run.sh"]
+async fn an_editor_gets_no_more_than_its_token_allows() {
+    let conduit = Conduit::start(&[]).await;
+    let me = User::owner();
+    let (mine, other) = (me.file("mine.docx", b"").await, me.file("other.docx", b"").await);
+    let status = async |file: File, may_read: bool| {
+        let e = Editor { conduit: &conduit, file };
+        let sent = |r: RequestBuilder| async { r.send().await.unwrap().status().as_u16() };
+        let reads = [sent(e.request(Method::GET, "")).await, sent(e.request(Method::GET, "/contents")).await, e.ask("GET_LOCK", None, None).await.0];
+        let writes = [e.ask("LOCK", Some("a"), None).await.0, e.put(None, b"new".to_vec()).await.status().as_u16()];
+        if may_read {
+            assert_eq!(reads, [200; 3]);
+        }
+        (reads, writes)
+    };
+    assert_eq!(status(File { id: mine.id.clone(), token: "plf_wrong".into() }, false).await, ([401; 3], [401; 2]));
+    assert_eq!(status(File { id: mine.id.clone(), token: me.token.clone() }, false).await, ([401; 3], [401; 2]));
+    assert_eq!(status(File { id: other.id.clone(), token: mine.token.clone() }, false).await, ([404; 3], [404; 2]));
+    let reader = me.token_for(&mine.id, false).await;
+    assert_eq!(status(reader.clone(), true).await.1, [404; 2]);
+    let info = Editor { conduit: &conduit, file: reader }.info().await;
+    assert_eq!((&info["UserCanWrite"], &info["ReadOnly"]), (&json!(false), &json!(true)));
+}
+
 /// Many people at once, some of whom leave early or read slowly. Nobody gets a byte of another's.
 #[tokio::test]
 #[ignore = "needs a running engine: use sdk/e2e/run.sh"]

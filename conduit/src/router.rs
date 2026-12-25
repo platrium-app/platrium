@@ -6,13 +6,13 @@ use utoipa::{Modify, OpenApi, openapi};
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
-use crate::filetransfer;
 use crate::settings::Settings;
 use crate::shared::{Shared, admission};
+use crate::{filetransfer, wopi};
 
 #[derive(OpenApi)]
 #[openapi(
-    info(title = "Platrium Conduit", description = "Whole files over plain HTTP, for tools that can't put chunks together."),
+    info(title = "Platrium Conduit", description = "Whole files over plain HTTP, for tools that can't put chunks together, and WOPI for editors."),
     servers((url = "http://localhost:3100")),
     security(("header" = []), ("query" = [])),
     modifiers(&Tokens),
@@ -40,7 +40,7 @@ async fn health() -> &'static str {
 }
 
 fn routes() -> OpenApiRouter<Shared> {
-    OpenApiRouter::with_openapi(Description::openapi()).merge(filetransfer::router())
+    OpenApiRouter::with_openapi(Description::openapi()).merge(filetransfer::router()).merge(wopi::router())
 }
 
 pub fn router(settings: &Settings) -> Result<Router, String> {

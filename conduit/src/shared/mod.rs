@@ -6,6 +6,7 @@ pub mod admission;
 pub mod connection;
 pub mod download;
 pub mod error;
+pub mod lock;
 pub mod openapi;
 pub mod token;
 pub mod upload;

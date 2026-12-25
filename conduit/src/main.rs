@@ -1,10 +1,12 @@
-//! Conduit gives whole files to tools that can't put chunks together, such as curl. It is a client
-//! of the engine, on top of the SDK. It keeps nothing: no files, no tokens, no sessions.
+//! Conduit gives whole files to tools that can't put chunks together, such as curl, and to
+//! editors that speak WOPI. It is a client of the engine, on top of the SDK. It keeps nothing: no
+//! files, no tokens, no sessions.
 
 mod filetransfer;
 mod router;
 mod settings;
 mod shared;
+mod wopi;
 
 use std::process::ExitCode;
 use std::time::Duration;

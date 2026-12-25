@@ -1,0 +1,81 @@
+---
+title: WOPI
+description: How an editor for documents opens and saves files in Platrium.
+---
+
+**WOPI** is the protocol that Office editors on the web use to work on files that are stored elsewhere. The place that has the files is the *WOPI host*. Conduit is one: it answers the editor's requests and passes them on to the engine. [Microsoft describes the protocol](https://learn.microsoft.com/microsoft-365/cloud-storage-partner-program/rest/).
+
+:::info
+The code is in `conduit/src/wopi`. Opening and saving use the same code as [`/file`](./index.mdx).
+:::
+
+```mermaid
+flowchart TD
+    classDef source fill:#3b82f6,stroke:#2563eb,stroke-width:2px,color:#fff,rx:6px,ry:6px;
+    classDef core fill:#10b981,stroke:#059669,stroke-width:2px,color:#fff,rx:6px,ry:6px;
+    classDef store fill:#f59e0b,stroke:#d97706,stroke-width:2px,color:#fff,rx:6px,ry:6px;
+    classDef worker fill:#8b5cf6,stroke:#7c3aed,stroke-width:2px,color:#fff,rx:6px,ry:6px;
+
+    Editor["Editor"]:::source
+    Conduit["Conduit<br/>/wopi/files"]:::worker
+    Engine["Engine"]:::core
+    Locks[("file_locks")]:::store
+    Storage["Storage"]:::store
+
+    Editor -->|"WOPI, with a file token"| Conduit
+    Conduit -->|"Access, versions<br/>and locks"| Engine
+    Conduit -->|"Chunks"| Storage
+    Engine --> Locks
+```
+
+## Requests
+
+| Request | WOPI's name | What it does |
+|---|---|---|
+| `GET /wopi/files/{id}` | CheckFileInfo | The file's name, size and version, who the user is, and whether they may save. |
+| `GET /wopi/files/{id}/contents` | GetFile | The current version. |
+| `POST /wopi/files/{id}/contents` | PutFile | Saves a new version. |
+| `POST /wopi/files/{id}` | Lock, RefreshLock, Unlock, UnlockAndRelock, GetLock | Changes the file's lock or reads it. `X-WOPI-Override` says which. |
+
+The [API pages](/architecture/conduit/api/check-file-info) list the headers and statuses. An editor can't make, rename or delete files. Those requests get `501`, and CheckFileInfo doesn't offer them.
+
+The token is a [file token](../authn/file-tokens.mdx) in `access_token`. If it doesn't allow writing, `ReadOnly` is true and locking and saving get `404`.
+
+**IDs of people.** WOPI allows only letters and digits in `UserId` and `OwnerId`. Platrium's IDs can have `-` and `_`, so Conduit writes them in hexadecimal.
+
+## Locks
+
+Conduit keeps nothing about an editor. A WOPI lock is a [file lock](../storage-engine/locks.mdx) in the engine:
+
+| WOPI | File lock |
+|---|---|
+| Lock | Take it. |
+| RefreshLock | Take it, `replaces` is the same ID. |
+| UnlockAndRelock | Take it, `replaces` is `X-WOPI-OldLock`. |
+| Unlock | Release it. |
+| GetLock | Read it. |
+
+If the file has another lock than the editor thinks, the answer is `409` with the file's lock in `X-WOPI-Lock`. If it has none, that header is there and empty.
+
+## Saving
+
+An editor must hold the lock to save. The only exception is an empty file without a lock: that is how a new document gets its first content.
+
+A save is based on the version that the lock stands for. If somebody saved the file another way in the meantime, such as from Finder, their version stays in the [history](../storage-engine/versions.mdx) and is marked as replaced unseen. The editor doesn't notice.
+
+## Trying It
+
+Start Conduit and make a file token [as described there](./index.mdx#trying-it). Then act like an editor:
+
+```bash
+FILE="http://localhost:3100/wopi/files/FILE_ID"
+TOKEN="access_token=plf_..."
+
+# What is this file?
+curl "$FILE?$TOKEN"
+
+# Lock it, save it, unlock it
+curl -i -X POST "$FILE?$TOKEN" -H "X-WOPI-Override: LOCK" -H "X-WOPI-Lock: my-lock"
+curl -i "$FILE/contents?$TOKEN" -H "X-WOPI-Override: PUT" -H "X-WOPI-Lock: my-lock" --data-binary @plan.docx
+curl -i -X POST "$FILE?$TOKEN" -H "X-WOPI-Override: UNLOCK" -H "X-WOPI-Lock: my-lock"
+```

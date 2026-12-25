@@ -1,6 +1,5 @@
 //! `GET`, `HEAD` and `PUT /file/{id}`.
 
-use axum::body::Body;
 use axum::extract::{Path, Request, State};
 use axum::http::{HeaderValue, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
@@ -42,6 +41,8 @@ impl IntoResponse for Failed {
             Error::NotFound => say(StatusCode::NOT_FOUND, "there is no such file"),
             Error::Conflict => say(StatusCode::CONFLICT, "the file has a newer version"),
             Error::Refused => say(StatusCode::BAD_REQUEST, "the request was refused"),
+            Error::NoLength => say(StatusCode::LENGTH_REQUIRED, "send the length of the file"),
+            Error::Encoded => say(StatusCode::UNSUPPORTED_MEDIA_TYPE, "send the file as it is, without a content encoding"),
             Error::CutShort => say(StatusCode::REQUEST_TIMEOUT, "the file did not arrive"),
             Error::Failed => say(StatusCode::BAD_GATEWAY, "the file could not be transferred"),
         }
@@ -70,6 +71,7 @@ impl IntoResponse for Failed {
         (status = 206, description = "The range.", body = inline(Content), content_type = "application/octet-stream", headers(("Content-Range" = String))),
         (status = 304, description = "You have the current version."),
         (status = 416, description = "The range starts after the end of the file.", headers(("Content-Range" = String, description = "The size of the file."))),
+        (status = 502, description = "The engine or storage failed."),
         Refusals,
     ),
 )]
@@ -93,6 +95,7 @@ async fn download(shared: State<Shared>, id: Path<String>, request: Request) -> 
             ("Content-Type" = String),
             ("Content-Disposition" = String, description = "The name of the file."),
         )),
+        (status = 502, description = "The engine or storage failed."),
         Refusals,
     ),
 )]
@@ -105,15 +108,8 @@ async fn read(State(shared): State<Shared>, Path(id): Path<String>, request: Req
     let file = shared.engine(sent, request.uri().query())?.open(id).await?;
     let (size, etag) = (file.size, headers::etag(&file.version));
 
-    let mut response = Response::new(Body::empty());
+    let mut response = file.response();
     let h = response.headers_mut();
-    // Files come from anyone. A browser must save them, not run them.
-    h.insert(header::CONTENT_DISPOSITION, headers::content_disposition(&file.name));
-    h.insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static("sandbox"));
-    h.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
-    h.insert(header::CONTENT_TYPE, file.mime_type.parse().unwrap_or(HeaderValue::from_static("application/octet-stream")));
-    h.insert(header::REFERRER_POLICY, HeaderValue::from_static("no-referrer"));
-    h.insert(header::CACHE_CONTROL, HeaderValue::from_static("private, no-cache"));
     h.insert(header::ACCEPT_RANGES, HeaderValue::from_static("bytes"));
     if let Ok(etag) = etag.parse() {
         h.insert(header::ETAG, etag);
@@ -168,18 +164,16 @@ async fn read(State(shared): State<Shared>, Path(id): Path<String>, request: Req
         (status = 411, description = "No `Content-Length`."),
         (status = 412, description = "`If-None-Match` was sent. Only files that exist can be saved."),
         (status = 415, description = "The body has a content encoding."),
+        (status = 502, description = "The engine or storage failed."),
         Refusals,
     ),
 )]
 async fn save(State(shared): State<Shared>, Path(id): Path<String>, request: Request) -> Result<Response, Failed> {
     let sent = request.headers();
     let engine = shared.engine(sent, request.uri().query())?;
-    let Some(size) = upload::length(sent) else { return Ok(say(StatusCode::LENGTH_REQUIRED, "send the length of the file")) };
+    let size = upload::size(sent)?;
     if sent.contains_key(header::CONTENT_RANGE) {
         return Ok(say(StatusCode::BAD_REQUEST, "send the whole file"));
-    }
-    if sent.contains_key(header::CONTENT_ENCODING) {
-        return Ok(say(StatusCode::UNSUPPORTED_MEDIA_TYPE, "send the file as it is, without a content encoding"));
     }
     if sent.contains_key(header::IF_NONE_MATCH) {
         return Ok(say(StatusCode::PRECONDITION_FAILED, "only files that exist can be saved"));

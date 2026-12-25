@@ -1,7 +1,6 @@
 //! Reading and writing the headers that take more than a line.
 
-use axum::http::{HeaderMap, HeaderValue, header};
-use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
+use axum::http::{HeaderMap, header};
 
 /// The entity tag of a version.
 pub fn etag(version_id: &str) -> String {
@@ -57,15 +56,6 @@ pub fn range(headers: &HeaderMap, size: u64, etag: &str) -> Range {
     }
 }
 
-/// Makes a browser save the file under its name and never show it.
-pub fn content_disposition(name: &str) -> HeaderValue {
-    // What RFC 8187 allows as it is.
-    const ENCODED: &AsciiSet = &NON_ALPHANUMERIC.remove(b'-').remove(b'.').remove(b'_').remove(b'~');
-    let plain: String = name.chars().map(|c| if matches!(c, ' '..='~') && !matches!(c, '"' | '\\' | '%') { c } else { '_' }).collect();
-    let value = format!("attachment; filename=\"{plain}\"; filename*=UTF-8''{}", utf8_percent_encode(name, ENCODED));
-    HeaderValue::from_str(&value).unwrap_or(HeaderValue::from_static("attachment"))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -108,12 +98,5 @@ mod tests {
         let known = |v: &str| none_match(&with(&[(header::IF_NONE_MATCH, v)]), "\"v1\"");
         assert!(known("\"v1\"") && known("W/\"v1\"") && known("\"v0\", \"v1\"") && known("*"));
         assert!(!known("\"v2\"") && !none_match(&HeaderMap::new(), "\"v1\""));
-    }
-
-    #[test]
-    fn names_survive_and_cannot_add_headers() {
-        let d = |name: &str| content_disposition(name).to_str().unwrap().to_string();
-        assert_eq!(d("a b.txt"), "attachment; filename=\"a b.txt\"; filename*=UTF-8''a%20b.txt");
-        assert_eq!(d("é\"\r\n;.txt"), "attachment; filename=\"____;.txt\"; filename*=UTF-8''%C3%A9%22%0D%0A%3B.txt");
     }
 }
