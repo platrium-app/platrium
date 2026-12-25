@@ -1,6 +1,6 @@
 import * as React from "react"
 import { useLocation, useNavigate } from "react-router-dom"
-import { useQuery, useApolloClient } from "@apollo/client/react"
+import { useApolloClient } from "@apollo/client/react"
 import { graphql } from "@/graphql"
 import {
   SidebarContent,
@@ -15,14 +15,13 @@ import {
   ChevronRight,
   ChevronDown,
   FolderRoot,
-  BookUser,
   CircleAlertIcon,
 } from "lucide-react"
 import { FilesystemTree } from "@/components/custom/FilesystemTreeView"
 import { Spinner } from "@/components/ui/spinner"
-import { GET_DRIVES } from "@/pages/drives/driveQueries"
+import { useDrives } from "@/pages/drives/useDrives"
 import { NavSection } from "./NavSection"
-import { MAIN_NAV_ITEMS, LOCATIONS_NAV_ITEMS } from "./nav-config"
+import { MAIN_NAV, SHARED_DRIVES_ENTRY } from "./nav-config"
 
 export type FolderNode = {
   id: string
@@ -55,7 +54,13 @@ type FolderContentsResult = {
   } | null
 }
 
-const SHARED_DRIVES_PATH = "/shared-drives"
+const toNode = (drive: { id: string; name: string }): FolderNode => ({
+  id: drive.id,
+  parentId: null,
+  name: drive.name,
+  hasChildren: true,
+  icon: FolderRoot,
+})
 
 /** The everyday sidebar: navigation, and the drives tree. */
 export function MainSidebarPanel() {
@@ -64,28 +69,10 @@ export function MainSidebarPanel() {
 
   const [expandedSharedDrives, setExpandedSharedDrives] = React.useState(true)
 
-  const { data, loading, error } = useQuery(GET_DRIVES)
-
-  const privateDrives: FolderNode[] = []
-  const sharedDrives: FolderNode[] = []
-
-  if (data && data.drives) {
-    data.drives.forEach((drive) => {
-      const node: FolderNode = {
-        id: drive.id,
-        parentId: null,
-        name: drive.name,
-        hasChildren: true,
-        icon: FolderRoot,
-      }
-      const driveType = drive.driveMetadata?.driveType
-      if (driveType === "PRIVATE") {
-        privateDrives.push(node)
-      } else if (driveType === "SHARED") {
-        sharedDrives.push(node)
-      }
-    })
-  }
+  const drives = useDrives()
+  const { loading, error } = drives
+  const privateDrives = drives.privateDrives.map(toNode)
+  const sharedDrives = drives.sharedDrives.map(toNode)
 
   const apolloClient = useApolloClient()
 
@@ -122,20 +109,9 @@ export function MainSidebarPanel() {
 
   return (
     <SidebarContent>
-      {/* Top Static Links */}
-      <SidebarGroup>
-        <SidebarGroupContent>
-          <NavSection items={MAIN_NAV_ITEMS} />
-        </SidebarGroupContent>
-      </SidebarGroup>
-
-      {/* Locations */}
-      <SidebarGroup>
-        <SidebarGroupLabel>Locations</SidebarGroupLabel>
-        <SidebarGroupContent>
-          <NavSection items={LOCATIONS_NAV_ITEMS} />
-        </SidebarGroupContent>
-      </SidebarGroup>
+      {MAIN_NAV.map((section) => (
+        <NavSection key={section.label ?? ""} {...section} />
+      ))}
 
       {/* Unified Drives Group */}
       <SidebarGroup className="min-h-0 flex-1 overflow-hidden">
@@ -165,10 +141,10 @@ export function MainSidebarPanel() {
             {/* 2. Shared Drives: always shown; the label opens the list, the chevron expands it */}
             <SidebarMenuItem>
               <SidebarMenuButton
-                isActive={location.pathname === SHARED_DRIVES_PATH}
+                isActive={location.pathname === SHARED_DRIVES_ENTRY.path}
                 onClick={() => {
                   setExpandedSharedDrives(true)
-                  navigate(SHARED_DRIVES_PATH)
+                  navigate(SHARED_DRIVES_ENTRY.path)
                 }}
                 style={{ paddingLeft: "8px" }}
               >
@@ -191,8 +167,8 @@ export function MainSidebarPanel() {
                     <ChevronRight className="size-4" />
                   )}
                 </span>
-                <BookUser className="size-4 flex-shrink-0" />
-                <span className="truncate">Shared Drives</span>
+                <SHARED_DRIVES_ENTRY.icon className="size-4 flex-shrink-0" />
+                <span className="truncate">{SHARED_DRIVES_ENTRY.label}</span>
               </SidebarMenuButton>
             </SidebarMenuItem>
             {expandedSharedDrives && sharedDrives.length > 0 && (

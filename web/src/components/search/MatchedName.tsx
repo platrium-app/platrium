@@ -1,9 +1,4 @@
-/** Without case and accents, as the server compares names. */
-const simplify = (text: string) =>
-  text
-    .normalize("NFKD")
-    .toLowerCase()
-    .replace(/[\u0300-\u036f]/g, "")
+import { simplify } from "@/lib/simplify"
 
 /** The parts of a name, and whether a search for `text` matched them. */
 function split(name: string, text: string) {

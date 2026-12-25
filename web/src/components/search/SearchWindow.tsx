@@ -1,7 +1,7 @@
 import * as React from "react"
 import { useQuery } from "@apollo/client/react"
 import { useMatch } from "react-router-dom"
-import { Clock, SearchX, TextSearch, type LucideIcon } from "lucide-react"
+import { SearchX, TextSearch, type LucideIcon } from "lucide-react"
 
 import {
   ConfidentialityBadge,
@@ -24,15 +24,19 @@ import { errorMessage } from "@/lib/errors"
 import { formatAgo, formatDateTime } from "@/lib/format"
 import { isMac } from "@/lib/platform"
 import { cn } from "@/lib/utils"
-import { GET_DRIVES } from "@/pages/drives/driveQueries"
+import { useDrives } from "@/pages/drives/useDrives"
 import { RECENT_FILES } from "@/pages/recent/recentQueries"
 import { MatchedName } from "./MatchedName"
 import { SearchFilterBar } from "./SearchFilterBar"
 import { PLACES, toSearchFilter, type Filters } from "./searchFilters"
 import { SEARCH } from "./searchQueries"
+import { findCommands, useCommands, type AppCommand } from "./useCommands"
 
 const PAGE_SIZE = 20
 const DEBOUNCE_MS = 200
+const RECENT = 5
+/** How many commands are above the files at most. */
+const COMMANDS = 6
 /** The value of the row that searches inside names. */
 const DEEPER = "deeper"
 
@@ -46,13 +50,15 @@ export interface FoundItem {
   confidentiality?: Tag | null
 }
 
-/** Finds files and folders. What was typed and chosen is gone when it unmounts. */
+/** Finds files and folders, and the pages and commands of the app. What was typed and chosen is gone when it unmounts. */
 export function SearchWindow({
   input,
   onOpen,
+  onRun,
 }: {
   input: React.RefObject<HTMLInputElement | null>
   onOpen: (item: FoundItem, newTab: boolean) => void
+  onRun: (command: AppCommand, newTab: boolean) => void
 }) {
   const folderId = useMatch("/folder/:id")?.params.id
   const drive = useCurrentDrive(folderId)
@@ -92,7 +98,17 @@ export function SearchWindow({
     setShown({ text: debounced, search: data.search })
 
   const hits = shown?.search.edges.map((e) => e.node)
-  const files = recent.data?.recentFiles.edges.slice(0, 8).map((e) => e.node)
+  const files = recent.data?.recentFiles.edges
+    .slice(0, RECENT)
+    .map((e) => e.node)
+  // The filters are about files.
+  const allCommands = useCommands()
+  const commands = filter
+    ? []
+    : text
+      ? findCommands(allCommands, text).slice(0, COMMANDS)
+      : allCommands
+  const groups = [...new Set(commands.map((c) => c.group))]
   const outdated = text !== debounced || (searching && !data)
   const failed = searching && !data && !loading ? error : undefined
 
@@ -106,9 +122,11 @@ export function SearchWindow({
 
   // A new search starts at its first result, and more results change nothing.
   const [selected, setSelected] = React.useState("")
-  const first = hits
-    ? (hits[0]?.item.id ?? DEEPER)
-    : (files?.[0]?.file.id ?? "")
+  const first =
+    (text && commands[0]?.id) ||
+    (hits
+      ? (hits[0]?.item.id ?? DEEPER)
+      : (files?.[0]?.file.id ?? commands[0]?.id ?? ""))
   const [lastFirst, setLastFirst] = React.useState(first)
   if (first !== lastFirst) {
     setLastFirst(first)
@@ -120,6 +138,7 @@ export function SearchWindow({
     newTab.current = e.metaKey || e.ctrlKey
   }
   const open = (item: FoundItem) => onOpen(item, newTab.current)
+  const run = (command: AppCommand) => onRun(command, newTab.current)
 
   return (
     <Command
@@ -133,7 +152,8 @@ export function SearchWindow({
       onKeyDownCapture={noteKeys}
       onKeyDown={(e) => {
         // Enter must not open a result of what was typed before.
-        if (e.key === "Enter" && outdated) e.preventDefault()
+        const isCommand = commands.some((c) => c.id === selected)
+        if (e.key === "Enter" && outdated && !isCommand) e.preventDefault()
       }}
     >
       {/* The search box is the head of the window, so it has no box of its own. */}
@@ -142,7 +162,7 @@ export function SearchWindow({
           ref={input}
           value={typed}
           onValueChange={setTyped}
-          placeholder="Search files and folders"
+          placeholder="Search files, pages and settings"
           className="pr-9 text-base"
         />
         {(loading || text !== debounced) && (
@@ -159,6 +179,18 @@ export function SearchWindow({
         key={shown ? `${shown.text} ${JSON.stringify(filter)}` : "recent"}
         className="h-[min(26rem,50dvh)] max-h-none p-1 pt-0 *:[[cmdk-list-sizer]]:flex *:[[cmdk-list-sizer]]:min-h-full *:[[cmdk-list-sizer]]:flex-col"
       >
+        {text && commands.length > 0 && (
+          <CommandGroup heading="Go to">
+            {commands.map((command) => (
+              <CommandRow
+                key={command.id}
+                command={command}
+                text={text}
+                onRun={run}
+              />
+            ))}
+          </CommandGroup>
+        )}
         {failed ? (
           <Note icon={SearchX} title={errorMessage(failed)}>
             <Button
@@ -172,7 +204,7 @@ export function SearchWindow({
         ) : hits ? (
           <>
             {hits.length > 0 && (
-              <CommandGroup>
+              <CommandGroup heading={commands.length > 0 ? "Files" : undefined}>
                 {hits.map(({ item, location }) => (
                   <ItemRow
                     key={item.id}
@@ -197,7 +229,7 @@ export function SearchWindow({
                 }
               />
             )}
-            {hits.length === 0 && (
+            {hits.length === 0 && commands.length === 0 && (
               <Note
                 icon={SearchX}
                 title={
@@ -211,7 +243,7 @@ export function SearchWindow({
                 )}
               </Note>
             )}
-            {hits.length > 0 && nameStart && (
+            {hits.length + commands.length > 0 && nameStart && (
               <CommandGroup>
                 <DeeperItem place={place} onSelect={searchDeeper} />
               </CommandGroup>
@@ -223,24 +255,34 @@ export function SearchWindow({
               </p>
             )}
           </>
-        ) : files?.length ? (
-          <CommandGroup heading="Recent">
-            {files.map(({ file, edited, at }) => (
-              <ItemRow
-                key={file.id}
-                item={file}
-                note={`You ${edited ? "edited" : "opened"} it ${formatAgo(at)}`}
-                onOpen={open}
-              />
+        ) : text ? null : (
+          <>
+            {!!files?.length && (
+              <CommandGroup heading="Recent">
+                {files.map(({ file, edited, at }) => (
+                  <ItemRow
+                    key={file.id}
+                    item={file}
+                    note={`You ${edited ? "edited" : "opened"} it ${formatAgo(at)}`}
+                    onOpen={open}
+                  />
+                ))}
+              </CommandGroup>
+            )}
+            {groups.map((group) => (
+              <CommandGroup key={group} heading={group}>
+                {commands
+                  .filter((c) => c.group === group)
+                  .map((command) => (
+                    <CommandRow
+                      key={command.id}
+                      command={command}
+                      onRun={run}
+                    />
+                  ))}
+              </CommandGroup>
             ))}
-          </CommandGroup>
-        ) : (
-          files && (
-            <Note
-              icon={Clock}
-              title="Files you open or edit will appear here"
-            />
-          )
+          </>
         )}
       </CommandList>
       <div className="hidden items-center gap-4 border-t px-5 py-2.5 text-xs text-muted-foreground sm:flex">
@@ -258,10 +300,8 @@ export function SearchWindow({
 /** The drive that is open, unless only a part of it is shared with the user. */
 function useCurrentDrive(folderId?: string) {
   const { breadcrumbs } = useBreadcrumbs()
-  const { data } = useQuery(GET_DRIVES)
-  return folderId
-    ? data?.drives.find((d) => d.id === breadcrumbs[0]?.id)
-    : undefined
+  const { drives } = useDrives()
+  return folderId ? drives.find((d) => d.id === breadcrumbs[0]?.id) : undefined
 }
 
 function ItemRow({
@@ -306,6 +346,39 @@ function ItemRow({
           {new Date(item.updatedAt as string).toLocaleDateString(undefined, {
             dateStyle: "medium",
           })}
+        </span>
+      )}
+    </CommandItem>
+  )
+}
+
+function CommandRow({
+  command,
+  text,
+  onRun,
+}: {
+  command: AppCommand
+  /** What was searched for. */
+  text?: string
+  onRun: (command: AppCommand) => void
+}) {
+  return (
+    <CommandItem
+      value={command.id}
+      onSelect={() => onRun(command)}
+      className="gap-3 [&>svg:last-child]:hidden"
+    >
+      <command.icon className="size-5 text-muted-foreground" />
+      <span className="min-w-0 flex-1 truncate">
+        {text ? (
+          <MatchedName name={command.label} text={text} />
+        ) : (
+          command.label
+        )}
+      </span>
+      {text && (
+        <span className="shrink-0 text-xs font-normal text-muted-foreground">
+          {command.group}
         </span>
       )}
     </CommandItem>

@@ -8,20 +8,12 @@ import {
 } from "@/components/ui/dialog"
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
-import { useQuery, useApolloClient } from "@apollo/client/react"
+import { useApolloClient } from "@apollo/client/react"
 import { graphql } from "@/graphql"
 import { Folder } from "lucide-react"
 import { FilesystemTree, type FileTreeNode } from "@/components/custom/FilesystemTreeView"
 import { SidebarMenu } from "@/components/ui/sidebar"
-
-const GET_DRIVES = graphql(`
-  query GetDrivesForPicker {
-    drives {
-      id
-      name
-    }
-  }
-`)
+import { useDrives } from "@/pages/drives/useDrives"
 
 const GET_SUBFOLDERS_PICKER = graphql(`
   query GetSubfoldersPicker($folderId: ID!) {
@@ -38,9 +30,9 @@ const GET_SUBFOLDERS_PICKER = graphql(`
 `)
 
 function FolderPicker({ onSelect, selectedId }: { onSelect: (id: string) => void, selectedId: string | null }) {
-  const { data } = useQuery(GET_DRIVES)
+  const { drives } = useDrives()
   
-  const nodes: FileTreeNode[] = (data?.drives || []).map(drive => ({
+  const nodes: FileTreeNode[] = drives.map(drive => ({
     id: drive.id,
     name: drive.name,
     hasChildren: true,

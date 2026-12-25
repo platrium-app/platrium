@@ -23,7 +23,6 @@ type Documents = {
     "\n  mutation TrashItems($ids: [ID!]!) {\n    deleteItems(ids: $ids) {\n      id\n      message\n    }\n  }\n": typeof types.TrashItemsDocument,
     "\n  query GetItemInfo($id: ID!) {\n    item(id: $id) {\n      id\n      parentId\n      name\n      type\n      myCapabilities\n      confidentiality {\n        id\n        name\n        description\n        color\n      }\n      createdAt\n      updatedAt\n      path {\n        id\n        name\n      }\n      ... on File {\n        size\n        mimeType\n        versions {\n          id\n          name\n          isCurrent\n        }\n      }\n    }\n  }\n": typeof types.GetItemInfoDocument,
     "\n  query GetDriveStorage {\n    drives {\n      id\n      driveMetadata {\n        driveType\n        storageUsed\n        storageQuota\n      }\n    }\n  }\n": typeof types.GetDriveStorageDocument,
-    "\n  query GetDrivesForPicker {\n    drives {\n      id\n      name\n    }\n  }\n": typeof types.GetDrivesForPickerDocument,
     "\n  query GetSubfoldersPicker($folderId: ID!) {\n    folderContents(folderId: $folderId, first: 100) {\n      edges {\n        node {\n          id\n          name\n          type\n        }\n      }\n    }\n  }\n": typeof types.GetSubfoldersPickerDocument,
     "\n  query GetFileVersions($id: ID!) {\n    item(id: $id) {\n      id\n      name\n      myCapabilities\n      updatedAt\n      ... on File {\n        size\n        mimeType\n        versionId\n        versions {\n          id\n          name\n          size\n          createdAt\n          isCurrent\n          replacedUnseen\n        }\n      }\n    }\n  }\n": typeof types.GetFileVersionsDocument,
     "\n  mutation RestoreFileVersion($fileId: ID!, $versionId: ID!) {\n    restoreFileVersion(fileId: $fileId, versionId: $versionId) {\n      id\n    }\n  }\n": typeof types.RestoreFileVersionDocument,
@@ -95,7 +94,6 @@ const documents: Documents = {
     "\n  mutation TrashItems($ids: [ID!]!) {\n    deleteItems(ids: $ids) {\n      id\n      message\n    }\n  }\n": types.TrashItemsDocument,
     "\n  query GetItemInfo($id: ID!) {\n    item(id: $id) {\n      id\n      parentId\n      name\n      type\n      myCapabilities\n      confidentiality {\n        id\n        name\n        description\n        color\n      }\n      createdAt\n      updatedAt\n      path {\n        id\n        name\n      }\n      ... on File {\n        size\n        mimeType\n        versions {\n          id\n          name\n          isCurrent\n        }\n      }\n    }\n  }\n": types.GetItemInfoDocument,
     "\n  query GetDriveStorage {\n    drives {\n      id\n      driveMetadata {\n        driveType\n        storageUsed\n        storageQuota\n      }\n    }\n  }\n": types.GetDriveStorageDocument,
-    "\n  query GetDrivesForPicker {\n    drives {\n      id\n      name\n    }\n  }\n": types.GetDrivesForPickerDocument,
     "\n  query GetSubfoldersPicker($folderId: ID!) {\n    folderContents(folderId: $folderId, first: 100) {\n      edges {\n        node {\n          id\n          name\n          type\n        }\n      }\n    }\n  }\n": types.GetSubfoldersPickerDocument,
     "\n  query GetFileVersions($id: ID!) {\n    item(id: $id) {\n      id\n      name\n      myCapabilities\n      updatedAt\n      ... on File {\n        size\n        mimeType\n        versionId\n        versions {\n          id\n          name\n          size\n          createdAt\n          isCurrent\n          replacedUnseen\n        }\n      }\n    }\n  }\n": types.GetFileVersionsDocument,
     "\n  mutation RestoreFileVersion($fileId: ID!, $versionId: ID!) {\n    restoreFileVersion(fileId: $fileId, versionId: $versionId) {\n      id\n    }\n  }\n": types.RestoreFileVersionDocument,
@@ -208,10 +206,6 @@ export function graphql(source: "\n  query GetItemInfo($id: ID!) {\n    item(id:
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
 export function graphql(source: "\n  query GetDriveStorage {\n    drives {\n      id\n      driveMetadata {\n        driveType\n        storageUsed\n        storageQuota\n      }\n    }\n  }\n"): (typeof documents)["\n  query GetDriveStorage {\n    drives {\n      id\n      driveMetadata {\n        driveType\n        storageUsed\n        storageQuota\n      }\n    }\n  }\n"];
-/**
- * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
- */
-export function graphql(source: "\n  query GetDrivesForPicker {\n    drives {\n      id\n      name\n    }\n  }\n"): (typeof documents)["\n  query GetDrivesForPicker {\n    drives {\n      id\n      name\n    }\n  }\n"];
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */

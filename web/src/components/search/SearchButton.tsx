@@ -7,6 +7,7 @@ import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { isMac } from "@/lib/platform"
 import { FilePreviewDialog } from "@/pages/folder/FilePreviewDialog"
 import { SearchWindow, type FoundItem } from "./SearchWindow"
+import type { AppCommand } from "./useCommands"
 
 /** Opens the search, and so does Cmd+K, or Ctrl+K where there is no Cmd. */
 export function SearchButton() {
@@ -27,15 +28,29 @@ export function SearchButton() {
     return () => window.removeEventListener("keydown", onKeyDown)
   }, [open])
 
-  const openItem = (item: FoundItem, newTab: boolean) => {
-    const path = `/${item.type === "FOLDER" ? "folder" : "file"}/${item.id}`
+  const visit = (path: string, newTab: boolean) => {
     if (newTab) {
       window.open(path, "_blank", "noopener")
       return
     }
     setOpen(false)
-    if (item.type === "FOLDER") navigate(path)
-    else setPreviewFileId(item.id)
+    navigate(path)
+  }
+  const openItem = (item: FoundItem, newTab: boolean) => {
+    if (item.type === "FOLDER") visit(`/folder/${item.id}`, newTab)
+    else if (newTab) visit(`/file/${item.id}`, true)
+    else {
+      setOpen(false)
+      setPreviewFileId(item.id)
+    }
+  }
+  const run = (command: AppCommand, newTab: boolean) => {
+    if ("path" in command) {
+      visit(command.path, newTab)
+      return
+    }
+    setOpen(false)
+    command.run()
   }
 
   return (
@@ -60,7 +75,7 @@ export function SearchButton() {
           className="top-[10dvh] translate-y-0 gap-0 overflow-hidden p-0 sm:max-w-2xl"
         >
           <DialogTitle className="sr-only">Search</DialogTitle>
-          <SearchWindow input={input} onOpen={openItem} />
+          <SearchWindow input={input} onOpen={openItem} onRun={run} />
         </DialogContent>
       </Dialog>
       <FilePreviewDialog

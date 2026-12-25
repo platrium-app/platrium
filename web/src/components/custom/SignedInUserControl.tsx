@@ -3,17 +3,18 @@
 import { useNavigate } from "react-router-dom"
 import {
   LogOutIcon,
-  MonitorIcon,
-  MoonIcon,
   MoreVerticalIcon,
-  SmartphoneIcon,
-  Settings,
-  SunIcon,
   SunMoonIcon,
 } from "lucide-react"
 
 import { useTheme, type Theme } from "@/components/theme-provider"
+import { THEMES } from "@/components/themes"
+import {
+  ACCOUNT_NAV_ITEMS,
+  ADMIN_CONSOLE_ENTRY,
+} from "@/components/sidebar/nav-config"
 import { usePermissions } from "@/hooks/usePermissions"
+import { logout } from "@/lib/logout"
 
 import {
   Avatar,
@@ -37,12 +38,6 @@ import {
   SidebarMenuItem,
   useSidebar,
 } from "@/components/ui/sidebar"
-
-const THEMES = [
-  { value: "light", label: "Light", icon: SunIcon },
-  { value: "dark", label: "Dark", icon: MoonIcon },
-  { value: "system", label: "Same as this device", icon: MonitorIcon },
-] as const
 
 /** Light, dark or whatever the device uses. The menu stays open, to compare. */
 function ThemeSwitch() {
@@ -86,15 +81,9 @@ export function NavUser({
   const navigate = useNavigate()
   const { can } = usePermissions()
 
-  const handleLogout = async () => {
-    try {
-      await fetch('/api/auth/logout', { method: 'POST' })
-    } catch (e) {
-      // ignore
-    } finally {
-      window.location.href = '/login'
-    }
-  }
+  const pages = [...ACCOUNT_NAV_ITEMS, ADMIN_CONSOLE_ENTRY].filter(
+    (item) => !item.requires || can(item.requires)
+  )
 
   return (
     <SidebarMenu>
@@ -145,17 +134,16 @@ export function NavUser({
             <ThemeSwitch />
             <DropdownMenuSeparator />
             <DropdownMenuGroup>
-              <DropdownMenuItem onClick={() => navigate("/settings/devices")}>
-                <SmartphoneIcon />
-                Devices &amp; Apps
-              </DropdownMenuItem>
-              {can("USERS_READ") && (
-                <DropdownMenuItem onClick={() => navigate("/admin/users")}>
-                  <Settings />
-                  Admin Console
+              {pages.map((item) => (
+                <DropdownMenuItem
+                  key={item.id}
+                  onClick={() => navigate(item.path)}
+                >
+                  <item.icon />
+                  {item.label}
                 </DropdownMenuItem>
-              )}
-              <DropdownMenuItem onClick={handleLogout}>
+              ))}
+              <DropdownMenuItem onClick={() => void logout()}>
                 <LogOutIcon />
                 Log out
               </DropdownMenuItem>
