@@ -107,13 +107,13 @@ func same(a, b []Registration) bool { return slices.EqualFunc(a, b, Registration
 
 // requests is a queue of ours.
 func requests(job string) Registration {
-	return Registration{Owner: Owner{"job", job}, Purpose: "requests", Job: job}
+	return Registration{Owner: Owner{"job", job}, Purpose: "requests", JobGroup: job}
 }
 
 // events is a queue of somebody else.
 func events(driver, id string) Registration {
 	return Registration{
-		Owner: Owner{"bucket", id}, Purpose: "events", Job: "note",
+		Owner: Owner{"bucket", id}, Purpose: "events", JobGroup: "note",
 		External: true, Driver: driver, Attributes: Attributes{"url": "https://" + id},
 	}
 }
@@ -309,8 +309,8 @@ func TestChangingTheDriver(t *testing.T) {
 // to the wrong job.
 func TestAQueueHasOneOwner(t *testing.T) {
 	c := newController(t, dbtest.New(t), Backends{Own: "own", Drivers: map[string]driver.Driver[Broker]{"own": newTestDriver(true)}})
-	first := Registration{Owner: Owner{"s3", "a"}, Purpose: "b_events", Job: "one"}
-	second := Registration{Owner: Owner{"s3", "a_b"}, Purpose: "events", Job: "two"}
+	first := Registration{Owner: Owner{"s3", "a"}, Purpose: "b_events", JobGroup: "one"}
+	second := Registration{Owner: Owner{"s3", "a_b"}, Purpose: "events", JobGroup: "two"}
 	if first.Name() != second.Name() {
 		t.Fatal("the test needs the same name twice")
 	}
@@ -326,7 +326,7 @@ func TestAQueueHasOneOwner(t *testing.T) {
 	if err := c.Unregister(t.Context(), second.Owner, second.Purpose); err != nil {
 		t.Fatal(err)
 	}
-	if got := list(t, c); len(got) != 1 || got[0].Owner != first.Owner || got[0].Job != "one" {
+	if got := list(t, c); len(got) != 1 || got[0].Owner != first.Owner || got[0].JobGroup != "one" {
 		t.Errorf("registered %+v", got)
 	}
 }

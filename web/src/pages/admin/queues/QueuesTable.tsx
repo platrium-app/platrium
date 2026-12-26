@@ -8,12 +8,12 @@ import type { QueueNode } from "./types"
 const COL = {
   queue: "col-span-6 min-w-0 md:col-span-4",
   backend: "col-span-4 min-w-0 md:col-span-2",
-  job: "hidden min-w-0 md:col-span-2 md:block",
+  group: "hidden min-w-0 md:col-span-2 md:block",
   owner: "hidden min-w-0 md:col-span-2 md:block",
   actions: "col-span-2 flex justify-end md:col-span-2",
 }
 
-/** Every queue: where it is kept, which job handles it, and whose it is. */
+/** Every queue: where it is kept, which job group handles it, and whose it is. */
 export function QueuesTable({
   queues,
   onMoreInfo,
@@ -26,7 +26,7 @@ export function QueuesTable({
       <div className="grid grid-cols-12 gap-2 border-b px-4 py-3 text-sm font-medium text-muted-foreground select-none">
         <div className={COL.queue}>Queues</div>
         <div className={COL.backend}>Backend</div>
-        <div className={COL.job}>Handled by</div>
+        <div className={COL.group}>Job Group</div>
         <div className={COL.owner}>Belongs to</div>
         <div className={COL.actions} />
       </div>
@@ -57,13 +57,13 @@ export function QueuesTable({
                   <span className="truncate">{backendName(queue.backend)}</span>
                 </Badge>
               </div>
-              <div className={COL.job}>
-                {queue.job ? (
-                  <div className="truncate font-mono" title={queue.job}>
-                    {queue.job}
+              <div className={COL.group}>
+                {queue.jobGroup ? (
+                  <div className="truncate font-mono" title={queue.jobGroup}>
+                    {queue.jobGroup}
                   </div>
                 ) : (
-                  <span className="text-muted-foreground">No job</span>
+                  <span className="text-muted-foreground">None</span>
                 )}
               </div>
               <div className={COL.owner}>

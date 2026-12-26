@@ -29,8 +29,8 @@ func TestQueuesAreForTheNativeTenant(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, r := range []queue.Registration{
-		{Owner: queue.Owner{Kind: "job", ID: "a_job"}, Purpose: "requests", Job: "a_job"},
-		{Owner: queue.Owner{Kind: "s3", ID: "b1"}, Purpose: "events", Job: "a_job", External: true, Driver: "service", Attributes: queue.Attributes{"url": "https://queues.test/1", "region": "here"}},
+		{Owner: queue.Owner{Kind: "job_group", ID: "a_group"}, Purpose: "runs", JobGroup: "a_group"},
+		{Owner: queue.Owner{Kind: "s3", ID: "b1"}, Purpose: "events", JobGroup: "a_group", External: true, Driver: "service", Attributes: queue.Attributes{"url": "https://queues.test/1", "region": "here"}},
 		{Owner: queue.Owner{Kind: "x", ID: "y"}, Purpose: "unread"},
 	} {
 		if err := h.r.Queues.Register(ctx, r); err != nil {
@@ -38,7 +38,7 @@ func TestQueuesAreForTheNativeTenant(t *testing.T) {
 		}
 	}
 	do := h.adminClient(t)
-	const list = `query { workerQueues { id name ownerKind ownerId backend external attributes { name value } job createdAt } }`
+	const list = `query { workerQueues { id name ownerKind ownerId backend external attributes { name value } jobGroup createdAt } }`
 
 	refused := func(who, user, code string) {
 		t.Helper()
@@ -58,11 +58,11 @@ func TestQueuesAreForTheNativeTenant(t *testing.T) {
 	}
 	got := resp["workerQueues"].([]any)
 	want := []map[string]any{
-		{"name": "job_a_job_requests", "ownerKind": "job", "ownerId": "a_job", "backend": "memory", "external": false, "job": "a_job", "attributes": []any{}},
-		{"name": "s3_b1_events", "ownerKind": "s3", "ownerId": "b1", "backend": "service", "external": true, "job": "a_job", "attributes": []any{
+		{"name": "job_group_a_group_runs", "ownerKind": "job_group", "ownerId": "a_group", "backend": "memory", "external": false, "jobGroup": "a_group", "attributes": []any{}},
+		{"name": "s3_b1_events", "ownerKind": "s3", "ownerId": "b1", "backend": "service", "external": true, "jobGroup": "a_group", "attributes": []any{
 			map[string]any{"name": "region", "value": "here"}, map[string]any{"name": "url", "value": "https://queues.test/1"},
 		}},
-		{"name": "x_y_unread", "ownerKind": "x", "ownerId": "y", "backend": "memory", "external": false, "job": nil, "attributes": []any{}},
+		{"name": "x_y_unread", "ownerKind": "x", "ownerId": "y", "backend": "memory", "external": false, "jobGroup": nil, "attributes": []any{}},
 	}
 	if len(got) != len(want) {
 		t.Fatalf("queues: %v", got)

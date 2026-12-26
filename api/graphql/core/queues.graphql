@@ -10,7 +10,7 @@ type QueueAttribute {
 type WorkerQueue {
   id: ID!
   name: String!
-  "Who has the queue: what kind of thing that is, such as a type of storage or job, and which one."
+  "Who has the queue: what kind of thing that is, such as a type of storage or a Job Group, and which one."
   ownerKind: String!
   ownerId: ID!
   "Where its messages are kept, as in QUEUE_BACKEND."
@@ -19,8 +19,8 @@ type WorkerQueue {
   external: Boolean!
   "What the backend has to know about this queue, such as a URL, by name. Never credentials."
   attributes: [QueueAttribute!]!
-  "The job that handles its messages. Empty if none does."
-  job: String
+  "The Job Group whose jobs handle its messages. Empty if none does."
+  jobGroup: String
   "When it was registered first."
   createdAt: DateTime!
 }

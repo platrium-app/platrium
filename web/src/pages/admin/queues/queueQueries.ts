@@ -12,7 +12,7 @@ export const WORKER_QUEUES = graphql(`
         name
         value
       }
-      job
+      jobGroup
       createdAt
     }
   }

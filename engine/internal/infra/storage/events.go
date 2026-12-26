@@ -9,6 +9,9 @@ import (
 	"platrium/internal/infra/queue"
 )
 
+// EventsGroup is the Job Group that reads what backends report.
+const EventsGroup = "storage_events"
+
 // StorageEventArgs says that something was stored in a backend. The job records it
 // if it is a chunk, which is what makes that usable. It is in the jobs package.
 type StorageEventArgs struct {
@@ -42,7 +45,7 @@ func EventQueue(backendType, backendID string, e UploadEvents) queue.Registratio
 	return queue.Registration{
 		Owner: queue.Owner{Kind: backendType, ID: backendID}, Purpose: "storage_events",
 		External: e.Driver != "", Driver: e.Driver, Attributes: e.Attributes,
-		Job: StorageEventArgs{}.JobName(),
+		JobGroup: EventsGroup,
 	}
 }
 

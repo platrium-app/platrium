@@ -10,7 +10,7 @@ import {
 import { cn } from "@/lib/utils"
 import { formatDateTime } from "@/lib/format"
 import { durationText } from "./format"
-import { StateBadge } from "./StateBadge"
+import { LastRunBadge } from "./StateBadge"
 import type { JobNode } from "./types"
 
 /** How the latest run of a job went. It follows the run while it goes on. */
@@ -38,7 +38,7 @@ export function LastRunDialog({
         <div className={cn(dialogLayout.body, "pb-6")}>
           <dl className="grid grid-cols-[auto_1fr] items-center gap-x-6 gap-y-2 text-sm">
             <Detail label="Status">
-              <StateBadge job={job} />
+              <LastRunBadge job={job} />
             </Detail>
             {job.startedAt != null && (
               <Detail label="Started">{formatDateTime(job.startedAt)}</Detail>

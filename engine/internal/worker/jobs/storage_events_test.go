@@ -180,7 +180,7 @@ func TestEveryBackendHasItsQueue(t *testing.T) {
 	}
 	var names []string
 	for _, r := range list {
-		names = append(names, r.Name()+" in "+r.Driver+" for "+r.Job)
+		names = append(names, r.Name()+" in "+r.Driver+" for "+r.JobGroup)
 	}
 	want := []string{"attachedfs_disk_storage_events in memory for storage_events", "bucket_b1_storage_events in bucket for storage_events"}
 	if !slices.Equal(names, want) {

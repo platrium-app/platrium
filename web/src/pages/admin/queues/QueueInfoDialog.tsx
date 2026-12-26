@@ -34,11 +34,11 @@ export function QueueInfoDialog({
         <div className={cn(dialogLayout.body, "pb-6")}>
           <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-sm">
             <Detail label="Backend">{backendName(queue.backend)}</Detail>
-            <Detail label="Handled by">
-              {queue.job ? (
-                <span className="font-mono">{queue.job}</span>
+            <Detail label="Job Group">
+              {queue.jobGroup ? (
+                <span className="font-mono">{queue.jobGroup}</span>
               ) : (
-                "No job"
+                "No job group"
               )}
             </Detail>
             <Detail label="Belongs to">

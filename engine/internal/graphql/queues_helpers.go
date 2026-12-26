@@ -21,8 +21,8 @@ func mapQueue(q queue.Registered) *WorkerQueue {
 	for _, name := range slices.Sorted(maps.Keys(q.Attributes)) {
 		out.Attributes = append(out.Attributes, &QueueAttribute{Name: name, Value: q.Attributes[name]})
 	}
-	if q.Job != "" {
-		out.Job = &q.Job
+	if q.JobGroup != "" {
+		out.JobGroup = &q.JobGroup
 	}
 	return out
 }

@@ -21,7 +21,7 @@ import (
 // Names are made of these. A queue service allows about 80 characters, and the name
 // of the installation takes 31 of them.
 var (
-	validKind    = regexp.MustCompile(`^[a-z][a-z0-9]*$`)
+	validKind    = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 	validID      = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 	validPurpose = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 )
@@ -38,7 +38,7 @@ type Backends struct {
 	Drivers   map[string]driver.Driver[Broker]
 }
 
-// Owner is whoever has a queue: what kind of thing that is, such as "s3" or "job",
+// Owner is whoever has a queue: what kind of thing that is, such as "s3" or "job_group",
 // and which one.
 type Owner struct{ Kind, ID string }
 
@@ -56,8 +56,8 @@ type Registration struct {
 	External   bool
 	Driver     string
 	Attributes Attributes
-	// Job is the name of the job that handles the messages, or empty if none does.
-	Job string
+	// JobGroup is the group whose jobs handle the messages, or empty if none does.
+	JobGroup string
 }
 
 // Name is what the queue is called. Nobody can choose another one, and the
@@ -67,7 +67,7 @@ func (r Registration) Name() string { return r.Owner.Kind + "_" + r.Owner.ID + "
 // Equal says whether two registrations are the same in everything.
 func (r Registration) Equal(other Registration) bool {
 	return r.Owner == other.Owner && r.Purpose == other.Purpose && r.External == other.External &&
-		r.Driver == other.Driver && r.Job == other.Job && maps.Equal(r.Attributes, other.Attributes)
+		r.Driver == other.Driver && r.JobGroup == other.JobGroup && maps.Equal(r.Attributes, other.Attributes)
 }
 
 // Registered is a queue that exists. Its Driver is always set.
@@ -136,9 +136,9 @@ func NewController(ctx context.Context, d *db.DB, clusterID string, b Backends) 
 	if _, err := c.broker(ctx, b.Own); err != nil {
 		return nil, err
 	}
-	// Queues that end with their process can't hold anything if new ones go elsewhere.
+	// They held nothing any more, and whoever still needs one registers it again.
 	for name, drv := range b.Drivers {
-		if name == b.Own || drv.Shareable() {
+		if drv.Shareable() {
 			continue
 		}
 		if _, err := d.Queue.Delete().Where(entqueue.Driver(name), entqueue.External(false)).Exec(ctx); err != nil {
@@ -223,7 +223,7 @@ func (c *Controller) save(ctx context.Context, r Registration) (changed bool, er
 		if ent.IsNotFound(err) {
 			err = c.db.Queue.Create().SetName(r.Name()).SetDriver(r.Driver).
 				SetOwnerKind(r.Owner.Kind).SetOwnerID(r.Owner.ID).SetPurpose(r.Purpose).
-				SetExternal(r.External).SetAttributes(r.Attributes).SetJob(r.Job).Exec(ctx)
+				SetExternal(r.External).SetAttributes(r.Attributes).SetJobGroup(r.JobGroup).Exec(ctx)
 			if !ent.IsConstraintError(err) {
 				return true, err
 			}
@@ -239,7 +239,7 @@ func (c *Controller) save(ctx context.Context, r Registration) (changed bool, er
 		if have.Equal(r) {
 			return false, nil
 		}
-		err = c.db.Queue.UpdateOne(row).SetExternal(r.External).SetAttributes(r.Attributes).SetJob(r.Job).Exec(ctx)
+		err = c.db.Queue.UpdateOne(row).SetExternal(r.External).SetAttributes(r.Attributes).SetJobGroup(r.JobGroup).Exec(ctx)
 		if !ent.IsNotFound(err) {
 			return true, err
 		}
@@ -331,7 +331,7 @@ func (c *Controller) List(ctx context.Context) ([]Registered, error) {
 func registered(row *ent.Queue) Registered {
 	return Registered{ID: row.ID, CreatedAt: row.CreatedAt, Registration: Registration{
 		Owner: Owner{Kind: row.OwnerKind, ID: row.OwnerID}, Purpose: row.Purpose,
-		External: row.External, Driver: row.Driver, Attributes: row.Attributes, Job: row.Job,
+		External: row.External, Driver: row.Driver, Attributes: row.Attributes, JobGroup: row.JobGroup,
 	}}
 }
 

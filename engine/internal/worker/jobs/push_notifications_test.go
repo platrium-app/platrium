@@ -231,7 +231,7 @@ func TestPushTestAndSignInAgain(t *testing.T) {
 func TestPushThroughTheQueue(t *testing.T) {
 	e := newPushEnv(t)
 	e.device(t, "a", devicepush.Target{Transport: devicepush.FCM, Purpose: devicepush.App, Token: "a"})
-	jobs, err := worker.NewJobController(e.DB, e.queues, []worker.Handler{worker.Handle(e.job, worker.Batch(pushBatch))})
+	jobs, err := worker.NewJobController(e.DB, e.queues, []worker.Group{{Name: "notifications", Limit: 1, Jobs: []worker.Handler{worker.Handle(e.job, worker.Batch(pushBatch))}}})
 	if err != nil {
 		t.Fatal(err)
 	}

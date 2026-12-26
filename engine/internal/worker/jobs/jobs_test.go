@@ -31,11 +31,13 @@ import (
 	"platrium/internal/worker"
 )
 
-// The name of a job is what its queue and its row in the database are called.
+// The name of a job is what its messages and its row in the database are called.
 func TestNames(t *testing.T) {
 	var names []string
-	for _, h := range All(Deps{}) {
-		names = append(names, h.Name())
+	for _, g := range All(Deps{}) {
+		for _, h := range g.Jobs {
+			names = append(names, h.Name())
+		}
 	}
 	// Refuses names that are taken or can't name a queue.
 	if _, err := worker.NewJobController(nil, nil, All(Deps{})); err != nil {
@@ -99,7 +101,7 @@ func newEnv(t *testing.T) *env {
 	}
 	e.queues = queues
 	e.Storage = storage.NewManager(e.Chunks, queues)
-	untimed := slices.DeleteFunc(All(e.Deps), func(h worker.Handler) bool { return h.Name() != "storage_events" })
+	untimed := slices.DeleteFunc(All(e.Deps), func(g worker.Group) bool { return g.Name != storage.EventsGroup })
 	if e.jobs, err = worker.NewJobController(d, queues, untimed); err != nil {
 		t.Fatal(err)
 	}

@@ -119,13 +119,14 @@ type ComplexityRoot struct {
 		Description     func(childComplexity int) int
 		Error           func(childComplexity int) int
 		FinishedAt      func(childComplexity int) int
+		Group           func(childComplexity int) int
 		ID              func(childComplexity int) int
 		IntervalSeconds func(childComplexity int) int
 		NextRunAt       func(childComplexity int) int
-		Requested       func(childComplexity int) int
 		Result          func(childComplexity int) int
 		StartedAt       func(childComplexity int) int
 		State           func(childComplexity int) int
+		Waiting         func(childComplexity int) int
 	}
 
 	ConfidentialityTag struct {
@@ -507,7 +508,7 @@ type ComplexityRoot struct {
 		CreatedAt  func(childComplexity int) int
 		External   func(childComplexity int) int
 		ID         func(childComplexity int) int
-		Job        func(childComplexity int) int
+		JobGroup   func(childComplexity int) int
 		Name       func(childComplexity int) int
 		OwnerID    func(childComplexity int) int
 		OwnerKind  func(childComplexity int) int
@@ -929,6 +930,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.BackgroundJob.FinishedAt(childComplexity), true
+	case "BackgroundJob.group":
+		if e.ComplexityRoot.BackgroundJob.Group == nil {
+			break
+		}
+
+		return e.ComplexityRoot.BackgroundJob.Group(childComplexity), true
 	case "BackgroundJob.id":
 		if e.ComplexityRoot.BackgroundJob.ID == nil {
 			break
@@ -947,12 +954,6 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.BackgroundJob.NextRunAt(childComplexity), true
-	case "BackgroundJob.requested":
-		if e.ComplexityRoot.BackgroundJob.Requested == nil {
-			break
-		}
-
-		return e.ComplexityRoot.BackgroundJob.Requested(childComplexity), true
 	case "BackgroundJob.result":
 		if e.ComplexityRoot.BackgroundJob.Result == nil {
 			break
@@ -971,6 +972,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.BackgroundJob.State(childComplexity), true
+	case "BackgroundJob.waiting":
+		if e.ComplexityRoot.BackgroundJob.Waiting == nil {
+			break
+		}
+
+		return e.ComplexityRoot.BackgroundJob.Waiting(childComplexity), true
 
 	case "ConfidentialityTag.color":
 		if e.ComplexityRoot.ConfidentialityTag.Color == nil {
@@ -2812,12 +2819,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.WorkerQueue.ID(childComplexity), true
-	case "WorkerQueue.job":
-		if e.ComplexityRoot.WorkerQueue.Job == nil {
+	case "WorkerQueue.jobGroup":
+		if e.ComplexityRoot.WorkerQueue.JobGroup == nil {
 			break
 		}
 
-		return e.ComplexityRoot.WorkerQueue.Job(childComplexity), true
+		return e.ComplexityRoot.WorkerQueue.JobGroup(childComplexity), true
 	case "WorkerQueue.name":
 		if e.ComplexityRoot.WorkerQueue.Name == nil {
 			break
@@ -3534,6 +3541,8 @@ enum JobState {
 type BackgroundJob {
   "The name of the job, which is unique."
   id: ID!
+  "The Job Group that it is in. Its runs wait in the queue of that group."
+  group: String!
   description: String!
   "What it can be given when it is run. Empty if it needs nothing."
   args: [JobArg!]!
@@ -3542,8 +3551,8 @@ type BackgroundJob {
   "The next time it runs by itself."
   nextRunAt: DateTime!
   state: JobState!
-  "Whether a requested run is waiting to start."
-  requested: Boolean!
+  "Whether a run is waiting to start: for a worker with room, or for the end of the one that is running."
+  waiting: Boolean!
   startedAt: DateTime
   "When the latest run ended. Empty while it runs and after a crash, as are the error and the result."
   finishedAt: DateTime
@@ -3558,8 +3567,8 @@ extend type Query {
 
 extend type Mutation {
   """
-  Runs a job as soon as possible, with these args. If it is running, it runs once more after that, however often the same is requested meanwhile.
-  A request with other args is a CONFLICT while one waits. Args that the job doesn't take, that are missing or that have the wrong type are a
+  Runs a job as soon as possible, with these args. If it is running, it runs once more after that. Only one run waits at a time, and this one takes
+  the place of another that hasn't started. Args that the job doesn't take, that are missing or that have the wrong type are a
   BAD_REQUEST, and nothing is started.
   Returns the job as it is right after the request, so the run may not have started yet.
   """
@@ -3618,7 +3627,7 @@ type QueueAttribute {
 type WorkerQueue {
   id: ID!
   name: String!
-  "Who has the queue: what kind of thing that is, such as a type of storage or job, and which one."
+  "Who has the queue: what kind of thing that is, such as a type of storage or a Job Group, and which one."
   ownerKind: String!
   ownerId: ID!
   "Where its messages are kept, as in QUEUE_BACKEND."
@@ -3627,8 +3636,8 @@ type WorkerQueue {
   external: Boolean!
   "What the backend has to know about this queue, such as a URL, by name. Never credentials."
   attributes: [QueueAttribute!]!
-  "The job that handles its messages. Empty if none does."
-  job: String
+  "The Job Group whose jobs handle its messages. Empty if none does."
+  jobGroup: String
   "When it was registered first."
   createdAt: DateTime!
 }
@@ -4228,6 +4237,8 @@ func (ec *executionContext) childFields_BackgroundJob(ctx context.Context, field
 	switch field.Name {
 	case "id":
 		return ec.fieldContext_BackgroundJob_id(ctx, field)
+	case "group":
+		return ec.fieldContext_BackgroundJob_group(ctx, field)
 	case "description":
 		return ec.fieldContext_BackgroundJob_description(ctx, field)
 	case "args":
@@ -4238,8 +4249,8 @@ func (ec *executionContext) childFields_BackgroundJob(ctx context.Context, field
 		return ec.fieldContext_BackgroundJob_nextRunAt(ctx, field)
 	case "state":
 		return ec.fieldContext_BackgroundJob_state(ctx, field)
-	case "requested":
-		return ec.fieldContext_BackgroundJob_requested(ctx, field)
+	case "waiting":
+		return ec.fieldContext_BackgroundJob_waiting(ctx, field)
 	case "startedAt":
 		return ec.fieldContext_BackgroundJob_startedAt(ctx, field)
 	case "finishedAt":
@@ -4830,8 +4841,8 @@ func (ec *executionContext) childFields_WorkerQueue(ctx context.Context, field g
 		return ec.fieldContext_WorkerQueue_external(ctx, field)
 	case "attributes":
 		return ec.fieldContext_WorkerQueue_attributes(ctx, field)
-	case "job":
-		return ec.fieldContext_WorkerQueue_job(ctx, field)
+	case "jobGroup":
+		return ec.fieldContext_WorkerQueue_jobGroup(ctx, field)
 	case "createdAt":
 		return ec.fieldContext_WorkerQueue_createdAt(ctx, field)
 	}
@@ -7340,6 +7351,29 @@ func (ec *executionContext) fieldContext_BackgroundJob_id(_ context.Context, fie
 	return graphql.NewScalarFieldContext("BackgroundJob", field, false, false, errors.New("field of type ID does not have child fields"))
 }
 
+func (ec *executionContext) _BackgroundJob_group(ctx context.Context, field graphql.CollectedField, obj *BackgroundJob) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_BackgroundJob_group(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Group, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_BackgroundJob_group(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("BackgroundJob", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
 func (ec *executionContext) _BackgroundJob_description(ctx context.Context, field graphql.CollectedField, obj *BackgroundJob) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -7464,16 +7498,16 @@ func (ec *executionContext) fieldContext_BackgroundJob_state(_ context.Context, 
 	return graphql.NewScalarFieldContext("BackgroundJob", field, false, false, errors.New("field of type JobState does not have child fields"))
 }
 
-func (ec *executionContext) _BackgroundJob_requested(ctx context.Context, field graphql.CollectedField, obj *BackgroundJob) (ret graphql.Marshaler) {
+func (ec *executionContext) _BackgroundJob_waiting(ctx context.Context, field graphql.CollectedField, obj *BackgroundJob) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
 		ec.OperationContext,
 		field,
 		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_BackgroundJob_requested(ctx, field)
+			return ec.fieldContext_BackgroundJob_waiting(ctx, field)
 		},
 		func(ctx context.Context) (any, error) {
-			return obj.Requested, nil
+			return obj.Waiting, nil
 		},
 		nil,
 		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
@@ -7483,7 +7517,7 @@ func (ec *executionContext) _BackgroundJob_requested(ctx context.Context, field 
 		true,
 	)
 }
-func (ec *executionContext) fieldContext_BackgroundJob_requested(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+func (ec *executionContext) fieldContext_BackgroundJob_waiting(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("BackgroundJob", field, false, false, errors.New("field of type Boolean does not have child fields"))
 }
 
@@ -15747,16 +15781,16 @@ func (ec *executionContext) fieldContext_WorkerQueue_attributes(_ context.Contex
 	return fc, nil
 }
 
-func (ec *executionContext) _WorkerQueue_job(ctx context.Context, field graphql.CollectedField, obj *WorkerQueue) (ret graphql.Marshaler) {
+func (ec *executionContext) _WorkerQueue_jobGroup(ctx context.Context, field graphql.CollectedField, obj *WorkerQueue) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
 		ec.OperationContext,
 		field,
 		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_WorkerQueue_job(ctx, field)
+			return ec.fieldContext_WorkerQueue_jobGroup(ctx, field)
 		},
 		func(ctx context.Context) (any, error) {
-			return obj.Job, nil
+			return obj.JobGroup, nil
 		},
 		nil,
 		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
@@ -15766,7 +15800,7 @@ func (ec *executionContext) _WorkerQueue_job(ctx context.Context, field graphql.
 		false,
 	)
 }
-func (ec *executionContext) fieldContext_WorkerQueue_job(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+func (ec *executionContext) fieldContext_WorkerQueue_jobGroup(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("WorkerQueue", field, false, false, errors.New("field of type String does not have child fields"))
 }
 
@@ -18405,6 +18439,11 @@ func (ec *executionContext) _BackgroundJob(ctx context.Context, sel ast.Selectio
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
+		case "group":
+			out.Values[i] = ec._BackgroundJob_group(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
 		case "description":
 			out.Values[i] = ec._BackgroundJob_description(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
@@ -18430,8 +18469,8 @@ func (ec *executionContext) _BackgroundJob(ctx context.Context, sel ast.Selectio
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
-		case "requested":
-			out.Values[i] = ec._BackgroundJob_requested(ctx, field, obj)
+		case "waiting":
+			out.Values[i] = ec._BackgroundJob_waiting(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
@@ -21848,8 +21887,8 @@ func (ec *executionContext) _WorkerQueue(ctx context.Context, sel ast.SelectionS
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
-		case "job":
-			out.Values[i] = ec._WorkerQueue_job(ctx, field, obj)
+		case "jobGroup":
+			out.Values[i] = ec._WorkerQueue_jobGroup(ctx, field, obj)
 			if out.Values[i] == graphql.RequiredNull {
 				out.Invalids++
 			}

@@ -127,7 +127,9 @@ type AuthParamInput struct {
 // A background job and its latest run.
 type BackgroundJob struct {
 	// The name of the job, which is unique.
-	ID          string `json:"id"`
+	ID string `json:"id"`
+	// The Job Group that it is in. Its runs wait in the queue of that group.
+	Group       string `json:"group"`
 	Description string `json:"description"`
 	// What it can be given when it is run. Empty if it needs nothing.
 	Args []*worker.Arg `json:"args"`
@@ -136,8 +138,8 @@ type BackgroundJob struct {
 	// The next time it runs by itself.
 	NextRunAt time.Time       `json:"nextRunAt"`
 	State     worker.JobState `json:"state"`
-	// Whether a requested run is waiting to start.
-	Requested bool       `json:"requested"`
+	// Whether a run is waiting to start: for a worker with room, or for the end of the one that is running.
+	Waiting   bool       `json:"waiting"`
 	StartedAt *time.Time `json:"startedAt,omitempty"`
 	// When the latest run ended. Empty while it runs and after a crash, as are the error and the result.
 	FinishedAt *time.Time `json:"finishedAt,omitempty"`
@@ -698,7 +700,7 @@ type UpdateUserInput struct {
 type WorkerQueue struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
-	// Who has the queue: what kind of thing that is, such as a type of storage or job, and which one.
+	// Who has the queue: what kind of thing that is, such as a type of storage or a Job Group, and which one.
 	OwnerKind string `json:"ownerKind"`
 	OwnerID   string `json:"ownerId"`
 	// Where its messages are kept, as in QUEUE_BACKEND.
@@ -707,8 +709,8 @@ type WorkerQueue struct {
 	External bool `json:"external"`
 	// What the backend has to know about this queue, such as a URL, by name. Never credentials.
 	Attributes []*QueueAttribute `json:"attributes"`
-	// The job that handles its messages. Empty if none does.
-	Job *string `json:"job,omitempty"`
+	// The Job Group whose jobs handle its messages. Empty if none does.
+	JobGroup *string `json:"jobGroup,omitempty"`
 	// When it was registered first.
 	CreatedAt time.Time `json:"createdAt"`
 }

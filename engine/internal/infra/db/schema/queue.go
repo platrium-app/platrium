@@ -6,7 +6,7 @@ import (
 	"entgo.io/ent/schema/index"
 )
 
-// Queue says that a queue exists and which job handles its messages, which is how
+// Queue says that a queue exists and which jobs handle its messages, which is how
 // workers find out what to read. The messages are never here.
 //
 // Queues belong to the installation and not to a tenant.
@@ -30,8 +30,8 @@ func (Queue) Fields() []ent.Field {
 		// its own. There are never credentials here: administrators see these, and those
 		// are settings.
 		field.JSON("attributes", map[string]string{}).Optional(),
-		// The name of the job that handles the messages. Empty if none does.
-		field.String("job").MaxLen(idLen).Default(""),
+		// The Job Group whose jobs handle the messages. Empty if none does.
+		field.String("job_group").MaxLen(idLen).Default(""),
 		field.Time("created_at").Default(utcNow).Immutable().SchemaType(timestampType),
 	}
 }

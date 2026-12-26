@@ -1,4 +1,4 @@
-import { Clock, PlayIcon } from "lucide-react"
+import { PlayIcon } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { formatDateTime } from "@/lib/format"
 import { intervalText, shortDateText } from "./format"
@@ -6,10 +6,11 @@ import { StateBadge } from "./StateBadge"
 import type { JobNode } from "./types"
 
 const COL = {
-  job: "col-span-7 min-w-0 md:col-span-3 xl:col-span-4",
-  runs: "hidden min-w-0 md:col-span-3 md:block xl:col-span-2",
+  job: "col-span-7 min-w-0 md:col-span-4",
+  group: "hidden min-w-0 xl:col-span-2 xl:block",
+  runs: "hidden min-w-0 md:col-span-2 md:block",
   lastRun: "hidden min-w-0 md:col-span-2 md:block",
-  actions: "col-span-5 md:col-span-4",
+  actions: "col-span-5 md:col-span-4 xl:col-span-2",
 }
 
 /** Every job: what starts it, how its latest run went, and a button to run it now. */
@@ -26,6 +27,7 @@ export function JobsTable({
     <div className="flex min-h-0 w-full flex-1 flex-col overflow-hidden">
       <div className="grid grid-cols-12 gap-2 border-b px-4 py-3 text-sm font-medium text-muted-foreground select-none">
         <div className={COL.job}>Background Jobs</div>
+        <div className={COL.group}>Job Group</div>
         <div className={COL.runs}>Runs</div>
         <div className={COL.lastRun}>Last run</div>
         <div className={COL.actions} />
@@ -46,6 +48,11 @@ export function JobsTable({
               </div>
               <div className="pt-1 md:hidden">
                 <StateBadge job={job} />
+              </div>
+            </div>
+            <div className={COL.group}>
+              <div className="truncate font-mono" title={job.group}>
+                {job.group}
               </div>
             </div>
             <div className={COL.runs}>
@@ -82,16 +89,11 @@ export function JobsTable({
               <Button
                 variant="outline"
                 size="sm"
-                disabled={job.requested}
                 onClick={() => onRun(job)}
                 aria-label={`Run ${job.id} now`}
               >
-                {job.requested ? <Clock /> : <PlayIcon />}
-                {!job.requested
-                  ? "Run now"
-                  : job.state === "RUNNING"
-                    ? "Runs again next"
-                    : "Starting…"}
+                <PlayIcon />
+                Run now
               </Button>
             </div>
           </div>

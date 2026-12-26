@@ -30,16 +30,26 @@ type Deps struct {
 // eventBatch is how many storage events are handled together.
 const eventBatch = fsops.MaxChunksPerCall
 
-// All returns every job.
-func All(d Deps) []worker.Handler {
-	return []worker.Handler{
-		worker.Handle(&PurgeExpiredTrash{FSOps: d.FSOps}, worker.Every(time.Hour, PurgeExpiredTrashArgs{})),
-		worker.Handle(&TrimChangeFeed{FSOps: d.FSOps}, worker.Every(24*time.Hour, TrimChangeFeedArgs{})),
-		worker.Handle(&DeleteEndedFileTokens{Tokens: token.NewFileStore(d.DB)}, worker.Every(24*time.Hour, DeleteEndedFileTokensArgs{})),
-		worker.Handle(&DeleteEndedFileLocks{FSOps: d.FSOps}, worker.Every(24*time.Hour, DeleteEndedFileLocksArgs{})),
-		worker.Handle(&ChunkGC{DB: d.DB, Manifests: d.Manifests, Chunks: d.Chunks, Storage: d.Storage}, worker.Every(24*time.Hour, ChunkGCArgs{})),
-		worker.Handle(&ThinVersions{FSOps: d.FSOps}, worker.Batch(thinBatch)),
-		worker.Handle(&PushNotifications{Devices: d.Devices, Sender: d.Push}, worker.Batch(pushBatch)),
-		worker.Handle(&StorageEvents{Chunks: d.Chunks, Storage: d.Storage}, worker.Batch(eventBatch), worker.From(d.Storage.ReadStorageEvent)),
+// All returns every job, in groups named after what they are for. A job may move to
+// another group, and a group may be renamed or removed: see worker.Group.
+func All(d Deps) []worker.Group {
+	return []worker.Group{
+		{Name: "notifications", Limit: 1, Jobs: []worker.Handler{
+			worker.Handle(&PushNotifications{Devices: d.Devices, Sender: d.Push}, worker.Batch(pushBatch)),
+		}},
+		// More than one at once, because chunkgc can take hours, and "Delete forever"
+		// wants its purge right away.
+		{Name: "maintenance", Limit: 3, Jobs: []worker.Handler{
+			worker.Handle(&PurgeExpiredTrash{FSOps: d.FSOps}, worker.Every(time.Hour, PurgeExpiredTrashArgs{})),
+			worker.Handle(&TrimChangeFeed{FSOps: d.FSOps}, worker.Every(24*time.Hour, TrimChangeFeedArgs{})),
+			worker.Handle(&DeleteEndedFileTokens{Tokens: token.NewFileStore(d.DB)}, worker.Every(24*time.Hour, DeleteEndedFileTokensArgs{})),
+			worker.Handle(&DeleteEndedFileLocks{FSOps: d.FSOps}, worker.Every(24*time.Hour, DeleteEndedFileLocksArgs{})),
+			worker.Handle(&ChunkGC{DB: d.DB, Manifests: d.Manifests, Chunks: d.Chunks, Storage: d.Storage}, worker.Every(24*time.Hour, ChunkGCArgs{})),
+			worker.Handle(&ThinVersions{FSOps: d.FSOps}, worker.Batch(thinBatch)),
+		}},
+		// Every storage backend has a queue of its own for this one.
+		{Name: storage.EventsGroup, Limit: 1, Jobs: []worker.Handler{
+			worker.Handle(&StorageEvents{Chunks: d.Chunks, Storage: d.Storage}, worker.Batch(eventBatch), worker.From(d.Storage.ReadStorageEvent)),
+		}},
 	}
 }

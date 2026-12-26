@@ -9,63 +9,82 @@ import (
 	"regexp"
 	"time"
 
+	nanoid "github.com/matoous/go-nanoid/v2"
+
 	"platrium/internal/apperr"
 	"platrium/internal/infra/db"
 	"platrium/internal/infra/db/ent"
+	"platrium/internal/infra/db/ent/predicate"
 	"platrium/internal/infra/db/ent/scheduledjob"
 	"platrium/internal/infra/queue"
 )
 
-// validName is what a job may be called. It is part of the name of its queue, which
-// can't be long.
-var validName = regexp.MustCompile(`^[a-z][a-z0-9_]{0,34}$`)
+// validName is what a job or a group may be called. That of a group is part of the
+// name of its queue, which can't be long.
+var validName = regexp.MustCompile(`^[a-z][a-z0-9_]{0,32}$`)
 
 // JobController is where the rest of the server requests jobs, and learns how they
 // are doing. It runs none itself: a worker does, in this process or another.
 type JobController struct {
-	db       *db.DB
-	queues   *queue.Controller
-	handlers []Handler
-	// requested tells the worker in this process, if there is one, that it needn't
-	// wait for its next look at a job that runs at set times.
-	requested map[string]chan struct{}
-	now       func() time.Time
+	db     *db.DB
+	queues *queue.Controller
+	groups []Group
+	jobs   map[string]listed // by name
+	now    func() time.Time
 }
 
-// NewJobController returns a job controller for these jobs.
-func NewJobController(d *db.DB, queues *queue.Controller, handlers []Handler) (*JobController, error) {
-	c := &JobController{db: d, queues: queues, handlers: handlers, requested: map[string]chan struct{}{}, now: time.Now}
-	for _, h := range handlers {
-		if err := h.check(); err != nil {
+// listed is a job with the group it is in.
+type listed struct {
+	Handler
+	group Group
+}
+
+// NewJobController returns a job controller for the jobs of these groups.
+func NewJobController(d *db.DB, queues *queue.Controller, groups []Group) (*JobController, error) {
+	c := &JobController{db: d, queues: queues, groups: groups, jobs: map[string]listed{}, now: time.Now}
+	names := map[string]bool{}
+	for _, g := range groups {
+		if err := g.check(); err != nil {
 			return nil, err
 		}
-		if c.requested[h.name] != nil {
-			return nil, fmt.Errorf("two jobs are called %s", h.name)
+		if names[g.Name] {
+			return nil, fmt.Errorf("two job groups are called %s", g.Name)
 		}
-		c.requested[h.name] = make(chan struct{}, 1)
+		names[g.Name] = true
+		for _, h := range g.Jobs {
+			if err := h.check(); err != nil {
+				return nil, err
+			}
+			if _, taken := c.jobs[h.name]; taken {
+				return nil, fmt.Errorf("two jobs are called %s", h.name)
+			}
+			c.jobs[h.name] = listed{h, g}
+		}
 	}
 	return c, nil
 }
 
-// Request publishes a job request: one run of a job with these args. It returns
-// once the request is stored, and a worker runs the job soon after.
+// Request asks for one run of a job with these args. It returns once the queue of
+// the job's group has it, and a worker with room runs the job soon after.
 //
-// A job that runs at set times has room for one request. If it is running, it runs
-// once more after that. The same request made again while it waits is still one run,
-// and one with other args is refused meanwhile, with apperr.ErrConflict.
+// A job that runs at set times has one waiting run at most. If the job is running, it
+// runs once more after that. The same request made again while the run waits is still
+// one run, and one with other args takes its place.
 func (c *JobController) Request(ctx context.Context, args Args) error {
 	return c.request(ctx, args, c.queues.Publish)
 }
 
 // RequestAndWait is Request, but returns once a crash of this process can't lose the
-// request any more. If queues are in memory, that is when the job is done. If ctx
-// ends first, the job still runs.
+// request any more. If queues are in memory, that is when the job is done, or has
+// started if it runs at set times. If ctx ends first, the job still runs.
 func (c *JobController) RequestAndWait(ctx context.Context, args Args) error {
 	return c.request(ctx, args, c.queues.PublishAndWait)
 }
 
-func (c *JobController) request(ctx context.Context, args Args, publish func(context.Context, queue.Registration, []byte) error) error {
-	h, err := c.handler(args.JobName())
+type publish func(context.Context, queue.Registration, []byte) error
+
+func (c *JobController) request(ctx context.Context, args Args, publish publish) error {
+	h, err := c.job(args.JobName())
 	if err != nil {
 		return err
 	}
@@ -76,10 +95,22 @@ func (c *JobController) request(ctx context.Context, args Args, publish func(con
 	if err != nil {
 		return fmt.Errorf("failed to store the args: %w", err)
 	}
+	run := ""
 	if h.timed {
-		return c.save(ctx, h.name, raw) // in the database, so no crash loses it
+		if run, err = c.wait(ctx, h.name, raw, nil); err != nil {
+			return fmt.Errorf("failed to request the job %s: %w", h.name, err)
+		}
 	}
-	if err := publish(ctx, h.queue(), raw); err != nil {
+	return c.send(ctx, h, message{Job: h.name, Args: raw, Run: run}, publish)
+}
+
+// send puts a run in the queue of the job's group.
+func (c *JobController) send(ctx context.Context, h listed, m message, publish publish) error {
+	raw, err := json.Marshal(m)
+	if err == nil {
+		err = publish(ctx, h.group.queue(), raw)
+	}
+	if err != nil {
 		return fmt.Errorf("failed to request the job %s: %w", h.name, err)
 	}
 	return nil
@@ -89,7 +120,7 @@ func (c *JobController) request(ctx context.Context, args Args, publish func(con
 // It is only for jobs that Jobs lists. If the args don't fit the job, it returns
 // apperr.ErrInvalid and nothing is started.
 func (c *JobController) RequestJSON(ctx context.Context, job string, raw []byte) error {
-	h, err := c.handler(job)
+	h, err := c.job(job)
 	if err != nil {
 		return err
 	}
@@ -103,63 +134,71 @@ func (c *JobController) RequestJSON(ctx context.Context, job string, raw []byte)
 	return c.Request(ctx, args)
 }
 
-func (c *JobController) handler(job string) (Handler, error) {
-	for _, h := range c.handlers {
-		if h.name == job {
-			return h, nil
-		}
+func (c *JobController) job(name string) (listed, error) {
+	h, ok := c.jobs[name]
+	if !ok {
+		return h, fmt.Errorf("%w: job %q", apperr.ErrNotFound, name)
 	}
-	return Handler{}, fmt.Errorf("%w: job %q", apperr.ErrNotFound, job)
+	return h, nil
 }
 
-// queue is where the requests for a job wait.
-func (h Handler) queue() queue.Registration {
-	return queue.Registration{Owner: queue.Owner{Kind: "job", ID: h.name}, Purpose: "requests", Job: h.name}
-}
-
-// save writes a request to the row of its job, where every worker looks.
-func (c *JobController) save(ctx context.Context, job string, args []byte) error {
-	err := c.write(ctx, job, args)
-	if errors.Is(err, apperr.ErrConflict) {
-		return err // for the person who asked
-	}
-	if err != nil {
-		return fmt.Errorf("failed to request the job %s: %w", job, err)
-	}
-	select {
-	case c.requested[job] <- struct{}{}:
-	default: // the worker has been told already
-	}
-	return nil
-}
-
-func (c *JobController) write(ctx context.Context, job string, args []byte) error {
-	for range 5 {
-		now := c.now().UTC()
-		n, err := c.db.ScheduledJob.Update().
-			Where(scheduledjob.ID(job), scheduledjob.RequestedAtIsNil()).
-			SetRequestedAt(now).SetRequestedArgs(args).
-			Save(ctx)
-		if err != nil || n > 0 {
-			return err
-		}
+// wait marks a run of a job as waiting, in place of one that was, and returns its ID.
+// Whoever calls it then publishes the message, and only a message with that ID starts
+// the run. If the same run was waiting already, it keeps its ID, because its message
+// may be next.
+//
+// With a planned time it returns nothing if that is taken already, or if the job is
+// running. Any number of workers may try at once, and one of them gets it. The planned
+// time is the same for all of them, so clocks that differ a little don't matter.
+func (c *JobController) wait(ctx context.Context, job string, args []byte, planned *time.Time) (run string, err error) {
+	for range 10 {
+		id := nanoid.Must()
 		row, err := c.db.ScheduledJob.Get(ctx, job)
-		switch {
-		case ent.IsNotFound(err):
-			err = c.db.ScheduledJob.Create().SetID(job).SetRequestedAt(now).SetRequestedArgs(args).Exec(ctx)
+		if ent.IsNotFound(err) {
+			err = c.db.ScheduledJob.Create().SetID(job).SetNillablePlannedAt(planned).SetWaitingRunID(id).SetWaitingArgs(args).Exec(ctx)
 			if !ent.IsConstraintError(err) {
-				return err
+				return id, err
 			}
-		case err != nil:
-			return err
-		case row.RequestedAt == nil: // a worker just took it
-		case row.RequestedArgs != nil && bytes.Equal(*row.RequestedArgs, args):
-			return nil
-		default:
-			return fmt.Errorf("%w: a run with other args is waiting to start, try again once it has", apperr.ErrConflict)
+			continue // somebody else was faster
+		}
+		if err != nil {
+			return "", err
+		}
+		upd := c.db.ScheduledJob.Update().Where(scheduledjob.ID(job)).SetWaitingArgs(args)
+		if planned != nil {
+			now := c.now().UTC()
+			if row.PlannedAt != nil && !row.PlannedAt.Before(*planned) || running(row, now) {
+				return "", nil
+			}
+			upd.SetPlannedAt(*planned).
+				Where(idle(now), scheduledjob.Or(scheduledjob.PlannedAtIsNil(), scheduledjob.PlannedAtLT(*planned)))
+		}
+		// Only if it is still as it was read, so that nobody's run is replaced unseen.
+		if row.WaitingRunID == nil {
+			upd.Where(scheduledjob.WaitingRunIDIsNil())
+		} else {
+			upd.Where(scheduledjob.WaitingRunID(*row.WaitingRunID))
+			if row.WaitingArgs != nil && bytes.Equal(*row.WaitingArgs, args) {
+				if id = *row.WaitingRunID; planned == nil {
+					return id, nil
+				}
+			}
+		}
+		if n, err := upd.SetWaitingRunID(id).Save(ctx); err != nil || n > 0 {
+			return id, err
 		}
 	}
-	return errors.New("the job kept changing")
+	return "", errors.New("the job kept changing")
+}
+
+// running says whether a worker is running the job.
+func running(r *ent.ScheduledJob, now time.Time) bool {
+	return r.RunningUntil != nil && r.RunningUntil.After(now)
+}
+
+// idle matches a job that no worker is running.
+func idle(now time.Time) predicate.ScheduledJob {
+	return scheduledjob.Or(scheduledjob.RunningUntilIsNil(), scheduledjob.RunningUntilLTE(now))
 }
 
 // JobState is how the latest run of a job went.
@@ -177,13 +216,15 @@ const (
 // JobStatus describes a job and its latest run.
 type JobStatus struct {
 	Name        string
+	Group       string
 	Description string
 	Args        []Arg
 	Every       time.Duration
 	NextAt      time.Time // the next planned time
 	State       JobState
-	// Requested says that a request is waiting for a worker.
-	Requested bool
+	// Waiting says that a run is waiting for a worker with room, or for the end of the
+	// one that is running.
+	Waiting   bool
 	StartedAt *time.Time
 	// FinishedAt, Error and Result are empty while the job runs and after a crash.
 	FinishedAt *time.Time
@@ -203,33 +244,35 @@ func (c *JobController) Jobs(ctx context.Context) ([]JobStatus, error) {
 	}
 	now := c.now()
 	var out []JobStatus
-	for _, h := range c.handlers {
-		if !h.timed {
-			continue
+	for _, g := range c.groups {
+		for _, h := range g.Jobs {
+			if !h.timed {
+				continue
+			}
+			args, err := describeArgs(h.args)
+			if err != nil {
+				return nil, err
+			}
+			j := JobStatus{
+				Name: h.name, Group: g.Name, Description: h.description, Args: args, Every: h.every,
+				NextAt: h.latest(now).Add(h.every), State: JobNeverRan,
+			}
+			if r := byName[h.name]; r != nil {
+				j.describe(r, now)
+			}
+			out = append(out, j)
 		}
-		args, err := describeArgs(h.args)
-		if err != nil {
-			return nil, err
-		}
-		j := JobStatus{
-			Name: h.name, Description: h.description, Args: args, Every: h.every,
-			NextAt: h.latest(now).Add(h.every), State: JobNeverRan,
-		}
-		if r := byName[h.name]; r != nil {
-			j.describe(r, now)
-		}
-		out = append(out, j)
 	}
 	return out, nil
 }
 
 func (j *JobStatus) describe(r *ent.ScheduledJob, now time.Time) {
-	j.Requested = r.RequestedAt != nil
+	j.Waiting = r.WaitingRunID != nil
 	j.StartedAt = r.StartedAt
 	switch {
 	case r.StartedAt == nil:
 		return
-	case r.RunningUntil != nil && r.RunningUntil.After(now):
+	case running(r, now):
 		j.State = JobRunning
 		return
 	case r.RunningUntil != nil:

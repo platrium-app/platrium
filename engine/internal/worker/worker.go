@@ -15,11 +15,7 @@ import (
 	"sync"
 	"time"
 
-	nanoid "github.com/matoous/go-nanoid/v2"
-
 	"platrium/internal/infra/db"
-	"platrium/internal/infra/db/ent"
-	"platrium/internal/infra/db/ent/predicate"
 	"platrium/internal/infra/db/ent/scheduledjob"
 )
 
@@ -40,7 +36,7 @@ const (
 // errTakenOver stops a run whose job another worker has started since.
 var errTakenOver = errors.New("another worker took this job over")
 
-// Worker runs jobs at their planned times and when somebody requests one.
+// Worker publishes jobs at their planned times, and runs what is in the queues.
 type Worker struct {
 	db   *db.DB
 	jobs *JobController
@@ -64,168 +60,105 @@ func New(jobs *JobController) *Worker {
 // once they have.
 func (w *Worker) Run(ctx context.Context) {
 	var wg sync.WaitGroup
-	for _, h := range w.jobs.handlers {
-		if h.timed {
-			wg.Go(func() { w.keep(ctx, h) })
-		}
-	}
+	wg.Go(func() { w.schedule(ctx) })
 	wg.Go(func() { w.follow(ctx) })
 	wg.Wait()
 }
 
-// keep runs one job whenever it is due or requested.
+// schedule publishes the jobs that run at set times whenever one is due. Which worker
+// runs them is up to the queue.
 //
 // The first look happens at once. If the latest planned time went by while no
 // worker was there, the job runs now, once, however many times were missed.
-func (w *Worker) keep(ctx context.Context, h Handler) {
+func (w *Worker) schedule(ctx context.Context) {
 	ticker := time.NewTicker(w.check)
 	defer ticker.Stop()
-	var done time.Time // the latest planned time that needs nothing more from this worker
+	times := map[string]*due{}
 	for {
-		planned := h.latest(w.now())
-		args, runID, err := h.planned, "", error(nil)
-		if planned.After(done) {
-			if runID, err = w.claimPlanned(ctx, h, planned); err == nil {
-				done = planned
-			}
-		}
-		var requested []byte
-		if err == nil && runID == "" {
-			runID, requested, err = w.claimRequested(ctx, h.name)
-		}
-		if err != nil && ctx.Err() == nil {
-			log.Printf("worker: could not check whether %s has to run, trying again soon: %v", h.name, err)
-		}
-		if runID != "" {
-			w.run(ctx, h, runID, func(ctx context.Context) (string, error) {
-				if requested != nil {
-					// Checked before, but maybe by an engine of another version.
-					var err error
-					if args, err = h.parse(requested); err != nil {
-						return "", err
-					}
+		for _, g := range w.jobs.groups {
+			for _, h := range g.Jobs {
+				if !h.timed {
+					continue
 				}
-				return h.run(ctx, args)
-			})
-			// Times that came up meanwhile are skipped, as other workers did.
-			done = h.latest(w.now())
+				if times[h.name] == nil {
+					times[h.name] = &due{}
+				}
+				if err := w.plan(ctx, listed{h, g}, times[h.name]); err != nil && ctx.Err() == nil {
+					log.Printf("worker: could not check whether %s has to run, trying again soon: %v", h.name, err)
+				}
+			}
 		}
 		select {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-		case <-w.jobs.requested[h.name]:
 		}
 	}
 }
 
-// idle matches a job that no worker is running.
-func idle(now time.Time) predicate.ScheduledJob {
-	return scheduledjob.Or(scheduledjob.RunningUntilIsNil(), scheduledjob.RunningUntilLTE(now))
+// due is what this worker knows about the planned times of a job.
+type due struct {
+	done   time.Time // the latest one that needs nothing more from this worker
+	unsent string    // a run that this worker marked as waiting, but couldn't publish yet
 }
 
-// claimPlanned takes a planned time for this worker. It returns the ID of the run,
-// or nothing if the time is taken already or the job is still running.
-//
-// It is a single statement that only succeeds for the first worker, and the
-// planned time is the same for all of them, so clocks that differ a little don't
-// matter.
-func (w *Worker) claimPlanned(ctx context.Context, h Handler, planned time.Time) (string, error) {
-	job := h.name
-	runID, now := nanoid.Must(), w.now().UTC()
-	n, err := w.db.ScheduledJob.Update().
-		Where(
-			scheduledjob.ID(job), idle(now),
-			scheduledjob.Or(scheduledjob.PlannedAtIsNil(), scheduledjob.PlannedAtLT(planned)),
-		).
-		SetPlannedAt(planned).
-		SetRunID(runID).
-		SetStartedAt(now).
-		SetRunningUntil(now.Add(w.lease)).
-		Save(ctx)
-	if err != nil {
-		return "", err
-	}
-	if n > 0 {
-		w.dropServed(ctx, h, runID)
-		return runID, nil
-	}
-	if known, err := w.db.ScheduledJob.Query().Where(scheduledjob.ID(job)).Exist(ctx); err != nil || known {
-		return "", err
-	}
-	// It never ran. Whoever adds the row has the run.
-	err = w.db.ScheduledJob.Create().
-		SetID(job).
-		SetPlannedAt(planned).
-		SetRunID(runID).
-		SetStartedAt(now).
-		SetRunningUntil(now.Add(w.lease)).
-		Exec(ctx)
-	if ent.IsConstraintError(err) {
-		return "", nil
-	}
-	if err != nil {
-		return "", err
-	}
-	return runID, nil
-}
-
-// dropServed removes a waiting request that asks for just what a planned run is
-// about to do. If that fails, the job runs once more than it had to.
-func (w *Worker) dropServed(ctx context.Context, h Handler, runID string) {
+// plan publishes the latest planned time of a job, unless another worker has.
+func (w *Worker) plan(ctx context.Context, h listed, d *due) error {
 	args, err := json.Marshal(h.planned)
-	if err == nil {
-		err = w.db.ScheduledJob.Update().
-			Where(scheduledjob.ID(h.name), scheduledjob.RunID(runID), scheduledjob.RequestedArgs(args)).
-			ClearRequestedAt().ClearRequestedArgs().
-			Exec(ctx)
+	if err != nil {
+		return err
 	}
-	if err != nil && ctx.Err() == nil {
-		log.Printf("worker: could not clear the request for %s: %v", h.name, err)
+	if planned := h.latest(w.now()); planned.After(d.done) {
+		run, err := w.jobs.wait(ctx, h.name, args, &planned)
+		if err != nil {
+			return err
+		}
+		d.done, d.unsent = planned, run
 	}
+	if d.unsent == "" {
+		return nil
+	}
+	if err := w.jobs.send(ctx, h, message{Job: h.name, Args: args, Run: d.unsent}, w.jobs.queues.Publish); err != nil {
+		return err
+	}
+	d.unsent = ""
+	return nil
 }
 
-// claimRequested takes a job request for this worker. It returns the ID of the
-// run and its args, or nothing if there is no request or the job is still running. In that case
-// the request stays, and a later look finds it.
-func (w *Worker) claimRequested(ctx context.Context, job string) (id string, args []byte, err error) {
-	runID, now := nanoid.Must(), w.now().UTC()
-	waiting := []predicate.ScheduledJob{scheduledjob.ID(job), scheduledjob.RequestedAtNotNil(), idle(now)}
-	// Nearly always there is none, and looking costs less than an update.
-	row, err := w.db.ScheduledJob.Query().Where(waiting...).Only(ctx)
-	if ent.IsNotFound(err) {
-		return "", nil, nil
-	}
-	if err != nil {
-		return "", nil, err
-	}
-	if row.RequestedArgs == nil {
-		return "", nil, errors.New("a request has no args")
-	}
-	// Only this very request: another could have taken its place by now.
-	n, err := w.db.ScheduledJob.Update().Where(waiting...).
-		Where(scheduledjob.RequestedArgs(*row.RequestedArgs)).
-		ClearRequestedAt().
-		ClearRequestedArgs().
+// begin takes a waiting run for this worker, and says whether it may start. It may not
+// if another message was faster, if another run took its place, or if the job is still
+// running: then the worker that runs it publishes this one once it is done.
+func (w *Worker) begin(ctx context.Context, job, runID string) (bool, error) {
+	now := w.now().UTC()
+	n, err := w.db.ScheduledJob.Update().
+		Where(scheduledjob.ID(job), scheduledjob.WaitingRunID(runID), idle(now)).
+		ClearWaitingRunID().ClearWaitingArgs().
 		SetRunID(runID).
 		SetStartedAt(now).
 		SetRunningUntil(now.Add(w.lease)).
 		Save(ctx)
-	if err != nil || n == 0 {
-		return "", nil, err
-	}
-	return runID, *row.RequestedArgs, nil
+	return n > 0, err
 }
 
-// run does the work of a run that this worker claimed, and saves how it ended.
-func (w *Worker) run(ctx context.Context, h Handler, runID string, work func(context.Context) (string, error)) {
+// publishWaiting publishes the run that came up while the job was running, if there is
+// one. Its first message found the job busy.
+func (w *Worker) publishWaiting(ctx context.Context, h listed) error {
+	row, err := w.db.ScheduledJob.Get(ctx, h.name)
+	if err != nil || row.WaitingRunID == nil || row.WaitingArgs == nil {
+		return err
+	}
+	return w.jobs.send(ctx, h, message{Job: h.name, Args: *row.WaitingArgs, Run: *row.WaitingRunID}, w.jobs.queues.Publish)
+}
+
+// run does the work of a run that this worker began, and saves how it ended.
+func (w *Worker) run(ctx context.Context, h listed, runID string, args Args) {
 	jobCtx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	var renewing sync.WaitGroup
 	renewing.Go(func() { w.renew(jobCtx, cancel, h.name, runID) })
 
 	start := time.Now()
-	result, err := protect(jobCtx, h.name, work)
+	result, err := protect(jobCtx, h.name, func(ctx context.Context) (string, error) { return h.run(ctx, args) })
 	if err != nil && ctx.Err() != nil {
 		err = errors.New("stopped before it was done, because the worker was shut down")
 	} else if cause := context.Cause(jobCtx); err != nil && errors.Is(cause, errTakenOver) {
@@ -261,6 +194,9 @@ func (w *Worker) run(ctx context.Context, h Handler, runID string, work func(con
 	}
 	if err := upd.Exec(saveCtx); err != nil {
 		log.Printf("worker: how %s ended could not be saved: %v", h.name, err)
+	}
+	if err := w.publishWaiting(saveCtx, h); err != nil {
+		log.Printf("worker: the next run of %s could not be started: %v", h.name, err)
 	}
 }
 

@@ -71,9 +71,9 @@ func newRig(t *testing.T) *rig {
 		t.Fatal(err)
 	}
 	r.m = storage.NewManager(r.chunks, queues)
-	r.jobs, err = worker.NewJobController(nil, queues, []worker.Handler{
+	r.jobs, err = worker.NewJobController(nil, queues, []worker.Group{{Name: storage.EventsGroup, Limit: 1, Jobs: []worker.Handler{
 		worker.Handle(&jobs.StorageEvents{Chunks: r.chunks, Storage: r.m}, worker.Batch(100), worker.From(r.m.ReadStorageEvent)),
-	})
+	}}})
 	if err != nil {
 		t.Fatal(err)
 	}

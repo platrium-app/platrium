@@ -9,12 +9,13 @@ func mapJob(j worker.JobStatus) *BackgroundJob {
 	}
 	return &BackgroundJob{
 		ID:              j.Name,
+		Group:           j.Group,
 		Description:     j.Description,
 		Args:            args,
 		IntervalSeconds: int(j.Every.Seconds()),
 		NextRunAt:       j.NextAt,
 		State:           j.State,
-		Requested:       j.Requested,
+		Waiting:         j.Waiting,
 		StartedAt:       j.StartedAt,
 		FinishedAt:      j.FinishedAt,
 		Error:           j.Error,
