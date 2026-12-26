@@ -91,6 +91,8 @@
     <string name="get_info">Get info</string>
     <string name="rename">Rename</string>
     <string name="folder_color">Folder color</string>
+    <string name="processing">Processing</string>
+    <string name="info_status">Status</string>
     <string name="confidentiality">Confidentiality</string>
     <string name="confidentiality_is">Confidentiality: %1$s</string>
     <string name="confidentiality_folder">Everything inside is at least as confidential.</string>

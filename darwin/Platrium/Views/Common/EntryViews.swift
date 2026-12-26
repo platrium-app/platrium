@@ -22,6 +22,25 @@ struct TagBadge: View {
     }
 }
 
+/// Shows that the storage is still taking in a file that was just uploaded.
+struct ProcessingBadge: View {
+    let entry: DriveEntry
+
+    var body: some View {
+        if entry.isProcessing {
+            Label("Processing", systemImage: "clock")
+                .labelStyle(.titleAndIcon)
+                .font(.caption2.weight(.medium))
+                .lineLimit(1)
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .background(.quaternary, in: Capsule())
+                .help("It was just uploaded. It can be opened in a moment.")
+        }
+    }
+}
+
 /// A file or folder in a list with room for two lines.
 struct EntryRow<Subtitle: View>: View {
     let entry: DriveEntry
@@ -51,6 +70,7 @@ struct EntryRow<Subtitle: View>: View {
                     Text(name)
                         .font(.body)
                         .lineLimit(1)
+                    ProcessingBadge(entry: entry).layoutPriority(1)
                     TagBadge(tag: entry.confidentiality)
                         // A long name gives way first.
                         .layoutPriority(1)

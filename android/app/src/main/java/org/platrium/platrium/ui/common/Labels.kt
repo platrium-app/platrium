@@ -61,12 +61,18 @@ val DriveItem.tint: Color
 @Composable
 fun TagBadge(tag: ConfidentialityTag, modifier: Modifier = Modifier) {
     val description = stringResource(R.string.confidentiality_is, tag.name)
-    Surface(
-        modifier.semantics { contentDescription = description }, shape = CircleShape,
-        color = (tag.color ?: ItemColor.GRAY).color.copy(alpha = 0.25f), contentColor = MaterialTheme.colorScheme.onSurface,
-    ) {
+    Badge(tag.name, (tag.color ?: ItemColor.GRAY).color.copy(alpha = 0.25f), modifier.semantics { contentDescription = description })
+}
+
+/** Shows that the storage is still taking in a file that was just uploaded. */
+@Composable
+fun ProcessingBadge() = Badge(stringResource(R.string.processing), MaterialTheme.colorScheme.surfaceVariant)
+
+@Composable
+private fun Badge(text: String, color: Color, modifier: Modifier = Modifier) {
+    Surface(modifier, shape = CircleShape, color = color, contentColor = MaterialTheme.colorScheme.onSurface) {
         Text(
-            tag.name, Modifier.widthIn(max = 140.dp).padding(horizontal = 8.dp, vertical = 1.dp),
+            text, Modifier.widthIn(max = 140.dp).padding(horizontal = 8.dp, vertical = 1.dp),
             style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
     }

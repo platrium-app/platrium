@@ -500,6 +500,7 @@ struct FolderDetailView: View {
         HStack {
             Image(systemName: item.systemImage).foregroundStyle(item.tint)
             Text(item.name).lineLimit(1)
+            ProcessingBadge(entry: item).layoutPriority(1)
             TagBadge(tag: item.confidentiality).layoutPriority(1)
         }
     }

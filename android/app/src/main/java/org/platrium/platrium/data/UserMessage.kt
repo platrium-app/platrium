@@ -35,6 +35,7 @@ fun userMessage(error: Throwable): String = when (error) {
     is PlatriumException.BadRequest -> error.v1
     is PlatriumException.Conflict -> error.v1
     is PlatriumException.StorageFull -> storageFull(error.v1)
+    is PlatriumException.Processing -> "The file was just uploaded and is still being processed. Try again in a moment."
     is PlatriumException.ApiException -> error.v1
     is PlatriumException.InternalException -> error.v1
     else -> error.message?.takeIf { it.isNotBlank() } ?: SOMETHING_WRONG

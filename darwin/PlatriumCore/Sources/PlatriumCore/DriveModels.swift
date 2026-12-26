@@ -14,6 +14,8 @@ public struct DriveEntry: Identifiable, Hashable, Codable, Sendable {
     public var updatedAt: Date?
     /// The file's current version. Nil for folders.
     public var versionId: String?
+    /// Whether the storage is still taking in a file that was just uploaded, so that opening it has to wait.
+    public var isProcessing: Bool
     /// What the signed-in user may do with it (see `Capability`).
     public var capabilities: [String]
     /// The role it was shared with, in "Shared with me".
@@ -41,7 +43,7 @@ public struct DriveEntry: Identifiable, Hashable, Codable, Sendable {
 
     public init(
         id: String, parentId: String?, name: String, isFolder: Bool, mimeType: String? = nil, size: Int64? = nil,
-        createdAt: Date? = nil, updatedAt: Date? = nil, versionId: String? = nil, capabilities: [String] = [], sharedRole: String? = nil,
+        createdAt: Date? = nil, updatedAt: Date? = nil, versionId: String? = nil, isProcessing: Bool = false, capabilities: [String] = [], sharedRole: String? = nil,
         color: ItemColor? = nil, confidentiality: ConfidentialityTag? = nil, ownTagId: String? = nil, activity: Activity? = nil
     ) {
         self.id = id
@@ -53,6 +55,7 @@ public struct DriveEntry: Identifiable, Hashable, Codable, Sendable {
         self.createdAt = createdAt
         self.updatedAt = updatedAt
         self.versionId = versionId
+        self.isProcessing = isProcessing
         self.capabilities = capabilities
         self.sharedRole = sharedRole
         self.color = color

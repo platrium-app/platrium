@@ -42,6 +42,8 @@ data class DriveItem(
     val updatedAt: String = "",
     /** The file's current version. Null for folders. */
     val versionId: String? = null,
+    /** Whether the storage is still taking in a file that was just uploaded, so that opening it has to wait. */
+    val isProcessing: Boolean = false,
     val capabilities: Set<String> = emptySet(),
     /** The role it was shared with, in "Shared with me". */
     val sharedRole: String? = null,
