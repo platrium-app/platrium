@@ -149,7 +149,7 @@ func (b *BadgerStore) WriteTx(ctx context.Context, fn func(tx Tx) error) error {
 // Scan implements KVStore.
 func (b *BadgerStore) Scan(ctx context.Context, ns Namespace, cursor string, limit int) (entries []Entry, next string, err error) {
 	if limit < 1 {
-		return nil, "", errors.New("kvstore: a scan needs a limit of at least 1")
+		return nil, "", errLimit
 	}
 	prefix := []byte(Key{Namespace: ns}.String())
 	start := prefix

@@ -64,7 +64,7 @@ func TestEveryProblemIsReportedAtOnce(t *testing.T) {
 
 func TestOnlyTheChosenDriverNeedsItsSettings(t *testing.T) {
 	_, err := load(valid(map[string]string{"KV_BACKEND": "etcd", "KV_BADGER_PATH": ""}))
-	if err == nil || strings.Contains(err.Error(), "KV_BADGER_PATH") || !strings.Contains(err.Error(), "KV_BACKEND=etcd isn't known. Use badger.") {
+	if err == nil || strings.Contains(err.Error(), "KV_BADGER_PATH") || !strings.Contains(err.Error(), "KV_BACKEND=etcd isn't known. Use badger or dynamodb.") {
 		t.Errorf("got %v", err)
 	}
 }

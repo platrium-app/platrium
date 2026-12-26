@@ -10,13 +10,15 @@ import (
 
 // Config chooses the key-value store. Each driver has its own struct.
 type Config struct {
-	Backend string `env:"KV_BACKEND" help:"The key-value store: badger. Defaults to badger with a standalone deployment."`
+	Backend string `env:"KV_BACKEND" help:"The key-value store: badger or dynamodb. Defaults to badger with a standalone deployment."`
 
-	Badger BadgerConfig
+	Badger   BadgerConfig
+	DynamoDB DynamoDBConfig
 }
 
 var drivers = driver.Registry[Config, KVStore]{
-	"badger": func(c Config) driver.Driver[KVStore] { return badgerDriver{c.Badger} },
+	"badger":   func(c Config) driver.Driver[KVStore] { return badgerDriver{c.Badger} },
+	"dynamodb": func(c Config) driver.Driver[KVStore] { return dynamoDriver{c.DynamoDB} },
 }
 
 // Drivers returns every driver by name.
