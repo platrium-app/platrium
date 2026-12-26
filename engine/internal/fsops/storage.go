@@ -165,10 +165,10 @@ func (s *Storage) add(driveID string, used, versions int64, slack float64) error
 	}
 	if slack >= 0 {
 		if !d.fits(more, slack) {
-			return fmt.Errorf("%w: there is not enough space left in the drive", ErrStorageFull)
+			return fmt.Errorf("%w: not enough space left in the drive", ErrStorageFull)
 		}
 		if !s.tenant.fits(used+versions, slack) {
-			return fmt.Errorf("%w: your organization has not enough space left", ErrStorageFull)
+			return fmt.Errorf("%w: not enough space left in your organization", ErrStorageFull)
 		}
 	}
 	d.Used += more
