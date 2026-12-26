@@ -283,7 +283,7 @@ func main() {
 		Searcher:     search.New(database, fsOps, authorizer),
 		IdpAdmin:     orchestrator.NewIdpAdmin(userStore, idpStore, oidcStore, oidcClient, oidcEndpoints),
 	}
-	graphqlSrv := newGraphQLServer(tokenStore, graphQLSchema(gqlResolver))
+	graphqlSrv := newGraphQLServer(tokenStore, addEdition(gqlResolver, database, tenantOrchestrator))
 
 	graphqlSrv.SetErrorPresenter(graphql.ErrorPresenter)
 

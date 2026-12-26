@@ -7,7 +7,6 @@ import (
 
 	nanoid "github.com/matoous/go-nanoid/v2"
 
-	"platrium/internal/apperr"
 	"platrium/internal/auth"
 	"platrium/internal/auth/protocol/local"
 	"platrium/internal/identity"
@@ -49,10 +48,6 @@ type NewTenant struct {
 // transaction, runs the function it gets, and returns its error. Usually it is
 // db.WithTx; a caller that has more to save with the tenant brings its own.
 func (m *TenantOrchestrator) ProvisionNewTenant(ctx context.Context, inTx func(context.Context, func(*ent.Tx) error) error, p NewTenant) (*identity.Tenant, error) {
-	if len(p.Alias) < 2 {
-		return nil, fmt.Errorf("%w: tenant alias must be at least 2 characters", apperr.ErrInvalid)
-	}
-
 	// The first administrator is held to the same rules as any local user.
 	adminName, err := normalizeName(p.AdminName)
 	if err != nil {

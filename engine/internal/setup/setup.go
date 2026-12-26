@@ -18,8 +18,6 @@ import (
 	"platrium/internal/orchestrator"
 )
 
-const maxNameLen = 255
-
 // Service sets up a new installation, once.
 type Service struct {
 	cluster *cluster.Cluster
@@ -59,15 +57,8 @@ func (s *Service) Complete(ctx context.Context, p Params) error {
 		return cluster.ErrReady
 	}
 
-	name := strings.TrimSpace(p.OrganizationName)
-	if name == "" {
-		return fmt.Errorf("%w: the organization needs a name", apperr.ErrInvalid)
-	}
-	if len(name) > maxNameLen {
-		return fmt.Errorf("%w: the name of the organization is too long", apperr.ErrInvalid)
-	}
 	tenant, err := s.tenants.ProvisionNewTenant(ctx, s.cluster.MakeReady, orchestrator.NewTenant{
-		Name: name, Alias: aliasFor(name),
+		Name: p.OrganizationName, Alias: aliasFor(p.OrganizationName),
 		AdminName: p.AdminName, AdminEmail: p.AdminEmail, AdminPassword: p.AdminPassword,
 		IsNative: true,
 	})

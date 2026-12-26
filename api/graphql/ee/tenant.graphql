@@ -1,3 +1,39 @@
+"An organization on this server: how large it is, and nothing that is in it."
+type Tenant {
+  id: ID!
+  "Its short name, with which its people sign in."
+  alias: String!
+  name: String!
+  "Whether it is the organization that runs the server."
+  isNative: Boolean!
+  createdAt: DateTime!
+  userCount: Int!
+  "The bytes in all of its drives, older versions of files included."
+  storageUsed: Int64!
+  "The most that its drives may hold together, in bytes. Null means unlimited."
+  storageLimit: Int64
+}
+
+input CreateTenantInput {
+  name: String!
+  "2 to 63 lowercase letters, digits and hyphens. It can't be changed later."
+  alias: String!
+  "The first administrator, who signs in with a password and adds everybody else."
+  adminName: String!
+  adminEmail: String!
+  adminPassword: String!
+  "Null means unlimited."
+  storageLimit: Int64
+}
+
 extend type Query {
   tenantAuthConfigByAlias(alias: String!): TenantAuthConfig!
+  "Every organization on this server, by name."
+  tenants: [Tenant!]! @requires(permission: TENANTS_MANAGE)
+}
+
+extend type Mutation {
+  createTenant(input: CreateTenantInput!): Tenant! @requires(permission: TENANTS_MANAGE)
+  "Replaces the name and the limit. Nothing is deleted if the organization stores more than its new limit, but it can't add anything."
+  updateTenant(id: ID!, name: String!, storageLimit: Int64): Tenant! @requires(permission: TENANTS_MANAGE)
 }

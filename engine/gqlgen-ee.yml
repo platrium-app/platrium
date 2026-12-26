@@ -40,6 +40,8 @@ models:
       PURPLE: { value: platrium/internal/fsops.Purple }
       PINK: { value: platrium/internal/fsops.Pink }
       GRAY: { value: platrium/internal/fsops.Gray }
+  Tenant: { model: platrium/internal/ee/tenants.Tenant }
+  CreateTenantInput: { model: platrium/internal/ee/tenants.New }
   Map: { model: github.com/99designs/gqlgen/graphql.Map }
   JobArg: { model: platrium/internal/worker.Arg }
   JobArgType:

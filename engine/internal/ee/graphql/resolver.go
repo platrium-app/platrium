@@ -5,12 +5,16 @@ package eegraphql
 import (
 	"github.com/99designs/gqlgen/graphql"
 
+	"platrium/internal/ee/tenants"
 	core "platrium/internal/graphql"
 )
 
 // Resolver answers the enterprise schema, which is the core one with more in it. The
 // core's fields go to the core's own resolvers, so only what is new is written here.
-type Resolver struct{ Core *core.Resolver }
+type Resolver struct {
+	Core        *core.Resolver
+	TenantAdmin *tenants.Admin
+}
 
 // NewSchema returns the enterprise GraphQL API.
 func NewSchema(r *Resolver) graphql.ExecutableSchema {

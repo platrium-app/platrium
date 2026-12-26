@@ -1,9 +1,11 @@
 package orchestrator
 
 import (
+	"context"
 	"fmt"
 
 	"platrium/internal/authz"
+	"platrium/internal/identity"
 )
 
 // requireSignedIn refuses an anonymous principal.
@@ -25,4 +27,17 @@ func needPermission(perms authz.PermissionSet, need authz.Permission) error {
 		return fmt.Errorf("%w: you do not have the %s permission", authz.ErrForbidden, need)
 	}
 	return nil
+}
+
+// Require refuses who doesn't have the permission. It is for what needs to know nothing
+// else about the caller.
+func Require(ctx context.Context, users *identity.UserStore, p authz.Principal, need authz.Permission) error {
+	if err := requireSignedIn(p); err != nil {
+		return err
+	}
+	perms, _, err := users.Access(ctx, p.TenantID, p.UserID)
+	if err != nil {
+		return err
+	}
+	return needPermission(perms, need)
 }

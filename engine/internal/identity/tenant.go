@@ -3,9 +3,11 @@ package identity
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 
+	"platrium/internal/apperr"
 	"platrium/internal/infra/db"
 	"platrium/internal/infra/db/ent"
 	"platrium/internal/infra/db/ent/idpprovider"
@@ -37,6 +39,30 @@ func NormalizeAlias(alias string) string {
 	return strings.ToLower(strings.TrimSpace(alias))
 }
 
+// An alias is part of addresses, so it has only what needs no escaping there.
+var aliasPattern = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
+
+func validAlias(alias string) error {
+	if len(alias) < 2 || len(alias) > 63 || !aliasPattern.MatchString(alias) {
+		return fmt.Errorf("%w: an alias has 2 to 63 letters without accents, digits and single hyphens between them", apperr.ErrInvalid)
+	}
+	return nil
+}
+
+const maxTenantName = 255
+
+// TenantName trims the name of an organization and checks it.
+func TenantName(name string) (string, error) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return "", fmt.Errorf("%w: the organization needs a name", apperr.ErrInvalid)
+	}
+	if len(name) > maxTenantName {
+		return "", fmt.Errorf("%w: the name of the organization is too long", apperr.ErrInvalid)
+	}
+	return name, nil
+}
+
 // TenantStore manages Tenant records.
 type TenantStore struct {
 	db *db.DB
@@ -58,7 +84,15 @@ type CreateTenantParams struct {
 // of the alias and of the native tenant is enforced by the schema, so a
 // violation surfaces as ErrConflict (see DescribeConflict for the reason).
 func (r *TenantStore) CreateTenantTx(ctx context.Context, tx *ent.Tx, p CreateTenantParams) (*Tenant, error) {
-	create := tx.Tenant.Create().SetAlias(NormalizeAlias(p.Alias)).SetName(p.Name)
+	alias := NormalizeAlias(p.Alias)
+	if err := validAlias(alias); err != nil {
+		return nil, err
+	}
+	name, err := TenantName(p.Name)
+	if err != nil {
+		return nil, err
+	}
+	create := tx.Tenant.Create().SetAlias(alias).SetName(name)
 	if p.ID != "" {
 		create.SetID(p.ID)
 	}

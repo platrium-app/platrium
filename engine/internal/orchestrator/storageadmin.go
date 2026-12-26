@@ -73,14 +73,7 @@ type DriveCursor struct {
 }
 
 func (a *StorageAdmin) require(ctx context.Context, p authz.Principal) error {
-	if err := requireSignedIn(p); err != nil {
-		return err
-	}
-	perms, _, err := a.users.Access(ctx, p.TenantID, p.UserID)
-	if err != nil {
-		return err
-	}
-	return needPermission(perms, authz.PermStorageManage)
+	return Require(ctx, a.users, p, authz.PermStorageManage)
 }
 
 // Settings returns the organization's limits.
