@@ -5,7 +5,9 @@ import { GET_DRIVES } from "./driveQueries"
 
 /** The drives of the user. They are loaded once, however many places show them. */
 export function useDrives() {
-  const { data, loading, error } = useQuery(GET_DRIVES)
+  const query = useQuery(GET_DRIVES)
+  // While they are read again, the ones from before stay on the screen.
+  const data = query.data ?? query.previousData
   const drives = data?.drives ?? []
   const ofType = (type: string) =>
     drives.filter((d) => d.driveMetadata?.driveType === type)
@@ -13,8 +15,8 @@ export function useDrives() {
     drives,
     privateDrives: ofType("PRIVATE"),
     sharedDrives: ofType("SHARED"),
-    loading,
-    error,
+    loading: !data && query.loading,
+    error: data ? undefined : query.error,
   }
 }
 
