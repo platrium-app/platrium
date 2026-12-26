@@ -17,22 +17,18 @@ import {
   FieldLabel,
   FieldLegend,
   FieldSet,
+  FieldTitle,
 } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select"
 import { Spinner } from "@/components/ui/spinner"
 import { errorMessage } from "@/lib/errors"
 import { cn } from "@/lib/utils"
-import { ADD_STORAGE_BACKEND, RECONFIGURE_STORAGE_BACKEND } from "./backendQueries"
+import {
+  ADD_STORAGE_BACKEND,
+  RECONFIGURE_STORAGE_BACKEND,
+} from "./backendQueries"
 import { GoodToKnow, SetupSteps } from "./SetupSteps"
 import { StorageFields } from "./StorageFields"
 import {
@@ -56,6 +52,40 @@ function progress(backend: BackendNode): string {
     default:
       return "This goes on if you close the window. You can open it again from the list."
   }
+}
+
+/** The kinds of storage there are, one card each. */
+function ChooseBackend({
+  types,
+  value,
+  onChange,
+}: {
+  types: BackendType[]
+  value?: string
+  onChange: (type: BackendType) => void
+}) {
+  return (
+    <RadioGroup
+      aria-label="Backend"
+      value={value}
+      onValueChange={(id) => {
+        const next = types.find((t) => t.id === id)
+        if (next) onChange(next)
+      }}
+    >
+      {types.map((t) => (
+        <FieldLabel key={t.id} htmlFor={`backend-${t.id}`}>
+          <Field orientation="horizontal">
+            <FieldContent>
+              <FieldTitle>{t.title}</FieldTitle>
+              <FieldDescription>{t.description}</FieldDescription>
+            </FieldContent>
+            <RadioGroupItem value={t.id} id={`backend-${t.id}`} />
+          </Field>
+        </FieldLabel>
+      ))}
+    </RadioGroup>
+  )
 }
 
 /** Who does what has to be done at the provider. */
@@ -128,11 +158,15 @@ export function SetupWizard({
     awaitRefetchQueries: true,
   }
   const [add, adding] = useMutation(ADD_STORAGE_BACKEND, refetch)
-  const [reconfigure, saving] = useMutation(RECONFIGURE_STORAGE_BACKEND, refetch)
+  const [reconfigure, saving] = useMutation(
+    RECONFIGURE_STORAGE_BACKEND,
+    refetch
+  )
   const busy = adding.loading || saving.loading
 
-  // Either the settings are shown, or how the setup goes.
-  const [editing, setEditing] = useState(!backend)
+  const [page, setPage] = useState<"backend" | "settings" | "progress">(
+    backend ? "progress" : "backend"
+  )
   const [typeId, setTypeId] = useState(backend?.type ?? types[0]?.id)
   const type = types.find((t) => t.id === typeId)
   const [name, setName] = useState("")
@@ -142,6 +176,11 @@ export function SetupWizard({
   const [byHand, setByHand] = useState(backend?.byHand ?? false)
   const [error, setError] = useState<string | null>(null)
 
+  const goTo = (next: typeof page) => {
+    setError(null)
+    setPage(next)
+  }
+
   const chooseType = (next: BackendType) => {
     setTypeId(next.id)
     setValues(startValues(next.fields))
@@ -150,6 +189,7 @@ export function SetupWizard({
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()
+    if (page === "backend") return goTo("settings")
     setError(null)
     try {
       const settings = toInput(values)
@@ -161,7 +201,7 @@ export function SetupWizard({
         })
         if (data) onAdded(data.addStorageBackend.id)
       }
-      setEditing(false)
+      setPage("progress")
     } catch (err) {
       setError(errorMessage(err))
     }
@@ -178,85 +218,67 @@ export function SetupWizard({
         <DialogHeader className={dialogLayout.header}>
           <DialogTitle className="pr-8 break-words">
             {!backend
-              ? "Add storage"
-              : editing
+              ? "Add Storage Backend"
+              : page === "settings"
                 ? "Change settings"
                 : backend.name
                   ? `Setup of ${backend.name}`
                   : "Setup progress"}
           </DialogTitle>
-          {!editing && backend && (
-            <DialogDescription>{progress(backend)}</DialogDescription>
-          )}
+          <DialogDescription>
+            {page === "backend"
+              ? "Choose where files are kept."
+              : page === "settings"
+                ? `Settings for ${type?.title ?? backend?.typeTitle}.`
+                : backend && progress(backend)}
+          </DialogDescription>
         </DialogHeader>
 
-        {editing ? (
+        {page !== "progress" ? (
           <form onSubmit={submit} className={dialogLayout.form}>
             <div className={cn(dialogLayout.body, "gap-5")}>
-              {!backend && (
+              {page === "backend" ? (
+                <ChooseBackend
+                  types={types}
+                  value={typeId}
+                  onChange={chooseType}
+                />
+              ) : (
                 <>
-                  <div className="flex flex-col gap-2">
-                    <Label htmlFor="storage-type">Backend</Label>
-                    <Select
-                      value={typeId}
-                      onValueChange={(id) => {
-                        const next = types.find((t) => t.id === id)
-                        if (next) chooseType(next)
-                      }}
-                      items={Object.fromEntries(
-                        types.map((t) => [t.id, t.title])
-                      )}
-                      disabled={busy}
-                    >
-                      <SelectTrigger id="storage-type" className="w-full">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectGroup>
-                          {types.map((t) => (
-                            <SelectItem key={t.id} value={t.id}>
-                              {t.title}
-                            </SelectItem>
-                          ))}
-                        </SelectGroup>
-                      </SelectContent>
-                    </Select>
-                    <p className="text-xs text-muted-foreground">
-                      {type?.description}
-                    </p>
-                  </div>
-                  <div className="flex flex-col gap-2">
-                    <Label htmlFor="storage-name">
-                      Name
-                      <span className="font-normal text-muted-foreground">
-                        (optional)
-                      </span>
-                    </Label>
-                    <Input
-                      id="storage-name"
-                      value={name}
-                      onChange={(e) => setName(e.target.value)}
-                      maxLength={100}
-                      autoComplete="off"
+                  {!backend && (
+                    <div className="flex flex-col gap-2">
+                      <Label htmlFor="storage-name">
+                        Name
+                        <span className="font-normal text-muted-foreground">
+                          (optional)
+                        </span>
+                      </Label>
+                      <Input
+                        id="storage-name"
+                        value={name}
+                        onChange={(e) => setName(e.target.value)}
+                        maxLength={100}
+                        autoComplete="off"
+                        disabled={busy}
+                      />
+                    </div>
+                  )}
+                  <StorageFields
+                    fields={type?.fields ?? []}
+                    values={values}
+                    onChange={setValues}
+                    secretsSet={backend?.secretsSet}
+                    disabled={busy}
+                  />
+                  {type?.canSetUpByHand && (
+                    <WhoSetsUp
+                      type={type}
+                      byHand={byHand}
+                      onChange={setByHand}
                       disabled={busy}
                     />
-                  </div>
+                  )}
                 </>
-              )}
-              <StorageFields
-                fields={type?.fields ?? []}
-                values={values}
-                onChange={setValues}
-                secretsSet={backend?.secretsSet}
-                disabled={busy}
-              />
-              {type?.canSetUpByHand && (
-                <WhoSetsUp
-                  type={type}
-                  byHand={byHand}
-                  onChange={setByHand}
-                  disabled={busy}
-                />
               )}
             </div>
             {error && <p className={dialogLayout.error}>{error}</p>}
@@ -264,14 +286,22 @@ export function SetupWizard({
               <Button
                 type="button"
                 variant="outline"
-                onClick={backend ? () => setEditing(false) : onClose}
+                onClick={
+                  page === "backend"
+                    ? onClose
+                    : () => goTo(backend ? "progress" : "backend")
+                }
                 disabled={busy}
               >
-                {backend ? "Back" : "Cancel"}
+                {page === "backend" ? "Cancel" : "Back"}
               </Button>
               <Button type="submit" disabled={busy || !type}>
                 {busy && <Spinner />}
-                {backend ? "Save and start again" : "Add"}
+                {page === "backend"
+                  ? "Continue"
+                  : backend
+                    ? "Save and start again"
+                    : "Add"}
               </Button>
             </DialogFooter>
           </form>
@@ -291,14 +321,11 @@ export function SetupWizard({
             </div>
             <DialogFooter className={dialogLayout.footer}>
               {canEdit && type && (
-                <Button variant="outline" onClick={() => setEditing(true)}>
+                <Button variant="outline" onClick={() => goTo("settings")}>
                   Change settings
                 </Button>
               )}
-              <Button
-                variant={ready ? "default" : "outline"}
-                onClick={onClose}
-              >
+              <Button variant={ready ? "default" : "outline"} onClick={onClose}>
                 {ready ? "Done" : "Close"}
               </Button>
             </DialogFooter>
