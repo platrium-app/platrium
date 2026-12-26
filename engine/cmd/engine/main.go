@@ -287,7 +287,7 @@ func readyHandler(a *app.App) http.HandlerFunc {
 		if len(problems) > 0 {
 			w.WriteHeader(http.StatusServiceUnavailable)
 		}
-		json.NewEncoder(w).Encode(map[string]any{"ready": len(problems) == 0, "unreachable": slices.Sorted(maps.Keys(problems))})
+		json.NewEncoder(w).Encode(map[string]any{"ready": len(problems) == 0, "unreachable": append([]string{}, slices.Sorted(maps.Keys(problems))...)})
 	}
 }
 
