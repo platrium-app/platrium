@@ -41,11 +41,11 @@ Deleting publishes a `DELETED` event and restoring an `UPDATED` one, so open pag
 
 *Delete Forever* needs `DELETE`: the owner of a private drive has it on everything in it, whoever uploaded it, and in a shared drive the Drive Admin does. It checks the capability and not a role, so a new role may delete for good by listing `DELETE`.
 
-It only sets `delete_initiated_at`, and the next purge removes the rows. The item is gone from the trash at once and can't be restored, and neither can anything that was deleted out of that folder earlier.
+It only sets `delete_initiated_at` and starts the purge, which removes the rows. The item is gone from the trash at once and can't be restored, and neither can anything that was deleted out of that folder earlier.
 
 ### The Purge
 
-The `purge_expired_trash` [job](../platrium-worker/scheduled-jobs) runs every hour. It sets `delete_initiated_at` on what has expired, and then deletes the rows of everything that has one.
+The `purge_expired_trash` [job](../platrium-worker/scheduled-jobs) runs every hour, and right after somebody deleted something forever. It sets `delete_initiated_at` on what has expired, and then deletes the rows of everything that has one.
 
 How it works:
 

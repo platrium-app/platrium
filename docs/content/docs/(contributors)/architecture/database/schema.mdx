@@ -88,7 +88,7 @@ flowchart LR
     B --> F2
 ```
 
-A **drive is inherently a folder**. Its root is a `drive_items` row with no parent (`NULL`), and a row in `drives` with the *same ID* carries the extra drive-level metadata (owner, type, quota, usage). Because the IDs match, a drive ID can be used seamlessly anywhere a folder ID is accepted, avoiding any circular foreign keys.
+A **drive is inherently a folder**. Its root is a `drive_items` row with no parent (`NULL`), and a row in `drives` with the *same ID* carries the extra drive-level metadata (owner, type, [limit and usage](../storage-engine/storage-limits)). Because the IDs match, a drive ID can be used seamlessly anywhere a folder ID is accepted, avoiding any circular foreign keys.
 
 <Accordions>
   <Accordion title="Why store only the parent? Is moving a big folder expensive?">

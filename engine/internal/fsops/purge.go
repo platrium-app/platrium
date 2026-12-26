@@ -21,7 +21,7 @@ import (
 // its delete_initiated_at, which hides it and rules out restoring it. DeleteForever
 // does that, and PurgeTrash for what has been in the trash for too long. Then
 // PurgeTrash removes the rows, a batch at a time, and the item's own row last. A job
-// of the background worker calls it every hour.
+// of the background worker calls it every hour, and after DeleteForever.
 //
 // The data itself is not freed here. Each deleted version leaves a PurgedVersion
 // row that says which chunks it used.

@@ -133,7 +133,7 @@ Everything is GraphQL. The management surface is small and the resolvers are one
 
 Neither is stored. Both are computed per request.
 
-Every item also carries `myCapabilities`, so the UI shows only what you can do. Errors carry a stable `extensions.code`: `UNAUTHENTICATED`, `FORBIDDEN`, `NOT_FOUND`, `CONFLICT` or `BAD_REQUEST`.
+Every item also carries `myCapabilities`, so the UI shows only what you can do. Errors carry a stable `extensions.code`: `UNAUTHENTICATED`, `FORBIDDEN`, `NOT_FOUND`, `CONFLICT`, `STORAGE_FULL` or `BAD_REQUEST`.
 
 :::warning
 The server enforces every sharing rule, whatever the UI shows. You can never grant more than you hold, and only someone with `SHARE` can share. See the full list in [changing access](./capabilities#changing-access-the-rules).

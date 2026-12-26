@@ -60,7 +60,7 @@ Two files next to `main.go` say what an edition adds to the engine. The build ta
   ```go
   //go:build !ee
 
-  func graphQLSchema(core *graphql.Resolver) gqlgraphql.ExecutableSchema {
+  func addEdition(core *graphql.Resolver, _ *db.DB, _ *orchestrator.TenantOrchestrator) gqlgraphql.ExecutableSchema {
   	return graphql.NewExecutableSchema(graphql.Config{Resolvers: core, Directives: core.Directives()})
   }
   ```
@@ -69,14 +69,15 @@ Two files next to `main.go` say what an edition adds to the engine. The build ta
   ```go
   //go:build ee
 
-  func graphQLSchema(core *graphql.Resolver) gqlgraphql.ExecutableSchema {
-  	return eegraphql.NewSchema(&eegraphql.Resolver{Core: core})
+  func addEdition(core *graphql.Resolver, database *db.DB, setup *orchestrator.TenantOrchestrator) gqlgraphql.ExecutableSchema {
+  	core.FSOps.TenantLimit = tenants.Limit
+  	return eegraphql.NewSchema(&eegraphql.Resolver{Core: core, TenantAdmin: tenants.NewAdmin(database, core.UserStore, setup)})
   }
   ```
   </Tab>
 </Tabs>
 
-The rest of the engine is the same in both editions and doesn't know which one it is in.
+The rest of the engine is the same in both editions and doesn't know which one it is in. That goes for the database too: both have the same tables, so `tenants.storage_limit` exists in the Community Edition, where nothing reads it.
 
 ## The Rust SDK (Heavy Client)
 
@@ -128,7 +129,15 @@ When building the Open Source UI, the Nx pipeline explicitly passes `--no-defaul
 ```tsx title="web/src/ee/index.tsx"
 const edition: Edition = {
   adminPages: [
-    // { id, label, icon, path, group, requires, view: lazy(() => import(...)) }
+    {
+      id: "admin-tenants",
+      label: "Tenants",
+      icon: Building2,
+      path: "/admin/tenants",
+      group: "Cluster Administration",
+      requires: "TENANTS_MANAGE",
+      view: lazy(() => import("./tenants/AdminTenantsView")),
+    },
   ],
   Login: TenantLogin,
 }
