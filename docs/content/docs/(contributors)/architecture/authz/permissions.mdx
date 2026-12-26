@@ -32,6 +32,7 @@ A **permission** is one thing a user may do to their organization or to the inst
 | `tenants.manage` | `TENANTS_MANAGE` | **Cluster** | Add [tenants](../identity/multi-tenancy#the-tenants-page) and limit their storage (native tenant only) |
 | `jobs.manage` | `JOBS_MANAGE` | **Cluster** | See the [background jobs](../platrium-worker#the-jobs-page) and run one now (native tenant only) |
 | `queues.read` | `QUEUES_READ` | **Cluster** | See the [queues](../platrium-worker/queues#the-queues-page) of the worker (native tenant only) |
+| `queues.manage` | `QUEUES_MANAGE` | **Cluster** | Replace the [keys](../platrium-worker/queues#keys) of a queue (native tenant only) |
 | `storage_backends.manage` | `STORAGE_BACKENDS_MANAGE` | **Cluster** | Add, change and remove [storage backends](../storage-engine/storage-backends) (native tenant only) |
 
 ## Roles
@@ -45,7 +46,7 @@ A user has one **role**, stored as a plain string on the user row. The role tabl
 | `roles.assign` | | | yes |
 | `tenants.manage` (cluster) | | | native tenant only |
 | `jobs.manage` (cluster) | | | native tenant only |
-| `queues.read` (cluster) | | | native tenant only |
+| `queues.read`, `queues.manage` (cluster) | | | native tenant only |
 | `storage_backends.manage` (cluster) | | | native tenant only |
 
 An unknown role holds **nothing**. The first administrator of every tenant is a `SUPER_ADMIN`.

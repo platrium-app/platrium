@@ -69,7 +69,7 @@ stateDiagram-v2
 - **Recording an arrival is retried.** A [background job](../platrium-worker/stream-triggered-jobs#recording-uploads-storage_events) records arrivals from a queue, and a report stays in the queue until its chunk is recorded.
 - **`GC_MARKED` can't be undone for the same copy.** Its bytes may be gone already, so a late report about it is ignored. Only a new copy makes the chunk `VALIDATED` again.
 - **Using a chunk again dates it.** Presigning looks chunks up and sets `LastReferencedDay` in one transaction, so it can't overwrite a mark that was made in between.
-- **A chunk is readable once it is `VALIDATED`.** On an attached disk, that is before the upload is answered. A chunk with no URL is reported as unavailable, never skipped.
+- **A chunk is readable once it is `VALIDATED`.** On an attached disk, that is before the upload is answered. With S3 it is a moment later, and the [file is processing](../../e2e-flows/upload-sessions#files-that-are-processing) until then. A chunk with no URL is never skipped.
 
 **Chunks are shared across files**, so deleting a file version leaves its chunks alone. [`chunkgc`](../platrium-worker/scheduled-jobs#freeing-disk-space-chunkgc) later deletes those that no file uses.
 

@@ -3,7 +3,7 @@ title: Storage Backends
 description: The table that says where files are, the job that sets a storage backend up, and how a type describes itself.
 ---
 
-The bytes of files are in one or more **storage backends**, such as an attached disk. New files go to one that works. Files that are there already stay where they are, because the record of each [chunk](./chunks) names its backend.
+The bytes of files are in one or more **storage backends**, such as an attached disk or an S3 bucket. New files go to one that works. Files that are there already stay where they are, because the record of each [chunk](./chunks) names its backend.
 
 ## The `storage_backends` Table
 
@@ -13,15 +13,17 @@ Each backend is a row:
 |---|---|
 | `id` | Names the backend in the record of each chunk, so it never changes. |
 | `name` | What administrators call it. It may be empty. |
-| `type` | The driver behind it, such as `attachedfs`. |
+| `type` | The driver behind it, such as `attachedfs` or `s3`. |
 | `settings` | What the type has to know, such as a path. |
 | `secrets` | The settings that are [secret](#secrets), sealed. |
 | `state`, `problem` | [How it is doing](#states), and why it is unreachable. |
 | `enabled` | Whether an administrator left it on. |
 | `steps` | How far each step of the setup is, with its results. |
+| `teardown` | The same for the [removal](#how-a-removal-runs). |
 | `by_hand` | Whether an administrator does the steps at the provider. |
 | `arrived` | The [test objects](#testing-uploads) that the storage reported. |
-| `run_id`, `running_until` | Which run of the setup is in charge, and until when it counts as alive. |
+| `uploads_until` | Until when an upload may still arrive that was allowed before. |
+| `run_id`, `running_until` | Which run of the setup or removal is in charge, and until when it counts as alive. |
 | `version` | Counts the changes, so that two at once don't undo each other. |
 | `checked_at` | When somebody last looked whether it can be reached. |
 
@@ -42,9 +44,11 @@ Only this first start uses the setting. After that, the table says where files a
 | **Connected** | It works. |
 | **Unreachable** | It worked before and doesn't now. Once a minute, one of the servers looks whether it does again. |
 | **Disabled** | An administrator turned it off. It gets no new files, and those in it still open. |
+| **Deprovisioning** | It is being removed. |
+| **Deprovisioning failed** | A step of the removal didn't work, and says why. |
 
 - **New files go to the oldest backend that is connected.** If it is unreachable or disabled, they go to the next one. The last one that they can go to can't be disabled.
-- **Only an empty backend can be removed.** One that was set up has to be disabled first, and is then searched for chunks.
+- **Only an empty backend can be removed.** One that was set up has to be disabled first, and is then searched for chunks. With S3, all upload URLs have to be over too, which takes up to 14 hours after the last one: until then, something could still arrive.
 - **Every process notices changes.** A change is announced on the [live bus](../notifications-broker/live-updates.mdx), and every process also looks at the table every 30 seconds, and whenever it meets a backend it doesn't know. Nothing has to be restarted.
 
 ## How the Setup Runs
@@ -81,6 +85,15 @@ flowchart TD
 - **One run works on a backend at a time**, whoever requests it.
 - **Steps at the provider can be done by hand.** With `by_hand`, the job stops at such a step, and the API returns the instructions of the type. What the administrator enters is saved as the results of the step. All other steps still run, so the checks and tests find a mistake.
 
+## How a Removal Runs
+
+A backend is taken down by the same job, step by step, in the state **Deprovisioning**. Each step undoes one of the setup, and only runs if the server did that one itself:
+
+- **What others made stays.** That is so for a bucket and what is in it, and for everything that was done by hand.
+- **A step that fails can be tried again.** The keys can be changed first, in case they are the reason.
+- **After a failure, a backend can be removed anyway.** The server then forgets it without cleaning up. The API returns what stays behind at the provider, before and after.
+- **The row goes last**, together with the registration of the queue.
+
 ## Testing Uploads
 
 The server only learns what was uploaded [from the storage](./supported-backends#validation-comes-from-storage). To see that this works, a step stores a test object under `test/` and waits. Its report takes the same way as that of a chunk, through the queue of the backend and the job [`storage_events`](../platrium-worker/stream-triggered-jobs#recording-uploads-storage_events), which then has the setup go on.
@@ -89,47 +102,45 @@ The server only learns what was uploaded [from the storage](./supported-backends
 
 Settings that are secret, such as an access key, are sealed with `PLATRIUM_SECRET_KEY` and bound to their backend. The API only says that there is one. If an error of a provider repeats a secret, it is taken out before the error is saved or shown.
 
+The keys of a backend that is set up can be replaced. The type tries the new ones first, and they are only saved if they work. The queue of a backend has [keys of its own](../platrium-worker/queues#keys), even if both are the same when it is set up.
+
 ## Adding a Type
 
-A type of storage describes itself in Go. The job, the API and the web app know no type by name, so nothing has to change there:
+A type of storage is a driver in Go. The job, the API and the web app know no type by name, so nothing has to change there:
 
 ```go
-storage.Describe(storage.Description[Settings]{
-	Name: "example", Title: "Example storage", Description: "…",
-	Steps: []storage.StepOf[Settings]{{
-		Step: storage.Step{ID: "queue", Title: "Create a queue", Warnings: []string{"Don't delete this queue."}},
-		Do:     createQueue,
-		ByHand: queueInstructions,
-	}},
-	Open:  open,
-	Check: check,
-})
+type Driver[S any] interface {
+	About() About                          // its name, title and description
+	Setup() []StepOf[S]                    // how a backend is set up
+	Teardown() Teardown[S]                 // how that is undone
+	Open(ctx, on On[S]) (Backend, error)   // called again when the settings change
+	Check(ctx, on On[S]) error             // why it can't be reached right now
+}
 ```
+
+**Every driver has to say how it is taken down.** One that leaves nothing behind says so with `NothingToUndo`. One whose settings have keys also has to implement `KeyTrier`, which tries new keys.
 
 The settings are a struct whose fields say how to ask for them:
 
 ```go
 type Settings struct {
-	Bucket string `json:"bucket" label:"Bucket" help:"The name of the bucket." example:"my-files"`
-	Key    string `json:"key" label:"Access key" help:"Where to find it." kind:"secret"`
+	Bucket string `json:"bucket" label:"Bucket" help:"The name of the bucket." example:"my-files" role:"place"`
+	Key    string `json:"key" label:"Access key" help:"Where to find it." kind:"secret" role:"key"`
 	Class  string `json:"class,omitempty" label:"Class" help:"…" kind:"choice" choices:"a=First,b=Second"`
 }
 ```
 
-| Part | What it does |
+A setting with the role `place` says where files are. It can't change once something was made there. One with the role `key` can be replaced later.
+
+| Part of a step | What it does |
 |---|---|
-| `Do` | Does a step. It may be called again at any time, so it first looks whether there is still something to do. |
+| `Do` | Does the step. It may be called again at any time, so it first looks whether there is still something to do. |
 | `Set` | Called in `Do`, keeps a result for later steps, such as the URL of a queue. Results are shown to administrators, so they are never secret. |
 | `Wait` | Returned by `Do`, ends the job until storage reported a test object. |
 | `ByHand` | Says how to do the step at the provider. A step without it changes nothing there, and always runs. |
-| `Enter` | Asks for what somebody who did the step by hand has to tell the server. |
-| `Removed` | Cleans up after a backend that was removed. It may be left out. |
-| `Warnings` | Says what an administrator has to know from then on. |
-| `Open` | Returns the [`Backend`](./supported-backends#the-backend-contract). It is called again when the settings change. |
-| `Check` | Says why the backend can't be reached right now. |
+| `Enter`, `Entered` | Ask for what somebody who did the step by hand has to tell the server, and check and use it. Secrets are only passed to `Entered`, and never saved with the step. |
+| `Warnings`, `Warn` | Say what an administrator has to know from then on, always or because of what `Do` found. |
 
-A description that makes no sense, such as a setting without a help text, stops the engine as soon as it starts.
+A step of the teardown names the step that it undoes, and what stays behind if it can't be done.
 
-### The Mock Type
-
-Development builds have the type **Mock storage**. It stores nothing. Its steps take as long as you like, and fail or wait on request, and its test event really goes through a queue and the worker. Releases are built with the tag `embed_ui` and don't have it.
+A driver that makes no sense, such as one with a setting without a help text, stops the engine as soon as it starts.
