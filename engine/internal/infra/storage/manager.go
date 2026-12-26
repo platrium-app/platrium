@@ -194,6 +194,25 @@ func (m *Manager) ChunkSizes(ctx context.Context, copies []fsops.ChunkCopy) (map
 	return out, nil
 }
 
+// FindChunks looks in all backends for copies of chunks, by their hashes. After a failure
+// it goes on, and returns what it found with the error.
+func (m *Manager) FindChunks(ctx context.Context, hashes []string) ([]fsops.ChunkCopy, error) {
+	var out []fsops.ChunkCopy
+	var failed []error
+	if m.Look != nil {
+		failed = append(failed, m.Look(ctx))
+	}
+	m.activeBackends.Range(func(id string, b Backend) bool {
+		found, err := b.FindChunks(ctx, hashes)
+		if err != nil {
+			failed = append(failed, fmt.Errorf("storage backend %q: %w", id, err))
+		}
+		out = append(out, found...)
+		return true
+	})
+	return out, errors.Join(failed...)
+}
+
 func byBackend(copies []fsops.ChunkCopy) map[string][]fsops.ChunkCopy {
 	groups := make(map[string][]fsops.ChunkCopy)
 	for _, c := range copies {

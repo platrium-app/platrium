@@ -323,6 +323,17 @@ func (c *Cloud) s3(w http.ResponseWriter, r *http.Request, body []byte) {
 		}
 		io.WriteString(w, "<DeleteResult/>")
 	case part == "":
+		type object struct{ Key string }
+		var out struct {
+			XMLName  xml.Name `xml:"ListBucketResult"`
+			Contents []object
+		}
+		for k := range b.objects {
+			if strings.HasPrefix(k, r.URL.Query().Get("prefix")) {
+				out.Contents = append(out.Contents, object{k})
+			}
+		}
+		xml.NewEncoder(w).Encode(out)
 	case r.Method == http.MethodGet:
 		if part == "notification" && b.config[part] == nil {
 			io.WriteString(w, "<NotificationConfiguration/>")

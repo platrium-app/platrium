@@ -207,6 +207,17 @@ func (b *Bucket) ChunkSizes(_ context.Context, copies []fsops.ChunkCopy) (map[fs
 	return out, nil
 }
 
+// FindChunks implements storage.Backend.
+func (b *Bucket) FindChunks(_ context.Context, hashes []string) ([]fsops.ChunkCopy, error) {
+	var out []fsops.ChunkCopy
+	for _, k := range b.Keys() {
+		if c, ok := storage.ParseChunkPath(b.id, k); ok && slices.Contains(hashes, c.Hash) {
+			out = append(out, c)
+		}
+	}
+	return out, nil
+}
+
 // Keys returns the paths of everything in the bucket.
 func (b *Bucket) Keys() []string {
 	b.mu.Lock()

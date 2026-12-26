@@ -51,6 +51,7 @@ These are all the jobs:
 | Job | Started by | What it does |
 |---|---|---|
 | `purge_expired_trash` | Every hour, and after *Delete Forever* | Deletes for good what was deleted forever or was in the trash for too long. |
+| `find_lost_chunks` | Every hour | Looks in storage for the data of files that are [processing](../../e2e-flows/upload-sessions#files-that-are-processing) for over an hour. |
 | `trim_change_feed` | Every day | Forgets what was deleted for good more than 90 days ago. See [The Change Feed](../storage-engine/change-feed.mdx). |
 | `delete_ended_file_tokens` | Every day | Deletes [file tokens](../authn/file-tokens.mdx) that no longer work. |
 | `delete_ended_file_locks` | Every day | Deletes [locks](../storage-engine/locks.mdx) that ended more than a day ago. |
@@ -67,7 +68,7 @@ Every job is in a **Job Group**, and each group has one queue. All runs go throu
 | Job Group | Runs at once | Jobs |
 |---|---|---|
 | `notifications` | 1 | `push_notifications` |
-| `maintenance` | 3 | `purge_expired_trash`, `chunkgc`, `thin_versions`, `trim_change_feed`, `delete_ended_file_tokens`, `delete_ended_file_locks` |
+| `maintenance` | 3 | `purge_expired_trash`, `find_lost_chunks`, `chunkgc`, `thin_versions`, `trim_change_feed`, `delete_ended_file_tokens`, `delete_ended_file_locks` |
 | `provisioning` | 3 | `provision_storage` |
 | `storage_events` | 1 for each storage backend | `storage_events` |
 

@@ -34,6 +34,7 @@ const eventBatch = fsops.MaxChunksPerCall
 // All returns every job, in groups named after what they are for. A job may move to
 // another group, and a group may be renamed or removed: see worker.Group.
 func All(d Deps) []worker.Group {
+	events := &StorageEvents{Chunks: d.Chunks, FSOps: d.FSOps, Storage: d.Storage}
 	return []worker.Group{
 		{Name: "notifications", Limit: 1, Jobs: []worker.Handler{
 			worker.Handle(&PushNotifications{Devices: d.Devices, Sender: d.Push}, worker.Batch(pushBatch)),
@@ -42,6 +43,7 @@ func All(d Deps) []worker.Group {
 		// wants its purge right away.
 		{Name: "maintenance", Limit: 3, Jobs: []worker.Handler{
 			worker.Handle(&PurgeExpiredTrash{FSOps: d.FSOps}, worker.Every(time.Hour, PurgeExpiredTrashArgs{})),
+			worker.Handle(&FindLostChunks{DB: d.DB, Storage: d.Storage, Events: events}, worker.Every(time.Hour, FindLostChunksArgs{})),
 			worker.Handle(&TrimChangeFeed{FSOps: d.FSOps}, worker.Every(24*time.Hour, TrimChangeFeedArgs{})),
 			worker.Handle(&DeleteEndedFileTokens{Tokens: token.NewFileStore(d.DB)}, worker.Every(24*time.Hour, DeleteEndedFileTokensArgs{})),
 			worker.Handle(&DeleteEndedFileLocks{FSOps: d.FSOps}, worker.Every(24*time.Hour, DeleteEndedFileLocksArgs{})),
@@ -54,7 +56,7 @@ func All(d Deps) []worker.Group {
 		}},
 		// Every storage backend has a queue of its own for this one.
 		{Name: storage.EventsGroup, Limit: 1, Jobs: []worker.Handler{
-			worker.Handle(&StorageEvents{Chunks: d.Chunks, FSOps: d.FSOps, Storage: d.Storage}, worker.Batch(eventBatch), worker.From(d.Storage.ReadStorageEvent)),
+			worker.Handle(events, worker.Batch(eventBatch), worker.From(d.Storage.ReadStorageEvent)),
 		}},
 	}
 }

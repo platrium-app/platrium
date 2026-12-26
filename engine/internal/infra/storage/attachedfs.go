@@ -11,8 +11,10 @@ import (
 	"io"
 	"log"
 	"os"
+	"path"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 
 	nanoid "github.com/matoous/go-nanoid/v2"
@@ -450,4 +452,30 @@ func (l *AttachedFSBackend) ChunkSizes(ctx context.Context, copies []fsops.Chunk
 		sizes[c] = info.Size()
 	}
 	return sizes, nil
+}
+
+// FindChunks implements Backend.
+func (l *AttachedFSBackend) FindChunks(ctx context.Context, hashes []string) ([]fsops.ChunkCopy, error) {
+	if err := l.disks.CheckDisk(l.backendId, l.mountPath); err != nil {
+		return nil, err // nothing would be found where the disk isn't mounted
+	}
+	var out []fsops.ChunkCopy
+	for _, hash := range hashes {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		prefix := chunkPathPrefix(hash)
+		entries, err := os.ReadDir(filepath.Join(l.mountPath, filepath.Dir(prefix)))
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return nil, err
+		}
+		for _, e := range entries {
+			if p := path.Join(path.Dir(prefix), e.Name()); strings.HasPrefix(p, prefix) {
+				if c, ok := ParseChunkPath(l.backendId, p); ok {
+					out = append(out, c)
+				}
+			}
+		}
+	}
+	return out, nil
 }
