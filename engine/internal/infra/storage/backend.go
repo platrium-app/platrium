@@ -40,11 +40,11 @@ func ParseChunkName(name string) (hash, writeID string, ok bool) {
 	return m[1], m[2], true
 }
 
-// GetShardedPath is where an object lives in a backend. Three levels of folders,
-// from the start of its name, keep any one of them small. The layout is the same
-// in every backend.
+// GetShardedPath is where an object lives in a backend. Two levels of folders,
+// from the start of its name, keep any one of them small: there are 65,536 in all. The
+// layout is the same in every backend.
 func GetShardedPath(objectType ObjectType, name string) string {
-	return path.Join(string(objectType), name[0:2], name[2:4], name[4:6], name)
+	return path.Join(string(objectType), name[0:2], name[2:4], name)
 }
 
 // ParseChunkPath returns which copy is stored at a path that a backend reported. ok

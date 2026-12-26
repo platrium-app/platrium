@@ -305,7 +305,7 @@ func TestChunkPaths(t *testing.T) {
 	if got, ok := storage.ParseChunkPath("b", p); !ok || got != c {
 		t.Errorf("parsed %+v, %v", got, ok)
 	}
-	for _, bad := range []string{"", ".", "/", name, "/" + p, "other/" + p, "chunk/00/00/00/" + name, path.Dir(p)} {
+	for _, bad := range []string{"", ".", "/", name, "/" + p, "other/" + p, "chunk/00/00/" + name, path.Dir(p)} {
 		if got, ok := storage.ParseChunkPath("b", bad); ok {
 			t.Errorf("%q must be refused, got %+v", bad, got)
 		}
