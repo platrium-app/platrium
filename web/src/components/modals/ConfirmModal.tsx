@@ -24,7 +24,7 @@ export function ConfirmModal({
   isOpen: boolean
   onClose: () => void
   onConfirm: () => Promise<unknown>
-  title: string
+  title: ReactNode
   description: ReactNode
   confirmLabel: string
   destructive?: boolean

@@ -17,6 +17,7 @@ import { useDrives } from "@/pages/drives/useDrives"
 import { errorMessage } from "@/lib/errors"
 import { formatBytes, formatDateTime } from "@/lib/format"
 import { humanizeRole } from "./share/shareUtils"
+import { ItemName } from "@/components/custom/ItemName"
 
 const GET_ITEM_INFO = graphql(`
   query GetItemInfo($id: ID!) {
@@ -96,7 +97,7 @@ function ItemInfo({ item }: { item: InfoItem }) {
     <>
       <DialogHeader className={dialogLayout.header}>
         <DialogTitle className="pr-8 break-words">
-          {info?.name ?? item.name}
+          <ItemName name={info?.name ?? item.name} type={info && !file ? "FOLDER" : "FILE"} />
         </DialogTitle>
         <DialogDescription className="sr-only">
           Details about this item.

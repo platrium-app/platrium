@@ -9,6 +9,7 @@ import {
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
+import { splitFileName } from "@/lib/fileName"
 
 export interface NamePromptModalProps {
   isOpen: boolean
@@ -20,6 +21,8 @@ export interface NamePromptModalProps {
   submitLabel?: string
   /** Whether submitting nothing is fine, which clears the name. */
   allowEmpty?: boolean
+  /** The name is that of a file. Its extension isn't selected, and changing it takes a warning. */
+  isFile?: boolean
 }
 
 export function NamePromptModal({ isOpen, title, ...form }: NamePromptModalProps) {
@@ -43,10 +46,22 @@ function NameForm({
   fieldLabel = "Name",
   submitLabel = "Save",
   allowEmpty,
+  isFile,
 }: Omit<NamePromptModalProps, "isOpen" | "title">) {
   const [value, setValue] = React.useState(initialValue)
   const [loading, setLoading] = React.useState(false)
   const [error, setError] = React.useState<string | null>(null)
+
+  const [stem, extension] = isFile ? splitFileName(initialValue) : [initialValue, ""]
+  const changesExtension = !!extension && splitFileName(value.trim())[1].toLowerCase() !== extension.toLowerCase()
+
+  // What is likely to be typed over is selected when the dialog opens.
+  const input = React.useRef<HTMLInputElement>(null)
+  const selectUpTo = React.useRef(stem.length)
+  React.useEffect(() => {
+    input.current?.focus()
+    input.current?.setSelectionRange(0, selectUpTo.current)
+  }, [])
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -71,10 +86,10 @@ function NameForm({
     <form onSubmit={handleSubmit} className="flex flex-col gap-4 mt-2">
       <div className="flex flex-col gap-2">
         <Input
+          ref={input}
           value={value}
           onChange={(e) => setValue(e.target.value)}
           placeholder={fieldLabel ? `Enter ${fieldLabel.toLowerCase()}...` : "Enter new name..."}
-          autoFocus
           disabled={loading}
         />
       </div>
@@ -83,9 +98,9 @@ function NameForm({
         <Button type="button" variant="outline" onClick={onClose} disabled={loading}>
           Cancel
         </Button>
-        <Button type="submit" disabled={loading}>
+        <Button type="submit" variant={changesExtension ? "warning" : "default"} disabled={loading}>
           {loading && <Spinner className="mr-2 size-4" />}
-          {submitLabel}
+          {changesExtension ? `Change Extension and ${submitLabel}` : submitLabel}
         </Button>
       </DialogFooter>
     </form>

@@ -25,6 +25,7 @@ import { getFileIcon } from "@/lib/fileIcons"
 import { inBulk } from "@/lib/utils"
 import { GET_DRIVES } from "../drives/driveQueries"
 import { DELETE_FOREVER, GET_TRASH, RESTORE_ITEMS } from "./trashQueries"
+import { ItemName } from "@/components/custom/ItemName"
 
 const PAGE_SIZE = 100
 
@@ -297,7 +298,9 @@ function DriveTrash({ driveId }: { driveId: string }) {
                         "size-5 shrink-0"
                       )
                     )}
-                    <span className="truncate">{node.item.name}</span>
+                    <span className="truncate">
+                      <ItemName name={node.item.name} type={node.item.type} />
+                    </span>
                   </div>
                 </td>
                 <td className="hidden px-2 py-3 text-xs text-muted-foreground sm:table-cell">
@@ -343,9 +346,13 @@ function DriveTrash({ driveId }: { driveId: string }) {
         onClose={() => setConfirming(false)}
         onConfirm={confirmDelete}
         title={
-          deleting.length === 1
-            ? `Delete "${deleting[0].item.name}" forever?`
-            : `Delete ${deleting.length} items forever?`
+          deleting.length === 1 ? (
+            <>
+              Delete “<ItemName name={deleting[0].item.name} type={deleting[0].item.type} />” forever?
+            </>
+          ) : (
+            `Delete ${deleting.length} items forever?`
+          )
         }
         description="This can't be undone. Everything inside a folder is deleted with it."
         confirmLabel="Delete Forever"

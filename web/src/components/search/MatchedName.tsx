@@ -1,8 +1,9 @@
 import { simplify } from "@/lib/simplify"
 
 /** The parts of a name, and whether a search for `text` matched them. */
-function split(name: string, text: string) {
-  const letters = [...name]
+function split(stem: string, extension: string, text: string) {
+  const letters = [...stem, ...extension]
+  const extensionAt = [...stem].length
   let simple = ""
   const from: number[] = [] // which letter of the name each one of `simple` is from
   letters.forEach((letter, i) => {
@@ -28,22 +29,26 @@ function split(name: string, text: string) {
     for (let i = from[at]; i < Math.max(end, from[at] + 1); i++) matched.add(i)
   }
 
-  const parts: { text: string; matched: boolean }[] = []
+  const parts: { text: string; matched: boolean; extension: boolean }[] = []
   letters.forEach((letter, i) => {
     const last = parts.at(-1)
-    if (last?.matched === matched.has(i)) last.text += letter
-    else parts.push({ text: letter, matched: matched.has(i) })
+    if (last?.matched === matched.has(i) && i !== extensionAt) last.text += letter
+    else parts.push({ text: letter, matched: matched.has(i), extension: i >= extensionAt })
   })
   return parts
 }
 
 /** A name with the parts marked that a search for `text` found. */
-export function MatchedName({ name, text }: { name: string; text: string }) {
-  return split(name, text).map((part, i) =>
+export function MatchedName({ stem, extension, text }: { stem: string; extension: string; text: string }) {
+  return split(stem, extension, text).map((part, i) =>
     part.matched ? (
       <mark key={i} className="bg-transparent font-semibold text-primary">
         {part.text}
       </mark>
+    ) : part.extension ? (
+      <span key={i} className="text-muted-foreground">
+        {part.text}
+      </span>
     ) : (
       part.text
     )

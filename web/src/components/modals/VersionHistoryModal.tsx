@@ -31,6 +31,7 @@ import { errorMessage } from "@/lib/errors"
 import { formatBytes, formatDateTime } from "@/lib/format"
 import { ConfirmModal } from "./ConfirmModal"
 import { NamePromptModal } from "./NamePromptModal"
+import { ItemName } from "@/components/custom/ItemName"
 
 // The file's own fields are here so that a restore also updates the lists that show it.
 const GET_FILE_VERSIONS = graphql(`
@@ -153,7 +154,7 @@ function VersionHistory({
       <DialogHeader className={dialogLayout.header}>
         <DialogTitle>Version history</DialogTitle>
         <DialogDescription className="break-words">
-          {item?.name ?? file.name}
+          <ItemName name={item?.name ?? file.name} />
         </DialogDescription>
       </DialogHeader>
       <div className={`${dialogLayout.body} pb-6`}>

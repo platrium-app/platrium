@@ -13,6 +13,7 @@ import {
   Download,
   X,
 } from "lucide-react"
+import { ItemName } from "@/components/custom/ItemName"
 
 function getFileIcon(fileName: string) {
   const ext = fileName.split(".").pop()?.toLowerCase() || ""
@@ -64,7 +65,7 @@ export function FileTransferCard({
           className={`truncate text-xs font-medium ${isUploading ? "shimmer text-muted-foreground" : "text-foreground"
             }`}
         >
-          {fileName}
+          {isUploading ? fileName : <ItemName name={fileName} type={meta?.file_name ? "FILE" : "FOLDER"} />}
         </p>
 
         {/* Line 2: Metrics / Status Line */}

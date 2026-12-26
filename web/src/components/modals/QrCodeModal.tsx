@@ -8,6 +8,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import { ItemName } from "@/components/custom/ItemName"
 import { itemLink } from "./share/shareUtils"
 
 /** The item's link as a QR code. Opening it still needs access to the item. */
@@ -37,7 +38,7 @@ export default function QrCodeModal({
       <DialogContent className="sm:max-w-sm">
         <DialogHeader>
           <DialogTitle className="truncate pr-8" title={item.name}>
-            {item.name}
+            <ItemName name={item.name} type={item.type} />
           </DialogTitle>
           <DialogDescription>
             Scan to open it. Only people with access can.

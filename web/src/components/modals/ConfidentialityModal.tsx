@@ -18,6 +18,7 @@ import { CONFIDENTIALITY_TAGS } from "@/lib/confidentiality"
 import { errorMessage } from "@/lib/errors"
 import { cn } from "@/lib/utils"
 import type { DriveItemNode } from "@/pages/folder/FolderViewTypes"
+import { ItemName } from "@/components/custom/ItemName"
 
 const SET_CONFIDENTIALITY = graphql(`
   mutation SetConfidentiality($itemId: ID!, $tagId: ID) {
@@ -84,7 +85,7 @@ function Choose({ item, onClose, onSuccess }: { item: DriveItemNode; onClose: ()
   return (
     <>
       <DialogHeader className={dialogLayout.header}>
-        <DialogTitle className="pr-8 break-words">Confidentiality of “{item.name}”</DialogTitle>
+        <DialogTitle className="pr-8 break-words">Confidentiality of “<ItemName name={item.name} type={item.type} />”</DialogTitle>
         <DialogDescription>
           {item.type === "FOLDER" ? "Everything inside is at least as confidential." : "Tells others how to treat this file."}
         </DialogDescription>

@@ -13,6 +13,7 @@ import { ConfidentialityBadge } from "@/components/custom/ConfidentialityBadge"
 import { ItemIcon } from "@/components/custom/ItemIcon"
 import { ProcessingText } from "@/components/custom/ProcessingText"
 import { formatBytes } from "@/lib/format"
+import { ItemName } from "@/components/custom/ItemName"
 
 function formatDate(dateStr?: string): string {
     if (!dateStr) return "--"
@@ -134,7 +135,7 @@ export function FolderContentListView({
                                     {/* Name Column */}
                                     <div className="col-span-5 flex items-center gap-2.5 truncate">
                                         <ItemIcon type={item.type} mimeType={item.mimeType} color={item.color} />
-                                        <span className="truncate">{item.name}</span>
+                                        <span className="truncate"><ItemName name={item.name} type={item.type} /></span>
                                         <ConfidentialityBadge tag={item.confidentiality} />
                                     </div>
 

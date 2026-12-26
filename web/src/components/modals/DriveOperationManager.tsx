@@ -9,6 +9,7 @@ import { TargetPickerModal } from "./TargetPickerModal"
 import { ShareItemModal } from "./ShareItemModal"
 import { ItemInfoModal } from "./ItemInfoModal"
 import { VersionHistoryModal } from "./VersionHistoryModal"
+import { ItemName } from "@/components/custom/ItemName"
 
 const CREATE_FOLDER = graphql(`
   mutation CreateFolder($parentId: ID!, $name: String!) {
@@ -149,6 +150,7 @@ export function DriveOperationManager({
         fieldLabel=""
         submitLabel="Rename"
         initialValue={items.length === 1 ? items[0].name : ""}
+        isFile={items[0]?.type === "FILE"}
       />
 
       <TargetPickerModal
@@ -173,7 +175,15 @@ export function DriveOperationManager({
         isOpen={mode === "TRASH"}
         onClose={onClose}
         onConfirm={handleTrash}
-        title={items.length === 1 ? `Delete "${items[0].name}"?` : `Delete ${items.length} items?`}
+        title={
+          items.length === 1 ? (
+            <>
+              Delete “<ItemName name={items[0].name} type={items[0].type} />”?
+            </>
+          ) : (
+            `Delete ${items.length} items?`
+          )
+        }
         description="You can restore it from the trash for a limited time. Until you do, people it was shared with can't open it."
         confirmLabel="Move to Trash"
         destructive

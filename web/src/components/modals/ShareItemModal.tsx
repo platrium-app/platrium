@@ -45,6 +45,7 @@ import {
   itemLink,
   type Subject,
 } from "./share/shareUtils"
+import { ItemName } from "@/components/custom/ItemName"
 
 export interface ShareableItem {
   id: string
@@ -288,7 +289,7 @@ function ShareItemBody({
     <>
       <DialogHeader>
         <DialogTitle className="truncate pr-8" title={item.name}>
-          {isSharedDriveRoot(item) ? "Manage access to" : "Share"} “{item.name}”
+          {isSharedDriveRoot(item) ? "Manage access to" : "Share"} “<ItemName name={item.name} type={item.type} />”
         </DialogTitle>
         <DialogDescription className="sr-only">
           Choose who can open this {kind} and what they can do.
