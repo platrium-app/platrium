@@ -8,20 +8,19 @@ import {
   HandIcon,
   TriangleAlertIcon,
 } from "lucide-react"
-import { CopyButton } from "@/components/custom/CopyButton"
+import { FormFields } from "@/components/server-form/FormFields"
+import { Instructions } from "@/components/server-form/Instructions"
+import {
+  startValues,
+  toInput,
+  type Values,
+} from "@/components/server-form/values"
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
 import { errorMessage } from "@/lib/errors"
 import { cn } from "@/lib/utils"
 import { COMPLETE_STORAGE_STEP, RETRY_STORAGE_BACKEND } from "./backendQueries"
-import { StorageFields } from "./StorageFields"
-import {
-  startValues,
-  toInput,
-  type BackendNode,
-  type StepNode,
-  type Values,
-} from "./types"
+import type { BackendNode, StepNode } from "./types"
 
 const ICONS = {
   PENDING: <CircleIcon className="text-muted-foreground/50" />,
@@ -48,8 +47,7 @@ function TimeLeft({ until }: { until: unknown }) {
     0,
     Math.round((Date.parse(String(until)) - now) / 1000)
   )
-  const text =
-    seconds < 60 ? `${seconds} s` : `${Math.ceil(seconds / 60)} min`
+  const text = seconds < 60 ? `${seconds} s` : `${Math.ceil(seconds / 60)} min`
   return <span className="tabular-nums"> At most {text} more.</span>
 }
 
@@ -68,7 +66,11 @@ function ByHand({ backend, step }: { backend: BackendNode; step: StepNode }) {
     setError(null)
     try {
       await complete({
-        variables: { id: backend.id, step: step.key, values: toInput(values) },
+        variables: {
+          id: backend.id,
+          step: step.key,
+          values: toInput(step.enter, values),
+        },
       })
     } catch (err) {
       setError(errorMessage(err))
@@ -77,30 +79,14 @@ function ByHand({ backend, step }: { backend: BackendNode; step: StepNode }) {
 
   return (
     <form onSubmit={submit} className="flex w-full flex-col gap-4 pt-2">
-      <ol className="flex flex-col gap-3">
-        {step.instructions.map(({ text, code }, i) => (
-          <li key={i} className="flex flex-col gap-2 text-sm">
-            {text}
-            {code && (
-              <div className="flex items-start gap-2 rounded-lg border bg-muted/40 p-3">
-                <code className="min-w-0 flex-1 self-center text-xs break-all whitespace-pre-wrap select-all">
-                  {code}
-                </code>
-                <CopyButton text={code} label="Copy this" />
-              </div>
-            )}
-          </li>
-        ))}
-      </ol>
-      <StorageFields
+      <Instructions instructions={step.instructions} />
+      <FormFields
         fields={step.enter}
         values={values}
         onChange={setValues}
         disabled={loading}
       />
-      {error && (
-        <p className="text-sm font-medium text-destructive">{error}</p>
-      )}
+      {error && <p className="text-sm font-medium text-destructive">{error}</p>}
       <Button type="submit" size="sm" className="self-start" disabled={loading}>
         {loading && <Spinner />}
         I've done this
@@ -130,8 +116,14 @@ export function GoodToKnow({ backend }: { backend: BackendNode }) {
   )
 }
 
-/** Every step of setting a storage backend up, and how far each of them is right now. */
-export function SetupSteps({ backend }: { backend: BackendNode }) {
+/** The steps of setting a storage backend up, or of removing it, and how far each of them is right now. */
+export function StepList({
+  backend,
+  steps,
+}: {
+  backend: BackendNode
+  steps: StepNode[]
+}) {
   const [retry, { loading }] = useMutation(RETRY_STORAGE_BACKEND, {
     refetchQueries: ["StorageBackends"],
   })
@@ -147,13 +139,13 @@ export function SetupSteps({ backend }: { backend: BackendNode }) {
   }
 
   // What was entered can be corrected while nothing runs.
-  const still = backend.steps.some((s) =>
+  const still = steps.some((s) =>
     ["FAILED", "WAITING", "BY_HAND"].includes(s.state)
   )
   return (
     <>
       <ol className="divide-y rounded-lg border" aria-live="polite">
-        {backend.steps.map((step) => (
+        {steps.map((step) => (
           <li key={step.key} className="flex gap-3 px-4 py-3 text-sm">
             <div className="flex h-5 shrink-0 items-center [&_svg]:size-4">
               {ICONS[step.state]}

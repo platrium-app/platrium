@@ -52,6 +52,7 @@ const GET_SHARED_WITH_ME = graphql(`
             ... on File {
               size
               mimeType
+              processing
             }
             ... on Folder {
               color

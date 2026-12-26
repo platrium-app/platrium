@@ -11,6 +11,8 @@ export interface DriveItemNode {
   type: DriveItemTypeEnum
   size?: number | null
   mimeType?: string | null
+  /** Whether the storage is still taking it in, so opening it has to wait. */
+  processing?: boolean
   createdAt: string
   updatedAt: string
   owner?: string

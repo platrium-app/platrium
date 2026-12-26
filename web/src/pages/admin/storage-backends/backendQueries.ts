@@ -18,6 +18,19 @@ export const STORAGE_BACKEND_TYPES = graphql(`
           value
           label
         }
+        onlyIf {
+          name
+          value
+        }
+        isKey
+      }
+      before {
+        text
+        code
+      }
+      beforeByHand {
+        text
+        code
       }
       steps {
         key
@@ -67,12 +80,54 @@ export const STORAGE_BACKENDS = graphql(`
             value
             label
           }
+          onlyIf {
+            name
+            value
+          }
+          isKey
         }
         entered {
           name
           value
         }
       }
+      teardown {
+        key
+        title
+        state
+        message
+        warnings
+        startedAt
+        endedAt
+        waitsUntil
+        instructions {
+          text
+          code
+        }
+        enter {
+          name
+          label
+          help
+          kind
+          required
+          example
+          choices {
+            value
+            label
+          }
+          onlyIf {
+            name
+            value
+          }
+          isKey
+        }
+        entered {
+          name
+          value
+        }
+      }
+      leaves
+      stays
       createdAt
     }
   }
@@ -105,7 +160,7 @@ export const RENAME_STORAGE_BACKEND = graphql(`
 export const RECONFIGURE_STORAGE_BACKEND = graphql(`
   mutation ReconfigureStorageBackend(
     $id: ID!
-    $settings: [StorageValueInput!]!
+    $settings: [FormValueInput!]!
     $byHand: Boolean!
   ) {
     reconfigureStorageBackend(id: $id, settings: $settings, byHand: $byHand) {
@@ -118,9 +173,17 @@ export const COMPLETE_STORAGE_STEP = graphql(`
   mutation CompleteStorageStep(
     $id: ID!
     $step: String!
-    $values: [StorageValueInput!]!
+    $values: [FormValueInput!]!
   ) {
     completeStorageStep(id: $id, step: $step, values: $values) {
+      id
+    }
+  }
+`)
+
+export const CHANGE_STORAGE_BACKEND_KEYS = graphql(`
+  mutation ChangeStorageBackendKeys($id: ID!, $keys: [FormValueInput!]!) {
+    changeStorageBackendKeys(id: $id, keys: $keys) {
       id
     }
   }
@@ -146,5 +209,11 @@ export const SET_STORAGE_BACKEND_ENABLED = graphql(`
 export const REMOVE_STORAGE_BACKEND = graphql(`
   mutation RemoveStorageBackend($id: ID!) {
     removeStorageBackend(id: $id)
+  }
+`)
+
+export const REMOVE_STORAGE_BACKEND_ANYWAY = graphql(`
+  mutation RemoveStorageBackendAnyway($id: ID!) {
+    removeStorageBackendAnyway(id: $id)
   }
 `)

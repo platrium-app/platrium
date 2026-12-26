@@ -1,6 +1,7 @@
 import {
   BanIcon,
   InfoIcon,
+  KeyRound,
   MoreHorizontal,
   Pencil,
   PlayIcon,
@@ -17,7 +18,13 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { cn } from "@/lib/utils"
 import { BackendStateBadge } from "./BackendStateBadge"
-import { currentStep, inSetup, nameOf, type BackendNode } from "./types"
+import {
+  currentStep,
+  inSetup,
+  isRemoving,
+  nameOf,
+  type BackendNode,
+} from "./types"
 
 // 12 columns; the menu always takes the last (see UsersTable).
 const COL = {
@@ -28,18 +35,15 @@ const COL = {
 }
 
 export type BackendAction =
-  | "setup"
-  | "info"
-  | "rename"
-  | "disable"
-  | "enable"
-  | "remove"
+  "setup" | "info" | "rename" | "keys" | "disable" | "enable" | "remove"
 
 function RowMenu({
   backend,
+  hasKeys,
   onAction,
 }: {
   backend: BackendNode
+  hasKeys: boolean
   onAction: (action: BackendAction, backend: BackendNode) => void
 }) {
   const item = (
@@ -56,6 +60,7 @@ function RowMenu({
       {label}
     </DropdownMenuItem>
   )
+  const setUp = !inSetup(backend) && !isRemoving(backend)
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
@@ -72,10 +77,15 @@ function RowMenu({
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="min-w-52">
         {inSetup(backend) && item("setup", ListChecks, "Setup progress")}
+        {isRemoving(backend) && item("remove", ListChecks, "Removal progress")}
         {item("info", InfoIcon, "More info")}
         {item("rename", Pencil, "Rename")}
+        {hasKeys &&
+          // Keys that stopped working are a likely reason for the latter.
+          (setUp || backend.state === "DEPROVISIONING_FAILED") &&
+          item("keys", KeyRound, "Change keys")}
         {backend.state === "DISABLED" && item("enable", PlayIcon, "Enable")}
-        {!inSetup(backend) &&
+        {setUp &&
           backend.state !== "DISABLED" &&
           item("disable", BanIcon, "Disable")}
         {(inSetup(backend) || backend.state === "DISABLED") && (
@@ -92,18 +102,21 @@ function RowMenu({
 /** What there is to say about the state, in one line. */
 function detail(b: BackendNode): string | null | undefined {
   if (b.state === "UNREACHABLE") return b.problem
-  if (!inSetup(b)) return null
+  if (!inSetup(b) && !isRemoving(b)) return null
   const step = currentStep(b)
   if (!step) return null
-  if (b.state === "PROVISIONING_FAILED") return step.message
-  return `Step ${b.steps.indexOf(step) + 1} of ${b.steps.length}: ${step.title}`
+  if (step.state === "FAILED") return step.message
+  const steps = isRemoving(b) ? b.teardown : b.steps
+  return `Step ${steps.indexOf(step) + 1} of ${steps.length}: ${step.title}`
 }
 
 export function BackendsTable({
   backends,
+  hasKeys,
   onAction,
 }: {
   backends: BackendNode[]
+  hasKeys: (backend: BackendNode) => boolean
   onAction: (action: BackendAction, backend: BackendNode) => void
 }) {
   return (
@@ -147,7 +160,7 @@ export function BackendsTable({
               )}
             </div>
             <div className={COL.menu}>
-              <RowMenu backend={b} onAction={onAction} />
+              <RowMenu backend={b} hasKeys={hasKeys(b)} onAction={onAction} />
             </div>
           </div>
         ))}

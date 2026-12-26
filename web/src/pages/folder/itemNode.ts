@@ -16,6 +16,7 @@ interface ItemFields {
   color?: ItemColor | null
   size?: unknown
   mimeType?: string | null
+  processing?: boolean
 }
 
 /** Turns an item of the API into a row of a list. */
@@ -27,6 +28,7 @@ export function toItemNode(item: ItemFields): DriveItemNode {
     type: item.type === "FILE" ? "FILE" : "FOLDER",
     size: item.size != null ? Number(item.size) : null,
     mimeType: item.mimeType ?? null,
+    processing: item.processing ?? false,
     createdAt: item.createdAt as string,
     updatedAt: item.updatedAt as string,
     capabilities: item.myCapabilities ?? [],

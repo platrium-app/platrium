@@ -10,14 +10,17 @@ import {
 import { formatDateTime } from "@/lib/format"
 import { cn } from "@/lib/utils"
 import { backendName } from "./format"
-import type { QueueNode } from "./types"
+import { QueueStateBadge } from "./QueueStateBadge"
+import type { Problem, QueueNode } from "./types"
 
 /** Everything about a queue, with the attributes that its backend needs. */
 export function QueueInfoDialog({
   queue,
+  problem,
   onClose,
 }: {
   queue: QueueNode
+  problem: Problem
   onClose: () => void
 }) {
   return (
@@ -32,7 +35,15 @@ export function QueueInfoDialog({
           </DialogDescription>
         </DialogHeader>
         <div className={cn(dialogLayout.body, "pb-6")}>
+          {problem && (
+            <p className="text-sm font-medium break-words text-destructive first-letter:uppercase">
+              {problem}
+            </p>
+          )}
           <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-sm">
+            <Detail label="Status">
+              <QueueStateBadge problem={problem} />
+            </Detail>
             <Detail label="Backend">{backendName(queue.backend)}</Detail>
             <Detail label="Job Group">
               {queue.jobGroup ? (
@@ -41,6 +52,13 @@ export function QueueInfoDialog({
                 "No job group"
               )}
             </Detail>
+            {queue.keyFields.length > 0 && (
+              <Detail label="Keys">
+                <span className="text-muted-foreground">
+                  Its own, not shown
+                </span>
+              </Detail>
+            )}
             <Detail label="Belongs to">
               {queue.ownerKind}{" "}
               <span className="font-mono">{queue.ownerId}</span>

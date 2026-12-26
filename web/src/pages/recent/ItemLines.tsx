@@ -2,6 +2,7 @@ import * as React from "react"
 import { useNavigate } from "react-router-dom"
 import { ConfidentialityBadge } from "@/components/custom/ConfidentialityBadge"
 import { ItemIcon } from "@/components/custom/ItemIcon"
+import { ProcessingBadge } from "@/components/custom/ProcessingBadge"
 import { DriveOperationManager, type OperationMode } from "@/components/modals/DriveOperationManager"
 import { FilePreviewDialog } from "../folder/FilePreviewDialog"
 import { ItemContextMenu } from "../folder/ItemContextMenu"
@@ -35,6 +36,7 @@ export function ItemLines({ lines, onChanged }: { lines: ItemLine[]; onChanged: 
                   <span className="block truncate text-sm font-medium">{item.name}</span>
                   <span className="block truncate text-xs text-muted-foreground">{note}</span>
                 </span>
+                <ProcessingBadge item={item} />
                 <ConfidentialityBadge tag={item.confidentiality} />
               </button>
             </li>

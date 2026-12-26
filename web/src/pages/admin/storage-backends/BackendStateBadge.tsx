@@ -20,6 +20,15 @@ export function BackendStateBadge({ backend }: { backend: BackendNode }) {
       return <Badge variant="success">Connected</Badge>
     case "UNREACHABLE":
       return <Badge variant="destructive">Unreachable</Badge>
+    case "DEPROVISIONING":
+      return (
+        <Badge variant="secondary">
+          <Spinner />
+          Removing
+        </Badge>
+      )
+    case "DEPROVISIONING_FAILED":
+      return <Badge variant="destructive">Removal failed</Badge>
     case "DISABLED":
       return <Badge variant="outline">Disabled</Badge>
   }

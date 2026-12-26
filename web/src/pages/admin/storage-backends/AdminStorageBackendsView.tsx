@@ -2,6 +2,7 @@ import { useState } from "react"
 import { useMutation, useQuery } from "@apollo/client/react"
 import { CircleAlertIcon, Plus, Server, ShieldCheck } from "lucide-react"
 import { PlaceholderView } from "@/components/custom/PlaceholderView"
+import { ChangeKeysModal } from "@/components/modals/ChangeKeysModal"
 import { ConfirmModal } from "@/components/modals/ConfirmModal"
 import { NamePromptModal } from "@/components/modals/NamePromptModal"
 import { Button } from "@/components/ui/button"
@@ -10,12 +11,13 @@ import { useSetBreadcrumbs } from "@/contexts/BreadcrumbContext"
 import { errorMessage } from "@/lib/errors"
 import { BackendInfoDialog } from "./BackendInfoDialog"
 import {
-  REMOVE_STORAGE_BACKEND,
+  CHANGE_STORAGE_BACKEND_KEYS,
   RENAME_STORAGE_BACKEND,
   SET_STORAGE_BACKEND_ENABLED,
   STORAGE_BACKEND_TYPES,
 } from "./backendQueries"
 import { BackendsTable, type BackendAction } from "./BackendsTable"
+import { RemoveBackendDialog } from "./RemoveBackendDialog"
 import { SetupWizard } from "./SetupWizard"
 import { nameOf, type BackendNode } from "./types"
 import { useStorageBackends } from "./useStorageBackends"
@@ -41,12 +43,15 @@ export default function AdminStorageBackendsView() {
   }
   const [rename] = useMutation(RENAME_STORAGE_BACKEND, refetch)
   const [setEnabled] = useMutation(SET_STORAGE_BACKEND_ENABLED, refetch)
-  const [remove] = useMutation(REMOVE_STORAGE_BACKEND, refetch)
+  const [changeKeys] = useMutation(CHANGE_STORAGE_BACKEND_KEYS, refetch)
   const [dialog, setDialog] = useState<OpenDialog | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
 
   const backends = data?.storageBackends ?? []
   const types = typeData?.storageBackendTypes ?? []
+  const typeOf = (b?: BackendNode) => types.find((t) => t.id === b?.type)
+  const keysOf = (b?: BackendNode) =>
+    typeOf(b)?.fields.filter((f) => f.isKey) ?? []
   const chosen = backends.find((b) => b.id === dialog?.id)
   const id = chosen?.id ?? ""
   const name = chosen ? nameOf(chosen) : ""
@@ -98,7 +103,11 @@ export default function AdminStorageBackendsView() {
           description={error.message}
         />
       ) : (
-        <BackendsTable backends={backends} onAction={handleAction} />
+        <BackendsTable
+          backends={backends}
+          hasKeys={(b) => keysOf(b).length > 0}
+          onAction={handleAction}
+        />
       )}
 
       {dialog?.kind === "setup" && (
@@ -112,7 +121,7 @@ export default function AdminStorageBackendsView() {
       {isOpen("info") && (
         <BackendInfoDialog
           backend={chosen!}
-          type={types.find((t) => t.id === chosen!.type)}
+          type={typeOf(chosen)}
           onClose={close}
         />
       )}
@@ -134,15 +143,18 @@ export default function AdminStorageBackendsView() {
         confirmLabel="Disable"
         onConfirm={() => setEnabled({ variables: { id, enabled: false } })}
       />
-      <ConfirmModal
-        isOpen={isOpen("remove")}
-        onClose={close}
-        title={`Remove ${name}?`}
-        description="The server forgets it and its settings. That only works while no files are in it. Nothing else is deleted there."
-        confirmLabel="Remove"
-        destructive
-        onConfirm={() => remove({ variables: { id } })}
-      />
+      {isOpen("keys") && (
+        <ChangeKeysModal
+          of={name}
+          description="They are tried before they replace the old ones. If it has a queue, that keeps its keys, which you change on the Queues page."
+          fields={keysOf(chosen)}
+          onSave={(keys) => changeKeys({ variables: { id, keys } })}
+          onClose={close}
+        />
+      )}
+      {dialog?.kind === "remove" && (
+        <RemoveBackendDialog backend={chosen} onClose={close} />
+      )}
     </div>
   )
 }

@@ -10,6 +10,7 @@ import {
 } from "@/components/ui/dialog"
 import { Spinner } from "@/components/ui/spinner"
 import { ConfidentialityBadge } from "@/components/custom/ConfidentialityBadge"
+import { ProcessingBadge } from "@/components/custom/ProcessingBadge"
 import { dialogLayout } from "@/components/custom/dialogLayout"
 import { readStorage } from "@/components/storage/storage"
 import { useDrives } from "@/pages/drives/useDrives"
@@ -40,6 +41,7 @@ const GET_ITEM_INFO = graphql(`
       ... on File {
         size
         mimeType
+        processing
         versions {
           id
           name
@@ -109,6 +111,9 @@ function ItemInfo({ item }: { item: InfoItem }) {
               </Row>
               {file && <Row label="MIME type">{file.mimeType}</Row>}
               {file && <Row label="Size">{sizeText(Number(file.size))}</Row>}
+              {file?.processing && (
+                <Row label="Status"><ProcessingBadge item={file} /></Row>
+              )}
               {!!where?.length && <Row label="Where">{where.join(" › ")}</Row>}
               {info.confidentiality && (
                 <Row label="Confidentiality"><ConfidentialityBadge tag={info.confidentiality} /></Row>

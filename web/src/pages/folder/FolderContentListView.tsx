@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
 import { ConfidentialityBadge } from "@/components/custom/ConfidentialityBadge"
 import { ItemIcon } from "@/components/custom/ItemIcon"
+import { ProcessingBadge } from "@/components/custom/ProcessingBadge"
 import { formatBytes } from "@/lib/format"
 
 function formatDate(dateStr?: string): string {
@@ -134,6 +135,7 @@ export function FolderContentListView({
                                     <div className="col-span-5 flex items-center gap-2.5 truncate">
                                         <ItemIcon type={item.type} mimeType={item.mimeType} color={item.color} />
                                         <span className="truncate">{item.name}</span>
+                                        <ProcessingBadge item={item} />
                                         <ConfidentialityBadge tag={item.confidentiality} />
                                     </div>
 

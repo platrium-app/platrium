@@ -1,6 +1,13 @@
 import { useState, type FormEvent } from "react"
 import { useMutation } from "@apollo/client/react"
 import { dialogLayout } from "@/components/custom/dialogLayout"
+import { FormFields } from "@/components/server-form/FormFields"
+import { Instructions } from "@/components/server-form/Instructions"
+import {
+  startValues,
+  toInput,
+  type Values,
+} from "@/components/server-form/values"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -29,16 +36,12 @@ import {
   ADD_STORAGE_BACKEND,
   RECONFIGURE_STORAGE_BACKEND,
 } from "./backendQueries"
-import { GoodToKnow, SetupSteps } from "./SetupSteps"
-import { StorageFields } from "./StorageFields"
+import { GoodToKnow, StepList } from "./SetupSteps"
 import {
   currentStep,
   inSetup,
-  startValues,
-  toInput,
   type BackendNode,
   type BackendType,
-  type Values,
 } from "./types"
 
 /** What to say above the steps. */
@@ -169,9 +172,10 @@ export function SetupWizard({
   )
   const [typeId, setTypeId] = useState(backend?.type ?? types[0]?.id)
   const type = types.find((t) => t.id === typeId)
+  const fields = type?.fields ?? []
   const [name, setName] = useState("")
   const [values, setValues] = useState<Values>(() =>
-    startValues(type?.fields ?? [], backend?.settings)
+    startValues(fields, backend?.settings)
   )
   const [byHand, setByHand] = useState(backend?.byHand ?? false)
   const [error, setError] = useState<string | null>(null)
@@ -192,7 +196,7 @@ export function SetupWizard({
     if (page === "backend") return goTo("settings")
     setError(null)
     try {
-      const settings = toInput(values)
+      const settings = toInput(fields, values)
       if (backend) {
         await reconfigure({ variables: { id: backend.id, settings, byHand } })
       } else {
@@ -207,6 +211,12 @@ export function SetupWizard({
     }
   }
 
+  const form = {
+    values,
+    onChange: setValues,
+    secretsSet: backend?.secretsSet,
+    disabled: busy,
+  }
   const ready = backend && !inSetup(backend)
   const at = backend && currentStep(backend)?.state
   // While a step runs, nobody can change what it works with.
@@ -263,12 +273,9 @@ export function SetupWizard({
                       />
                     </div>
                   )}
-                  <StorageFields
-                    fields={type?.fields ?? []}
-                    values={values}
-                    onChange={setValues}
-                    secretsSet={backend?.secretsSet}
-                    disabled={busy}
+                  <FormFields
+                    {...form}
+                    fields={fields.filter((f) => !f.isKey)}
                   />
                   {type?.canSetUpByHand && (
                     <WhoSetsUp
@@ -278,6 +285,16 @@ export function SetupWizard({
                       disabled={busy}
                     />
                   )}
+                  {type && (
+                    <Instructions
+                      instructions={byHand ? type.beforeByHand : type.before}
+                      values={values}
+                    />
+                  )}
+                  <FormFields
+                    {...form}
+                    fields={fields.filter((f) => f.isKey)}
+                  />
                 </>
               )}
             </div>
@@ -310,7 +327,7 @@ export function SetupWizard({
             <div className={dialogLayout.body}>
               {backend ? (
                 <>
-                  <SetupSteps backend={backend} />
+                  <StepList backend={backend} steps={backend.steps} />
                   {ready && <GoodToKnow backend={backend} />}
                 </>
               ) : (
