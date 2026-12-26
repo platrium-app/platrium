@@ -10,34 +10,35 @@ import {
 import { formatDateTime } from "@/lib/format"
 import { cn } from "@/lib/utils"
 import { BackendStateBadge } from "./BackendStateBadge"
-import { Warnings } from "./SetupSteps"
-import type { BackendNode, BackendType } from "./types"
+import { GoodToKnow } from "./SetupSteps"
+import { nameOf, type BackendNode, type BackendType } from "./types"
 
-/** Everything about a storage backend that was set up. */
+/** Everything about a storage backend. */
 export function BackendInfoDialog({
   backend,
   type,
   onClose,
 }: {
   backend: BackendNode
-  /** Undefined for one that comes with the server. */
+  /** Undefined if this version of the server doesn't know it. */
   type?: BackendType
   onClose: () => void
 }) {
   const field = (name: string) => type?.fields.find((f) => f.name === name)
-  const warnings = backend.steps.flatMap((s) => s.warnings)
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className={cn(dialogLayout.content, "sm:max-w-lg")}>
         <DialogHeader className={dialogLayout.header}>
-          <DialogTitle className="pr-8 break-words">{backend.name}</DialogTitle>
+          <DialogTitle className="pr-8 break-words">
+            {nameOf(backend)}
+          </DialogTitle>
           <DialogDescription>
-            {backend.typeTitle}, added {formatDateTime(backend.createdAt)}
+            Added {formatDateTime(backend.createdAt)}
           </DialogDescription>
         </DialogHeader>
         <div className={cn(dialogLayout.body, "pb-6")}>
           {backend.problem && (
-            <p className="text-sm font-medium break-words text-destructive">
+            <p className="text-sm font-medium break-words text-destructive first-letter:uppercase">
               {backend.problem}
             </p>
           )}
@@ -45,9 +46,7 @@ export function BackendInfoDialog({
             <Detail label="Status">
               <BackendStateBadge backend={backend} />
             </Detail>
-            <Detail label="New files">
-              {backend.takesNewFiles ? "Go here" : "Go somewhere else"}
-            </Detail>
+            <Detail label="Backend">{backend.typeTitle}</Detail>
             <Detail label="ID">
               <span className="font-mono">{backend.id}</span>
             </Detail>
@@ -63,12 +62,7 @@ export function BackendInfoDialog({
               </Detail>
             ))}
           </dl>
-          {warnings.length > 0 && (
-            <section className="flex flex-col gap-2 rounded-lg bg-muted/50 px-3 py-2">
-              <h3 className="text-sm font-medium">Good to know</h3>
-              <Warnings warnings={warnings} />
-            </section>
-          )}
+          <GoodToKnow backend={backend} />
         </div>
       </DialogContent>
     </Dialog>

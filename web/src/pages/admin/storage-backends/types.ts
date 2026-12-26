@@ -11,6 +11,9 @@ export type FieldNode = BackendType["fields"][number]
 /** What somebody typed into fields, by the name of the field. */
 export type Values = Record<string, string>
 
+/** What to call it. One without a name goes by its ID. */
+export const nameOf = (b: BackendNode) => b.name || b.id
+
 /** Whether it still has to be set up. */
 export const inSetup = (b: BackendNode) =>
   b.state === "PROVISIONING" || b.state === "PROVISIONING_FAILED"

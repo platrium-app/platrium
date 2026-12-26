@@ -23,6 +23,7 @@ import (
 	"platrium/internal/infra/kvstore"
 	"platrium/internal/infra/livebus"
 	"platrium/internal/infra/queue"
+	"platrium/internal/infra/storage"
 	"platrium/internal/restapi"
 	"platrium/internal/secrets"
 	"platrium/internal/setup"
@@ -49,6 +50,7 @@ type Config struct {
 	Secrets secrets.Config
 	DB      db.Config
 	KV      kvstore.Config
+	Storage storage.Config
 	Queue   queue.Config
 	Live    livebus.Config
 	Push    devicepush.Config
@@ -108,7 +110,7 @@ func load(environment map[string]string) (Config, error) {
 	problems = append(problems, c.Workspace.Check()...)
 	problems = append(problems, c.checkDeployment(parts(c))...)
 	if c.Deployment == Cluster {
-		// The one storage backend there is, set up in cmd/engine.
+		// What an installation starts with.
 		problems = append(problems, "Files are kept on an attached disk, which can't be shared between processes. A cluster needs that.")
 	}
 

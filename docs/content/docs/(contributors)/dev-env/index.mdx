@@ -11,6 +11,7 @@ The engine reads its configuration from environment variables, and it **refuses 
 |---|---|
 | `DB_DRIVER`, `DB_DSN` | The database. `sqlite` is fine for development. See [the database](../architecture/database/overview). |
 | `KV_BADGER_PATH` | Where the embedded key-value store keeps its files. |
+| `STORAGE_ATTACHEDFS_PATH` | The folder that a new installation keeps its files in. `./data` if it isn't set. Only the first start uses it. |
 | `APP_URL` | The public address you open Platrium at, for example `http://localhost:3000`. Upload URLs and identity-provider redirect addresses are built from it. |
 | `PLATRIUM_SECRET_KEY` | One secret for the whole installation. It signs upload receipts and seals secrets stored in the database (like an identity provider's client secret). |
 

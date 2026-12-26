@@ -90,7 +90,7 @@ func newRig(t *testing.T) *rig {
 // open starts the attached disk, which reports what arrives in queues.
 func (r *rig) open(t *testing.T, queues storage.Queues) {
 	t.Helper()
-	disks := storage.AttachedFS{Store: storage.NewAttachedFSStore(r.kv), Queues: queues, AppURL: r.url, Keys: secrets.New("test-secret-key")}
+	disks := storage.AttachedFS{Store: storage.NewAttachedFSStore(r.kv), Queues: queues, AppURL: r.url, Disks: storagetest.Disks{}, Keys: secrets.New("test-secret-key")}
 	r.afs = disks.Backend("default", storage.AttachedFSConfig{MountPath: r.dir})
 	if err := r.m.StartBackend(t.Context(), storage.AttachedFSType, "default", r.afs); err != nil {
 		t.Fatal(err)

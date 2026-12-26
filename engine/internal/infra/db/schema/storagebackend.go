@@ -4,8 +4,6 @@ import (
 	"time"
 
 	"entgo.io/ent"
-	"entgo.io/ent/dialect/entsql"
-	"entgo.io/ent/schema"
 	"entgo.io/ent/schema/field"
 )
 
@@ -19,7 +17,8 @@ func (StorageBackend) Mixin() []ent.Mixin { return []ent.Mixin{IDMixin{}, TimeMi
 
 func (StorageBackend) Fields() []ent.Field {
 	return []ent.Field{
-		field.String("name").MaxLen(nameLen).NotEmpty(),
+		// Empty if nobody gave it one.
+		field.String("name").MaxLen(nameLen).Default(""),
 		// The kind of storage, which knows what the settings mean.
 		field.String("type").MaxLen(32).NotEmpty().Immutable(),
 		field.JSON("settings", map[string]string{}).Optional(),
@@ -32,13 +31,6 @@ func (StorageBackend) Fields() []ent.Field {
 		field.Text("problem").Optional(),
 		// Turned off by an administrator: it gets no new files, and those in it still open.
 		field.Bool("enabled").Default(true),
-		// upload_slot is 1 for the backend that new files go to and NULL for all others,
-		// like native_slot of a tenant. So there is never more than one.
-		field.Int("upload_slot").Optional().Nillable().Unique(),
-		// Whether new files ever went here. If not, there is nothing to look for before the
-		// backend is removed.
-		field.Bool("used").Default(false),
-
 		// What follows is about setting the backend up.
 
 		// An administrator does what has to be done at the provider.
@@ -54,14 +46,6 @@ func (StorageBackend) Fields() []ent.Field {
 		field.Int("version").Default(0),
 		// When a worker or engine last looked whether the backend can be reached.
 		field.Time("checked_at").Optional().Nillable().SchemaType(timestampType),
-	}
-}
-
-func (StorageBackend) Annotations() []schema.Annotation {
-	return []schema.Annotation{
-		entsql.Annotation{Checks: map[string]string{
-			"storage_backend_upload_slot": "upload_slot IS NULL OR upload_slot = 1",
-		}},
 	}
 }
 

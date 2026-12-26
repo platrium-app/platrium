@@ -37,8 +37,6 @@ export const STORAGE_BACKENDS = graphql(`
       typeTitle
       state
       problem
-      takesNewFiles
-      canStoreFiles
       settings {
         name
         value
@@ -141,15 +139,6 @@ export const SET_STORAGE_BACKEND_ENABLED = graphql(`
     setStorageBackendEnabled(id: $id, enabled: $enabled) {
       id
       state
-    }
-  }
-`)
-
-export const USE_STORAGE_BACKEND_FOR_NEW_FILES = graphql(`
-  mutation UseStorageBackendForNewFiles($id: ID!) {
-    useStorageBackendForNewFiles(id: $id) {
-      id
-      takesNewFiles
     }
   }
 `)

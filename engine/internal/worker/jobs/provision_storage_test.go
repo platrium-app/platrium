@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -14,8 +15,8 @@ import (
 
 	"platrium/internal/apperr"
 	"platrium/internal/fsops"
-	"platrium/internal/infra/db/ent"
 	"platrium/internal/infra/storage"
+	"platrium/internal/infra/storage/storagetest"
 	"platrium/internal/secrets"
 	"platrium/internal/worker"
 )
@@ -34,16 +35,16 @@ type setup struct {
 
 func newSetup(t *testing.T) *setup {
 	t.Helper()
-	s := &setup{env: newEnv(t), disk: t.TempDir()}
+	s := &setup{env: newEnv(t), disk: filepath.Join(t.TempDir(), "data")}
 	keys := secrets.New("k")
 	disks := storage.AttachedFS{
 		Store: storage.NewAttachedFSStore(s.kv), Queues: s.queues, AppURL: "http://localhost:3000", Keys: keys,
-		Claim: func(context.Context, string, string) error {
+		Disks: storagetest.Disks{Problem: func() error {
 			if s.unmounted.Load() {
 				return errors.New("the disk isn't mounted")
 			}
 			return nil
-		},
+		}},
 	}
 	s.b = storage.NewBackends(s.DB, s.Storage, keys, disks.Type(), storage.Mock{Queues: s.queues, Second: time.Millisecond}.Type())
 	s.Backends = s.b
@@ -65,7 +66,7 @@ func newSetup(t *testing.T) *setup {
 		}
 	}
 	s.b.Request = func(ctx context.Context, args storage.ProvisionArgs) error { return jobs.Request(ctx, args) }
-	if err := s.b.Ensure(t.Context(), storage.First{ID: "default", Name: "Disk", Type: storage.AttachedFSType, Settings: map[string]string{"mount_path": s.disk}}); err != nil {
+	if err := s.b.EnsureFirst(t.Context(), storage.Config{AttachedPath: s.disk}); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.b.Start(t.Context(), changed); err != nil {
@@ -135,7 +136,7 @@ func TestStorageIsSetUp(t *testing.T) {
 			t.Errorf("step %+v", at)
 		}
 	}
-	if got.NewFiles || !got.Enabled || len(got.SecretsSet) != 1 || got.SecretsSet[0] != "key" || got.Settings["bucket"] != "photos" {
+	if !got.Enabled || len(got.SecretsSet) != 1 || got.SecretsSet[0] != "key" || got.Settings["bucket"] != "photos" {
 		t.Errorf("connected as %+v", got)
 	}
 
@@ -283,53 +284,49 @@ func TestOneRunAtATime(t *testing.T) {
 func TestWhereNewFilesGo(t *testing.T) {
 	s := newSetup(t)
 	ctx := t.Context()
-	first := s.get(t, "default")
-	if !first.NewFiles || first.State != storage.StateConnected {
-		t.Fatalf("started with %+v", first)
+	look := func() {
+		t.Helper()
+		if _, err := s.b.Look(ctx); err != nil {
+			t.Fatal(err)
+		}
 	}
+	// goTo checks which backend an upload is for.
+	goTo := func(id string) {
+		t.Helper()
+		look()
+		hash := hashOf([]byte("new"))
+		urls, err := s.Storage.GenerateChunkUploadURLs(ctx, []string{hash})
+		if err != nil || !strings.Contains(urls[hash], "/"+id+"/") {
+			t.Errorf("new files don't go to %s: %v %v", id, urls, err)
+		}
+	}
+	goTo("default")
+	mock := s.add(t, "nothing", false)
+	s.until(t, mock, "connected", in(storage.StateConnected))
 	if err := s.b.SetEnabled(ctx, "default", false); !errors.Is(err, apperr.ErrConflict) {
 		t.Errorf("the only place for new files was disabled: %v", err)
 	}
-	if err := s.b.Remove(ctx, "default"); !errors.Is(err, apperr.ErrConflict) {
-		t.Errorf("the only place for new files was removed: %v", err)
-	}
-	mock := s.add(t, "nothing", false)
-	s.until(t, mock, "connected", in(storage.StateConnected))
-	if err := s.b.UseForNewFiles(ctx, mock); !errors.Is(err, apperr.ErrConflict) {
-		t.Errorf("files would go into a mock: %v", err)
-	}
 
-	// A second disk, as if it had been added.
-	if err := s.DB.StorageBackend.Create().SetID("second").SetName("Second").SetType(storage.AttachedFSType).
-		SetSettings(map[string]string{"mount_path": t.TempDir()}).SetState(string(storage.StateConnected)).Exec(ctx); err != nil {
+	second, err := s.b.Add(ctx, storage.Added{Type: storage.AttachedFSType, Settings: map[string]string{"mount_path": t.TempDir()}})
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.b.UseForNewFiles(ctx, "second"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.b.Look(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if s.get(t, "default").NewFiles || !s.get(t, "second").NewFiles {
-		t.Error("new files don't go to the second disk")
-	}
-	urls, err := s.Storage.GenerateChunkUploadURLs(ctx, []string{hashOf([]byte("new"))})
-	if err != nil || len(urls) != 1 {
-		t.Errorf("no upload: %v %v", urls, err)
+	s.until(t, second, "connected", in(storage.StateConnected))
+	goTo("default") // still, because it is older
+	if err := s.b.Remove(ctx, "default"); !errors.Is(err, apperr.ErrConflict) {
+		t.Errorf("one that is in use was removed: %v", err)
 	}
 
 	// Disabled, the files in it still open.
 	if err := s.b.SetEnabled(ctx, "default", false); err != nil {
 		t.Fatal(err)
 	}
+	goTo(second)
 	if got := s.get(t, "default").State; got != storage.StateDisabled {
 		t.Errorf("disabled is shown as %s", got)
 	}
 	if _, open := s.Storage.GetActiveBackend("default"); !open {
 		t.Error("its files don't open any more")
-	}
-	if err := s.b.UseForNewFiles(ctx, "default"); !errors.Is(err, apperr.ErrConflict) {
-		t.Errorf("a disabled backend gets new files: %v", err)
 	}
 
 	// It can only go once nothing is in it.
@@ -340,15 +337,13 @@ func TestWhereNewFilesGo(t *testing.T) {
 	if err := s.b.Remove(ctx, "default"); !errors.Is(err, apperr.ErrConflict) {
 		t.Errorf("files were lost: %v", err)
 	}
-	if err := s.b.Remove(ctx, mock); err != nil {
+	if err := errors.Join(s.b.SetEnabled(ctx, mock, false), s.b.Remove(ctx, mock)); err != nil {
 		t.Errorf("the mock can't be removed: %v", err)
 	}
 	if _, err := s.b.Get(ctx, mock); !errors.Is(err, apperr.ErrNotFound) {
 		t.Errorf("it is still there: %v", err)
 	}
-	if _, err := s.b.Look(ctx); err != nil {
-		t.Fatal(err)
-	}
+	look()
 	if _, open := s.Storage.GetActiveBackend(mock); open {
 		t.Error("it is still open")
 	}
@@ -360,6 +355,41 @@ func TestWhereNewFilesGo(t *testing.T) {
 		if q.Owner.ID == mock {
 			t.Error("its queue is still registered")
 		}
+	}
+}
+
+func TestAddingAFolder(t *testing.T) {
+	s := newSetup(t)
+	ctx := t.Context()
+	folder := t.TempDir()
+	file := filepath.Join(folder, "file")
+	if err := os.WriteFile(file, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	settings := func(path string) map[string]string { return map[string]string{"mount_path": path} }
+	id, err := s.b.Add(ctx, storage.Added{Type: storage.AttachedFSType, Settings: settings("data")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, wrong := range []struct{ path, problem string }{
+		{"data", "full one"}, {filepath.Join(folder, "missing"), "there is no folder"}, {file, "not a folder"},
+	} {
+		if err := s.b.Reconfigure(ctx, id, settings(wrong.path), false); err != nil && wrong.path != "data" {
+			t.Fatal(err)
+		}
+		got := s.until(t, id, "refused with "+wrong.problem, func(b storage.Status) bool {
+			return b.State == storage.StateProvisioningFailed && strings.Contains(step(b, "folder").Message, wrong.problem)
+		})
+		if _, err := os.Stat(filepath.Join(folder, "missing")); err == nil {
+			t.Errorf("the folder was made: %+v", got)
+		}
+	}
+	if err := s.b.Reconfigure(ctx, id, settings(folder), false); err != nil {
+		t.Fatal(err)
+	}
+	s.until(t, id, "connected", in(storage.StateConnected))
+	if left, _ := filepath.Glob(filepath.Join(folder, "*", "*")); len(left) != 0 {
+		t.Errorf("the test left %v", left)
 	}
 }
 
@@ -388,9 +418,8 @@ func TestAnUnreachableDisk(t *testing.T) {
 func TestWhatCantBeAdded(t *testing.T) {
 	s := newSetup(t)
 	for what, a := range map[string]storage.Added{
-		"no name":           {Name: "  ", Type: "mock", Settings: mockValues("nothing")},
+		"a long name":       {Name: strings.Repeat("a", 101), Type: "mock", Settings: mockValues("nothing")},
 		"an unknown type":   {Name: "a", Type: "floppy"},
-		"a built-in type":   {Name: "a", Type: storage.AttachedFSType, Settings: map[string]string{"mount_path": "/"}},
 		"a missing setting": {Name: "a", Type: "mock", Settings: map[string]string{"bucket": "b"}},
 		"an unknown choice": {Name: "a", Type: "mock", Settings: mockValues("everything")},
 		"an extra setting":  {Name: "a", Type: "mock", Settings: map[string]string{"bucket": "b", "key": "k", "pace": "0", "fails": "nothing", "more": "x"}},
@@ -399,27 +428,24 @@ func TestWhatCantBeAdded(t *testing.T) {
 			t.Errorf("%s: %v", what, err)
 		}
 	}
-	if types := s.b.Types(); len(types) != 1 || types[0].Name != "mock" {
-		t.Errorf("types %+v", types)
-	}
 }
 
-// Two engines may start at once with an empty table, and one that has other backends
-// doesn't get the first one back.
+// A new installation gets one, which takes files right away. One that has storage already
+// gets no other.
 func TestTheFirstBackendIsAddedOnce(t *testing.T) {
 	s := newSetup(t)
-	other := storage.First{ID: "other", Name: "x", Type: storage.AttachedFSType}
-	if err := s.b.Ensure(t.Context(), other); err != nil {
+	first := s.get(t, "default")
+	if first.State != storage.StateConnected || first.Name != "" || first.Settings["mount_path"] != s.disk {
+		t.Errorf("started with %+v", first)
+	}
+	other := filepath.Join(t.TempDir(), "other")
+	if err := s.b.EnsureFirst(t.Context(), storage.Config{AttachedPath: other}); err != nil {
 		t.Fatal(err)
 	}
 	if n, _ := s.DB.StorageBackend.Query().Count(t.Context()); n != 1 {
 		t.Errorf("%d backends", n)
 	}
-	if _, err := os.Stat(s.disk); err != nil {
-		t.Error(err)
-	}
-	err := s.DB.StorageBackend.Create().SetName("two").SetType("mock").SetState("CONNECTED").SetUploadSlot(1).Exec(t.Context())
-	if !ent.IsConstraintError(err) {
-		t.Errorf("two backends take new files: %v", err)
+	if _, err := os.Stat(other); err == nil {
+		t.Error("a folder was made for nothing")
 	}
 }

@@ -8,6 +8,8 @@ import (
 	"log"
 	"maps"
 	"net/url"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -87,10 +89,8 @@ func NewBackends(d *db.DB, m *Manager, keys *secrets.Keyring, types ...Type) *Ba
 	return b
 }
 
-// Types returns the types that a backend can be added with.
-func (b *Backends) Types() []Type {
-	return slices.DeleteFunc(slices.Clone(b.types), func(t Type) bool { return t.BuiltIn })
-}
+// Types returns the types that a backend can have.
+func (b *Backends) Types() []Type { return b.types }
 
 func (b *Backends) typeOf(name string) (Type, bool) {
 	i := slices.IndexFunc(b.types, func(t Type) bool { return t.Name == name })
@@ -101,30 +101,42 @@ func (b *Backends) typeOf(name string) (Type, bool) {
 	return b.types[i], true
 }
 
-// First is the backend that an installation starts with.
-type First struct {
-	ID, Name, Type string
-	Settings       map[string]string
-}
+// firstBackend is the ID of the backend that an installation starts with. It is in the
+// record of every chunk there.
+const firstBackend = "default"
 
-// Ensure adds the first backend, which takes new files, if there is none at all.
-func (b *Backends) Ensure(ctx context.Context, f First) error {
+// EnsureFirst sets up storage in a folder of this server if there is no storage at all.
+// If that fails, administrators see why, and can change the folder.
+func (b *Backends) EnsureFirst(ctx context.Context, c Config) error {
 	if any, err := b.db.StorageBackend.Query().Exist(ctx); err != nil || any {
 		return err
 	}
-	err := b.db.StorageBackend.Create().SetID(f.ID).SetName(f.Name).SetType(f.Type).SetSettings(f.Settings).
-		SetState(string(StateConnected)).SetUploadSlot(1).SetUsed(true).Exec(ctx)
+	folder, err := filepath.Abs(c.AttachedPath)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(folder, 0o755); err != nil {
+		return fmt.Errorf("failed to make the folder for files: %w", err)
+	}
+	err = b.db.StorageBackend.Create().SetID(firstBackend).SetType(AttachedFSType).
+		SetSettings(map[string]string{"mount_path": folder}).SetState(string(StateProvisioning)).Exec(ctx)
 	if ent.IsConstraintError(err) {
 		return nil // another engine was faster
 	}
-	return err
+	if err != nil {
+		return err
+	}
+	// Right here, so that files can be uploaded as soon as the server answers.
+	return b.Provision(ctx, firstBackend)
 }
 
 // Status describes a backend, without its secrets.
 type Status struct {
-	ID, Name string
-	Type     Type
-	State    State
+	ID string
+	// Name is empty if nobody gave it one.
+	Name  string
+	Type  Type
+	State State
 	// Problem is why it is unreachable.
 	Problem string
 	// Settings has the values that aren't secret, and SecretsSet the names of those
@@ -132,7 +144,6 @@ type Status struct {
 	Settings   map[string]string
 	SecretsSet []string
 	Enabled    bool
-	NewFiles   bool // whether new files go there
 	ByHand     bool
 	Steps      []StepStatus
 	CreatedAt  time.Time
@@ -191,7 +202,7 @@ func (b *Backends) status(r *ent.StorageBackend) (Status, error) {
 	t, _ := b.typeOf(r.Type)
 	s := Status{
 		ID: r.ID, Name: r.Name, Type: t, State: State(r.State), Settings: r.Settings,
-		Enabled: r.Enabled, NewFiles: r.UploadSlot != nil, ByHand: r.ByHand, CreatedAt: r.CreatedAt,
+		Enabled: r.Enabled, ByHand: r.ByHand, CreatedAt: r.CreatedAt,
 	}
 	if ready(r) && !r.Enabled {
 		s.State = StateDisabled
@@ -280,7 +291,7 @@ func (b *Backends) Add(ctx context.Context, a Added) (string, error) {
 	}
 	t, known := b.typeOf(a.Type)
 	switch {
-	case !known || t.BuiltIn:
+	case !known:
 		return "", fmt.Errorf("%w: there is no storage type %q to add", apperr.ErrInvalid, a.Type)
 	case a.ByHand && !t.ByHand():
 		return "", fmt.Errorf("%w: nothing has to be done by hand for this type", apperr.ErrInvalid)
@@ -306,8 +317,8 @@ func (b *Backends) Add(ctx context.Context, a Added) (string, error) {
 
 func checkName(name string) (string, error) {
 	name = strings.TrimSpace(name)
-	if name == "" || utf8.RuneCountInString(name) > maxBackendName || !utf8.ValidString(name) || strings.ContainsRune(name, 0) {
-		return "", fmt.Errorf("%w: the name must have 1 to %d characters", apperr.ErrInvalid, maxBackendName)
+	if utf8.RuneCountInString(name) > maxBackendName || !utf8.ValidString(name) || strings.ContainsRune(name, 0) {
+		return "", fmt.Errorf("%w: the name can have up to %d characters", apperr.ErrInvalid, maxBackendName)
 	}
 	return name, nil
 }
@@ -324,60 +335,31 @@ func (b *Backends) Rename(ctx context.Context, id, name string) error {
 	})
 }
 
-// SetEnabled turns a backend off or on again. One that new files go to can't be turned
-// off, because there must always be one.
+// takesFiles says whether new files can go to a backend.
+func (b *Backends) takesFiles(r *ent.StorageBackend) bool {
+	t, _ := b.typeOf(r.Type)
+	return State(r.State) == StateConnected && r.Enabled && !t.StoresNothing
+}
+
+// SetEnabled turns a backend off or on again. The last one that new files can go to stays
+// on.
 func (b *Backends) SetEnabled(ctx context.Context, id string, enabled bool) error {
 	return b.update(ctx, id, func(r *ent.StorageBackend, u *ent.StorageBackendUpdate) error {
-		switch {
-		case !ready(r):
+		if !ready(r) {
 			return fmt.Errorf("%w: it isn't set up yet", apperr.ErrConflict)
-		case !enabled && r.UploadSlot != nil:
-			return fmt.Errorf("%w: new files go here, so choose another backend for them first", apperr.ErrConflict)
+		}
+		if !enabled && b.takesFiles(r) {
+			all, err := b.rows(ctx)
+			if err != nil {
+				return err
+			}
+			if !slices.ContainsFunc(all, func(o *ent.StorageBackend) bool { return o.ID != id && b.takesFiles(o) }) {
+				return fmt.Errorf("%w: new files have nowhere else to go, so add other storage first", apperr.ErrConflict)
+			}
 		}
 		u.SetEnabled(enabled)
 		return nil
 	})
-}
-
-// UseForNewFiles makes a backend the one that new files go to. The others keep what they
-// have.
-func (b *Backends) UseForNewFiles(ctx context.Context, id string) error {
-	err := b.db.WithTx(ctx, func(tx *ent.Tx) error {
-		r, err := tx.StorageBackend.Get(ctx, id)
-		if ent.IsNotFound(err) {
-			return notFound(id)
-		}
-		if err != nil {
-			return err
-		}
-		t, _ := b.typeOf(r.Type)
-		switch {
-		case r.UploadSlot != nil:
-			return nil
-		case t.StoresNothing:
-			return fmt.Errorf("%w: it can't store files", apperr.ErrConflict)
-		case State(r.State) != StateConnected || !r.Enabled:
-			return fmt.Errorf("%w: new files can only go to a backend that is connected", apperr.ErrConflict)
-		}
-		if err := tx.StorageBackend.Update().Where(storagebackend.UploadSlotNotNil()).
-			ClearUploadSlot().AddVersion(1).Exec(ctx); err != nil {
-			return err
-		}
-		n, err := tx.StorageBackend.Update().Where(storagebackend.ID(id), storagebackend.Version(r.Version)).
-			SetUploadSlot(1).SetUsed(true).AddVersion(1).Save(ctx)
-		if err == nil && n == 0 {
-			err = errChanged
-		}
-		return err
-	})
-	if ent.IsConstraintError(err) {
-		err = errChanged
-	}
-	if err != nil {
-		return err
-	}
-	b.Changed()
-	return nil
 }
 
 // Remove removes a backend that holds nothing. What was made for it at the provider
@@ -391,11 +373,9 @@ func (b *Backends) Remove(ctx context.Context, id string) error {
 		return err
 	}
 	switch {
-	case r.UploadSlot != nil:
-		return fmt.Errorf("%w: new files go here, so choose another backend for them first", apperr.ErrConflict)
-	case r.Used && r.Enabled:
+	case ready(r) && r.Enabled:
 		return fmt.Errorf("%w: disable it first", apperr.ErrConflict)
-	case r.Used:
+	case ready(r):
 		holds, err := b.manager.chunkStore.AnyIn(ctx, id)
 		if err != nil {
 			return fmt.Errorf("failed to look for files in the storage backend: %w", err)
@@ -414,6 +394,15 @@ func (b *Backends) Remove(ctx context.Context, id string) error {
 	b.Changed()
 	if err := b.manager.queues.Unregister(ctx, queue.Owner{Kind: r.Type, ID: id}, eventsPurpose); err != nil {
 		log.Printf("storage: %v", err)
+	}
+	if t, _ := b.typeOf(r.Type); t.removed != nil {
+		on, err := b.on(r)
+		if err == nil {
+			err = t.removed(ctx, on)
+		}
+		if err != nil {
+			log.Printf("storage: could not clean up after the backend %s: %s", id, clean(err, t, on.Settings))
+		}
 	}
 	return nil
 }
@@ -489,8 +478,8 @@ func (b *Backends) Look(ctx context.Context) (next time.Duration, err error) {
 	there := map[string]bool{}
 	for _, r := range rows {
 		there[r.ID] = true
-		if r.UploadSlot != nil {
-			uploads = r.ID
+		if uploads == "" && b.takesFiles(r) {
+			uploads = r.ID // the oldest
 		}
 		next = min(next, b.unstick(ctx, r))
 		b.open(ctx, r)

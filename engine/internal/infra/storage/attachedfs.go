@@ -22,9 +22,14 @@ import (
 	"platrium/internal/secrets"
 )
 
-// AttachedFSConfig holds the unique database parameters per isolated volume layout.
+// Config says where an installation keeps its files at the start.
+type Config struct {
+	AttachedPath string `env:"STORAGE_ATTACHEDFS_PATH" envDefault:"./data" help:"The folder that a new installation keeps its files in. Only the first start uses it. After that, storage is managed in the admin console."`
+}
+
+// AttachedFSConfig is the settings of one such backend.
 type AttachedFSConfig struct {
-	MountPath string `json:"mount_path" label:"Folder" help:"Where the disk is mounted, as the engine sees it." example:"/mnt/platrium"`
+	MountPath string `json:"mount_path" label:"Path" help:"The mounted disk or folder, as this server sees it. It has to exist already." example:"/mnt/platrium"`
 }
 
 const WriteCacheDir = "writecache"
@@ -51,6 +56,7 @@ type AttachedFSBackend struct {
 	apiBaseURL string
 	hmacSecret string
 	queues     Queues
+	disks      Disks
 }
 
 // Ensure the driver perfectly satisfies the core storage data contract
@@ -63,32 +69,98 @@ type AttachedFS struct {
 	// AppURL is the public address of the engine, which serves these chunks itself.
 	AppURL string
 	Keys   *secrets.Keyring
-	// Claim checks that a folder is the disk of a backend, and not an empty folder where
-	// the disk isn't mounted.
-	Claim func(ctx context.Context, backendID, folder string) error
+	Disks  Disks
 }
 
-// Type describes this kind of storage. An installation starts with one, which needs no
-// steps.
+// Disks notes on every disk whose it is, so that an empty folder where a disk isn't
+// mounted isn't taken for the disk.
+type Disks interface {
+	TagDisk(storageID, folder string) error
+	CheckDisk(storageID, folder string) error
+	UntagDisk(storageID, folder string) error
+}
+
+// Type describes this kind of storage.
 func (a AttachedFS) Type() Type {
 	return Describe(Description[AttachedFSConfig]{
-		Name: AttachedFSType, Title: "Attached disk", Description: "A disk or folder of this server.", BuiltIn: true,
-		Open: func(ctx context.Context, on On[AttachedFSConfig]) (Backend, error) {
-			if err := a.Claim(ctx, on.ID, on.Settings.MountPath); err != nil {
+		Name: AttachedFSType, Title: "Attached FS", Description: "A disk or folder that is mounted on this server.",
+		Steps: []StepOf[AttachedFSConfig]{
+			{
+				Step: Step{ID: "folder", Title: "Find the folder"},
+				Do:   func(_ context.Context, w *Work[AttachedFSConfig]) error { return findFolder(w.Settings.MountPath) },
+			},
+			{
+				Step: Step{
+					ID: "tag", Title: "Mark it as this storage",
+					Warnings: []string{"Keep the files cluster-id and storage-id in the folder. They show that the right disk is mounted."},
+				},
+				Do: func(_ context.Context, w *Work[AttachedFSConfig]) error {
+					return a.Disks.TagDisk(w.ID, w.Settings.MountPath)
+				},
+			},
+			{
+				Step: Step{ID: "test", Title: "Write and read a test file"},
+				Do:   func(_ context.Context, w *Work[AttachedFSConfig]) error { return tryFolder(w.Settings.MountPath) },
+			},
+		},
+		Open: func(_ context.Context, on On[AttachedFSConfig]) (Backend, error) {
+			if err := a.Disks.CheckDisk(on.ID, on.Settings.MountPath); err != nil {
 				return nil, err
 			}
 			return a.Backend(on.ID, on.Settings), nil
 		},
-		Check: func(ctx context.Context, on On[AttachedFSConfig]) error {
-			return a.Claim(ctx, on.ID, on.Settings.MountPath)
+		Check: func(_ context.Context, on On[AttachedFSConfig]) error {
+			return a.Disks.CheckDisk(on.ID, on.Settings.MountPath)
+		},
+		Removed: func(_ context.Context, on On[AttachedFSConfig]) error {
+			return a.Disks.UntagDisk(on.ID, on.Settings.MountPath)
 		},
 	})
+}
+
+func findFolder(folder string) error {
+	if !filepath.IsAbs(folder) {
+		return errors.New("the path must be a full one, such as /mnt/platrium")
+	}
+	info, err := os.Stat(folder)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		return fmt.Errorf("there is no folder %s on this server. Mount the disk or create the folder, then try again", folder)
+	case err != nil:
+		return err
+	case !info.IsDir():
+		return fmt.Errorf("%s is not a folder", folder)
+	}
+	return nil
+}
+
+// tryFolder does what an upload does, and cleans up.
+func tryFolder(folder string) error {
+	path := TestPath()
+	staged, final := filepath.Join(folder, WriteCacheDir, filepath.Base(path)), filepath.Join(folder, path)
+	defer os.Remove(filepath.Dir(final)) // only if it is empty
+	defer os.Remove(final)
+	defer os.Remove(staged)
+	err := errors.Join(os.MkdirAll(filepath.Dir(staged), 0o755), os.MkdirAll(filepath.Dir(final), 0o755))
+	if err == nil {
+		err = os.WriteFile(staged, []byte(path), 0o644)
+	}
+	if err != nil {
+		return fmt.Errorf("the server can't write to the folder: %w", err)
+	}
+	if err := os.Link(staged, final); err != nil {
+		return fmt.Errorf("the file system of the folder must support hard links: %w", err)
+	}
+	if found, err := os.ReadFile(final); err != nil || string(found) != path {
+		return errors.Join(errors.New("a test file couldn't be read again"), err)
+	}
+	return nil
 }
 
 // Backend returns the storage in one folder.
 func (a AttachedFS) Backend(id string, c AttachedFSConfig) *AttachedFSBackend {
 	return &AttachedFSBackend{
-		store: a.Store, queues: a.Queues, backendId: id, mountPath: c.MountPath,
+		store: a.Store, queues: a.Queues, disks: a.Disks, backendId: id, mountPath: c.MountPath,
 		apiBaseURL: a.AppURL, hmacSecret: a.Keys.SigningSecret(),
 	}
 }
@@ -175,7 +247,12 @@ func (l *AttachedFSBackend) CommitLocalWrite(ctx context.Context, stagingId stri
 	stagingDir := filepath.Join(l.mountPath, WriteCacheDir)
 	finalPath := filepath.Join(l.mountPath, upload.Path)
 
-	// 2. Provision directories for the staging write cache
+	// 2. Without the disk, the bytes would end up in the empty folder where it belongs
+	if err := l.disks.CheckDisk(l.backendId, l.mountPath); err != nil {
+		return err
+	}
+
+	// Provision directories for the staging write cache
 	if err := os.MkdirAll(stagingDir, 0755); err != nil {
 		return fmt.Errorf("failed to create write cache dir: %w", err)
 	}

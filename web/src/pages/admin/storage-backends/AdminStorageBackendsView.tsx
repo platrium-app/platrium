@@ -14,11 +14,10 @@ import {
   RENAME_STORAGE_BACKEND,
   SET_STORAGE_BACKEND_ENABLED,
   STORAGE_BACKEND_TYPES,
-  USE_STORAGE_BACKEND_FOR_NEW_FILES,
 } from "./backendQueries"
 import { BackendsTable, type BackendAction } from "./BackendsTable"
 import { SetupWizard } from "./SetupWizard"
-import type { BackendNode } from "./types"
+import { nameOf, type BackendNode } from "./types"
 import { useStorageBackends } from "./useStorageBackends"
 
 type OpenDialog = {
@@ -42,7 +41,6 @@ export default function AdminStorageBackendsView() {
   }
   const [rename] = useMutation(RENAME_STORAGE_BACKEND, refetch)
   const [setEnabled] = useMutation(SET_STORAGE_BACKEND_ENABLED, refetch)
-  const [use] = useMutation(USE_STORAGE_BACKEND_FOR_NEW_FILES, refetch)
   const [remove] = useMutation(REMOVE_STORAGE_BACKEND, refetch)
   const [dialog, setDialog] = useState<OpenDialog | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
@@ -51,7 +49,7 @@ export default function AdminStorageBackendsView() {
   const types = typeData?.storageBackendTypes ?? []
   const chosen = backends.find((b) => b.id === dialog?.id)
   const id = chosen?.id ?? ""
-  const name = chosen?.name ?? ""
+  const name = chosen ? nameOf(chosen) : ""
   const close = () => setDialog(null)
   const isOpen = (kind: BackendAction) =>
     dialog?.kind === kind && chosen !== undefined
@@ -70,8 +68,7 @@ export default function AdminStorageBackendsView() {
     <div className="flex h-full w-full flex-1 flex-col overflow-hidden">
       <div className="flex shrink-0 flex-wrap items-center gap-2 pb-3">
         <p className="max-w-xl text-sm text-muted-foreground">
-          Where this server keeps the contents of files. New files go to one of
-          them, and files that are there already stay where they are.
+          Where this server keeps the contents of files.
         </p>
         {types.length > 0 && (
           <div className="ml-auto">
@@ -123,18 +120,11 @@ export default function AdminStorageBackendsView() {
         isOpen={isOpen("rename")}
         onClose={close}
         title="Rename storage"
-        initialValue={name}
+        initialValue={chosen?.name}
+        allowEmpty
         onSubmit={async (next) => {
           await rename({ variables: { id, name: next } })
         }}
-      />
-      <ConfirmModal
-        isOpen={isOpen("use")}
-        onClose={close}
-        title={`Use ${name} for new files?`}
-        description="New files of everyone go there from now on. Files that are there already stay where they are, so keep the other storage too."
-        confirmLabel="Use for new files"
-        onConfirm={() => use({ variables: { id } })}
       />
       <ConfirmModal
         isOpen={isOpen("disable")}
@@ -148,7 +138,7 @@ export default function AdminStorageBackendsView() {
         isOpen={isOpen("remove")}
         onClose={close}
         title={`Remove ${name}?`}
-        description="The server forgets it and its settings. That only works while no files are in it. Whatever was made for it at the provider stays there."
+        description="The server forgets it and its settings. That only works while no files are in it. Nothing else is deleted there."
         confirmLabel="Remove"
         destructive
         onConfirm={() => remove({ variables: { id } })}

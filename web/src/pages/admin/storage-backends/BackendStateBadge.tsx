@@ -7,7 +7,7 @@ export function BackendStateBadge({ backend }: { backend: BackendNode }) {
   switch (backend.state) {
     case "PROVISIONING":
       return needsSomebody(backend) ? (
-        <Badge variant="outline">Waiting for you</Badge>
+        <Badge variant="outline">Action required</Badge>
       ) : (
         <Badge variant="secondary">
           <Spinner />
@@ -17,7 +17,7 @@ export function BackendStateBadge({ backend }: { backend: BackendNode }) {
     case "PROVISIONING_FAILED":
       return <Badge variant="destructive">Provisioning failed</Badge>
     case "CONNECTED":
-      return <Badge variant="secondary">Connected</Badge>
+      return <Badge variant="success">Connected</Badge>
     case "UNREACHABLE":
       return <Badge variant="destructive">Unreachable</Badge>
     case "DISABLED":

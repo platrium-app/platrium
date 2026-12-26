@@ -74,11 +74,11 @@ The upload path never trusts the client about whether a chunk arrived. The backe
 
 ## AttachedFS
 
-AttachedFS stores chunks as files on a disk or mount the engine can reach. It is the default and the simplest to run.
+AttachedFS stores chunks as files on a disk or mount the engine can reach. It is what an installation [starts with](./storage-backends#the-first-backend), and the simplest to run. More of them can be added, each with the path of its folder. The folder has to exist, and its file system has to support hard links, which the setup tries out.
 
 - **Layout.** Chunks are sharded by hash prefix: `chunk/ab/cd/ef/<hash>.<writeId>`. Three levels of sharding keep any one directory small.
 - **URLs.** Presigned with an HMAC over the backend, name and expiry, served by the engine itself at `/api/attachedfs/<backend>/<hash>.<writeId>?expires=…&sig=…`. Verifying one is a hash comparison, so reads need no session.
-- **The right disk.** A file named `cluster-id` says which installation the disk belongs to. A disk that isn't mounted looks like an empty folder, so the engine doesn't open a disk whose file is missing or has another ID. The backend is then [unreachable](./storage-backends#states), and the engine keeps trying. See [Initial Setup](../../e2e-flows/initial-setup).
+- **The right disk.** The setup writes two files into the folder: `cluster-id` says which installation the disk belongs to, and `storage-id` which backend. So no folder is used twice, and an empty folder where a disk isn't mounted isn't taken for the disk. The engine checks them when it opens the disk, every minute, and before it writes a chunk. If they don't fit, the backend is [unreachable](./storage-backends#states). They go when the backend is removed.
 - **Staging.** An upload URL carries a **staging ID**, which only this backend knows about. The bytes go to `writecache/<stagingId>.<random>` first, are checked against their hash on the way, and only then get their final name. The upload session in the key-value store says which chunk, write ID and path a staging ID is for.
 - **Range requests.** Downloads are served with Go's `http.ServeContent` over a seekable file, so any byte range is honored natively: a 64 KiB read of a chunk reads 64 KiB from disk. (`attachedfs_test.go` checks closed, open-ended and suffix ranges, clamping, and 416 past the end.)
 - **Speed.** Measured on a laptop, a whole 4 MiB chunk is served in about 1 ms and a 64 KiB range in about 0.1 ms. If a download feels slow, the cause is almost certainly not here.

@@ -627,18 +627,15 @@ type SharedItemEdge struct {
 }
 
 type StorageBackend struct {
-	ID   string `json:"id"`
+	ID string `json:"id"`
+	// Empty if nobody gave it one.
 	Name string `json:"name"`
-	// The kind of storage. It is none of storageBackendTypes if nobody can add one.
+	// The kind of storage. It is none of storageBackendTypes if another version of the server added it.
 	Type      string        `json:"type"`
 	TypeTitle string        `json:"typeTitle"`
 	State     storage.State `json:"state"`
 	// Why it is UNREACHABLE.
 	Problem *string `json:"problem,omitempty"`
-	// Whether new files go here. That is true for exactly one.
-	TakesNewFiles bool `json:"takesNewFiles"`
-	// Whether new files could go here.
-	CanStoreFiles bool `json:"canStoreFiles"`
 	// The settings that aren't secret.
 	Settings []*StorageValue `json:"settings"`
 	// The names of the secrets that are saved.

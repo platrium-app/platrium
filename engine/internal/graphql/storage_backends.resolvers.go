@@ -57,14 +57,6 @@ func (r *mutationResolver) SetStorageBackendEnabled(ctx context.Context, id stri
 	return r.storageBackend(ctx, id, r.Backends.SetEnabled(ctx, id, enabled))
 }
 
-// UseStorageBackendForNewFiles is the resolver for the useStorageBackendForNewFiles field.
-func (r *mutationResolver) UseStorageBackendForNewFiles(ctx context.Context, id string) ([]*StorageBackend, error) {
-	if err := r.Backends.UseForNewFiles(ctx, id); err != nil {
-		return nil, err
-	}
-	return r.storageBackends(ctx)
-}
-
 // RemoveStorageBackend is the resolver for the removeStorageBackend field.
 func (r *mutationResolver) RemoveStorageBackend(ctx context.Context, id string) (bool, error) {
 	err := r.Backends.Remove(ctx, id)

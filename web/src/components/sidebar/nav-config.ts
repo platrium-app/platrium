@@ -122,7 +122,7 @@ export const ADMIN_NAV: NavGroup[] = withEdition([
     items: [
       {
         id: "admin-storage",
-        label: "Storage",
+        label: "Storage Quota",
         icon: HardDrive,
         path: `${ADMIN_PATH_PREFIX}/storage`,
         requires: "STORAGE_MANAGE",

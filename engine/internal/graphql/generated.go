@@ -286,56 +286,55 @@ type ComplexityRoot struct {
 	}
 
 	Mutation struct {
-		AddStorageBackend            func(childComplexity int, input AddStorageBackendInput) int
-		CheckWorkspaceApp            func(childComplexity int, id string) int
-		CompleteStorageStep          func(childComplexity int, id string, step string, values []*StorageValueInput) int
-		CopyFile                     func(childComplexity int, fileID string, newParentID string, newName string, versionID *string) int
-		CreateConfidentialityTag     func(childComplexity int, input ConfidentialityTagInput) int
-		CreateFolder                 func(childComplexity int, parentID string, name string) int
-		CreateIdentityProvider       func(childComplexity int, input CreateIdentityProviderInput) int
-		CreateLocalUser              func(childComplexity int, input CreateLocalUserInput) int
-		CreateSharedDrive            func(childComplexity int, name string) int
-		CreateWorkspaceApp           func(childComplexity int, input WorkspaceAppInput) int
-		DeleteConfidentialityTag     func(childComplexity int, id string) int
-		DeleteFileVersion            func(childComplexity int, fileID string, versionID string) int
-		DeleteForever                func(childComplexity int, ids []string) int
-		DeleteIdentityProvider       func(childComplexity int, id string) int
-		DeleteItems                  func(childComplexity int, ids []string) int
-		DeleteWorkspaceApp           func(childComplexity int, id string) int
-		MoveItem                     func(childComplexity int, id string, newParentID string) int
-		NoteOpened                   func(childComplexity int, fileID string) int
-		OpenInWorkspaceApp           func(childComplexity int, fileID string) int
-		OrderConfidentialityTags     func(childComplexity int, ids []string) int
-		ReconfigureStorageBackend    func(childComplexity int, id string, settings []*StorageValueInput, byHand bool) int
-		RemoveStorageBackend         func(childComplexity int, id string) int
-		RenameFileVersion            func(childComplexity int, fileID string, versionID string, name *string) int
-		RenameItem                   func(childComplexity int, id string, newName string) int
-		RenameStorageBackend         func(childComplexity int, id string, name string) int
-		RequestJob                   func(childComplexity int, id string, args map[string]any) int
-		ResetLocalUserPassword       func(childComplexity int, id string, password string) int
-		RestoreFileVersion           func(childComplexity int, fileID string, versionID string, name *string) int
-		RestoreItems                 func(childComplexity int, ids []string) int
-		RetryStorageBackend          func(childComplexity int, id string, fromStep *string) int
-		RevokeAccess                 func(childComplexity int, grantID string) int
-		SetConfidentiality           func(childComplexity int, itemID string, tagID *string) int
-		SetDriveLimit                func(childComplexity int, driveID string, kind orchestrator.DriveLimitKind, bytes *int64) int
-		SetFolderColor               func(childComplexity int, id string, color *fsops.Color) int
-		SetGeneralAccess             func(childComplexity int, input GeneralAccessInput) int
-		SetIdentityProviderEnabled   func(childComplexity int, id string, enabled bool) int
-		SetInheritance               func(childComplexity int, itemID string, inherit bool) int
-		SetSharedDriveCreators       func(childComplexity int, groupIds []string) int
-		SetStorageBackendEnabled     func(childComplexity int, id string, enabled bool) int
-		SetUserDisabled              func(childComplexity int, id string, disabled bool) int
-		SetWorkspaceAppEnabled       func(childComplexity int, id string, enabled bool) int
-		ShareItem                    func(childComplexity int, input ShareInput) int
-		TestOidcDiscovery            func(childComplexity int, issuer string) int
-		UpdateConfidentialityTag     func(childComplexity int, id string, input ConfidentialityTagInput) int
-		UpdateIdentityProvider       func(childComplexity int, id string, input UpdateIdentityProviderInput) int
-		UpdateOidcConfig             func(childComplexity int, id string, input UpdateOidcConfigInput) int
-		UpdateStorageSettings        func(childComplexity int, input StorageSettingsInput) int
-		UpdateUser                   func(childComplexity int, id string, input UpdateUserInput) int
-		UpdateWorkspaceApp           func(childComplexity int, id string, input WorkspaceAppInput) int
-		UseStorageBackendForNewFiles func(childComplexity int, id string) int
+		AddStorageBackend          func(childComplexity int, input AddStorageBackendInput) int
+		CheckWorkspaceApp          func(childComplexity int, id string) int
+		CompleteStorageStep        func(childComplexity int, id string, step string, values []*StorageValueInput) int
+		CopyFile                   func(childComplexity int, fileID string, newParentID string, newName string, versionID *string) int
+		CreateConfidentialityTag   func(childComplexity int, input ConfidentialityTagInput) int
+		CreateFolder               func(childComplexity int, parentID string, name string) int
+		CreateIdentityProvider     func(childComplexity int, input CreateIdentityProviderInput) int
+		CreateLocalUser            func(childComplexity int, input CreateLocalUserInput) int
+		CreateSharedDrive          func(childComplexity int, name string) int
+		CreateWorkspaceApp         func(childComplexity int, input WorkspaceAppInput) int
+		DeleteConfidentialityTag   func(childComplexity int, id string) int
+		DeleteFileVersion          func(childComplexity int, fileID string, versionID string) int
+		DeleteForever              func(childComplexity int, ids []string) int
+		DeleteIdentityProvider     func(childComplexity int, id string) int
+		DeleteItems                func(childComplexity int, ids []string) int
+		DeleteWorkspaceApp         func(childComplexity int, id string) int
+		MoveItem                   func(childComplexity int, id string, newParentID string) int
+		NoteOpened                 func(childComplexity int, fileID string) int
+		OpenInWorkspaceApp         func(childComplexity int, fileID string) int
+		OrderConfidentialityTags   func(childComplexity int, ids []string) int
+		ReconfigureStorageBackend  func(childComplexity int, id string, settings []*StorageValueInput, byHand bool) int
+		RemoveStorageBackend       func(childComplexity int, id string) int
+		RenameFileVersion          func(childComplexity int, fileID string, versionID string, name *string) int
+		RenameItem                 func(childComplexity int, id string, newName string) int
+		RenameStorageBackend       func(childComplexity int, id string, name string) int
+		RequestJob                 func(childComplexity int, id string, args map[string]any) int
+		ResetLocalUserPassword     func(childComplexity int, id string, password string) int
+		RestoreFileVersion         func(childComplexity int, fileID string, versionID string, name *string) int
+		RestoreItems               func(childComplexity int, ids []string) int
+		RetryStorageBackend        func(childComplexity int, id string, fromStep *string) int
+		RevokeAccess               func(childComplexity int, grantID string) int
+		SetConfidentiality         func(childComplexity int, itemID string, tagID *string) int
+		SetDriveLimit              func(childComplexity int, driveID string, kind orchestrator.DriveLimitKind, bytes *int64) int
+		SetFolderColor             func(childComplexity int, id string, color *fsops.Color) int
+		SetGeneralAccess           func(childComplexity int, input GeneralAccessInput) int
+		SetIdentityProviderEnabled func(childComplexity int, id string, enabled bool) int
+		SetInheritance             func(childComplexity int, itemID string, inherit bool) int
+		SetSharedDriveCreators     func(childComplexity int, groupIds []string) int
+		SetStorageBackendEnabled   func(childComplexity int, id string, enabled bool) int
+		SetUserDisabled            func(childComplexity int, id string, disabled bool) int
+		SetWorkspaceAppEnabled     func(childComplexity int, id string, enabled bool) int
+		ShareItem                  func(childComplexity int, input ShareInput) int
+		TestOidcDiscovery          func(childComplexity int, issuer string) int
+		UpdateConfidentialityTag   func(childComplexity int, id string, input ConfidentialityTagInput) int
+		UpdateIdentityProvider     func(childComplexity int, id string, input UpdateIdentityProviderInput) int
+		UpdateOidcConfig           func(childComplexity int, id string, input UpdateOidcConfigInput) int
+		UpdateStorageSettings      func(childComplexity int, input StorageSettingsInput) int
+		UpdateUser                 func(childComplexity int, id string, input UpdateUserInput) int
+		UpdateWorkspaceApp         func(childComplexity int, id string, input WorkspaceAppInput) int
 	}
 
 	OidcConfig struct {
@@ -477,19 +476,17 @@ type ComplexityRoot struct {
 	}
 
 	StorageBackend struct {
-		ByHand        func(childComplexity int) int
-		CanStoreFiles func(childComplexity int) int
-		CreatedAt     func(childComplexity int) int
-		ID            func(childComplexity int) int
-		Name          func(childComplexity int) int
-		Problem       func(childComplexity int) int
-		SecretsSet    func(childComplexity int) int
-		Settings      func(childComplexity int) int
-		State         func(childComplexity int) int
-		Steps         func(childComplexity int) int
-		TakesNewFiles func(childComplexity int) int
-		Type          func(childComplexity int) int
-		TypeTitle     func(childComplexity int) int
+		ByHand     func(childComplexity int) int
+		CreatedAt  func(childComplexity int) int
+		ID         func(childComplexity int) int
+		Name       func(childComplexity int) int
+		Problem    func(childComplexity int) int
+		SecretsSet func(childComplexity int) int
+		Settings   func(childComplexity int) int
+		State      func(childComplexity int) int
+		Steps      func(childComplexity int) int
+		Type       func(childComplexity int) int
+		TypeTitle  func(childComplexity int) int
 	}
 
 	StorageBackendType struct {
@@ -668,7 +665,6 @@ type MutationResolver interface {
 	CompleteStorageStep(ctx context.Context, id string, step string, values []*StorageValueInput) (*StorageBackend, error)
 	RetryStorageBackend(ctx context.Context, id string, fromStep *string) (*StorageBackend, error)
 	SetStorageBackendEnabled(ctx context.Context, id string, enabled bool) (*StorageBackend, error)
-	UseStorageBackendForNewFiles(ctx context.Context, id string) ([]*StorageBackend, error)
 	RemoveStorageBackend(ctx context.Context, id string) (bool, error)
 	OpenInWorkspaceApp(ctx context.Context, fileID string) (*OpenedInWorkspaceApp, error)
 	CreateWorkspaceApp(ctx context.Context, input WorkspaceAppInput) (*WorkspaceApp, error)
@@ -2235,17 +2231,6 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.UpdateWorkspaceApp(childComplexity, args["id"].(string), args["input"].(WorkspaceAppInput)), true
-	case "Mutation.useStorageBackendForNewFiles":
-		if e.ComplexityRoot.Mutation.UseStorageBackendForNewFiles == nil {
-			break
-		}
-
-		args, err := ec.field_Mutation_useStorageBackendForNewFiles_args(ctx, rawArgs)
-		if err != nil {
-			return 0, false
-		}
-
-		return e.ComplexityRoot.Mutation.UseStorageBackendForNewFiles(childComplexity, args["id"].(string)), true
 
 	case "OidcConfig.clientId":
 		if e.ComplexityRoot.OidcConfig.ClientID == nil {
@@ -2863,12 +2848,6 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.StorageBackend.ByHand(childComplexity), true
-	case "StorageBackend.canStoreFiles":
-		if e.ComplexityRoot.StorageBackend.CanStoreFiles == nil {
-			break
-		}
-
-		return e.ComplexityRoot.StorageBackend.CanStoreFiles(childComplexity), true
 	case "StorageBackend.createdAt":
 		if e.ComplexityRoot.StorageBackend.CreatedAt == nil {
 			break
@@ -2917,12 +2896,6 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.StorageBackend.Steps(childComplexity), true
-	case "StorageBackend.takesNewFiles":
-		if e.ComplexityRoot.StorageBackend.TakesNewFiles == nil {
-			break
-		}
-
-		return e.ComplexityRoot.StorageBackend.TakesNewFiles(childComplexity), true
 	case "StorageBackend.type":
 		if e.ComplexityRoot.StorageBackend.Type == nil {
 			break
@@ -4583,17 +4556,14 @@ type StorageStep {
 
 type StorageBackend {
   id: ID!
+  "Empty if nobody gave it one."
   name: String!
-  "The kind of storage. It is none of storageBackendTypes if nobody can add one."
+  "The kind of storage. It is none of storageBackendTypes if another version of the server added it."
   type: ID!
   typeTitle: String!
   state: StorageBackendState!
   "Why it is UNREACHABLE."
   problem: String
-  "Whether new files go here. That is true for exactly one."
-  takesNewFiles: Boolean!
-  "Whether new files could go here."
-  canStoreFiles: Boolean!
   "The settings that aren't secret."
   settings: [StorageValue!]!
   "The names of the secrets that are saved."
@@ -4633,11 +4603,9 @@ extend type Mutation {
   completeStorageStep(id: ID!, step: String!, values: [StorageValueInput!]!): StorageBackend! @requires(permission: STORAGE_BACKENDS_MANAGE)
   "Goes on with the setup from the step that failed or waits, or from an earlier one."
   retryStorageBackend(id: ID!, fromStep: String): StorageBackend! @requires(permission: STORAGE_BACKENDS_MANAGE)
-  "Turns a storage backend off or on. The one that new files go to can't be turned off."
+  "Turns a storage backend off or on. It is a CONFLICT to turn off the last one that new files can go to."
   setStorageBackendEnabled(id: ID!, enabled: Boolean!): StorageBackend! @requires(permission: STORAGE_BACKENDS_MANAGE)
-  "Has new files go to this storage backend, which must be CONNECTED. The others keep what they have. Returns all of them."
-  useStorageBackendForNewFiles(id: ID!): [StorageBackend!]! @requires(permission: STORAGE_BACKENDS_MANAGE)
-  "Removes a storage backend. One that still holds files is a CONFLICT. Nothing is deleted at the provider."
+  "Removes a storage backend. One that is still on or holds files is a CONFLICT. Nothing is deleted at the provider."
   removeStorageBackend(id: ID!): Boolean! @requires(permission: STORAGE_BACKENDS_MANAGE)
 }
 
@@ -5429,10 +5397,6 @@ func (ec *executionContext) childFields_StorageBackend(ctx context.Context, fiel
 		return ec.fieldContext_StorageBackend_state(ctx, field)
 	case "problem":
 		return ec.fieldContext_StorageBackend_problem(ctx, field)
-	case "takesNewFiles":
-		return ec.fieldContext_StorageBackend_takesNewFiles(ctx, field)
-	case "canStoreFiles":
-		return ec.fieldContext_StorageBackend_canStoreFiles(ctx, field)
 	case "settings":
 		return ec.fieldContext_StorageBackend_settings(ctx, field)
 	case "secretsSet":
@@ -6752,20 +6716,6 @@ func (ec *executionContext) field_Mutation_updateWorkspaceApp_args(ctx context.C
 		return nil, err
 	}
 	args["input"] = arg1
-	return args, nil
-}
-
-func (ec *executionContext) field_Mutation_useStorageBackendForNewFiles_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
-	var err error
-	args := map[string]any{}
-	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "id",
-		func(ctx context.Context, v any) (string, error) {
-			return ec.unmarshalNID2string(ctx, v)
-		})
-	if err != nil {
-		return nil, err
-	}
-	args["id"] = arg0
 	return args, nil
 }
 
@@ -13324,68 +13274,6 @@ func (ec *executionContext) fieldContext_Mutation_setStorageBackendEnabled(ctx c
 	return fc, nil
 }
 
-func (ec *executionContext) _Mutation_useStorageBackendForNewFiles(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
-	return graphql.ResolveField(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_Mutation_useStorageBackendForNewFiles(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			fc := graphql.GetFieldContext(ctx)
-			return ec.Resolvers.Mutation().UseStorageBackendForNewFiles(ctx, fc.Args["id"].(string))
-		},
-		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
-			directive0 := next
-
-			directive1 := func(ctx context.Context) (any, error) {
-				permission, err := ec.unmarshalNPermission2platriumᚋinternalᚋauthzᚐPermission(ctx, "STORAGE_BACKENDS_MANAGE")
-				if err != nil {
-					var zeroVal []*StorageBackend
-					return zeroVal, err
-				}
-				if ec.Directives.Requires == nil {
-					var zeroVal []*StorageBackend
-					return zeroVal, errors.New("directive requires is not implemented")
-				}
-				return ec.Directives.Requires(ctx, nil, directive0, permission)
-			}
-
-			next = directive1
-			return next
-		},
-		func(ctx context.Context, selections ast.SelectionSet, v []*StorageBackend) graphql.Marshaler {
-			return ec.marshalNStorageBackend2ᚕᚖplatriumᚋinternalᚋgraphqlᚐStorageBackendᚄ(ctx, selections, v)
-		},
-		true,
-		true,
-	)
-}
-func (ec *executionContext) fieldContext_Mutation_useStorageBackendForNewFiles(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	fc = &graphql.FieldContext{
-		Object:     "Mutation",
-		Field:      field,
-		IsMethod:   true,
-		IsResolver: true,
-		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.childFields_StorageBackend(ctx, field)
-		},
-	}
-	defer func() {
-		if r := recover(); r != nil {
-			err = ec.Recover(ctx, r)
-			ec.Error(ctx, err)
-		}
-	}()
-	ctx = graphql.WithFieldContext(ctx, fc)
-	if fc.Args, err = ec.field_Mutation_useStorageBackendForNewFiles_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
-		ec.Error(ctx, err)
-		return fc, err
-	}
-	return fc, nil
-}
-
 func (ec *executionContext) _Mutation_removeStorageBackend(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -16804,52 +16692,6 @@ func (ec *executionContext) _StorageBackend_problem(ctx context.Context, field g
 }
 func (ec *executionContext) fieldContext_StorageBackend_problem(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("StorageBackend", field, false, false, errors.New("field of type String does not have child fields"))
-}
-
-func (ec *executionContext) _StorageBackend_takesNewFiles(ctx context.Context, field graphql.CollectedField, obj *StorageBackend) (ret graphql.Marshaler) {
-	return graphql.ResolveField(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_StorageBackend_takesNewFiles(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			return obj.TakesNewFiles, nil
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
-			return ec.marshalNBoolean2bool(ctx, selections, v)
-		},
-		true,
-		true,
-	)
-}
-func (ec *executionContext) fieldContext_StorageBackend_takesNewFiles(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	return graphql.NewScalarFieldContext("StorageBackend", field, false, false, errors.New("field of type Boolean does not have child fields"))
-}
-
-func (ec *executionContext) _StorageBackend_canStoreFiles(ctx context.Context, field graphql.CollectedField, obj *StorageBackend) (ret graphql.Marshaler) {
-	return graphql.ResolveField(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_StorageBackend_canStoreFiles(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			return obj.CanStoreFiles, nil
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
-			return ec.marshalNBoolean2bool(ctx, selections, v)
-		},
-		true,
-		true,
-	)
-}
-func (ec *executionContext) fieldContext_StorageBackend_canStoreFiles(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	return graphql.NewScalarFieldContext("StorageBackend", field, false, false, errors.New("field of type Boolean does not have child fields"))
 }
 
 func (ec *executionContext) _StorageBackend_settings(ctx context.Context, field graphql.CollectedField, obj *StorageBackend) (ret graphql.Marshaler) {
@@ -22879,13 +22721,6 @@ func (ec *executionContext) _Mutation(ctx context.Context, sel ast.SelectionSet)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
-		case "useStorageBackendForNewFiles":
-			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
-				return ec._Mutation_useStorageBackendForNewFiles(ctx, field)
-			})
-			if out.Values[i] == graphql.Null {
-				out.Invalids++
-			}
 		case "removeStorageBackend":
 			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
 				return ec._Mutation_removeStorageBackend(ctx, field)
@@ -24524,16 +24359,6 @@ func (ec *executionContext) _StorageBackend(ctx context.Context, sel ast.Selecti
 		case "problem":
 			out.Values[i] = ec._StorageBackend_problem(ctx, field, obj)
 			if out.Values[i] == graphql.RequiredNull {
-				out.Invalids++
-			}
-		case "takesNewFiles":
-			out.Values[i] = ec._StorageBackend_takesNewFiles(ctx, field, obj)
-			if out.Values[i] == graphql.Null {
-				out.Invalids++
-			}
-		case "canStoreFiles":
-			out.Values[i] = ec._StorageBackend_canStoreFiles(ctx, field, obj)
-			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
 		case "settings":

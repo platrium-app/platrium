@@ -105,17 +105,14 @@ type StorageStep {
 
 type StorageBackend {
   id: ID!
+  "Empty if nobody gave it one."
   name: String!
-  "The kind of storage. It is none of storageBackendTypes if nobody can add one."
+  "The kind of storage. It is none of storageBackendTypes if another version of the server added it."
   type: ID!
   typeTitle: String!
   state: StorageBackendState!
   "Why it is UNREACHABLE."
   problem: String
-  "Whether new files go here. That is true for exactly one."
-  takesNewFiles: Boolean!
-  "Whether new files could go here."
-  canStoreFiles: Boolean!
   "The settings that aren't secret."
   settings: [StorageValue!]!
   "The names of the secrets that are saved."
@@ -155,11 +152,9 @@ extend type Mutation {
   completeStorageStep(id: ID!, step: String!, values: [StorageValueInput!]!): StorageBackend! @requires(permission: STORAGE_BACKENDS_MANAGE)
   "Goes on with the setup from the step that failed or waits, or from an earlier one."
   retryStorageBackend(id: ID!, fromStep: String): StorageBackend! @requires(permission: STORAGE_BACKENDS_MANAGE)
-  "Turns a storage backend off or on. The one that new files go to can't be turned off."
+  "Turns a storage backend off or on. It is a CONFLICT to turn off the last one that new files can go to."
   setStorageBackendEnabled(id: ID!, enabled: Boolean!): StorageBackend! @requires(permission: STORAGE_BACKENDS_MANAGE)
-  "Has new files go to this storage backend, which must be CONNECTED. The others keep what they have. Returns all of them."
-  useStorageBackendForNewFiles(id: ID!): [StorageBackend!]! @requires(permission: STORAGE_BACKENDS_MANAGE)
-  "Removes a storage backend. One that still holds files is a CONFLICT. Nothing is deleted at the provider."
+  "Removes a storage backend. One that is still on or holds files is a CONFLICT. Nothing is deleted at the provider."
   removeStorageBackend(id: ID!): Boolean! @requires(permission: STORAGE_BACKENDS_MANAGE)
 }
 

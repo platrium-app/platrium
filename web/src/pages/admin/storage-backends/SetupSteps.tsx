@@ -1,11 +1,12 @@
-import { useEffect, useState, type FormEvent } from "react"
+import { useEffect, useState, type FormEvent, type ReactNode } from "react"
 import { useMutation } from "@apollo/client/react"
 import {
-  CheckIcon,
+  CircleCheckIcon,
+  CircleIcon,
+  CircleXIcon,
   ClockIcon,
   HandIcon,
   TriangleAlertIcon,
-  XIcon,
 } from "lucide-react"
 import { CopyButton } from "@/components/custom/CopyButton"
 import { Button } from "@/components/ui/button"
@@ -22,34 +23,19 @@ import {
   type Values,
 } from "./types"
 
-function StepIcon({ step, number }: { step: StepNode; number: number }) {
-  return (
-    <div
-      className={cn(
-        "flex size-7 shrink-0 items-center justify-center rounded-full border text-xs font-medium [&_svg]:size-4",
-        step.state === "PENDING" && "bg-muted text-muted-foreground",
-        step.state === "DONE" &&
-          "border-foreground bg-foreground text-background",
-        step.state === "FAILED" &&
-          "border-destructive bg-destructive/10 text-destructive"
-      )}
-    >
-      {step.state === "DONE" ? (
-        <CheckIcon aria-label="Done" />
-      ) : step.state === "FAILED" ? (
-        <XIcon aria-label="Failed" />
-      ) : step.state === "RUNNING" ? (
-        <Spinner />
-      ) : step.state === "WAITING" ? (
-        <ClockIcon aria-label="Waiting" />
-      ) : step.state === "BY_HAND" ? (
-        <HandIcon aria-label="Up to you" />
-      ) : (
-        number
-      )}
-    </div>
-  )
-}
+const ICONS = {
+  PENDING: <CircleIcon className="text-muted-foreground/50" />,
+  RUNNING: <Spinner />,
+  WAITING: <ClockIcon className="text-muted-foreground" aria-label="Waiting" />,
+  BY_HAND: <HandIcon aria-label="Action required" />,
+  DONE: (
+    <CircleCheckIcon
+      className="text-emerald-600 dark:text-emerald-400"
+      aria-label="Done"
+    />
+  ),
+  FAILED: <CircleXIcon className="text-destructive" aria-label="Failed" />,
+} satisfies Record<StepNode["state"], ReactNode>
 
 /** Counts down to when a step that waits gives up. */
 function TimeLeft({ until }: { until: unknown }) {
@@ -90,7 +76,7 @@ function ByHand({ backend, step }: { backend: BackendNode; step: StepNode }) {
   }
 
   return (
-    <form onSubmit={submit} className="flex flex-col gap-4 pt-2">
+    <form onSubmit={submit} className="flex w-full flex-col gap-4 pt-2">
       <ol className="flex flex-col gap-3">
         {step.instructions.map(({ text, code }, i) => (
           <li key={i} className="flex flex-col gap-2 text-sm">
@@ -123,14 +109,25 @@ function ByHand({ backend, step }: { backend: BackendNode; step: StepNode }) {
   )
 }
 
-/** What to know about a step from now on. */
-export function Warnings({ warnings }: { warnings: string[] }) {
+function Warnings({ warnings }: { warnings: string[] }) {
   return warnings.map((w) => (
-    <p key={w} className="flex gap-1.5 text-xs text-muted-foreground">
-      <TriangleAlertIcon className="mt-0.5 size-3 shrink-0" />
+    <p key={w} className="flex gap-2 text-sm text-muted-foreground">
+      <TriangleAlertIcon className="mt-0.5 size-4 shrink-0" />
       {w}
     </p>
   ))
+}
+
+/** What to know about a storage backend from now on. */
+export function GoodToKnow({ backend }: { backend: BackendNode }) {
+  const warnings = backend.steps.flatMap((s) => s.warnings)
+  if (warnings.length === 0) return null
+  return (
+    <section className="flex flex-col gap-2 rounded-lg bg-muted/50 px-4 py-3">
+      <h3 className="text-sm font-medium">Good to know</h3>
+      <Warnings warnings={warnings} />
+    </section>
+  )
 }
 
 /** Every step of setting a storage backend up, and how far each of them is right now. */
@@ -154,69 +151,69 @@ export function SetupSteps({ backend }: { backend: BackendNode }) {
     ["FAILED", "WAITING", "BY_HAND"].includes(s.state)
   )
   return (
-    <ol className="flex flex-col" aria-live="polite">
-      {backend.steps.map((step, i) => (
-        <li key={step.key} className="flex gap-3">
-          <div className="flex flex-col items-center">
-            <StepIcon step={step} number={i + 1} />
-            {i < backend.steps.length - 1 && (
+    <>
+      <ol className="divide-y rounded-lg border" aria-live="polite">
+        {backend.steps.map((step) => (
+          <li key={step.key} className="flex gap-3 px-4 py-3 text-sm">
+            <div className="flex h-5 shrink-0 items-center [&_svg]:size-4">
+              {ICONS[step.state]}
+            </div>
+            <div className="flex min-w-0 flex-1 flex-col items-start gap-1">
               <div
                 className={cn(
-                  "w-0.5 flex-1 bg-border",
-                  step.state === "DONE" && "bg-foreground"
+                  step.state === "PENDING"
+                    ? "text-muted-foreground"
+                    : "font-medium"
                 )}
-              />
-            )}
-          </div>
-          <div className="flex min-w-0 flex-1 flex-col gap-1 pt-1 pb-5">
-            <div
-              className={cn(
-                "text-sm font-medium",
-                step.state === "PENDING" && "text-muted-foreground"
+              >
+                {step.title}
+              </div>
+              {step.state === "FAILED" && (
+                <p className="max-w-full break-words text-destructive first-letter:uppercase">
+                  {step.message}
+                </p>
               )}
-            >
-              {step.title}
+              {step.state === "WAITING" && (
+                <p className="text-muted-foreground">
+                  {step.message}
+                  {Boolean(step.waitsUntil) && (
+                    <TimeLeft until={step.waitsUntil} />
+                  )}
+                </p>
+              )}
+              {step.state === "BY_HAND" && (
+                <>
+                  <Warnings warnings={step.warnings} />
+                  <ByHand backend={backend} step={step} />
+                </>
+              )}
+              {step.state === "DONE" && step.entered.length > 0 && still && (
+                <Button
+                  variant="link"
+                  size="sm"
+                  className="h-auto p-0 text-xs"
+                  disabled={loading}
+                  onClick={() => again(step.key)}
+                >
+                  Change what you entered
+                </Button>
+              )}
             </div>
             {step.state === "FAILED" && (
-              <p className="text-sm break-words text-destructive">
-                {step.message}
-              </p>
-            )}
-            {step.state === "WAITING" && (
-              <p className="text-sm text-muted-foreground">
-                {step.message}
-                {Boolean(step.waitsUntil) && <TimeLeft until={step.waitsUntil} />}
-              </p>
-            )}
-            <Warnings warnings={step.warnings} />
-            {step.state === "BY_HAND" && (
-              <ByHand backend={backend} step={step} />
-            )}
-            {step.state === "FAILED" && (
-              <div className="pt-2">
-                <Button size="sm" disabled={loading} onClick={() => again()}>
-                  {loading && <Spinner />}
-                  Try again
-                </Button>
-              </div>
-            )}
-            {step.state === "DONE" && step.entered.length > 0 && still && (
               <Button
-                variant="link"
+                variant="outline"
                 size="sm"
-                className="h-auto self-start p-0 text-xs"
                 disabled={loading}
-                onClick={() => again(step.key)}
+                onClick={() => again()}
               >
-                Change what you entered
+                {loading && <Spinner />}
+                Try again
               </Button>
             )}
-          </div>
-        </li>
-      ))}
-      {error && (
-        <li className="text-sm font-medium text-destructive">{error}</li>
-      )}
-    </ol>
+          </li>
+        ))}
+      </ol>
+      {error && <p className="text-sm font-medium text-destructive">{error}</p>}
+    </>
   )
 }

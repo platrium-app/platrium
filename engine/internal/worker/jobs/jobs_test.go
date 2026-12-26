@@ -104,7 +104,7 @@ func newEnv(t *testing.T) *env {
 	if e.jobs, err = worker.NewJobController(d, queues, untimed); err != nil {
 		t.Fatal(err)
 	}
-	disks := storage.AttachedFS{Store: storage.NewAttachedFSStore(kv), Queues: queues, AppURL: "http://localhost:3000", Keys: secrets.New("k")}
+	disks := storage.AttachedFS{Store: storage.NewAttachedFSStore(kv), Queues: queues, AppURL: "http://localhost:3000", Disks: storagetest.Disks{}, Keys: secrets.New("k")}
 	e.backend = &hookedBackend{Backend: disks.Backend("disk", storage.AttachedFSConfig{MountPath: e.disk})}
 	if err := e.Storage.StartBackend(ctx, storage.AttachedFSType, "disk", e.backend); err != nil {
 		t.Fatal(err)

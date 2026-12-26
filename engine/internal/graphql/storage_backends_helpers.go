@@ -58,7 +58,7 @@ func orNil(s string) *string {
 func mapStorageBackend(b storage.Status) *StorageBackend {
 	out := &StorageBackend{
 		ID: b.ID, Name: b.Name, Type: b.Type.Name, TypeTitle: b.Type.Title, State: b.State, Problem: orNil(b.Problem),
-		TakesNewFiles: b.NewFiles, CanStoreFiles: !b.Type.StoresNothing, Settings: mapStorageValues(b.Settings),
+		Settings: mapStorageValues(b.Settings),
 		SecretsSet: append([]string{}, b.SecretsSet...), ByHand: b.ByHand, Steps: []*StorageStep{}, CreatedAt: b.CreatedAt,
 	}
 	for _, s := range b.Steps {

@@ -21,8 +21,6 @@ import (
 type Type struct {
 	// Name is stored, and is the first part of the name of the event queue.
 	Name, Title, Description string
-	// BuiltIn says that nobody can add a backend of this type.
-	BuiltIn bool
 	// StoresNothing says that new files can't go to a backend of this type.
 	StoresNothing bool
 	Fields        []Field
@@ -32,6 +30,8 @@ type Type struct {
 	do    []func(context.Context, *Work[map[string]string]) error
 	open  func(context.Context, On[map[string]string]) (Backend, error)
 	check func(context.Context, On[map[string]string]) error
+	// removed may be nil.
+	removed func(context.Context, On[map[string]string]) error
 }
 
 // Description is a Type whose settings are an S: a struct of strings. Each field has
@@ -44,7 +44,7 @@ type Type struct {
 // value looks like. A field is required unless its json tag has omitempty.
 type Description[S any] struct {
 	Name, Title, Description string
-	BuiltIn, StoresNothing   bool
+	StoresNothing            bool
 	Steps                    []StepOf[S]
 	// Open returns a backend that was set up. It is called again whenever its settings
 	// change.
@@ -52,6 +52,9 @@ type Description[S any] struct {
 	// Check returns why a backend can't be reached right now. It is called every
 	// minute or so.
 	Check func(context.Context, On[S]) error
+	// Removed cleans up after a backend that was removed. It is nil if there is nothing
+	// to do.
+	Removed func(context.Context, On[S]) error
 }
 
 // On is the backend that something is done for.
@@ -166,10 +169,13 @@ func Describe[S any](d Description[S]) Type {
 		bad("%v", err)
 	}
 	t := Type{
-		Name: d.Name, Title: d.Title, Description: d.Description, BuiltIn: d.BuiltIn, StoresNothing: d.StoresNothing, Fields: fields,
+		Name: d.Name, Title: d.Title, Description: d.Description, StoresNothing: d.StoresNothing, Fields: fields,
 		fits:  func(values map[string]string) error { return checkValues(fields, values) },
 		open:  func(ctx context.Context, on On[map[string]string]) (Backend, error) { return d.Open(ctx, typed[S](on)) },
 		check: func(ctx context.Context, on On[map[string]string]) error { return d.Check(ctx, typed[S](on)) },
+	}
+	if d.Removed != nil {
+		t.removed = func(ctx context.Context, on On[map[string]string]) error { return d.Removed(ctx, typed[S](on)) }
 	}
 	known := map[string]bool{}
 	for _, s := range d.Steps {

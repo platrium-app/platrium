@@ -5,10 +5,8 @@ import {
   Pencil,
   PlayIcon,
   Trash2,
-  Upload,
-  Wrench,
+  ListChecks,
 } from "lucide-react"
-import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
@@ -19,13 +17,13 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { cn } from "@/lib/utils"
 import { BackendStateBadge } from "./BackendStateBadge"
-import { currentStep, inSetup, type BackendNode } from "./types"
+import { currentStep, inSetup, nameOf, type BackendNode } from "./types"
 
 // 12 columns; the menu always takes the last (see UsersTable).
 const COL = {
   name: "col-span-6 min-w-0 md:col-span-4",
-  state: "col-span-5 min-w-0 md:col-span-5",
-  files: "hidden md:col-span-2 md:block",
+  backend: "hidden min-w-0 md:col-span-3 md:block",
+  state: "col-span-5 min-w-0 md:col-span-4",
   menu: "col-span-1 col-start-12 flex justify-end",
 }
 
@@ -33,7 +31,6 @@ export type BackendAction =
   | "setup"
   | "info"
   | "rename"
-  | "use"
   | "disable"
   | "enable"
   | "remove"
@@ -67,27 +64,21 @@ function RowMenu({
             variant="ghost"
             size="icon"
             className="size-7"
-            aria-label={`Actions for ${backend.name}`}
+            aria-label={`Actions for ${nameOf(backend)}`}
           />
         }
       >
         <MoreHorizontal className="size-4 text-muted-foreground" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="min-w-52">
-        {inSetup(backend)
-          ? item("setup", Wrench, "Show the setup")
-          : item("info", InfoIcon, "More info")}
+        {inSetup(backend) && item("setup", ListChecks, "Setup progress")}
+        {item("info", InfoIcon, "More info")}
         {item("rename", Pencil, "Rename")}
-        {backend.state === "CONNECTED" &&
-          backend.canStoreFiles &&
-          !backend.takesNewFiles &&
-          item("use", Upload, "Use for new files")}
         {backend.state === "DISABLED" && item("enable", PlayIcon, "Enable")}
         {!inSetup(backend) &&
           backend.state !== "DISABLED" &&
-          !backend.takesNewFiles &&
           item("disable", BanIcon, "Disable")}
-        {!backend.takesNewFiles && (
+        {(inSetup(backend) || backend.state === "DISABLED") && (
           <>
             <DropdownMenuSeparator />
             {item("remove", Trash2, "Remove", true)}
@@ -118,9 +109,9 @@ export function BackendsTable({
   return (
     <div className="flex min-h-0 w-full flex-1 flex-col overflow-hidden">
       <div className="grid grid-cols-12 gap-2 border-b px-4 py-3 text-sm font-medium text-muted-foreground select-none">
-        <div className={COL.name}>Storage</div>
+        <div className={COL.name}>Name</div>
+        <div className={COL.backend}>Backend</div>
         <div className={COL.state}>Status</div>
-        <div className={COL.files}>New files</div>
         <div className={COL.menu} />
       </div>
       <div className="w-full flex-1 overflow-auto">
@@ -133,30 +124,27 @@ export function BackendsTable({
             )}
           >
             <div className={COL.name}>
-              <button
-                type="button"
-                className="block max-w-full truncate rounded-sm text-left font-medium outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
-                onClick={() => onAction(inSetup(b) ? "setup" : "info", b)}
+              <div
+                className={cn("truncate font-medium", !b.name && "font-mono")}
+                title={nameOf(b)}
               >
-                {b.name}
-              </button>
-              <div className="truncate text-xs text-muted-foreground">
+                {nameOf(b)}
+              </div>
+              <div className="truncate text-xs text-muted-foreground md:hidden">
                 {b.typeTitle}
               </div>
             </div>
+            <div className={cn("truncate", COL.backend)}>{b.typeTitle}</div>
             <div className={cn("flex flex-col items-start gap-1", COL.state)}>
               <BackendStateBadge backend={b} />
               {detail(b) && (
                 <div
-                  className="max-w-full truncate text-xs text-muted-foreground"
+                  className="max-w-full truncate text-xs text-muted-foreground first-letter:uppercase"
                   title={detail(b) ?? undefined}
                 >
                   {detail(b)}
                 </div>
               )}
-            </div>
-            <div className={COL.files}>
-              {b.takesNewFiles && <Badge variant="outline">Go here</Badge>}
             </div>
             <div className={COL.menu}>
               <RowMenu backend={b} onAction={onAction} />

@@ -3,9 +3,15 @@ title: Storage Backends
 description: How an installation knows where its files are, and how a storage backend is added and set up.
 ---
 
-The bytes of files are in one or more **storage backends**, such as an attached disk. New files go to one of them. Files that are there already stay where they are, because the record of each [chunk](./chunks) names its backend.
+The bytes of files are in one or more **storage backends**, such as an attached disk. New files go to one that works. Files that are there already stay where they are, because the record of each [chunk](./chunks) names its backend.
 
-Each backend is a row in the `storage_backends` table. A new installation starts with one, the attached disk `default`.
+Each backend is a row in the `storage_backends` table, and has a **type**, which is the driver behind it. A backend without a name is shown by its ID.
+
+## The First Backend
+
+When the engine starts and there is no storage at all, it adds an [Attached FS](./supported-backends#attachedfs) with the ID `default`. Its folder is `STORAGE_ATTACHEDFS_PATH`, or `./data` if that isn't set, and is made if it isn't there. It takes the same steps as every other backend, before the engine answers its first request. If a step fails, the page says why, and the folder can be changed there.
+
+Only this first start uses the setting. After that, the table says where files are.
 
 ## States
 
@@ -17,18 +23,18 @@ Each backend is a row in the `storage_backends` table. A new installation starts
 | **Unreachable** | It worked before and doesn't now. Once a minute, one of the servers looks whether it does again. |
 | **Disabled** | An administrator turned it off. It gets no new files, and those in it still open. |
 
-- **New files always have a place to go.** Exactly one backend takes them, which the database enforces. It can't be disabled or removed until another one takes its place.
-- **Only an empty backend can be removed.** One that ever took new files has to be disabled first, and is then searched for chunks.
+- **New files go to the oldest backend that is connected.** If it is unreachable or disabled, they go to the next one. The last one that they can go to can't be disabled.
+- **Only an empty backend can be removed.** One that was set up has to be disabled first, and is then searched for chunks.
 - **Every process notices changes.** A change is announced on the [live bus](../notifications-broker/live-updates.mdx), and every process also looks at the table every 30 seconds, and whenever it meets a backend it doesn't know. Nothing has to be restarted.
 
 ## Adding a Backend
 
-Administrators do this in the admin console under **Cluster Administration → Storage Backends**. A wizard asks for the kind of storage and its settings, and then shows each step of the setup while it happens. The setup goes on when the window is closed, and can be opened again from the list.
+Administrators do this in the admin console under **Cluster Administration → Storage Backends**. They choose the backend, such as Attached FS, and fill in its settings. Then the window shows each step of the setup while it happens. The setup goes on when the window is closed, and **Setup progress** in the menu of the backend opens it again.
 
 Many kinds of storage need something at the provider, such as a queue. There are two ways to get it:
 
 - **Set it up for me.** The server does it, with the access it was given.
-- **I'll do it myself.** The wizard shows what to do, with the parts to copy, and asks for what the server has to know. The checks and tests still run, so a mistake shows up at once.
+- **I'll do it myself.** The window shows what to do, with the parts to copy, and asks for what the server has to know. The checks and tests still run, so a mistake shows up at once.
 
 Storage backends are [cluster-scoped](../identity/multi-tenancy.mdx#tenant-scoped-and-cluster-scoped), so this takes the `storage_backends.manage` [permission](../authz/permissions.mdx), which only the native tenant's super admins hold.
 
@@ -107,6 +113,7 @@ type Settings struct {
 | `Wait` | Returned by `Do`, ends the job until storage reported a test object. |
 | `ByHand` | Says how to do the step at the provider. A step without it changes nothing there, and always runs. |
 | `Enter` | Asks for what somebody who did the step by hand has to tell the server. |
+| `Removed` | Cleans up after a backend that was removed. It may be left out. |
 | `Warnings` | Says what an administrator has to know from then on. |
 | `Open` | Returns the [`Backend`](./supported-backends#the-backend-contract). It is called again when the settings change. |
 | `Check` | Says why the backend can't be reached right now. |

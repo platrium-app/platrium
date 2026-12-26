@@ -60,12 +60,6 @@ import (
 	"github.com/vektah/gqlparser/v2/ast"
 )
 
-// firstStorage is where an installation keeps its files until an administrator adds
-// something else. Its ID is in the record of every chunk that was ever stored there.
-var firstStorage = storage.First{
-	ID: "default", Name: "Attached disk", Type: storage.AttachedFSType, Settings: map[string]string{"mount_path": "./data"},
-}
-
 // @title           Platrium Core API
 // @version         1.0.0
 // @description     Core API for Platrium artifact management.
@@ -132,7 +126,7 @@ func main() {
 	// Setup Storage
 	storageManager := storage.NewManager(chunkStore, queues)
 	attachedFS := storage.AttachedFS{
-		Store: storage.NewAttachedFSStore(kvStore), Queues: queues, AppURL: cfg.AppURL, Keys: keys, Claim: installation.ClaimDisk,
+		Store: storage.NewAttachedFSStore(kvStore), Queues: queues, AppURL: cfg.AppURL, Keys: keys, Disks: installation,
 	}
 	storageBackends := storage.NewBackends(database, storageManager, keys,
 		append([]storage.Type{attachedFS.Type()}, storage.DevelopmentTypes(queues)...)...)
@@ -179,7 +173,7 @@ func main() {
 
 	storageBackends.Changed = func() { broker.Publish(notifications.StorageChanged{}) }
 	storageBackends.Request = func(ctx context.Context, args storage.ProvisionArgs) error { return jobController.Request(ctx, args) }
-	if err := storageBackends.Ensure(context.Background(), firstStorage); err != nil {
+	if err := storageBackends.EnsureFirst(context.Background(), cfg.Storage); err != nil {
 		log.Fatalf("failed to set up the storage: %v", err)
 	}
 	if err := storageBackends.Start(context.Background(), broker.Follow([]string{notifications.StorageTopic}).Changed()); err != nil {
@@ -206,7 +200,7 @@ func main() {
 	// Onboarding, which creates the first administrator
 	setupService := setup.NewService(installation, tenantOrchestrator, setup.System{
 		DeploymentType: string(cfg.Deployment), Database: cfg.DB.DriverName(),
-		KeyValueStore: cfg.KV.Driver(), FileStorage: firstStorage.Type,
+		KeyValueStore: cfg.KV.Driver(), FileStorage: storage.AttachedFSType,
 	})
 	if cfg.Setup.TestAccount {
 		if err := setupService.CompleteWithTestAccount(context.Background()); err != nil {

@@ -1,64 +1,95 @@
 package cluster
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
-
-	"platrium/internal/infra/kvstore"
 )
 
-// diskIDFile is a file on every attached disk that says which installation the
-// disk belongs to.
-const diskIDFile = "cluster-id"
+// These files are on every attached disk, and say which installation and which of its
+// storage backends the disk belongs to. A disk that isn't mounted looks like an empty
+// folder. Without them, new files would go there and all the old ones would seem lost.
+const (
+	clusterIDFile = "cluster-id"
+	storageIDFile = "storage-id"
+)
 
-// ClaimDisk checks that dir is the disk that belongs to a storage backend of this
-// installation. A disk that isn't mounted looks like an empty folder. Without
-// this check, new files would go there and all the old ones would seem lost.
-//
-// The first time a backend is used, its folder is made and gets the ID file.
-func (c *Cluster) ClaimDisk(ctx context.Context, backendID, dir string) error {
-	where, err := filepath.Abs(dir)
+// TagDisk marks a folder as the disk of a storage backend. It is refused if the folder
+// belongs to anything else.
+func (c *Cluster) TagDisk(storageID, folder string) error {
+	installation, storage, err := c.readTags(storageID, folder)
 	if err != nil {
 		return err
 	}
-	file := filepath.Join(where, diskIDFile)
-
-	raw, err := os.ReadFile(file)
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return fmt.Errorf("failed to read the cluster ID of the disk: %w", err)
+	// The cluster ID comes last, so a disk that has it has both.
+	if storage == "" {
+		err = writeFile(filepath.Join(folder, storageIDFile), storageID+"\n")
 	}
-	found := strings.TrimSpace(string(raw))
-	if err == nil && found != c.ID {
-		return fmt.Errorf("the disk at %s belongs to installation %q, and this one is %s", where, found, c.ID)
+	if err == nil && installation == "" {
+		err = writeFile(filepath.Join(folder, clusterIDFile), c.ID+"\n")
 	}
-
-	// The key-value store remembers that the file was written.
-	claimedKey := kvstore.Key{Namespace: kvstore.NSInstanceConfig, ID: "disk/" + backendID}
-	claimed, err := readKV(ctx, c.kv, claimedKey)
 	if err != nil {
-		return fmt.Errorf("failed to look up the disk: %w", err)
+		return fmt.Errorf("the folder can't be marked: %w", err)
 	}
-	if found == "" {
-		if claimed != "" {
-			return fmt.Errorf("the disk of storage %q is not at %s: the file %s is missing. "+
-				"Check that it is mounted, and that the engine was started from the right folder", backendID, where, diskIDFile)
-		}
-		if err := os.MkdirAll(where, 0o755); err != nil {
-			return fmt.Errorf("failed to make the storage folder: %w", err)
-		}
-		if err := writeFile(file, c.ID+"\n"); err != nil {
-			return fmt.Errorf("failed to write the cluster ID to the disk: %w", err)
+	return nil
+}
+
+// CheckDisk returns why a folder isn't the disk that TagDisk marked for a storage
+// backend.
+func (c *Cluster) CheckDisk(storageID, folder string) error {
+	installation, storage, err := c.readTags(storageID, folder)
+	switch {
+	case err != nil:
+		return err
+	case installation == "":
+		return fmt.Errorf("the disk isn't at %s: the file %s is missing. Check that it is mounted", folder, clusterIDFile)
+	case storage == "":
+		return c.TagDisk(storageID, folder) // only the cluster was noted so far
+	}
+	return nil
+}
+
+// UntagDisk lets another storage backend have the folder.
+func (c *Cluster) UntagDisk(storageID, folder string) error {
+	installation, storage, err := c.readTags(storageID, folder)
+	if err != nil || installation == "" && storage == "" {
+		return err
+	}
+	for _, name := range []string{clusterIDFile, storageIDFile} {
+		if err := os.Remove(filepath.Join(folder, name)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
 		}
 	}
-	if claimed != "" {
-		return nil
+	return nil
+}
+
+// readTags returns what is noted on a disk, and an error if it is something else than
+// this storage backend. Whatever isn't noted is empty.
+func (c *Cluster) readTags(storageID, folder string) (installation, storage string, err error) {
+	if installation, err = readTag(folder, clusterIDFile); err != nil {
+		return "", "", err
 	}
-	return c.kv.WriteTx(ctx, func(tx kvstore.Tx) error { return tx.Set(claimedKey, []byte(c.ID)) })
+	if installation != "" && installation != c.ID {
+		return "", "", fmt.Errorf("the folder %s belongs to another installation, %s, and this one is %s", folder, installation, c.ID)
+	}
+	if storage, err = readTag(folder, storageIDFile); err != nil {
+		return "", "", err
+	}
+	if storage != "" && storage != storageID {
+		return "", "", fmt.Errorf("the folder %s belongs to another storage backend, %s", folder, storage)
+	}
+	return installation, storage, nil
+}
+
+func readTag(folder, name string) (string, error) {
+	raw, err := os.ReadFile(filepath.Join(folder, name))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return "", fmt.Errorf("failed to read whose disk it is: %w", err)
+	}
+	return strings.TrimSpace(string(raw)), nil
 }
 
 // writeFile writes a file so that a crash leaves either all of it or none.

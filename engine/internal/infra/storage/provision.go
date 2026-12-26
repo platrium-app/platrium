@@ -200,6 +200,7 @@ func (b *Backends) step(ctx context.Context, id, run string) (more bool, err err
 			s.State, s.EndedAt = string(StepFailed), &ended
 			s.Message, s.Results = clean(err, t, w.Settings), nil
 			release(u.SetState(string(StateProvisioningFailed)))
+			log.Printf("storage: setting up the backend %s failed at the step %q: %s", id, step.Title, s.Message)
 		}
 		u.SetSteps(withStep(r, s))
 	})

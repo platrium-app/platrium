@@ -39,7 +39,7 @@ func afsServer(t *testing.T, size int) (chunkURL string, data []byte, srv *httpt
 
 	dir := t.TempDir()
 	sm := storage.NewManager(fsops.NewChunkStore(kv), storagetest.NewQueues())
-	disks := storage.AttachedFS{Store: storage.NewAttachedFSStore(kv), Queues: storagetest.NewQueues(), AppURL: "http://localhost:3000", Keys: secrets.New("test-secret-key")}
+	disks := storage.AttachedFS{Store: storage.NewAttachedFSStore(kv), Queues: storagetest.NewQueues(), AppURL: "http://localhost:3000", Disks: storagetest.Disks{}, Keys: secrets.New("test-secret-key")}
 	if err := sm.StartBackend(context.Background(), storage.AttachedFSType, "default", disks.Backend("default", storage.AttachedFSConfig{MountPath: dir})); err != nil {
 		t.Fatal(err)
 	}
