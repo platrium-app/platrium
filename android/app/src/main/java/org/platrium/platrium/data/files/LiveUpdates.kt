@@ -18,6 +18,7 @@ data class Change(
 
 /** What changed on the server. */
 sealed interface DriveChanges {
+    /** Empty if only how full a drive is did. */
     data class Items(val changes: List<Change>) : DriveChanges
 
     /** Anything may have: a drive or shared item came or went, or the feed can't tell. */
@@ -123,6 +124,7 @@ class LiveUpdates(private val server: LiveServer, private val retry: Duration = 
 
     /** Returns false if a root is gone, or can't be read from its token. */
     private suspend fun read(rootIds: Collection<String>, onChange: (DriveChanges) -> Unit): Boolean {
+        var isTold = rootIds.isEmpty()
         for (id in rootIds) {
             var token = tokens?.get(id) ?: continue
             val changes = mutableListOf<Change>()
@@ -141,8 +143,13 @@ class LiveUpdates(private val server: LiveServer, private val retry: Duration = 
             }
             // Only now, so that nothing is lost if a page can't be read.
             tokens = tokens.orEmpty() + (id to token)
-            if (changes.isNotEmpty()) onChange(DriveChanges.Items(changes))
+            if (changes.isNotEmpty()) {
+                onChange(DriveChanges.Items(changes))
+                isTold = true
+            }
         }
+        // The feed doesn't say that a drive has more room again.
+        if (!isTold) onChange(DriveChanges.Items(emptyList()))
         return true
     }
 

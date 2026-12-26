@@ -1,3 +1,4 @@
+import PlatriumCore
 import PlatriumGraphQL
 import SwiftUI
 
@@ -7,10 +8,20 @@ struct Place: Identifiable {
     let selection: SidebarSelection
     let title: String
     let systemImage: String
+    /// How full it is, for a drive.
+    var storage: DriveStorage?
 
     var id: SidebarSelection { selection }
     var label: some View { Label(title, systemImage: systemImage) }
-    var link: some View { NavigationLink(value: selection) { label } }
+    var link: some View {
+        NavigationLink(value: selection) {
+            HStack {
+                label
+                Spacer()
+                StorageRing(storage: storage)
+            }
+        }
+    }
 
     static let home = Place(selection: .home, title: "Home", systemImage: "house")
     static let search = Place(selection: .search, title: "Search", systemImage: "magnifyingglass")
@@ -32,9 +43,9 @@ extension DrivesViewModel {
     /// Everywhere a search can lead.
     var allPlaces: [Place] { privatePlaces + [.sharedDrives] + sharedPlaces + Place.locations + [.settings] }
     var privatePlaces: [Place] {
-        privateDrives.map { Place(selection: .myDrive(id: $0.id), title: $0.name, systemImage: "externaldrive") }
+        privateDrives.map { Place(selection: .myDrive(id: $0.id), title: $0.name, systemImage: "externaldrive", storage: $0.storage) }
     }
     var sharedPlaces: [Place] {
-        sharedDrives.map { Place(selection: .sharedDrive(id: $0.id), title: $0.name, systemImage: "externaldrive") }
+        sharedDrives.map { Place(selection: .sharedDrive(id: $0.id), title: $0.name, systemImage: "externaldrive", storage: $0.storage) }
     }
 }

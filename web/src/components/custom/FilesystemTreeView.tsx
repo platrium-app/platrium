@@ -7,6 +7,8 @@ export interface FileTreeNode {
   name: string
   hasChildren: boolean
   icon?: React.ElementType
+  /** Shown at the end of its row. */
+  detail?: React.ReactNode
 }
 
 export interface FilesystemTreeProps {
@@ -103,7 +105,8 @@ function FilesystemTreeItem({
         )}
 
         <NodeIcon className="size-4 flex-shrink-0" />
-        <span className="truncate">{node.name}</span>
+        <span className="min-w-0 flex-1 truncate">{node.name}</span>
+        {node.detail}
       </SidebarMenuButton>
 
       {node.hasChildren && isExpanded && childrenNodes.length > 0 && (

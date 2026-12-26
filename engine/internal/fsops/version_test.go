@@ -526,7 +526,9 @@ func TestThinVersions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	e.db.Drive.UpdateOneID(before.DriveID).AddVersionsUsed(1500).ExecX(ctx)
 	n, err := e.fs.ThinVersions(ctx, id)
+	e.checkStorage(t, before.DriveID)
 	if err != nil {
 		t.Fatal(err)
 	}

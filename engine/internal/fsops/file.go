@@ -31,6 +31,11 @@ type FSOps struct {
 	TrashRetention time.Duration
 	// FeedRetention is how long the change feed remembers what was deleted for good.
 	FeedRetention time.Duration
+	// TenantLimit reads the limit of a whole tenant, if this edition has them.
+	TenantLimit TenantLimit
+	// DeletedForever is called after items were deleted for good, if it is set. Their
+	// storage is free once PurgeTrash has run.
+	DeletedForever func(ctx context.Context)
 	// VersionAdded is called after a file got a new version, if it is set.
 	VersionAdded func(ctx context.Context, fileID string)
 	// FeedEpoch is part of every token of the change feed (see cluster.Cluster).
@@ -148,7 +153,7 @@ type NewFile struct {
 }
 
 // CreateFilesTx inserts files and their first versions, however many, in two
-// statements.
+// statements. The caller has made room for them with Storage.AddFile.
 func CreateFilesTx(ctx context.Context, tx *ent.Tx, tenantID, createdBy string, files []NewFile) error {
 	items := make([]*ent.DriveItemCreate, len(files))
 	versions := make([]*ent.FileVersionCreate, len(files))
@@ -177,10 +182,15 @@ func CreateFilesTx(ctx context.Context, tx *ent.Tx, tenantID, createdBy string, 
 // appendVersion adds a version to a file and makes it current.
 func (f *FSOps) appendVersion(ctx context.Context, actor authz.Principal, fileID string, c Content) (*FileVersion, error) {
 	var created *ent.FileVersion
-	err := f.changeAt(ctx, actor.TenantID, fileID, func(ctx context.Context, tx *ent.Tx) error {
-		var err error
-		created, _, err = AppendVersionTx(ctx, tx, actor.TenantID, actor.UserID, NewVersion{FileID: fileID, VersionID: nanoid.Must(), Force: true, C: c})
-		return err
+	err := f.changeItem(ctx, actor.TenantID, fileID, func(ctx context.Context, tx *ent.Tx, item *ent.DriveItem) error {
+		st, err := f.Storage(ctx, tx.Client(), actor.TenantID, item.DriveID)
+		if err != nil {
+			return err
+		}
+		if created, _, err = AppendVersionTx(ctx, tx, st, actor.TenantID, actor.UserID, NewVersion{FileID: fileID, VersionID: nanoid.Must(), Force: true, C: c}); err != nil {
+			return err
+		}
+		return st.Save(ctx, tx)
 	})
 	if err != nil {
 		return nil, err
@@ -212,8 +222,9 @@ type NewVersion struct {
 }
 
 // AppendVersionTx makes a new version current. It returns the version and the file's
-// folder. Without Force or LockID it fails with ErrConflict unless Base is still current.
-func AppendVersionTx(ctx context.Context, tx *ent.Tx, tenantID, userID string, nv NewVersion) (*ent.FileVersion, string, error) {
+// folder. Without Force or LockID it fails with ErrConflict unless Base is still current,
+// and with ErrStorageFull if st has no room.
+func AppendVersionTx(ctx context.Context, tx *ent.Tx, st *Storage, tenantID, userID string, nv NewVersion) (*ent.FileVersion, string, error) {
 	// Under the drive's lock, commits to one file happen one at a time, and their
 	// versions' creation times follow commit order.
 	item, err := tx.DriveItem.Query().
@@ -225,20 +236,33 @@ func AppendVersionTx(ctx context.Context, tx *ent.Tx, tenantID, userID string, n
 	if err != nil {
 		return nil, "", err
 	}
+	var lock *ent.FileLock
 	if nv.LockID != "" {
-		if nv.Base, err = moveLockTx(ctx, tx, nv.FileID, nv.LockID, nv.VersionID); err != nil {
+		if lock, err = savedWithTx(ctx, tx, nv.FileID, nv.LockID); err != nil {
 			return nil, "", err
 		}
-		nv.Force = true
+		nv.Base = lock.BaseVersionID
+	} else if current := item.CurrentVersionID; !nv.Force && current != nil && *current != nv.Base {
+		return nil, "", fmt.Errorf("%w: the file changed since version %s", ErrConflict, nv.Base)
 	}
-	if current := item.CurrentVersionID; current != nil && *current != nv.Base {
-		if !nv.Force {
-			return nil, "", fmt.Errorf("%w: the file changed since version %s", ErrConflict, nv.Base)
+	var size int64
+	if item.Size != nil {
+		size = *item.Size
+	}
+	if err := st.AddVersion(item.DriveID, size, nv.C.Size); err != nil {
+		return nil, "", err
+	}
+
+	// Nothing is written before this, so that the caller can go on with other files if
+	// this one is refused.
+	if lock != nil {
+		if err := tx.FileLock.UpdateOne(lock).SetBaseVersionID(nv.VersionID).Exec(ctx); err != nil {
+			return nil, "", fmt.Errorf("failed to move the lock to the new version: %w", err)
 		}
-		if nv.Base != "" {
-			if err := tx.FileVersion.UpdateOneID(*current).SetReplacedUnseen(true).Exec(ctx); err != nil {
-				return nil, "", fmt.Errorf("failed to mark the replaced version: %w", err)
-			}
+	}
+	if current := item.CurrentVersionID; current != nil && *current != nv.Base && nv.Base != "" {
+		if err := tx.FileVersion.UpdateOneID(*current).SetReplacedUnseen(true).Exec(ctx); err != nil {
+			return nil, "", fmt.Errorf("failed to mark the replaced version: %w", err)
 		}
 	}
 	if err := tx.DriveItem.UpdateOne(item).
@@ -556,6 +580,16 @@ func (f *FSOps) CopyFile(ctx context.Context, p authz.Principal, fileID, version
 		if name == "" {
 			name = src.Name
 		} else if name, err = CleanName(name); err != nil {
+			return err
+		}
+		st, err := f.Storage(ctx, tx.Client(), p.TenantID, dest.DriveID)
+		if err != nil {
+			return err
+		}
+		if err := st.AddFile(dest.DriveID, sv.Size); err != nil {
+			return err
+		}
+		if err := st.Save(ctx, tx); err != nil {
 			return err
 		}
 		fileID, newVersionID := nanoid.Must(), nanoid.Must()

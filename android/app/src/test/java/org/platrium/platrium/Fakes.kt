@@ -22,6 +22,7 @@ import org.platrium.platrium.data.files.Drive
 import org.platrium.platrium.data.files.ConfidentialityTag
 import org.platrium.platrium.data.files.DriveItem
 import org.platrium.platrium.data.files.DriveList
+import org.platrium.platrium.data.files.DriveStorage
 import org.platrium.platrium.data.files.FileVersion
 import org.platrium.platrium.data.files.FilesRepository
 import org.platrium.platrium.data.files.SearchHit
@@ -69,6 +70,9 @@ class FakeFiles(vararg items: DriveItem) : FilesRepository {
     /** Thrown by the next call of any kind, and by every one after it until cleared. */
     var failure: GraphQLException? = null
     var pageSize = 2
+
+    /** The bytes in each drive, which may hold 100. */
+    var used = 0L
     private var made = 0
 
     /** What each list was the last time, like the real cache. */
@@ -90,7 +94,7 @@ class FakeFiles(vararg items: DriveItem) : FilesRepository {
     private fun get(id: String) = items[id] ?: throw GraphQLException("", "NOT_FOUND")
 
     override suspend fun drives(saved: Boolean): DriveList = list("drives", saved) {
-        DriveList("Alice", "Acme", items.values.filter { it.isDriveRoot }.map { Drive(it, isShared = it.id != "root", 0, null) }, true)
+        DriveList("Alice", "Acme", items.values.filter { it.isDriveRoot }.map { Drive(it, isShared = it.id != "root", DriveStorage(used, 0, 100, countsVersions = false)) }, true)
     }
 
     override suspend fun items(source: ItemSource, after: String?, saved: Boolean): Page<DriveItem> = list(source to after, saved) {

@@ -30,6 +30,16 @@ func (Tenant) Fields() []ent.Field {
 		// such a grant is created and again whenever it is evaluated, so turning
 		// it off ends existing public access at once.
 		field.Bool("allow_public_sharing").Default(true),
+
+		// The limits of drives that don't have their own, in bytes. NULL means unlimited.
+		field.Int64("private_drive_quota").Optional().Nillable(),
+		field.Int64("shared_drive_quota").Optional().Nillable(),
+		// Whether old versions count toward the limits of drives.
+		field.Bool("count_versions").Default(false),
+		// The most that all drives may hold together, old versions included. NULL means
+		// unlimited. Only the enterprise edition reads it. It is here so that both
+		// editions have the same database.
+		field.Int64("storage_limit").Optional().Nillable(),
 	}
 }
 
@@ -54,8 +64,11 @@ func (Tenant) Indexes() []ent.Index {
 func (Tenant) Annotations() []schema.Annotation {
 	return []schema.Annotation{
 		entsql.Annotation{Checks: map[string]string{
-			"tenant_alias_lowercase": "alias = LOWER(alias)",
-			"tenant_native_slot":     "native_slot IS NULL OR native_slot = 1",
+			"tenant_alias_lowercase":     "alias = LOWER(alias)",
+			"tenant_native_slot":         "native_slot IS NULL OR native_slot = 1",
+			"tenant_private_drive_quota": "private_drive_quota IS NULL OR private_drive_quota > 0",
+			"tenant_shared_drive_quota":  "shared_drive_quota IS NULL OR shared_drive_quota > 0",
+			"tenant_storage_limit":       "storage_limit IS NULL OR storage_limit > 0",
 		}},
 	}
 }

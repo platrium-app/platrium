@@ -22,6 +22,8 @@ var (
 	// ErrInvalid means the request is well-formed but not allowed, such as
 	// moving a folder into its own subtree.
 	ErrInvalid = apperr.ErrInvalid
+	// ErrStorageFull means there is no room for what was to be added.
+	ErrStorageFull = apperr.ErrStorageFull
 )
 
 // maxNameLen is the longest file or folder name, in characters.

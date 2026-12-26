@@ -8,6 +8,7 @@ public func userMessage(for error: Error) -> String {
     case .Unauthorized: "You've been signed out. Sign in again to continue."
     case .Forbidden: "You don't have permission to do this."
     case .NotFound: "It no longer exists, or you can't open it anymore."
+    case .StorageFull(let message): SharingFormat.storageFull(message)
     case .BadRequest(let message), .Conflict(let message), .ApiError(let message), .InternalError(let message): message
     }
 }

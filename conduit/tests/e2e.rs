@@ -435,6 +435,29 @@ async fn locks_answer_as_wopi_says() {
 
 #[tokio::test]
 #[ignore = "needs a running engine: use sdk/e2e/run.sh"]
+async fn a_full_drive_takes_no_bigger_file() {
+    let conduit = Conduit::start(&[]).await;
+    let me = User::new("full@example.com").await;
+    let file = me.file("a.txt", b"0123456789").await;
+    let limit = "mutation($id: ID!) { setDriveLimit(driveId: $id, kind: CUSTOM, bytes: 10) { id } }";
+    graphql(&User::owner().token, limit, json!({ "id": me.drive })).await;
+
+    assert_eq!(conduit.put(&file, vec![b'x'; 100]).await.status(), StatusCode::INSUFFICIENT_STORAGE);
+    let editor = Editor { conduit: &conduit, file: file.clone() };
+    assert_eq!(editor.ask("LOCK", Some("mine"), None).await.0, 200);
+    assert_eq!(editor.put(Some("mine"), vec![b'x'; 100]).await.status(), StatusCode::PAYLOAD_TOO_LARGE);
+    assert_eq!(conduit.get(&file, &[]).await.text().await.unwrap(), "0123456789");
+    // What doesn't grow is saved.
+    assert_eq!(editor.put(Some("mine"), b"9876543210".to_vec()).await.status(), StatusCode::OK);
+
+    let api = PlatriumClient::with_token(&engine(), &me.token).unwrap().files();
+    let content = futures::stream::iter([Ok::<_, String>(bytes::Bytes::from_static(b"new"))]);
+    let refused = api.upload(me.drive.clone(), &UploadSource::from_stream("b.txt".into(), 3, content), None).await;
+    assert!(matches!(refused, Err(platrium_sdk::errors::PlatriumError::StorageFull(_))), "{:?}", refused.err());
+}
+
+#[tokio::test]
+#[ignore = "needs a running engine: use sdk/e2e/run.sh"]
 async fn an_editor_gets_no_more_than_its_token_allows() {
     let conduit = Conduit::start(&[]).await;
     let me = User::owner();

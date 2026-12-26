@@ -73,6 +73,12 @@ flowchart TD
   </Accordion>
 </Accordions>
 
+## The Tenants Page
+
+In the Enterprise Edition, the native tenant's super admins add tenants under *Cluster Administration → Tenants*. Each gets a name, an alias, its first administrator and, if wanted, a [storage limit](../storage-engine/storage-limits#a-limit-for-a-whole-organization) for all of its drives. The alias can't be changed later, because it is part of the address where the tenant's people sign in: `/login/acme`.
+
+Once there is more than one tenant, `/login` asks for the alias first.
+
 ## The Tenant Orchestrator
 
 Creating a new Tenant touches several domains at once: the tenant itself, its identity provider, its first user, that user's drive and their password. All of them live in one relational database, so we guarantee atomic safety with a single transaction.

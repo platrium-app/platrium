@@ -136,8 +136,7 @@ public enum DriveEntrySource: Hashable, Sendable {
 public struct DriveEntryDetails: Sendable {
     public struct Drive: Sendable {
         public var isShared: Bool
-        public var storageUsed: Int64
-        public var storageQuota: Int64?
+        public var storage: DriveStorage
     }
 
     public struct Folder: Hashable, Sendable {

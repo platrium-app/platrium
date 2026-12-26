@@ -9,11 +9,42 @@ package eegraphql
 
 import (
 	"context"
-	"fmt"
+	"platrium/internal/ee/tenants"
 	graphql1 "platrium/internal/graphql"
 )
 
+// CreateTenant is the resolver for the createTenant field.
+func (r *mutationResolver) CreateTenant(ctx context.Context, input tenants.New) (*tenants.Tenant, error) {
+	p, err := r.Core.Actors.Principal(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return r.TenantAdmin.Create(ctx, p, input)
+}
+
+// UpdateTenant is the resolver for the updateTenant field.
+func (r *mutationResolver) UpdateTenant(ctx context.Context, id string, name string, storageLimit *int64) (*tenants.Tenant, error) {
+	p, err := r.Core.Actors.Principal(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return r.TenantAdmin.Update(ctx, p, id, name, storageLimit)
+}
+
 // TenantAuthConfigByAlias is the resolver for the tenantAuthConfigByAlias field.
 func (r *queryResolver) TenantAuthConfigByAlias(ctx context.Context, alias string) (*graphql1.TenantAuthConfig, error) {
-	panic(fmt.Errorf("not implemented: TenantAuthConfigByAlias - tenantAuthConfigByAlias"))
+	cfg, err := r.Core.TenantStore.GetPublicTenantAuthConfig(ctx, alias)
+	if err != nil {
+		return nil, err
+	}
+	return graphql1.MapPublicTenantAuthConfig(cfg), nil
+}
+
+// Tenants is the resolver for the tenants field.
+func (r *queryResolver) Tenants(ctx context.Context) ([]*tenants.Tenant, error) {
+	p, err := r.Core.Actors.Principal(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return r.TenantAdmin.List(ctx, p)
 }

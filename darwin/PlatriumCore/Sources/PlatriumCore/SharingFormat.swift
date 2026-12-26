@@ -56,10 +56,17 @@ public enum SharingFormat {
         case "NOT_FOUND": return "That item or person no longer exists."
         case "UNAUTHENTICATED": return "Your session has ended. Sign in again."
         case "CONFLICT": return "That already exists."
+        case "STORAGE_FULL": return storageFull(message ?? "")
         default:
             if let message, !message.isEmpty { return message }
             return "Something went wrong. Try again."
         }
+    }
+
+    /// The server's "storage full: not enough space left in the drive", as a sentence.
+    static func storageFull(_ message: String) -> String {
+        let text = message.replacing("storage full: ", with: "").trimmingCharacters(in: .whitespaces)
+        return text.isEmpty ? "Not enough space left." : text.prefix(1).uppercased() + text.dropFirst() + "."
     }
 
     /// The last moment of the given day in the user's calendar: what "expires on this date" means.

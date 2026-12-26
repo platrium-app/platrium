@@ -1,0 +1,68 @@
+# How much the drives of an organization hold, and how much they may.
+
+"The limits that an organization sets for its drives, and what all of them hold together."
+type StorageSettings {
+  "What each private drive may hold, in bytes, unless it has a limit of its own. Null means unlimited."
+  privateDriveQuota: Int64
+  "The same for shared drives."
+  sharedDriveQuota: Int64
+  "Whether older versions of files count toward the limits of drives."
+  countVersions: Boolean!
+  "The bytes in all drives, older versions included."
+  totalUsed: Int64!
+  "The most that all drives may hold together. The organization can't change it. Null means unlimited."
+  totalQuota: Int64
+}
+
+"Where the limit of a drive comes from."
+enum DriveLimitKind {
+  "The organization's limit for drives of this type."
+  DEFAULT
+  "Its own."
+  CUSTOM
+  UNLIMITED
+}
+
+"A drive as an administrator sees it, who can't necessarily open it."
+type AdminDrive {
+  id: ID!
+  name: String!
+  "Whose private drive it is. Null for a shared drive."
+  owner: DirectorySubject
+  metadata: DriveMetadata!
+  limitKind: DriveLimitKind!
+}
+
+type AdminDriveEdge {
+  cursor: String!
+  node: AdminDrive!
+}
+
+type AdminDriveConnection {
+  edges: [AdminDriveEdge!]!
+  pageInfo: PageInfo!
+  "How many drives match the filters, across all pages."
+  totalCount: Int!
+}
+
+input StorageSettingsInput {
+  "Null means unlimited."
+  privateDriveQuota: Int64
+  "Null means unlimited."
+  sharedDriveQuota: Int64
+  countVersions: Boolean!
+}
+
+extend type Query {
+  storageSettings: StorageSettings! @requires(permission: STORAGE_MANAGE)
+  "The organization's drives, those that hold the most first. Search matches the names of shared drives, and the names and emails of the owners of private ones."
+  adminDrives(first: Int, after: String, search: String, driveType: DriveType): AdminDriveConnection!
+    @requires(permission: STORAGE_MANAGE)
+}
+
+extend type Mutation {
+  "Replaces the settings. Nothing is deleted if a drive holds more than its new limit, but nothing can be added to it."
+  updateStorageSettings(input: StorageSettingsInput!): StorageSettings! @requires(permission: STORAGE_MANAGE)
+  "Sets the limit of one drive. bytes is for CUSTOM only."
+  setDriveLimit(driveId: ID!, kind: DriveLimitKind!, bytes: Int64): AdminDrive! @requires(permission: STORAGE_MANAGE)
+}

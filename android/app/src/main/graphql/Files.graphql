@@ -29,6 +29,14 @@ fragment TagFields on ConfidentialityTag {
   color
 }
 
+fragment DriveStorageFields on DriveMetadata {
+  driveType
+  storageUsed
+  versionsUsed
+  storageQuota
+  countsVersions
+}
+
 query GetDrives {
   me {
     displayName
@@ -37,9 +45,7 @@ query GetDrives {
   drives {
     ...ItemFields
     driveMetadata {
-      driveType
-      storageUsed
-      storageQuota
+      ...DriveStorageFields
     }
   }
   canCreateSharedDrive
@@ -128,9 +134,7 @@ query GetItemDetails($id: ID!) {
   drives {
     id
     driveMetadata {
-      driveType
-      storageUsed
-      storageQuota
+      ...DriveStorageFields
     }
   }
 }

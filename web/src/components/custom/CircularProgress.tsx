@@ -4,22 +4,28 @@ import { cn } from "@/lib/utils"
 export interface CircularProgressProps
   extends React.ButtonHTMLAttributes<HTMLButtonElement> {
   value: number // 0 to 100
+  /** A lighter arc that goes on from the first one, up to 100 with it. */
+  secondValue?: number
   size?: number
   strokeWidth?: number
   innerIcon?: React.ReactNode | React.ElementType
   iconClassName?: string
   trackClassName?: string
   indicatorClassName?: string
+  /** The color of the ring. */
+  ringClassName?: string
 }
 
 export function CircularProgress({
   value,
+  secondValue = 0,
   size = 18,
   strokeWidth = 1.75,
   innerIcon,
   iconClassName = "h-3 w-3 text-muted-foreground group-hover/btn:text-destructive transition-colors",
   trackClassName = "opacity-20",
   indicatorClassName = "transition-all duration-300 ease-out",
+  ringClassName = "text-primary group-hover/btn:text-destructive",
   onClick,
   title,
   className = "",
@@ -29,8 +35,8 @@ export function CircularProgress({
   const center = size / 2
   const radius = center - strokeWidth
   const circumference = 2 * Math.PI * radius
-  const strokeDashoffset =
-    circumference - (Math.min(100, Math.max(0, value)) / 100) * circumference
+  const offsetAt = (percent: number) =>
+    circumference - (Math.min(100, Math.max(0, percent)) / 100) * circumference
 
   const renderInnerIcon = () => {
     if (!innerIcon) return null
@@ -64,7 +70,7 @@ export function CircularProgress({
         width={size}
         height={size}
         viewBox={`0 0 ${size} ${size}`}
-        className="-rotate-90 transform shrink-0 text-primary group-hover/btn:text-destructive transition-colors"
+        className={cn("-rotate-90 transform shrink-0 transition-colors", ringClassName)}
       >
         {/* Track */}
         <circle
@@ -76,6 +82,19 @@ export function CircularProgress({
           strokeWidth={strokeWidth}
           className={trackClassName}
         />
+        {secondValue > 0 && (
+          <circle
+            cx={center}
+            cy={center}
+            r={radius}
+            fill="transparent"
+            stroke="currentColor"
+            strokeWidth={strokeWidth}
+            strokeDasharray={circumference}
+            strokeDashoffset={offsetAt(value + secondValue)}
+            className={cn("opacity-45", indicatorClassName)}
+          />
+        )}
         {/* Progress Indicator */}
         <circle
           cx={center}
@@ -85,7 +104,7 @@ export function CircularProgress({
           stroke="currentColor"
           strokeWidth={strokeWidth}
           strokeDasharray={circumference}
-          strokeDashoffset={strokeDashoffset}
+          strokeDashoffset={offsetAt(value)}
           strokeLinecap="round"
           className={indicatorClassName}
         />

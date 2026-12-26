@@ -1,5 +1,5 @@
 import React from "react"
-import { FolderPlus, FileUp, FolderUp } from "lucide-react"
+import { FolderPlus, FileUp, FolderUp, Info } from "lucide-react"
 import { type DriveOperation, type DriveItemNode } from "./FolderViewTypes"
 import {
     ContextMenu,
@@ -13,18 +13,14 @@ import { useUpload } from "@/contexts/UploadContext"
 
 export interface FolderContextMenuProps {
     children: React.ReactNode
-    folderId: string
-    /** Whether the user may add things here; without it there is nothing to offer. */
+    folder: DriveItemNode
+    /** Whether the user may add things here. */
     canCreate?: boolean
     onOperation?: (mode: DriveOperation, items: DriveItemNode[]) => void
 }
 
-export function FolderContextMenu({ children, folderId, canCreate = true, onOperation }: FolderContextMenuProps) {
+export function FolderContextMenu({ children, folder, canCreate = true, onOperation }: FolderContextMenuProps) {
     const { triggerUpload, triggerFolderUpload } = useUpload()
-
-    if (!canCreate) {
-        return <div className="flex min-h-full w-full flex-1 flex-col">{children}</div>
-    }
 
     return (
         <ContextMenu>
@@ -32,31 +28,33 @@ export function FolderContextMenu({ children, folderId, canCreate = true, onOper
                 {children}
             </ContextMenuTrigger>
             <ContextMenuContent className="w-64">
-                <ContextMenuGroup>
-                    <ContextMenuItem
-                        className="cursor-pointer"
-                        onClick={() => onOperation?.("CREATE_FOLDER", [])}
-                    >
-                        <FolderPlus className="mr-2 h-4 w-4" />
-                        <span>New Folder</span>
-                    </ContextMenuItem>
-                </ContextMenuGroup>
-                <ContextMenuSeparator />
-                <ContextMenuGroup>
-                    <ContextMenuItem
-                        className="cursor-pointer"
-                        onClick={() => triggerUpload(folderId)}
-                    >
-                        <FileUp className="mr-2 h-4 w-4" />
-                        <span>Upload File</span>
-                    </ContextMenuItem>
-                    <ContextMenuItem className="cursor-pointer" onClick={() => triggerFolderUpload(folderId)}>
-                        <FolderUp className="mr-2 h-4 w-4" />
-                        <span>Upload Folder</span>
-                    </ContextMenuItem>
-                </ContextMenuGroup>
+                {canCreate && (
+                    <>
+                        <ContextMenuGroup>
+                            <ContextMenuItem onClick={() => onOperation?.("CREATE_FOLDER", [])}>
+                                <FolderPlus className="mr-2 h-4 w-4" />
+                                <span>New Folder</span>
+                            </ContextMenuItem>
+                        </ContextMenuGroup>
+                        <ContextMenuSeparator />
+                        <ContextMenuGroup>
+                            <ContextMenuItem onClick={() => triggerUpload(folder.id)}>
+                                <FileUp className="mr-2 h-4 w-4" />
+                                <span>Upload File</span>
+                            </ContextMenuItem>
+                            <ContextMenuItem onClick={() => triggerFolderUpload(folder.id)}>
+                                <FolderUp className="mr-2 h-4 w-4" />
+                                <span>Upload Folder</span>
+                            </ContextMenuItem>
+                        </ContextMenuGroup>
+                        <ContextMenuSeparator />
+                    </>
+                )}
+                <ContextMenuItem onClick={() => onOperation?.("INFO", [folder])}>
+                    <Info className="mr-2 h-4 w-4" />
+                    <span>{folder.parentId ? "Folder Information" : "Drive Information"}</span>
+                </ContextMenuItem>
             </ContextMenuContent>
         </ContextMenu>
     )
 }
-

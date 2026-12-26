@@ -11,6 +11,8 @@ import {
 import { Spinner } from "@/components/ui/spinner"
 import { ConfidentialityBadge } from "@/components/custom/ConfidentialityBadge"
 import { dialogLayout } from "@/components/custom/dialogLayout"
+import { readStorage } from "@/components/storage/storage"
+import { useDrives } from "@/pages/drives/useDrives"
 import { errorMessage } from "@/lib/errors"
 import { formatBytes, formatDateTime } from "@/lib/format"
 import { humanizeRole } from "./share/shareUtils"
@@ -48,20 +50,6 @@ const GET_ITEM_INFO = graphql(`
   }
 `)
 
-// Drive metadata is only filled in on this list, not on an item.
-const GET_DRIVE_STORAGE = graphql(`
-  query GetDriveStorage {
-    drives {
-      id
-      driveMetadata {
-        driveType
-        storageUsed
-        storageQuota
-      }
-    }
-  }
-`)
-
 export interface InfoItem {
   id: string
   name: string
@@ -93,15 +81,12 @@ function ItemInfo({ item }: { item: InfoItem }) {
   })
   const info = data?.item
   const isDrive = !!info && !info.parentId
-  const { data: driveData } = useQuery(GET_DRIVE_STORAGE, {
-    skip: !isDrive,
-    fetchPolicy: "cache-and-network",
-  })
+  const { drives } = useDrives()
 
   const file = info && "versions" in info ? info : null
-  const drive = isDrive
-    ? driveData?.drives.find((d) => d.id === item.id)?.driveMetadata
-    : null
+  // Only this list has it, not the item.
+  const drive = isDrive ? drives.find((d) => d.id === item.id)?.driveMetadata : null
+  const storage = drive && readStorage(drive)
   const where = info?.path.filter((p) => p.id !== item.id).map((p) => p.name)
   const versionName = file?.versions.find((v) => v.isCurrent)?.name
 
@@ -144,18 +129,26 @@ function ItemInfo({ item }: { item: InfoItem }) {
                 )}
               </Section>
             )}
-            {drive && (
+            {drive && storage && (
               <Section title="Storage">
                 <Row label="Drive type">
                   {drive.driveType === "SHARED"
                     ? "Shared drive"
                     : "Private drive"}
                 </Row>
-                <Row label="Used">{formatBytes(Number(drive.storageUsed))}</Row>
+                <Row label="Files, with the trash">{formatBytes(storage.files)}</Row>
+                <Row label="Old versions">{formatBytes(storage.versions)}</Row>
                 <Row label="Limit">
-                  {drive.storageQuota == null
-                    ? "None"
-                    : formatBytes(Number(drive.storageQuota))}
+                  {storage.limit === null ? (
+                    "None"
+                  ) : (
+                    <>
+                      {formatBytes(storage.limit)}, {storage.percent}% used
+                      {storage.versions > 0 && !drive.countsVersions && (
+                        <div className="text-xs">Old versions don't count.</div>
+                      )}
+                    </>
+                  )}
                 </Row>
               </Section>
             )}

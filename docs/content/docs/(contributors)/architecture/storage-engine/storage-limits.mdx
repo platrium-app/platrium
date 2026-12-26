@@ -1,0 +1,63 @@
+---
+title: Storage Limits
+description: How Platrium counts what a drive holds, and what happens when it is full.
+---
+
+A drive has two numbers, which change in the same transaction as the files:
+
+| Column on `drives` | What it adds up |
+|---|---|
+| `storage_used` | The current version of every file, also of those in the [trash](./trash). |
+| `versions_used` | The [older versions](./versions). |
+
+Every file counts with its full size, also if it shares [chunks](./chunks) with others. So what a drive holds never depends on what somebody else stores.
+
+:::info
+The rules live in `engine/internal/fsops/storage.go`, and what administrators can do in `engine/internal/orchestrator/storageadmin.go`.
+:::
+
+## Which Limit Applies
+
+```mermaid
+flowchart TD
+    classDef own fill:#3b82f6,stroke:#2563eb,stroke-width:2px,color:#fff,rx:6px,ry:6px;
+    classDef std fill:#10b981,stroke:#059669,stroke-width:2px,color:#fff,rx:6px,ry:6px;
+    classDef full fill:#ed1a38,stroke:#b91c1c,stroke-width:2px,color:#fff,rx:6px,ry:6px;
+
+    A["Something is added<br/>to a drive"] --> B{"Does the drive have<br/>a limit of its own?"}
+    B -->|"Yes"| C["Its own limit,<br/>or unlimited"]:::own
+    B -->|"No"| D["The organization's limit for<br/>private or shared drives"]:::std
+    C --> E{"Does it fit?"}
+    D --> E
+    E -->|"Yes"| F["Saved, and counted"]:::std
+    E -->|"No"| G["Refused: storage full"]:::full
+```
+
+Without any setting, drives are unlimited. Users with the permission [`storage.manage`](../authz/permissions#permissions) set the limits under *Admin console → Storage*, which also lists all drives by how much they hold.
+
+Old versions don't count toward the limit of a drive, unless the organization says so. The apps show what they use either way.
+
+## When Something Is Checked
+
+Uploads are checked twice: when they are planned, so that a file that doesn't fit isn't sent at all, and again when they are committed. The second check is under the drive's lock, so two uploads at once can't both take the last free space.
+
+| What is done | Checked against |
+|---|---|
+| Upload or copy a file | The limit |
+| Save a file again | The limit and 5 % more, so that nobody loses work over a few bytes |
+| Save a file again that didn't grow | Nothing |
+| Restore from the trash, move, rename, delete | Nothing, since the drive holds as much as before |
+
+If a limit is set below what a drive already holds, nothing is deleted. The drive only can't grow.
+
+In an upload of many files, those that fit are saved, and each of the others fails with `storage_full`.
+
+## Getting Space Back
+
+Moving something to the trash doesn't free anything. *Delete Forever* does: it starts [the purge](./trash#the-purge), which takes each version off the drive's numbers in the transaction that deletes its row. Thinning old versions does the same.
+
+Open apps are told when the numbers of a drive change, see [live updates](../notifications-broker/live-updates).
+
+## A Limit for a Whole Organization
+
+The Enterprise Edition can also limit what all drives of an organization hold together. This limit is set under *Cluster Administration → Tenants*, always counts old versions, and applies on top of those of the drives. The community engine only has a place to plug it in (`FSOps.TenantLimit`), see [where the editions meet](../build-system/editions#where-the-editions-meet).

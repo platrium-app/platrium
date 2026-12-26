@@ -6,6 +6,7 @@
         "versions",
         "locks",
         "trash",
+        "storage-limits",
         "change-feed",
         "confidentiality",
         "recent-files",

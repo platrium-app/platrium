@@ -23,10 +23,14 @@ import org.platrium.platrium.data.files.LiveUpdates
 @OptIn(ExperimentalCoroutinesApi::class)
 class LiveUpdatesTest {
     private val heard = mutableListOf<String>()
+    private var empty = 0
     private fun hear(changes: DriveChanges) {
         when (changes) {
             DriveChanges.Anything -> heard += "anything"
-            is DriveChanges.Items -> heard += changes.changes.map { it.id }
+            is DriveChanges.Items -> {
+                heard += changes.changes.map { it.id }
+                if (changes.changes.isEmpty()) empty++
+            }
         }
     }
 
@@ -40,6 +44,17 @@ class LiveUpdatesTest {
         server.change("b", "y")
         runCurrent()
         assertEquals(listOf("x", "y"), heard)
+    }
+
+    @Test
+    fun aDriveCanChangeWithoutAnythingInTheFeed() = runTest {
+        val server = FakeServer("a")
+        follow(LiveUpdates(server))
+        val before = empty
+        server.free("a")
+        runCurrent()
+        assertEquals(before + 1, empty)
+        assertEquals(emptyList<String>(), heard)
     }
 
     @Test
@@ -135,6 +150,9 @@ private class FakeServer(vararg roots: String) : LiveServer {
         log.getValue(root) += item
         live.trySend(listOf(root))
     }
+
+    /** More room in the drive isn't in the feed. */
+    fun free(root: String) = live.trySend(listOf(root))
 
     fun remove(root: String) {
         log -= root

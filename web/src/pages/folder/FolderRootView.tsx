@@ -269,9 +269,21 @@ export default function FolderRootView() {
     )
   }
 
+  const currentFolder: DriveItemNode = {
+    id: item.id,
+    parentId: item.parentId ?? null,
+    name: item.name,
+    type: "FOLDER",
+    createdAt: "",
+    updatedAt: "",
+    capabilities: item.myCapabilities,
+    confidentiality: item.confidentiality,
+    ownTagId: item.ownConfidentiality?.id,
+  }
+
   return (
     <FolderContextMenu 
-      folderId={id!} 
+      folder={currentFolder}
       canCreate={hasCapability(item.myCapabilities, "CREATE")}
       onOperation={(mode, items) => {
         setOpMode(mode)
@@ -296,17 +308,7 @@ export default function FolderRootView() {
           selectedItems={items.filter(i => selectedIds.has(i.id))}
           folderCapabilities={item.myCapabilities}
           trashDriveId={isSharedDrive && hasCapability(item.myCapabilities, "TRASH") ? item.id : undefined}
-          currentFolder={{
-            id: item.id,
-            parentId: item.parentId ?? null,
-            name: item.name,
-            type: "FOLDER",
-            createdAt: "",
-            updatedAt: "",
-            capabilities: item.myCapabilities,
-            confidentiality: item.confidentiality,
-            ownTagId: item.ownConfidentiality?.id,
-          }}
+          currentFolder={currentFolder}
         />
 
         {/* Content View / Empty State wrapped with SelectionArea spanning the entire canvas below header */}

@@ -29,15 +29,16 @@ type Resolver struct {
 	Broker    *notifications.Broker
 	// SignedIn returns an error if the session or token of an open connection has ended
 	// since. Requests don't need it, only what outlives them.
-	SignedIn    func(ctx context.Context) error
-	UserStore   *identity.UserStore
-	GroupStore  *identity.GroupStore
-	TenantStore *identity.TenantStore
-	IdpStore    *auth.IdpStore
-	UserAdmin   *orchestrator.UserAdmin
-	IdpAdmin    *orchestrator.IdpAdmin
-	Jobs        *worker.JobController
-	Queues      *queue.Controller
-	Workspace   *workspace.Workspace
-	Searcher    *search.Search
+	SignedIn     func(ctx context.Context) error
+	UserStore    *identity.UserStore
+	GroupStore   *identity.GroupStore
+	TenantStore  *identity.TenantStore
+	IdpStore     *auth.IdpStore
+	UserAdmin    *orchestrator.UserAdmin
+	IdpAdmin     *orchestrator.IdpAdmin
+	StorageAdmin *orchestrator.StorageAdmin
+	Jobs         *worker.JobController
+	Queues       *queue.Controller
+	Workspace    *workspace.Workspace
+	Searcher     *search.Search
 }

@@ -1,3 +1,5 @@
+import { errorCode } from "@/lib/errors"
+
 // Small helpers for the sharing dialog.
 
 export type SubjectType = "USER" | "GROUP" | "TENANT" | "PUBLIC" | (string & {})
@@ -57,17 +59,6 @@ export function isoToDateInput(iso?: string | null): string {
   if (Number.isNaN(d.getTime())) return ""
   const pad = (n: number) => String(n).padStart(2, "0")
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
-}
-
-/** The server's stable error code, whichever shape Apollo wraps the error in. */
-export function errorCode(err: unknown): string | undefined {
-  const e = err as {
-    errors?: { extensions?: { code?: string } }[]
-    graphQLErrors?: { extensions?: { code?: string } }[]
-  }
-  return (
-    e?.errors?.[0]?.extensions?.code ?? e?.graphQLErrors?.[0]?.extensions?.code
-  )
 }
 
 /** A message a person can act on. */

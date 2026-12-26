@@ -36,6 +36,7 @@ import org.platrium.platrium.graphql.SearchQuery as ServerSearchQuery
 import org.platrium.platrium.graphql.SetConfidentialityMutation
 import org.platrium.platrium.graphql.SetFolderColorMutation
 import org.platrium.platrium.graphql.SharedWithMeQuery
+import org.platrium.platrium.graphql.fragment.DriveStorageFields
 import org.platrium.platrium.graphql.fragment.ItemFields
 import org.platrium.platrium.graphql.fragment.RecentFields
 import org.platrium.platrium.graphql.fragment.TagFields
@@ -181,6 +182,8 @@ internal fun SearchFilters.toServer(): SearchFilter? {
     )
 }
 
+private fun DriveStorageFields.toDriveStorage() = DriveStorage(storageUsed, versionsUsed, storageQuota, countsVersions)
+
 private fun RecentFields.toDriveItem() =
     file.itemFields.toDriveItem().copy(activity = Activity(if (edited) Activity.Kind.EDITED else Activity.Kind.OPENED, at))
 
@@ -233,9 +236,8 @@ class GraphQLFilesRepository(private val apollo: ApolloClient) : FilesRepository
             drives = data.drives.map {
                 Drive(
                     item = it.itemFields.toDriveItem(),
-                    isShared = it.driveMetadata?.driveType == DriveType.SHARED,
-                    storageUsed = it.driveMetadata?.storageUsed,
-                    storageQuota = it.driveMetadata?.storageQuota,
+                    isShared = it.driveMetadata?.driveStorageFields?.driveType == DriveType.SHARED,
+                    storage = it.driveMetadata?.driveStorageFields?.toDriveStorage(),
                 )
             },
             canCreateSharedDrive = data.canCreateSharedDrive,
@@ -317,7 +319,7 @@ class GraphQLFilesRepository(private val apollo: ApolloClient) : FilesRepository
             versionCount = versions?.size,
             versionName = versions?.firstOrNull { it.isCurrent }?.name,
             drive = data.drives.firstOrNull { it.id == id }?.driveMetadata?.let {
-                DriveUsage(it.driveType == DriveType.SHARED, it.storageUsed, it.storageQuota)
+                DriveUsage(it.driveStorageFields.driveType == DriveType.SHARED, it.driveStorageFields.toDriveStorage())
             },
         )
     }

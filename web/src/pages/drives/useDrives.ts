@@ -1,4 +1,6 @@
-import { useQuery } from "@apollo/client/react"
+import { useEffect, useRef } from "react"
+import { useApolloClient, useQuery } from "@apollo/client/react"
+import { useLiveUpdates } from "@/contexts/LiveUpdatesContext"
 import { GET_DRIVES } from "./driveQueries"
 
 /** The drives of the user. They are loaded once, however many places show them. */
@@ -14,4 +16,18 @@ export function useDrives() {
     loading,
     error,
   }
+}
+
+/** Several changes that come together are read once. */
+const SETTLE_MS = 500
+
+/** Reads again what the drives hold whenever something in them changed. For one place only. */
+export function useStorageUpdates() {
+  const client = useApolloClient()
+  const timer = useRef<number>(undefined)
+  useLiveUpdates(() => {
+    window.clearTimeout(timer.current)
+    timer.current = window.setTimeout(() => void client.refetchQueries({ include: [GET_DRIVES] }), SETTLE_MS)
+  })
+  useEffect(() => () => window.clearTimeout(timer.current), [])
 }

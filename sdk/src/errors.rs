@@ -14,6 +14,9 @@ pub enum PlatriumError {
     /// Nothing was written. Chunks already sent stay on the server, so retrying is cheap: upload as a
     /// new file, or start over from the newer version, or overwrite to replace whatever is current.
     Conflict(String),
+    /// The drive, or the whole organization, has not enough space left (HTTP 507). The same upload
+    /// fails again until somebody frees space or raises the limit.
+    StorageFull(String),
     ApiError(String),
     InternalError(String),
 }
@@ -27,6 +30,7 @@ impl PlatriumError {
             PlatriumError::Forbidden(_) => "Forbidden",
             PlatriumError::NotFound(_) => "NotFound",
             PlatriumError::Conflict(_) => "Conflict",
+            PlatriumError::StorageFull(_) => "StorageFull",
             PlatriumError::ApiError(_) => "ApiError",
             PlatriumError::InternalError(_) => "InternalError",
         }
@@ -40,6 +44,7 @@ impl PlatriumError {
             | PlatriumError::Forbidden(m)
             | PlatriumError::NotFound(m)
             | PlatriumError::Conflict(m)
+            | PlatriumError::StorageFull(m)
             | PlatriumError::ApiError(m)
             | PlatriumError::InternalError(m) => m,
         }
@@ -55,6 +60,7 @@ impl PlatriumError {
                 403 => PlatriumError::Forbidden(resp.content),
                 404 => PlatriumError::NotFound(resp.content),
                 409 => PlatriumError::Conflict(resp.content),
+                507 => PlatriumError::StorageFull(resp.content),
                 _ => PlatriumError::ApiError(format!("HTTP {}: {}", resp.status, resp.content)),
             },
             other => PlatriumError::ApiError(other.to_string()),
@@ -70,6 +76,7 @@ impl std::fmt::Display for PlatriumError {
             PlatriumError::Forbidden(msg) => write!(f, "Forbidden: {}", msg),
             PlatriumError::NotFound(msg) => write!(f, "Not Found: {}", msg),
             PlatriumError::Conflict(msg) => write!(f, "Conflict: {}", msg),
+            PlatriumError::StorageFull(msg) => write!(f, "Storage Full: {}", msg),
             PlatriumError::ApiError(msg) => write!(f, "API Error: {}", msg),
             PlatriumError::InternalError(msg) => write!(f, "Internal Error: {}", msg),
         }
@@ -110,6 +117,7 @@ mod tests {
         assert!(matches!(PlatriumError::from_api(response(500, "x")), PlatriumError::ApiError(_)));
         assert!(matches!(PlatriumError::from_api(response(403, "x")), PlatriumError::Forbidden(_)));
         assert!(matches!(PlatriumError::from_api(response(404, "x")), PlatriumError::NotFound(_)));
+        assert!(matches!(PlatriumError::from_api(response(507, "x")), PlatriumError::StorageFull(_)));
         match PlatriumError::from_api(response(409, r#"{"message":"the file changed"}"#)) {
             PlatriumError::Conflict(m) => assert!(m.contains("the file changed"), "{m}"),
             other => panic!("{other:?}"),

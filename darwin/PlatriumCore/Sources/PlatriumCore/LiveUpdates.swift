@@ -5,6 +5,7 @@ import PlatriumGraphQL
 
 /// What changed on the server.
 public enum DriveChanges: Sendable {
+    /// Empty if only how full a drive is did.
     case items([SyncChange])
     /// Anything may have: a drive or shared item came or went, or the feed can't tell.
     case anything
@@ -103,6 +104,7 @@ public actor LiveUpdates {
 
     /// Returns false if a root is gone, or can't be read from its token.
     private func read(_ rootIds: [String], _ onChange: @Sendable (DriveChanges) async -> Void) async throws -> Bool {
+        var isTold = rootIds.isEmpty
         for id in rootIds {
             guard var token = tokens?[id] else { continue }
             var changes: [SyncChange] = []
@@ -122,8 +124,13 @@ public actor LiveUpdates {
             }
             // Only now, so that nothing is lost if a page can't be read.
             tokens?[id] = token
-            if !changes.isEmpty { await onChange(.items(changes)) }
+            if !changes.isEmpty {
+                await onChange(.items(changes))
+                isTold = true
+            }
         }
+        // The feed doesn't say that a drive has more room again.
+        if !isTold { await onChange(.items([])) }
         return true
     }
 }

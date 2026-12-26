@@ -53,7 +53,6 @@ struct SyncStatusView: View {
             if !problems.isEmpty {
                 Section {
                     ForEach(problems) { row($0.name, $0.message, "exclamationmark.triangle.fill", .orange) }
-                    Button("Try Again", systemImage: "arrow.clockwise") { Task { await tryAgain() } }
                 } header: {
                     Text("Refused")
                 } footer: {
@@ -64,6 +63,9 @@ struct SyncStatusView: View {
                 Section("Waiting") {
                     ForEach(waiting) { row($0.name, $0.detail, "clock", .secondary) }
                 }
+            }
+            Section {
+                Button("Try Again", systemImage: "arrow.clockwise") { Task { await tryAgain() } }
             }
         }
     }
@@ -106,7 +108,9 @@ struct SyncStatusView: View {
         guard let account = store.activeAccount, let manager = await FileProviderDomainManager.manager(forAccount: account.id) else { return }
         do {
             try sync()?.clearProblems()
-            try await manager.signalErrorResolved(NSFileProviderError(.cannotSynchronize))
+            for error in [NSFileProviderError(.cannotSynchronize), NSFileProviderError(.insufficientQuota)] {
+                try await manager.signalErrorResolved(error)
+            }
         } catch {
             errorMessage = error.localizedDescription
         }

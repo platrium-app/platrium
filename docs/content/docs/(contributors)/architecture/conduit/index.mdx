@@ -94,6 +94,7 @@ The token comes in the `Authorization` header or as `access_token` in the addres
 | `416` | The range starts after the end of the file. |
 | `502` | The engine or storage could not be reached, or failed. |
 | `503` | Too many requests at once. |
+| `507` | The drive is [full](../storage-engine/storage-limits). |
 
 An upload that breaks off saves nothing. If a download fails halfway, Conduit cuts the connection, so the tool can tell that something is missing.
 

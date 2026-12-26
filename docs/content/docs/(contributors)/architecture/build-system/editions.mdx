@@ -41,28 +41,43 @@ Our REST APIs are defined in [TypeSpec](https://typespec.io/). We use a dual-com
 When generating the Go server stubs via `oapi-codegen`, we run the generator twice. The CE backend interfaces are generated into `internal/restapi/`, and the EE interfaces into `internal/ee/restapi/`. Any manual HTTP handlers we write for EE endpoints are placed in `internal/ee/restapi/` with a `//go:build ee` tag at the top of the file.
 
 ### GraphQL API (`gqlgen`)
-GraphQL schemas are isolated by directory (`api/graphql/core/` and `api/graphql/ee/`). 
+GraphQL schemas are isolated by directory (`api/graphql/core/` and `api/graphql/ee/`). The enterprise API is the core one with more in it: its resolver embeds the core's, so every core field runs the same code in both editions, and `internal/ee/graphql/` holds only the fields that are new.
 
-To avoid duplicating base interfaces, we wrote a custom Go AST generator (`cmd/generators/graphql_ee.go`). When generating the EE bindings, this custom script parses the AST, filters out the duplicate CE fields, and correctly applies the `//go:build ee` tag to all generated resolvers.
+```go title="internal/ee/graphql/resolver.go"
+type queryResolver struct {
+	core.QueryResolver // answers everything that is in the core schema
+	*Resolver
+}
+```
 
-<Tabs items={['project.json', 'graphql_ee.go']}>
-  <Tab value="project.json">
-  ```json
-  "commands": [
-    "GOFLAGS=-tags=ee go run cmd/generators/graphql_ee.go"
-  ]
+A small generator (`cmd/generators/graphql_ee.go`) makes `gqlgen` write resolvers only for fields that are defined in `api/graphql/ee/`, with the `//go:build ee` tag.
+
+### Where the editions meet
+Two files next to `main.go` say what an edition adds to the engine. The build tag picks one of them, and only the enterprise one imports anything from `internal/ee/`:
+
+<Tabs items={['edition_ce.go', 'edition_ee.go']}>
+  <Tab value="edition_ce.go">
+  ```go
+  //go:build !ee
+
+  func addEdition(core *graphql.Resolver, _ *db.DB, _ *orchestrator.TenantOrchestrator) gqlgraphql.ExecutableSchema {
+  	return graphql.NewExecutableSchema(graphql.Config{Resolvers: core, Directives: core.Directives()})
+  }
   ```
   </Tab>
-  <Tab value="graphql_ee.go">
+  <Tab value="edition_ee.go">
   ```go
-  // We use AST manipulation to strip out CE fields from EE structs
-  // and forcefully inject //go:build ee into the generated resolvers.
-  fset := token.NewFileSet()
-  node, err := parser.ParseFile(fset, filename, nil, parser.ParseComments)
-  // ... filter AST ...
+  //go:build ee
+
+  func addEdition(core *graphql.Resolver, database *db.DB, setup *orchestrator.TenantOrchestrator) gqlgraphql.ExecutableSchema {
+  	core.FSOps.TenantLimit = tenants.Limit
+  	return eegraphql.NewSchema(&eegraphql.Resolver{Core: core, TenantAdmin: tenants.NewAdmin(database, core.UserStore, setup)})
+  }
   ```
   </Tab>
 </Tabs>
+
+The rest of the engine is the same in both editions and doesn't know which one it is in. That goes for the database too: both have the same tables, so `tenants.storage_limit` exists in the Community Edition, where nothing reads it.
 
 ## The Rust SDK (Heavy Client)
 
@@ -109,38 +124,35 @@ When building the Open Source UI, the Nx pipeline explicitly passes `--no-defaul
 
 ## The Web Frontend (React & Vite)
 
-The web frontend uses dynamic imports and modern bundler tree-shaking to eliminate Enterprise code.
+`web/src/ee/index.tsx` lists everything the enterprise edition adds to the web app: pages of the admin console, each with its place in the sidebar and the permission it needs, and what signing in shows.
 
-Instead of statically importing Enterprise UI components (like Multi-tenant logins), we use React's `lazy()` combined with a Vite environment variable:
-
-<Tabs items={['React Component', 'project.json']}>
-  <Tab value="React Component">
-  ```tsx
-  import { lazy } from 'react';
-
-  const EECompanyAliasLogin = import.meta.env.VITE_EDITION === 'EE'
-    ? lazy(() => import('../ee/pages/CompanyAliasLogin'))
-    : null;
-  ```
-  </Tab>
-  <Tab value="project.json">
-  ```json
-  "build": {
-    "executor": "@nx/vite:build",
-    "options": {
-      "mode": "ee"
+```tsx title="web/src/ee/index.tsx"
+const edition: Edition = {
+  adminPages: [
+    {
+      id: "admin-tenants",
+      label: "Tenants",
+      icon: Building2,
+      path: "/admin/tenants",
+      group: "Cluster Administration",
+      requires: "TENANTS_MANAGE",
+      view: lazy(() => import("./tenants/AdminTenantsView")),
     },
-    "configurations": {
-      "ce": {
-        "mode": "ce"
-      }
-    }
-  }
-  ```
-  </Tab>
-</Tabs>
+  ],
+  Login: TenantLogin,
+}
+```
 
-During a CE build (`VITE_EDITION=CE`), Vite evaluates the ternary to `null`. Rollup detects that the `lazy()` import is dead code and completely **severs it from the dependency tree**. The entire `src/ee/` directory is vaporized and never makes it into the final minified JavaScript bundle.
+The rest of the app imports this list as `@edition`. Which file that is gets decided when the app is built:
+
+```ts title="web/vite.config.ts"
+"@edition": path.resolve(
+  __dirname,
+  process.env.VITE_EDITION === "EE" ? "./src/ee/index.tsx" : "./src/edition/community.ts"
+),
+```
+
+The community list is empty. Nothing else refers to `src/ee/`, so in a community build no file of it is even read. An ESLint rule refuses any other import from that folder.
 
 ## Nx Pipeline Configuration
 
@@ -156,6 +168,22 @@ nx build engine -c ce
 # Builds the Web UI (forces SDK, WASM, and React into CE mode)
 nx build web -c ce
 ```
+
+## How we check it
+
+The **Community Edition** check runs for every pull request. It fails in two cases.
+
+**A file is named like enterprise code, but isn't in a place for it.** The [Enterprise Edition License](https://github.com/platrium-app/platrium/blob/main/LICENSE-ENTERPRISE) goes by names: it applies to everything in a folder called `ee`, and to files called `ee*`, `*_ee.*`, `*-ee.*` or `*.ee.*`. A community file with such a name would come under the wrong license. `.github/enterprise-files.sh` finds these names in the whole repository, in upper and lower case, and knows where enterprise code belongs. To add a new place for enterprise code, add it there.
+
+**Community code needs enterprise code.** The check deletes every file that the script lists. From what is left it builds and tests the engine, and builds the SDK, Conduit, the command line app and the web app. An import of something that was deleted fails.
+
+You can run the first part yourself:
+
+```bash
+.github/enterprise-files.sh
+```
+
+The enterprise edition is built and tested next to it.
 
 <Accordions>
   <Accordion title="Why not separate repositories?">

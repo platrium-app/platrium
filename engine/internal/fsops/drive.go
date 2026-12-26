@@ -25,39 +25,33 @@ const (
 )
 
 type Drive struct {
-	ID           string    `json:"id"`
-	Name         string    `json:"name"`
-	TenantID     string    `json:"tenant_id"`
-	OwnerID      string    `json:"owner_id,omitempty"` // the owning user; empty for shared drives
-	Type         DriveType `json:"type"`               // "PRIVATE" or "SHARED"
-	StorageUsed  int64     `json:"storage_used"`
-	StorageQuota int64     `json:"storage_quota"` // 0 means unlimited
-	CreatedAt    time.Time `json:"created_at"`
+	ID        string       `json:"id"`
+	Name      string       `json:"name"`
+	TenantID  string       `json:"tenant_id"`
+	OwnerID   string       `json:"owner_id,omitempty"` // the owning user; empty for shared drives
+	Type      DriveType    `json:"type"`               // "PRIVATE" or "SHARED"
+	CreatedAt time.Time    `json:"created_at"`
+	Storage   DriveStorage `json:"-"`
 	// Caps is what the calling principal may do with the drive.
 	Caps authz.Capability `json:"-"`
 	// Labels are those of its root folder.
 	Labels Labels `json:"-"`
 }
 
-func driveFromEnt(d *ent.Drive, caps authz.Capability) *Drive {
-	var quota int64
-	if d.StorageQuota != nil {
-		quota = *d.StorageQuota
-	}
+func driveFromEnt(d *ent.Drive, t *ent.Tenant, caps authz.Capability) *Drive {
 	var owner string
 	if d.OwnerID != nil {
 		owner = *d.OwnerID
 	}
 	return &Drive{
-		Caps:         caps,
-		ID:           d.ID,
-		Name:         d.Name,
-		TenantID:     d.TenantID,
-		OwnerID:      owner,
-		Type:         DriveType(d.Type),
-		StorageUsed:  d.StorageUsed,
-		StorageQuota: quota,
-		CreatedAt:    d.CreatedAt,
+		Caps:      caps,
+		ID:        d.ID,
+		Name:      d.Name,
+		TenantID:  d.TenantID,
+		OwnerID:   owner,
+		Type:      DriveType(d.Type),
+		Storage:   DriveStorageFromEnt(d, t),
+		CreatedAt: d.CreatedAt,
 	}
 }
 
@@ -131,7 +125,11 @@ func (f *FSOps) CreateDriveTx(ctx context.Context, tx *ent.Tx, params CreateDriv
 		return nil, fmt.Errorf("failed to create drive root folder: %w", err)
 	}
 
-	return driveFromEnt(d, authz.AllCaps), nil
+	t, err := tx.Tenant.Get(ctx, params.TenantID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read the drive's tenant: %w", err)
+	}
+	return driveFromEnt(d, t, authz.AllCaps), nil
 }
 
 // DiscardNewDrive removes a drive that was just created and never used: its
@@ -201,9 +199,13 @@ func (f *FSOps) GetUserDrives(ctx context.Context, p authz.Principal) ([]*Drive,
 		}
 		return strings.Compare(a.ID, b.ID)
 	})
+	t, err := f.db.Tenant.Get(ctx, p.TenantID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read the storage limits: %w", err)
+	}
 	drives := make([]*Drive, 0, len(rows))
 	for _, d := range rows {
-		drives = append(drives, driveFromEnt(d, caps[d.ID]))
+		drives = append(drives, driveFromEnt(d, t, caps[d.ID]))
 	}
 	return drives, f.labelDrives(ctx, p.TenantID, drives)
 }

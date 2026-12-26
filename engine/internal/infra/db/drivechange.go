@@ -99,6 +99,17 @@ func (d *DB) LockDrive(ctx context.Context, driveID string, fn func(ctx context.
 	})
 }
 
+// Announce calls DriveChanged for a drive whose generation stays as it is, because only
+// what it holds changed: clients show that too.
+func (d *DB) Announce(ctx context.Context, driveID string) {
+	if d.DriveChanged == nil {
+		return
+	}
+	if row, err := d.Drive.Get(ctx, driveID); err == nil {
+		d.DriveChanged(driveID, row.Generation)
+	}
+}
+
 // inDrives runs fn in a transaction whose context allows writes to drives. It is READ
 // COMMITTED, so that reads after the lock see what its previous holder committed: the
 // default of MySQL and MariaDB would keep showing what was there before.

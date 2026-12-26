@@ -1,5 +1,6 @@
 import Apollo
 import Combine
+import FileProvider
 import Foundation
 import Observation
 import OSLog
@@ -120,6 +121,12 @@ final class AccountStore {
     /// Call after changing files, so Finder and Files show it right away.
     func filesChanged() {
         if let activeAccount { filesChanged(accountId: activeAccount.id) }
+    }
+
+    /// What Finder and Files couldn't upload to a full drive may fit now.
+    func storageFreed() {
+        guard let id = activeAccount?.id else { return }
+        Task { try? await FileProviderDomainManager.manager(forAccount: id)?.signalErrorResolved(NSFileProviderError(.insufficientQuota)) }
     }
 
     private func filesChanged(accountId: String) {

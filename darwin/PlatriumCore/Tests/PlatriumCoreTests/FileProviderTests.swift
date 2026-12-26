@@ -61,6 +61,8 @@ final class FileProviderErrorTests: XCTestCase {
         XCTAssertEqual(code(FileProviderErrors.reading(api("FORBIDDEN"), id: id)), [NSCocoaErrorDomain, String(NSFileReadNoPermissionError)])
         // Refused changes are not retried forever, unknown failures are retried.
         XCTAssertEqual(code(FileProviderErrors.writing(PlatriumError.Forbidden(""), id: id)), provider(.cannotSynchronize))
+        XCTAssertEqual(code(FileProviderErrors.writing(PlatriumError.StorageFull(""), id: id)), provider(.insufficientQuota))
+        XCTAssertEqual(code(FileProviderErrors.writing(api("STORAGE_FULL"), id: id)), provider(.insufficientQuota))
         XCTAssertEqual(code(FileProviderErrors.writing(api(nil), id: id)), [NSCocoaErrorDomain, String(NSXPCConnectionReplyInvalid)])
         // Errors that already are the system's pass through.
         XCTAssertEqual(code(FileProviderErrors.writing(NSFileProviderError(.excludedFromSync), id: id)), provider(.excludedFromSync))

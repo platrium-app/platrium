@@ -42,6 +42,7 @@ export const client = new ApolloClient({
         fields: {
           // Pages of the admin user list accumulate under one key per filter set.
           adminUsers: relayStylePagination(["search", "sourceId", "status"]),
+          adminDrives: relayStylePagination(["search", "driveType"]),
           sharedWithMe: relayStylePagination(),
           recentFiles: relayStylePagination(),
           search: relayStylePagination(["text", "filter", "currentFolderId", "typing"]),

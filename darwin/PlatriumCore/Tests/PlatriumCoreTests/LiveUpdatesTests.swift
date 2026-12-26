@@ -47,6 +47,18 @@ final class LiveUpdatesTests: XCTestCase {
         XCTAssertGreaterThan(anything, 0)
     }
 
+    func testADriveCanChangeWithoutAnythingInTheFeed() async throws {
+        let server = FakeLiveServer(["a"])
+        let heard = Heard()
+        let run = follow(server, heard)
+        defer { run.cancel() }
+        try await until { await heard.empty == 1 } // the server starts with all of them
+        await server.free("a")
+        try await until { await heard.empty == 2 }
+        let items = await heard.items
+        XCTAssertEqual(items, [])
+    }
+
     func testAnExpiredTokenStartsOver() async throws {
         let server = FakeLiveServer(["a"])
         let heard = Heard()
@@ -97,11 +109,14 @@ final class LiveUpdatesTests: XCTestCase {
 private actor Heard {
     var items: [String] = []
     var anything = 0
+    var empty = 0
     var reached = 0
     func reach() { reached += 1 }
     func hear(_ changes: DriveChanges) {
         switch changes {
-        case .items(let all): items += all.map(\.id)
+        case .items(let all):
+            items += all.map(\.id)
+            if all.isEmpty { empty += 1 }
         case .anything: anything += 1
         }
     }
@@ -121,6 +136,8 @@ private actor FakeLiveServer: LiveServer {
         log[root]?.append(item)
         live?.yield([root])
     }
+    /// More room in the drive isn't in the feed.
+    func free(_ root: String) { live?.yield([root]) }
     func remove(_ root: String) {
         log[root] = nil
         live?.yield([root])

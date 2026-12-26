@@ -40,6 +40,7 @@ impl IntoResponse for Failed {
             }
             Error::NotFound => say(StatusCode::NOT_FOUND, "there is no such file"),
             Error::Conflict => say(StatusCode::CONFLICT, "the file has a newer version"),
+            Error::StorageFull => say(StatusCode::INSUFFICIENT_STORAGE, "there is not enough space left for the file"),
             Error::Refused => say(StatusCode::BAD_REQUEST, "the request was refused"),
             Error::NoLength => say(StatusCode::LENGTH_REQUIRED, "send the length of the file"),
             Error::Encoded => say(StatusCode::UNSUPPORTED_MEDIA_TYPE, "send the file as it is, without a content encoding"),
@@ -165,6 +166,7 @@ async fn read(State(shared): State<Shared>, Path(id): Path<String>, request: Req
         (status = 412, description = "`If-None-Match` was sent. Only files that exist can be saved."),
         (status = 415, description = "The body has a content encoding."),
         (status = 502, description = "The engine or storage failed."),
+        (status = 507, description = "There is not enough space left for the file."),
         Refusals,
     ),
 )]

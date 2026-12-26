@@ -9,8 +9,10 @@ import (
 	"fmt"
 	"math"
 	"platrium/internal/authz"
+	"platrium/internal/ee/tenants"
 	"platrium/internal/fsops"
 	graphql1 "platrium/internal/graphql"
+	"platrium/internal/orchestrator"
 	"platrium/internal/worker"
 	"strconv"
 	"sync/atomic"
@@ -64,6 +66,25 @@ type ComplexityRoot struct {
 		Level          func(childComplexity int) int
 		Roles          func(childComplexity int) int
 		SupportsExpiry func(childComplexity int) int
+	}
+
+	AdminDrive struct {
+		ID        func(childComplexity int) int
+		LimitKind func(childComplexity int) int
+		Metadata  func(childComplexity int) int
+		Name      func(childComplexity int) int
+		Owner     func(childComplexity int) int
+	}
+
+	AdminDriveConnection struct {
+		Edges      func(childComplexity int) int
+		PageInfo   func(childComplexity int) int
+		TotalCount func(childComplexity int) int
+	}
+
+	AdminDriveEdge struct {
+		Cursor func(childComplexity int) int
+		Node   func(childComplexity int) int
 	}
 
 	AdminUser struct {
@@ -136,9 +157,11 @@ type ComplexityRoot struct {
 	}
 
 	DriveMetadata struct {
-		DriveType    func(childComplexity int) int
-		StorageQuota func(childComplexity int) int
-		StorageUsed  func(childComplexity int) int
+		CountsVersions func(childComplexity int) int
+		DriveType      func(childComplexity int) int
+		StorageQuota   func(childComplexity int) int
+		StorageUsed    func(childComplexity int) int
+		VersionsUsed   func(childComplexity int) int
 	}
 
 	File struct {
@@ -270,6 +293,7 @@ type ComplexityRoot struct {
 		CreateIdentityProvider     func(childComplexity int, input graphql1.CreateIdentityProviderInput) int
 		CreateLocalUser            func(childComplexity int, input graphql1.CreateLocalUserInput) int
 		CreateSharedDrive          func(childComplexity int, name string) int
+		CreateTenant               func(childComplexity int, input tenants.New) int
 		CreateWorkspaceApp         func(childComplexity int, input graphql1.WorkspaceAppInput) int
 		DeleteConfidentialityTag   func(childComplexity int, id string) int
 		DeleteFileVersion          func(childComplexity int, fileID string, versionID string) int
@@ -289,6 +313,7 @@ type ComplexityRoot struct {
 		RestoreItems               func(childComplexity int, ids []string) int
 		RevokeAccess               func(childComplexity int, grantID string) int
 		SetConfidentiality         func(childComplexity int, itemID string, tagID *string) int
+		SetDriveLimit              func(childComplexity int, driveID string, kind orchestrator.DriveLimitKind, bytes *int64) int
 		SetFolderColor             func(childComplexity int, id string, color *fsops.Color) int
 		SetGeneralAccess           func(childComplexity int, input graphql1.GeneralAccessInput) int
 		SetIdentityProviderEnabled func(childComplexity int, id string, enabled bool) int
@@ -301,6 +326,8 @@ type ComplexityRoot struct {
 		UpdateConfidentialityTag   func(childComplexity int, id string, input graphql1.ConfidentialityTagInput) int
 		UpdateIdentityProvider     func(childComplexity int, id string, input graphql1.UpdateIdentityProviderInput) int
 		UpdateOidcConfig           func(childComplexity int, id string, input graphql1.UpdateOidcConfigInput) int
+		UpdateStorageSettings      func(childComplexity int, input graphql1.StorageSettingsInput) int
+		UpdateTenant               func(childComplexity int, id string, name string, storageLimit *int64) int
 		UpdateUser                 func(childComplexity int, id string, input graphql1.UpdateUserInput) int
 		UpdateWorkspaceApp         func(childComplexity int, id string, input graphql1.WorkspaceAppInput) int
 	}
@@ -341,6 +368,7 @@ type ComplexityRoot struct {
 	}
 
 	Query struct {
+		AdminDrives             func(childComplexity int, first *int, after *string, search *string, driveType *graphql1.DriveType) int
 		AdminIdentitySources    func(childComplexity int) int
 		AdminUsers              func(childComplexity int, first *int, after *string, search *string, sourceID *string, status *graphql1.UserStatus) int
 		BackgroundJobs          func(childComplexity int) int
@@ -362,8 +390,10 @@ type ComplexityRoot struct {
 		ShareRoles              func(childComplexity int, itemID string) int
 		SharedDriveCreators     func(childComplexity int) int
 		SharedWithMe            func(childComplexity int, first *int, after *string) int
+		StorageSettings         func(childComplexity int) int
 		TenantAuthConfig        func(childComplexity int) int
 		TenantAuthConfigByAlias func(childComplexity int, alias string) int
+		Tenants                 func(childComplexity int) int
 		Trash                   func(childComplexity int, driveID string, first *int, after *string) int
 		WorkerQueues            func(childComplexity int) int
 		WorkspaceApps           func(childComplexity int) int
@@ -440,8 +470,27 @@ type ComplexityRoot struct {
 		Node   func(childComplexity int) int
 	}
 
+	StorageSettings struct {
+		CountVersions     func(childComplexity int) int
+		PrivateDriveQuota func(childComplexity int) int
+		SharedDriveQuota  func(childComplexity int) int
+		TotalQuota        func(childComplexity int) int
+		TotalUsed         func(childComplexity int) int
+	}
+
 	Subscription struct {
 		RootsChanged func(childComplexity int, rootIds []string) int
+	}
+
+	Tenant struct {
+		Alias        func(childComplexity int) int
+		CreatedAt    func(childComplexity int) int
+		ID           func(childComplexity int) int
+		IsNative     func(childComplexity int) int
+		Name         func(childComplexity int) int
+		StorageLimit func(childComplexity int) int
+		StorageUsed  func(childComplexity int) int
+		UserCount    func(childComplexity int) int
 	}
 
 	TenantAuthConfig struct {
@@ -545,12 +594,16 @@ type MutationResolver interface {
 	RevokeAccess(ctx context.Context, grantID string) (bool, error)
 	SetGeneralAccess(ctx context.Context, input graphql1.GeneralAccessInput) (*graphql1.GeneralAccess, error)
 	SetInheritance(ctx context.Context, itemID string, inherit bool) (bool, error)
+	UpdateStorageSettings(ctx context.Context, input graphql1.StorageSettingsInput) (*graphql1.StorageSettings, error)
+	SetDriveLimit(ctx context.Context, driveID string, kind orchestrator.DriveLimitKind, bytes *int64) (*graphql1.AdminDrive, error)
 	OpenInWorkspaceApp(ctx context.Context, fileID string) (*graphql1.OpenedInWorkspaceApp, error)
 	CreateWorkspaceApp(ctx context.Context, input graphql1.WorkspaceAppInput) (*graphql1.WorkspaceApp, error)
 	UpdateWorkspaceApp(ctx context.Context, id string, input graphql1.WorkspaceAppInput) (*graphql1.WorkspaceApp, error)
 	SetWorkspaceAppEnabled(ctx context.Context, id string, enabled bool) (*graphql1.WorkspaceApp, error)
 	CheckWorkspaceApp(ctx context.Context, id string) (*graphql1.WorkspaceApp, error)
 	DeleteWorkspaceApp(ctx context.Context, id string) (bool, error)
+	CreateTenant(ctx context.Context, input tenants.New) (*tenants.Tenant, error)
+	UpdateTenant(ctx context.Context, id string, name string, storageLimit *int64) (*tenants.Tenant, error)
 }
 type QueryResolver interface {
 	Item(ctx context.Context, id string) (graphql1.DriveItem, error)
@@ -576,10 +629,13 @@ type QueryResolver interface {
 	SearchDirectory(ctx context.Context, query string, first *int, excludeAccessToItemID *string) ([]*graphql1.DirectorySubject, error)
 	ItemAccess(ctx context.Context, itemID string) (*graphql1.ItemAccess, error)
 	SharedWithMe(ctx context.Context, first *int, after *string) (*graphql1.SharedItemConnection, error)
+	StorageSettings(ctx context.Context) (*graphql1.StorageSettings, error)
+	AdminDrives(ctx context.Context, first *int, after *string, search *string, driveType *graphql1.DriveType) (*graphql1.AdminDriveConnection, error)
 	TenantAuthConfig(ctx context.Context) (*graphql1.TenantAuthConfig, error)
 	WorkspaceReady(ctx context.Context) (bool, error)
 	WorkspaceApps(ctx context.Context) ([]*graphql1.WorkspaceApp, error)
 	TenantAuthConfigByAlias(ctx context.Context, alias string) (*graphql1.TenantAuthConfig, error)
+	Tenants(ctx context.Context) ([]*tenants.Tenant, error)
 }
 type SubscriptionResolver interface {
 	RootsChanged(ctx context.Context, rootIds []string) (<-chan []string, error)
@@ -700,6 +756,69 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.AccessLevelOption.SupportsExpiry(childComplexity), true
+
+	case "AdminDrive.id":
+		if e.ComplexityRoot.AdminDrive.ID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.AdminDrive.ID(childComplexity), true
+	case "AdminDrive.limitKind":
+		if e.ComplexityRoot.AdminDrive.LimitKind == nil {
+			break
+		}
+
+		return e.ComplexityRoot.AdminDrive.LimitKind(childComplexity), true
+	case "AdminDrive.metadata":
+		if e.ComplexityRoot.AdminDrive.Metadata == nil {
+			break
+		}
+
+		return e.ComplexityRoot.AdminDrive.Metadata(childComplexity), true
+	case "AdminDrive.name":
+		if e.ComplexityRoot.AdminDrive.Name == nil {
+			break
+		}
+
+		return e.ComplexityRoot.AdminDrive.Name(childComplexity), true
+	case "AdminDrive.owner":
+		if e.ComplexityRoot.AdminDrive.Owner == nil {
+			break
+		}
+
+		return e.ComplexityRoot.AdminDrive.Owner(childComplexity), true
+
+	case "AdminDriveConnection.edges":
+		if e.ComplexityRoot.AdminDriveConnection.Edges == nil {
+			break
+		}
+
+		return e.ComplexityRoot.AdminDriveConnection.Edges(childComplexity), true
+	case "AdminDriveConnection.pageInfo":
+		if e.ComplexityRoot.AdminDriveConnection.PageInfo == nil {
+			break
+		}
+
+		return e.ComplexityRoot.AdminDriveConnection.PageInfo(childComplexity), true
+	case "AdminDriveConnection.totalCount":
+		if e.ComplexityRoot.AdminDriveConnection.TotalCount == nil {
+			break
+		}
+
+		return e.ComplexityRoot.AdminDriveConnection.TotalCount(childComplexity), true
+
+	case "AdminDriveEdge.cursor":
+		if e.ComplexityRoot.AdminDriveEdge.Cursor == nil {
+			break
+		}
+
+		return e.ComplexityRoot.AdminDriveEdge.Cursor(childComplexity), true
+	case "AdminDriveEdge.node":
+		if e.ComplexityRoot.AdminDriveEdge.Node == nil {
+			break
+		}
+
+		return e.ComplexityRoot.AdminDriveEdge.Node(childComplexity), true
 
 	case "AdminUser.createdAt":
 		if e.ComplexityRoot.AdminUser.CreatedAt == nil {
@@ -962,6 +1081,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.DriveItemEdge.Node(childComplexity), true
 
+	case "DriveMetadata.countsVersions":
+		if e.ComplexityRoot.DriveMetadata.CountsVersions == nil {
+			break
+		}
+
+		return e.ComplexityRoot.DriveMetadata.CountsVersions(childComplexity), true
 	case "DriveMetadata.driveType":
 		if e.ComplexityRoot.DriveMetadata.DriveType == nil {
 			break
@@ -980,6 +1105,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.DriveMetadata.StorageUsed(childComplexity), true
+	case "DriveMetadata.versionsUsed":
+		if e.ComplexityRoot.DriveMetadata.VersionsUsed == nil {
+			break
+		}
+
+		return e.ComplexityRoot.DriveMetadata.VersionsUsed(childComplexity), true
 
 	case "File.confidentiality":
 		if e.ComplexityRoot.File.Confidentiality == nil {
@@ -1563,6 +1694,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.CreateSharedDrive(childComplexity, args["name"].(string)), true
+	case "Mutation.createTenant":
+		if e.ComplexityRoot.Mutation.CreateTenant == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_createTenant_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.CreateTenant(childComplexity, args["input"].(tenants.New)), true
 	case "Mutation.createWorkspaceApp":
 		if e.ComplexityRoot.Mutation.CreateWorkspaceApp == nil {
 			break
@@ -1772,6 +1914,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.SetConfidentiality(childComplexity, args["itemId"].(string), args["tagId"].(*string)), true
+	case "Mutation.setDriveLimit":
+		if e.ComplexityRoot.Mutation.SetDriveLimit == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_setDriveLimit_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.SetDriveLimit(childComplexity, args["driveId"].(string), args["kind"].(orchestrator.DriveLimitKind), args["bytes"].(*int64)), true
 	case "Mutation.setFolderColor":
 		if e.ComplexityRoot.Mutation.SetFolderColor == nil {
 			break
@@ -1904,6 +2057,28 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.UpdateOidcConfig(childComplexity, args["id"].(string), args["input"].(graphql1.UpdateOidcConfigInput)), true
+	case "Mutation.updateStorageSettings":
+		if e.ComplexityRoot.Mutation.UpdateStorageSettings == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_updateStorageSettings_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.UpdateStorageSettings(childComplexity, args["input"].(graphql1.StorageSettingsInput)), true
+	case "Mutation.updateTenant":
+		if e.ComplexityRoot.Mutation.UpdateTenant == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_updateTenant_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.UpdateTenant(childComplexity, args["id"].(string), args["name"].(string), args["storageLimit"].(*int64)), true
 	case "Mutation.updateUser":
 		if e.ComplexityRoot.Mutation.UpdateUser == nil {
 			break
@@ -2069,6 +2244,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.PageInfo.HasNextPage(childComplexity), true
 
+	case "Query.adminDrives":
+		if e.ComplexityRoot.Query.AdminDrives == nil {
+			break
+		}
+
+		args, err := ec.field_Query_adminDrives_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Query.AdminDrives(childComplexity, args["first"].(*int), args["after"].(*string), args["search"].(*string), args["driveType"].(*graphql1.DriveType)), true
 	case "Query.adminIdentitySources":
 		if e.ComplexityRoot.Query.AdminIdentitySources == nil {
 			break
@@ -2256,6 +2442,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Query.SharedWithMe(childComplexity, args["first"].(*int), args["after"].(*string)), true
+	case "Query.storageSettings":
+		if e.ComplexityRoot.Query.StorageSettings == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Query.StorageSettings(childComplexity), true
 	case "Query.tenantAuthConfig":
 		if e.ComplexityRoot.Query.TenantAuthConfig == nil {
 			break
@@ -2273,6 +2465,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Query.TenantAuthConfigByAlias(childComplexity, args["alias"].(string)), true
+	case "Query.tenants":
+		if e.ComplexityRoot.Query.Tenants == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Query.Tenants(childComplexity), true
 	case "Query.trash":
 		if e.ComplexityRoot.Query.Trash == nil {
 			break
@@ -2519,6 +2717,37 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.SharedItemEdge.Node(childComplexity), true
 
+	case "StorageSettings.countVersions":
+		if e.ComplexityRoot.StorageSettings.CountVersions == nil {
+			break
+		}
+
+		return e.ComplexityRoot.StorageSettings.CountVersions(childComplexity), true
+	case "StorageSettings.privateDriveQuota":
+		if e.ComplexityRoot.StorageSettings.PrivateDriveQuota == nil {
+			break
+		}
+
+		return e.ComplexityRoot.StorageSettings.PrivateDriveQuota(childComplexity), true
+	case "StorageSettings.sharedDriveQuota":
+		if e.ComplexityRoot.StorageSettings.SharedDriveQuota == nil {
+			break
+		}
+
+		return e.ComplexityRoot.StorageSettings.SharedDriveQuota(childComplexity), true
+	case "StorageSettings.totalQuota":
+		if e.ComplexityRoot.StorageSettings.TotalQuota == nil {
+			break
+		}
+
+		return e.ComplexityRoot.StorageSettings.TotalQuota(childComplexity), true
+	case "StorageSettings.totalUsed":
+		if e.ComplexityRoot.StorageSettings.TotalUsed == nil {
+			break
+		}
+
+		return e.ComplexityRoot.StorageSettings.TotalUsed(childComplexity), true
+
 	case "Subscription.rootsChanged":
 		if e.ComplexityRoot.Subscription.RootsChanged == nil {
 			break
@@ -2530,6 +2759,55 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Subscription.RootsChanged(childComplexity, args["rootIds"].([]string)), true
+
+	case "Tenant.alias":
+		if e.ComplexityRoot.Tenant.Alias == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Tenant.Alias(childComplexity), true
+	case "Tenant.createdAt":
+		if e.ComplexityRoot.Tenant.CreatedAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Tenant.CreatedAt(childComplexity), true
+	case "Tenant.id":
+		if e.ComplexityRoot.Tenant.ID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Tenant.ID(childComplexity), true
+	case "Tenant.isNative":
+		if e.ComplexityRoot.Tenant.IsNative == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Tenant.IsNative(childComplexity), true
+	case "Tenant.name":
+		if e.ComplexityRoot.Tenant.Name == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Tenant.Name(childComplexity), true
+	case "Tenant.storageLimit":
+		if e.ComplexityRoot.Tenant.StorageLimit == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Tenant.StorageLimit(childComplexity), true
+	case "Tenant.storageUsed":
+		if e.ComplexityRoot.Tenant.StorageUsed == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Tenant.StorageUsed(childComplexity), true
+	case "Tenant.userCount":
+		if e.ComplexityRoot.Tenant.UserCount == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Tenant.UserCount(childComplexity), true
 
 	case "TenantAuthConfig.alias":
 		if e.ComplexityRoot.TenantAuthConfig.Alias == nil {
@@ -2736,11 +3014,13 @@ func (e *executableSchema) Exec(ctx context.Context) graphql.ResponseHandler {
 		ec.unmarshalInputConfidentialityTagInput,
 		ec.unmarshalInputCreateIdentityProviderInput,
 		ec.unmarshalInputCreateLocalUserInput,
+		ec.unmarshalInputCreateTenantInput,
 		ec.unmarshalInputGeneralAccessInput,
 		ec.unmarshalInputOidcConfigInput,
 		ec.unmarshalInputProviderConfigInput,
 		ec.unmarshalInputSearchFilter,
 		ec.unmarshalInputShareInput,
+		ec.unmarshalInputStorageSettingsInput,
 		ec.unmarshalInputUpdateIdentityProviderInput,
 		ec.unmarshalInputUpdateOidcConfigInput,
 		ec.unmarshalInputUpdateUserInput,
@@ -3075,8 +3355,14 @@ type File implements DriveItem {
 
 type DriveMetadata {
   driveType: DriveType!
+  "The bytes in the current versions of all files, with those in the trash."
   storageUsed: Int64!
+  "The bytes in older versions of files."
+  versionsUsed: Int64!
+  "The most it may hold, in bytes. Null if it is unlimited."
   storageQuota: Int64
+  "Whether older versions count toward the quota."
+  countsVersions: Boolean!
 }
 
 type Folder implements DriveItem {
@@ -3405,6 +3691,7 @@ enum Permission {
   POLICIES_MANAGE
   TAGS_MANAGE
   WORKSPACE_MANAGE
+  STORAGE_MANAGE
   IDP_MANAGE
   TENANTS_MANAGE
   JOBS_MANAGE
@@ -3735,6 +4022,75 @@ extend type Mutation {
   setInheritance(itemId: ID!, inherit: Boolean!): Boolean!
 }
 `, BuiltIn: false},
+	{Name: "../../../../api/graphql/core/storage.graphql", Input: `# How much the drives of an organization hold, and how much they may.
+
+"The limits that an organization sets for its drives, and what all of them hold together."
+type StorageSettings {
+  "What each private drive may hold, in bytes, unless it has a limit of its own. Null means unlimited."
+  privateDriveQuota: Int64
+  "The same for shared drives."
+  sharedDriveQuota: Int64
+  "Whether older versions of files count toward the limits of drives."
+  countVersions: Boolean!
+  "The bytes in all drives, older versions included."
+  totalUsed: Int64!
+  "The most that all drives may hold together. The organization can't change it. Null means unlimited."
+  totalQuota: Int64
+}
+
+"Where the limit of a drive comes from."
+enum DriveLimitKind {
+  "The organization's limit for drives of this type."
+  DEFAULT
+  "Its own."
+  CUSTOM
+  UNLIMITED
+}
+
+"A drive as an administrator sees it, who can't necessarily open it."
+type AdminDrive {
+  id: ID!
+  name: String!
+  "Whose private drive it is. Null for a shared drive."
+  owner: DirectorySubject
+  metadata: DriveMetadata!
+  limitKind: DriveLimitKind!
+}
+
+type AdminDriveEdge {
+  cursor: String!
+  node: AdminDrive!
+}
+
+type AdminDriveConnection {
+  edges: [AdminDriveEdge!]!
+  pageInfo: PageInfo!
+  "How many drives match the filters, across all pages."
+  totalCount: Int!
+}
+
+input StorageSettingsInput {
+  "Null means unlimited."
+  privateDriveQuota: Int64
+  "Null means unlimited."
+  sharedDriveQuota: Int64
+  countVersions: Boolean!
+}
+
+extend type Query {
+  storageSettings: StorageSettings! @requires(permission: STORAGE_MANAGE)
+  "The organization's drives, those that hold the most first. Search matches the names of shared drives, and the names and emails of the owners of private ones."
+  adminDrives(first: Int, after: String, search: String, driveType: DriveType): AdminDriveConnection!
+    @requires(permission: STORAGE_MANAGE)
+}
+
+extend type Mutation {
+  "Replaces the settings. Nothing is deleted if a drive holds more than its new limit, but nothing can be added to it."
+  updateStorageSettings(input: StorageSettingsInput!): StorageSettings! @requires(permission: STORAGE_MANAGE)
+  "Sets the limit of one drive. bytes is for CUSTOM only."
+  setDriveLimit(driveId: ID!, kind: DriveLimitKind!, bytes: Int64): AdminDrive! @requires(permission: STORAGE_MANAGE)
+}
+`, BuiltIn: false},
 	{Name: "../../../../api/graphql/core/tenant.graphql", Input: `type IdpProvider {
   id: ID!
   name: String!
@@ -3831,8 +4187,44 @@ extend type Mutation {
   deleteWorkspaceApp(id: ID!): Boolean! @requires(permission: WORKSPACE_MANAGE)
 }
 `, BuiltIn: false},
-	{Name: "../../../../api/graphql/ee/tenant.graphql", Input: `extend type Query {
+	{Name: "../../../../api/graphql/ee/tenant.graphql", Input: `"An organization on this server: how large it is, and nothing that is in it."
+type Tenant {
+  id: ID!
+  "Its short name, with which its people sign in."
+  alias: String!
+  name: String!
+  "Whether it is the organization that runs the server."
+  isNative: Boolean!
+  createdAt: DateTime!
+  userCount: Int!
+  "The bytes in all of its drives, older versions of files included."
+  storageUsed: Int64!
+  "The most that its drives may hold together, in bytes. Null means unlimited."
+  storageLimit: Int64
+}
+
+input CreateTenantInput {
+  name: String!
+  "2 to 63 lowercase letters, digits and hyphens. It can't be changed later."
+  alias: String!
+  "The first administrator, who signs in with a password and adds everybody else."
+  adminName: String!
+  adminEmail: String!
+  adminPassword: String!
+  "Null means unlimited."
+  storageLimit: Int64
+}
+
+extend type Query {
   tenantAuthConfigByAlias(alias: String!): TenantAuthConfig!
+  "Every organization on this server, by name."
+  tenants: [Tenant!]! @requires(permission: TENANTS_MANAGE)
+}
+
+extend type Mutation {
+  createTenant(input: CreateTenantInput!): Tenant! @requires(permission: TENANTS_MANAGE)
+  "Replaces the name and the limit. Nothing is deleted if the organization stores more than its new limit, but it can't add anything."
+  updateTenant(id: ID!, name: String!, storageLimit: Int64): Tenant! @requires(permission: TENANTS_MANAGE)
 }
 `, BuiltIn: false},
 }
@@ -3884,6 +4276,44 @@ func (ec *executionContext) childFields_AccessLevelOption(ctx context.Context, f
 		return ec.fieldContext_AccessLevelOption_supportsExpiry(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type AccessLevelOption", field.Name)
+}
+
+func (ec *executionContext) childFields_AdminDrive(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "id":
+		return ec.fieldContext_AdminDrive_id(ctx, field)
+	case "name":
+		return ec.fieldContext_AdminDrive_name(ctx, field)
+	case "owner":
+		return ec.fieldContext_AdminDrive_owner(ctx, field)
+	case "metadata":
+		return ec.fieldContext_AdminDrive_metadata(ctx, field)
+	case "limitKind":
+		return ec.fieldContext_AdminDrive_limitKind(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type AdminDrive", field.Name)
+}
+
+func (ec *executionContext) childFields_AdminDriveConnection(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "edges":
+		return ec.fieldContext_AdminDriveConnection_edges(ctx, field)
+	case "pageInfo":
+		return ec.fieldContext_AdminDriveConnection_pageInfo(ctx, field)
+	case "totalCount":
+		return ec.fieldContext_AdminDriveConnection_totalCount(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type AdminDriveConnection", field.Name)
+}
+
+func (ec *executionContext) childFields_AdminDriveEdge(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "cursor":
+		return ec.fieldContext_AdminDriveEdge_cursor(ctx, field)
+	case "node":
+		return ec.fieldContext_AdminDriveEdge_node(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type AdminDriveEdge", field.Name)
 }
 
 func (ec *executionContext) childFields_AdminUser(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
@@ -4030,8 +4460,12 @@ func (ec *executionContext) childFields_DriveMetadata(ctx context.Context, field
 		return ec.fieldContext_DriveMetadata_driveType(ctx, field)
 	case "storageUsed":
 		return ec.fieldContext_DriveMetadata_storageUsed(ctx, field)
+	case "versionsUsed":
+		return ec.fieldContext_DriveMetadata_versionsUsed(ctx, field)
 	case "storageQuota":
 		return ec.fieldContext_DriveMetadata_storageQuota(ctx, field)
+	case "countsVersions":
+		return ec.fieldContext_DriveMetadata_countsVersions(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type DriveMetadata", field.Name)
 }
@@ -4464,6 +4898,44 @@ func (ec *executionContext) childFields_SharedItemEdge(ctx context.Context, fiel
 	return nil, fmt.Errorf("no field named %q was found under type SharedItemEdge", field.Name)
 }
 
+func (ec *executionContext) childFields_StorageSettings(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "privateDriveQuota":
+		return ec.fieldContext_StorageSettings_privateDriveQuota(ctx, field)
+	case "sharedDriveQuota":
+		return ec.fieldContext_StorageSettings_sharedDriveQuota(ctx, field)
+	case "countVersions":
+		return ec.fieldContext_StorageSettings_countVersions(ctx, field)
+	case "totalUsed":
+		return ec.fieldContext_StorageSettings_totalUsed(ctx, field)
+	case "totalQuota":
+		return ec.fieldContext_StorageSettings_totalQuota(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type StorageSettings", field.Name)
+}
+
+func (ec *executionContext) childFields_Tenant(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "id":
+		return ec.fieldContext_Tenant_id(ctx, field)
+	case "alias":
+		return ec.fieldContext_Tenant_alias(ctx, field)
+	case "name":
+		return ec.fieldContext_Tenant_name(ctx, field)
+	case "isNative":
+		return ec.fieldContext_Tenant_isNative(ctx, field)
+	case "createdAt":
+		return ec.fieldContext_Tenant_createdAt(ctx, field)
+	case "userCount":
+		return ec.fieldContext_Tenant_userCount(ctx, field)
+	case "storageUsed":
+		return ec.fieldContext_Tenant_storageUsed(ctx, field)
+	case "storageLimit":
+		return ec.fieldContext_Tenant_storageLimit(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type Tenant", field.Name)
+}
+
 func (ec *executionContext) childFields_TenantAuthConfig(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 	switch field.Name {
 	case "tenantId":
@@ -4828,6 +5300,20 @@ func (ec *executionContext) field_Mutation_createSharedDrive_args(ctx context.Co
 	return args, nil
 }
 
+func (ec *executionContext) field_Mutation_createTenant_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "input",
+		func(ctx context.Context, v any) (tenants.New, error) {
+			return ec.unmarshalNCreateTenantInput2platriumᚋinternalᚋeeᚋtenantsᚐNew(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["input"] = arg0
+	return args, nil
+}
+
 func (ec *executionContext) field_Mutation_createWorkspaceApp_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
@@ -5174,6 +5660,36 @@ func (ec *executionContext) field_Mutation_setConfidentiality_args(ctx context.C
 	return args, nil
 }
 
+func (ec *executionContext) field_Mutation_setDriveLimit_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "driveId",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNID2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["driveId"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "kind",
+		func(ctx context.Context, v any) (orchestrator.DriveLimitKind, error) {
+			return ec.unmarshalNDriveLimitKind2platriumᚋinternalᚋorchestratorᚐDriveLimitKind(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["kind"] = arg1
+	arg2, err := graphql.ProcessArgField(ctx, rawArgs, "bytes",
+		func(ctx context.Context, v any) (*int64, error) {
+			return ec.unmarshalOInt642ᚖint64(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["bytes"] = arg2
+	return args, nil
+}
+
 func (ec *executionContext) field_Mutation_setFolderColor_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
@@ -5406,6 +5922,50 @@ func (ec *executionContext) field_Mutation_updateOidcConfig_args(ctx context.Con
 	return args, nil
 }
 
+func (ec *executionContext) field_Mutation_updateStorageSettings_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "input",
+		func(ctx context.Context, v any) (graphql1.StorageSettingsInput, error) {
+			return ec.unmarshalNStorageSettingsInput2platriumᚋinternalᚋgraphqlᚐStorageSettingsInput(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["input"] = arg0
+	return args, nil
+}
+
+func (ec *executionContext) field_Mutation_updateTenant_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "id",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNID2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["id"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "name",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNString2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["name"] = arg1
+	arg2, err := graphql.ProcessArgField(ctx, rawArgs, "storageLimit",
+		func(ctx context.Context, v any) (*int64, error) {
+			return ec.unmarshalOInt642ᚖint64(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["storageLimit"] = arg2
+	return args, nil
+}
+
 func (ec *executionContext) field_Mutation_updateUser_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
@@ -5461,6 +6021,44 @@ func (ec *executionContext) field_Query___type_args(ctx context.Context, rawArgs
 		return nil, err
 	}
 	args["name"] = arg0
+	return args, nil
+}
+
+func (ec *executionContext) field_Query_adminDrives_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "first",
+		func(ctx context.Context, v any) (*int, error) {
+			return ec.unmarshalOInt2ᚖint(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["first"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "after",
+		func(ctx context.Context, v any) (*string, error) {
+			return ec.unmarshalOString2ᚖstring(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["after"] = arg1
+	arg2, err := graphql.ProcessArgField(ctx, rawArgs, "search",
+		func(ctx context.Context, v any) (*string, error) {
+			return ec.unmarshalOString2ᚖstring(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["search"] = arg2
+	arg3, err := graphql.ProcessArgField(ctx, rawArgs, "driveType",
+		func(ctx context.Context, v any) (*graphql1.DriveType, error) {
+			return ec.unmarshalODriveType2ᚖplatriumᚋinternalᚋgraphqlᚐDriveType(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["driveType"] = arg3
 	return args, nil
 }
 
@@ -6245,6 +6843,281 @@ func (ec *executionContext) _AccessLevelOption_supportsExpiry(ctx context.Contex
 }
 func (ec *executionContext) fieldContext_AccessLevelOption_supportsExpiry(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("AccessLevelOption", field, false, false, errors.New("field of type Boolean does not have child fields"))
+}
+
+func (ec *executionContext) _AdminDrive_id(ctx context.Context, field graphql.CollectedField, obj *graphql1.AdminDrive) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_AdminDrive_id(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNID2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_AdminDrive_id(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("AdminDrive", field, false, false, errors.New("field of type ID does not have child fields"))
+}
+
+func (ec *executionContext) _AdminDrive_name(ctx context.Context, field graphql.CollectedField, obj *graphql1.AdminDrive) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_AdminDrive_name(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Name, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_AdminDrive_name(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("AdminDrive", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _AdminDrive_owner(ctx context.Context, field graphql.CollectedField, obj *graphql1.AdminDrive) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_AdminDrive_owner(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Owner, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *graphql1.DirectorySubject) graphql.Marshaler {
+			return ec.marshalODirectorySubject2ᚖplatriumᚋinternalᚋgraphqlᚐDirectorySubject(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_AdminDrive_owner(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "AdminDrive",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_DirectorySubject(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _AdminDrive_metadata(ctx context.Context, field graphql.CollectedField, obj *graphql1.AdminDrive) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_AdminDrive_metadata(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Metadata, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *graphql1.DriveMetadata) graphql.Marshaler {
+			return ec.marshalNDriveMetadata2ᚖplatriumᚋinternalᚋgraphqlᚐDriveMetadata(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_AdminDrive_metadata(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "AdminDrive",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_DriveMetadata(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _AdminDrive_limitKind(ctx context.Context, field graphql.CollectedField, obj *graphql1.AdminDrive) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_AdminDrive_limitKind(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.LimitKind, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v orchestrator.DriveLimitKind) graphql.Marshaler {
+			return ec.marshalNDriveLimitKind2platriumᚋinternalᚋorchestratorᚐDriveLimitKind(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_AdminDrive_limitKind(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("AdminDrive", field, false, false, errors.New("field of type DriveLimitKind does not have child fields"))
+}
+
+func (ec *executionContext) _AdminDriveConnection_edges(ctx context.Context, field graphql.CollectedField, obj *graphql1.AdminDriveConnection) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_AdminDriveConnection_edges(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Edges, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*graphql1.AdminDriveEdge) graphql.Marshaler {
+			return ec.marshalNAdminDriveEdge2ᚕᚖplatriumᚋinternalᚋgraphqlᚐAdminDriveEdgeᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_AdminDriveConnection_edges(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "AdminDriveConnection",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_AdminDriveEdge(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _AdminDriveConnection_pageInfo(ctx context.Context, field graphql.CollectedField, obj *graphql1.AdminDriveConnection) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_AdminDriveConnection_pageInfo(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.PageInfo, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *graphql1.PageInfo) graphql.Marshaler {
+			return ec.marshalNPageInfo2ᚖplatriumᚋinternalᚋgraphqlᚐPageInfo(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_AdminDriveConnection_pageInfo(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "AdminDriveConnection",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_PageInfo(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _AdminDriveConnection_totalCount(ctx context.Context, field graphql.CollectedField, obj *graphql1.AdminDriveConnection) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_AdminDriveConnection_totalCount(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.TotalCount, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_AdminDriveConnection_totalCount(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("AdminDriveConnection", field, false, false, errors.New("field of type Int does not have child fields"))
+}
+
+func (ec *executionContext) _AdminDriveEdge_cursor(ctx context.Context, field graphql.CollectedField, obj *graphql1.AdminDriveEdge) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_AdminDriveEdge_cursor(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Cursor, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_AdminDriveEdge_cursor(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("AdminDriveEdge", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _AdminDriveEdge_node(ctx context.Context, field graphql.CollectedField, obj *graphql1.AdminDriveEdge) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_AdminDriveEdge_node(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Node, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *graphql1.AdminDrive) graphql.Marshaler {
+			return ec.marshalNAdminDrive2ᚖplatriumᚋinternalᚋgraphqlᚐAdminDrive(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_AdminDriveEdge_node(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "AdminDriveEdge",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_AdminDrive(ctx, field)
+		},
+	}
+	return fc, nil
 }
 
 func (ec *executionContext) _AdminUser_id(ctx context.Context, field graphql.CollectedField, obj *graphql1.AdminUser) (ret graphql.Marshaler) {
@@ -7331,6 +8204,29 @@ func (ec *executionContext) fieldContext_DriveMetadata_storageUsed(_ context.Con
 	return graphql.NewScalarFieldContext("DriveMetadata", field, false, false, errors.New("field of type Int64 does not have child fields"))
 }
 
+func (ec *executionContext) _DriveMetadata_versionsUsed(ctx context.Context, field graphql.CollectedField, obj *graphql1.DriveMetadata) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_DriveMetadata_versionsUsed(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.VersionsUsed, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int64) graphql.Marshaler {
+			return ec.marshalNInt642int64(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_DriveMetadata_versionsUsed(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("DriveMetadata", field, false, false, errors.New("field of type Int64 does not have child fields"))
+}
+
 func (ec *executionContext) _DriveMetadata_storageQuota(ctx context.Context, field graphql.CollectedField, obj *graphql1.DriveMetadata) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -7352,6 +8248,29 @@ func (ec *executionContext) _DriveMetadata_storageQuota(ctx context.Context, fie
 }
 func (ec *executionContext) fieldContext_DriveMetadata_storageQuota(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("DriveMetadata", field, false, false, errors.New("field of type Int64 does not have child fields"))
+}
+
+func (ec *executionContext) _DriveMetadata_countsVersions(ctx context.Context, field graphql.CollectedField, obj *graphql1.DriveMetadata) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_DriveMetadata_countsVersions(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.CountsVersions, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_DriveMetadata_countsVersions(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("DriveMetadata", field, false, false, errors.New("field of type Boolean does not have child fields"))
 }
 
 func (ec *executionContext) _File_id(ctx context.Context, field graphql.CollectedField, obj *graphql1.File) (ret graphql.Marshaler) {
@@ -11141,6 +12060,130 @@ func (ec *executionContext) fieldContext_Mutation_setInheritance(ctx context.Con
 	return fc, nil
 }
 
+func (ec *executionContext) _Mutation_updateStorageSettings(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_updateStorageSettings(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().UpdateStorageSettings(ctx, fc.Args["input"].(graphql1.StorageSettingsInput))
+		},
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				permission, err := ec.unmarshalNPermission2platriumᚋinternalᚋauthzᚐPermission(ctx, "STORAGE_MANAGE")
+				if err != nil {
+					var zeroVal *graphql1.StorageSettings
+					return zeroVal, err
+				}
+				if ec.Directives.Requires == nil {
+					var zeroVal *graphql1.StorageSettings
+					return zeroVal, errors.New("directive requires is not implemented")
+				}
+				return ec.Directives.Requires(ctx, nil, directive0, permission)
+			}
+
+			next = directive1
+			return next
+		},
+		func(ctx context.Context, selections ast.SelectionSet, v *graphql1.StorageSettings) graphql.Marshaler {
+			return ec.marshalNStorageSettings2ᚖplatriumᚋinternalᚋgraphqlᚐStorageSettings(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_updateStorageSettings(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_StorageSettings(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_updateStorageSettings_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_setDriveLimit(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_setDriveLimit(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().SetDriveLimit(ctx, fc.Args["driveId"].(string), fc.Args["kind"].(orchestrator.DriveLimitKind), fc.Args["bytes"].(*int64))
+		},
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				permission, err := ec.unmarshalNPermission2platriumᚋinternalᚋauthzᚐPermission(ctx, "STORAGE_MANAGE")
+				if err != nil {
+					var zeroVal *graphql1.AdminDrive
+					return zeroVal, err
+				}
+				if ec.Directives.Requires == nil {
+					var zeroVal *graphql1.AdminDrive
+					return zeroVal, errors.New("directive requires is not implemented")
+				}
+				return ec.Directives.Requires(ctx, nil, directive0, permission)
+			}
+
+			next = directive1
+			return next
+		},
+		func(ctx context.Context, selections ast.SelectionSet, v *graphql1.AdminDrive) graphql.Marshaler {
+			return ec.marshalNAdminDrive2ᚖplatriumᚋinternalᚋgraphqlᚐAdminDrive(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_setDriveLimit(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_AdminDrive(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_setDriveLimit_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Mutation_openInWorkspaceApp(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -11489,6 +12532,130 @@ func (ec *executionContext) fieldContext_Mutation_deleteWorkspaceApp(ctx context
 	}()
 	ctx = graphql.WithFieldContext(ctx, fc)
 	if fc.Args, err = ec.field_Mutation_deleteWorkspaceApp_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_createTenant(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_createTenant(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().CreateTenant(ctx, fc.Args["input"].(tenants.New))
+		},
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				permission, err := ec.unmarshalNPermission2platriumᚋinternalᚋauthzᚐPermission(ctx, "TENANTS_MANAGE")
+				if err != nil {
+					var zeroVal *tenants.Tenant
+					return zeroVal, err
+				}
+				if ec.Directives.Requires == nil {
+					var zeroVal *tenants.Tenant
+					return zeroVal, errors.New("directive requires is not implemented")
+				}
+				return ec.Directives.Requires(ctx, nil, directive0, permission)
+			}
+
+			next = directive1
+			return next
+		},
+		func(ctx context.Context, selections ast.SelectionSet, v *tenants.Tenant) graphql.Marshaler {
+			return ec.marshalNTenant2ᚖplatriumᚋinternalᚋeeᚋtenantsᚐTenant(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_createTenant(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_Tenant(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_createTenant_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_updateTenant(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_updateTenant(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().UpdateTenant(ctx, fc.Args["id"].(string), fc.Args["name"].(string), fc.Args["storageLimit"].(*int64))
+		},
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				permission, err := ec.unmarshalNPermission2platriumᚋinternalᚋauthzᚐPermission(ctx, "TENANTS_MANAGE")
+				if err != nil {
+					var zeroVal *tenants.Tenant
+					return zeroVal, err
+				}
+				if ec.Directives.Requires == nil {
+					var zeroVal *tenants.Tenant
+					return zeroVal, errors.New("directive requires is not implemented")
+				}
+				return ec.Directives.Requires(ctx, nil, directive0, permission)
+			}
+
+			next = directive1
+			return next
+		},
+		func(ctx context.Context, selections ast.SelectionSet, v *tenants.Tenant) graphql.Marshaler {
+			return ec.marshalNTenant2ᚖplatriumᚋinternalᚋeeᚋtenantsᚐTenant(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_updateTenant(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_Tenant(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_updateTenant_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
 		ec.Error(ctx, err)
 		return fc, err
 	}
@@ -13051,6 +14218,118 @@ func (ec *executionContext) fieldContext_Query_sharedWithMe(ctx context.Context,
 	return fc, nil
 }
 
+func (ec *executionContext) _Query_storageSettings(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Query_storageSettings(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.Query().StorageSettings(ctx)
+		},
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				permission, err := ec.unmarshalNPermission2platriumᚋinternalᚋauthzᚐPermission(ctx, "STORAGE_MANAGE")
+				if err != nil {
+					var zeroVal *graphql1.StorageSettings
+					return zeroVal, err
+				}
+				if ec.Directives.Requires == nil {
+					var zeroVal *graphql1.StorageSettings
+					return zeroVal, errors.New("directive requires is not implemented")
+				}
+				return ec.Directives.Requires(ctx, nil, directive0, permission)
+			}
+
+			next = directive1
+			return next
+		},
+		func(ctx context.Context, selections ast.SelectionSet, v *graphql1.StorageSettings) graphql.Marshaler {
+			return ec.marshalNStorageSettings2ᚖplatriumᚋinternalᚋgraphqlᚐStorageSettings(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Query_storageSettings(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_StorageSettings(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Query_adminDrives(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Query_adminDrives(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Query().AdminDrives(ctx, fc.Args["first"].(*int), fc.Args["after"].(*string), fc.Args["search"].(*string), fc.Args["driveType"].(*graphql1.DriveType))
+		},
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				permission, err := ec.unmarshalNPermission2platriumᚋinternalᚋauthzᚐPermission(ctx, "STORAGE_MANAGE")
+				if err != nil {
+					var zeroVal *graphql1.AdminDriveConnection
+					return zeroVal, err
+				}
+				if ec.Directives.Requires == nil {
+					var zeroVal *graphql1.AdminDriveConnection
+					return zeroVal, errors.New("directive requires is not implemented")
+				}
+				return ec.Directives.Requires(ctx, nil, directive0, permission)
+			}
+
+			next = directive1
+			return next
+		},
+		func(ctx context.Context, selections ast.SelectionSet, v *graphql1.AdminDriveConnection) graphql.Marshaler {
+			return ec.marshalNAdminDriveConnection2ᚖplatriumᚋinternalᚋgraphqlᚐAdminDriveConnection(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Query_adminDrives(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_AdminDriveConnection(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Query_adminDrives_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Query_tenantAuthConfig(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -13214,6 +14493,56 @@ func (ec *executionContext) fieldContext_Query_tenantAuthConfigByAlias(ctx conte
 	if fc.Args, err = ec.field_Query_tenantAuthConfigByAlias_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
 		ec.Error(ctx, err)
 		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Query_tenants(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Query_tenants(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.Query().Tenants(ctx)
+		},
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				permission, err := ec.unmarshalNPermission2platriumᚋinternalᚋauthzᚐPermission(ctx, "TENANTS_MANAGE")
+				if err != nil {
+					var zeroVal []*tenants.Tenant
+					return zeroVal, err
+				}
+				if ec.Directives.Requires == nil {
+					var zeroVal []*tenants.Tenant
+					return zeroVal, errors.New("directive requires is not implemented")
+				}
+				return ec.Directives.Requires(ctx, nil, directive0, permission)
+			}
+
+			next = directive1
+			return next
+		},
+		func(ctx context.Context, selections ast.SelectionSet, v []*tenants.Tenant) graphql.Marshaler {
+			return ec.marshalNTenant2ᚕᚖplatriumᚋinternalᚋeeᚋtenantsᚐTenantᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Query_tenants(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_Tenant(ctx, field)
+		},
 	}
 	return fc, nil
 }
@@ -14193,6 +15522,121 @@ func (ec *executionContext) fieldContext_SharedItemEdge_node(_ context.Context, 
 	return fc, nil
 }
 
+func (ec *executionContext) _StorageSettings_privateDriveQuota(ctx context.Context, field graphql.CollectedField, obj *graphql1.StorageSettings) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_StorageSettings_privateDriveQuota(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.PrivateDriveQuota, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *int64) graphql.Marshaler {
+			return ec.marshalOInt642ᚖint64(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_StorageSettings_privateDriveQuota(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("StorageSettings", field, false, false, errors.New("field of type Int64 does not have child fields"))
+}
+
+func (ec *executionContext) _StorageSettings_sharedDriveQuota(ctx context.Context, field graphql.CollectedField, obj *graphql1.StorageSettings) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_StorageSettings_sharedDriveQuota(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.SharedDriveQuota, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *int64) graphql.Marshaler {
+			return ec.marshalOInt642ᚖint64(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_StorageSettings_sharedDriveQuota(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("StorageSettings", field, false, false, errors.New("field of type Int64 does not have child fields"))
+}
+
+func (ec *executionContext) _StorageSettings_countVersions(ctx context.Context, field graphql.CollectedField, obj *graphql1.StorageSettings) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_StorageSettings_countVersions(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.CountVersions, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_StorageSettings_countVersions(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("StorageSettings", field, false, false, errors.New("field of type Boolean does not have child fields"))
+}
+
+func (ec *executionContext) _StorageSettings_totalUsed(ctx context.Context, field graphql.CollectedField, obj *graphql1.StorageSettings) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_StorageSettings_totalUsed(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.TotalUsed, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int64) graphql.Marshaler {
+			return ec.marshalNInt642int64(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_StorageSettings_totalUsed(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("StorageSettings", field, false, false, errors.New("field of type Int64 does not have child fields"))
+}
+
+func (ec *executionContext) _StorageSettings_totalQuota(ctx context.Context, field graphql.CollectedField, obj *graphql1.StorageSettings) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_StorageSettings_totalQuota(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.TotalQuota, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *int64) graphql.Marshaler {
+			return ec.marshalOInt642ᚖint64(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_StorageSettings_totalQuota(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("StorageSettings", field, false, false, errors.New("field of type Int64 does not have child fields"))
+}
+
 func (ec *executionContext) _Subscription_rootsChanged(ctx context.Context, field graphql.CollectedField) (ret func(ctx context.Context) graphql.Marshaler) {
 	return graphql.ResolveFieldStream(
 		ctx,
@@ -14235,6 +15679,190 @@ func (ec *executionContext) fieldContext_Subscription_rootsChanged(ctx context.C
 		return fc, err
 	}
 	return fc, nil
+}
+
+func (ec *executionContext) _Tenant_id(ctx context.Context, field graphql.CollectedField, obj *tenants.Tenant) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Tenant_id(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNID2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Tenant_id(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("Tenant", field, false, false, errors.New("field of type ID does not have child fields"))
+}
+
+func (ec *executionContext) _Tenant_alias(ctx context.Context, field graphql.CollectedField, obj *tenants.Tenant) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Tenant_alias(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Alias, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Tenant_alias(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("Tenant", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _Tenant_name(ctx context.Context, field graphql.CollectedField, obj *tenants.Tenant) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Tenant_name(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Name, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Tenant_name(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("Tenant", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _Tenant_isNative(ctx context.Context, field graphql.CollectedField, obj *tenants.Tenant) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Tenant_isNative(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.IsNative, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Tenant_isNative(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("Tenant", field, false, false, errors.New("field of type Boolean does not have child fields"))
+}
+
+func (ec *executionContext) _Tenant_createdAt(ctx context.Context, field graphql.CollectedField, obj *tenants.Tenant) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Tenant_createdAt(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.CreatedAt, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v time.Time) graphql.Marshaler {
+			return ec.marshalNDateTime2timeᚐTime(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Tenant_createdAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("Tenant", field, false, false, errors.New("field of type DateTime does not have child fields"))
+}
+
+func (ec *executionContext) _Tenant_userCount(ctx context.Context, field graphql.CollectedField, obj *tenants.Tenant) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Tenant_userCount(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.UserCount, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Tenant_userCount(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("Tenant", field, false, false, errors.New("field of type Int does not have child fields"))
+}
+
+func (ec *executionContext) _Tenant_storageUsed(ctx context.Context, field graphql.CollectedField, obj *tenants.Tenant) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Tenant_storageUsed(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.StorageUsed, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int64) graphql.Marshaler {
+			return ec.marshalNInt642int64(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Tenant_storageUsed(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("Tenant", field, false, false, errors.New("field of type Int64 does not have child fields"))
+}
+
+func (ec *executionContext) _Tenant_storageLimit(ctx context.Context, field graphql.CollectedField, obj *tenants.Tenant) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Tenant_storageLimit(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.StorageLimit, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *int64) graphql.Marshaler {
+			return ec.marshalOInt642ᚖint64(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_Tenant_storageLimit(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("Tenant", field, false, false, errors.New("field of type Int64 does not have child fields"))
 }
 
 func (ec *executionContext) _TenantAuthConfig_tenantId(ctx context.Context, field graphql.CollectedField, obj *graphql1.TenantAuthConfig) (ret graphql.Marshaler) {
@@ -16262,6 +17890,71 @@ func (ec *executionContext) unmarshalInputCreateLocalUserInput(ctx context.Conte
 	return it, nil
 }
 
+func (ec *executionContext) unmarshalInputCreateTenantInput(ctx context.Context, obj any) (tenants.New, error) {
+	var it tenants.New
+	if obj == nil {
+		return it, nil
+	}
+
+	asMap := map[string]any{}
+	for k, v := range obj.(map[string]any) {
+		asMap[k] = v
+	}
+
+	fieldsInOrder := [...]string{"name", "alias", "adminName", "adminEmail", "adminPassword", "storageLimit"}
+	for _, k := range fieldsInOrder {
+		v, ok := asMap[k]
+		if !ok {
+			continue
+		}
+		switch k {
+		case "name":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("name"))
+			data, err := ec.unmarshalNString2string(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Name = data
+		case "alias":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("alias"))
+			data, err := ec.unmarshalNString2string(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Alias = data
+		case "adminName":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("adminName"))
+			data, err := ec.unmarshalNString2string(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.AdminName = data
+		case "adminEmail":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("adminEmail"))
+			data, err := ec.unmarshalNString2string(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.AdminEmail = data
+		case "adminPassword":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("adminPassword"))
+			data, err := ec.unmarshalNString2string(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.AdminPassword = data
+		case "storageLimit":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("storageLimit"))
+			data, err := ec.unmarshalOInt642ᚖint64(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.StorageLimit = data
+		}
+	}
+	return it, nil
+}
+
 func (ec *executionContext) unmarshalInputGeneralAccessInput(ctx context.Context, obj any) (graphql1.GeneralAccessInput, error) {
 	var it graphql1.GeneralAccessInput
 	if obj == nil {
@@ -16565,6 +18258,50 @@ func (ec *executionContext) unmarshalInputShareInput(ctx context.Context, obj an
 				return it, err
 			}
 			it.ExpiresAt = data
+		}
+	}
+	return it, nil
+}
+
+func (ec *executionContext) unmarshalInputStorageSettingsInput(ctx context.Context, obj any) (graphql1.StorageSettingsInput, error) {
+	var it graphql1.StorageSettingsInput
+	if obj == nil {
+		return it, nil
+	}
+
+	asMap := map[string]any{}
+	for k, v := range obj.(map[string]any) {
+		asMap[k] = v
+	}
+
+	fieldsInOrder := [...]string{"privateDriveQuota", "sharedDriveQuota", "countVersions"}
+	for _, k := range fieldsInOrder {
+		v, ok := asMap[k]
+		if !ok {
+			continue
+		}
+		switch k {
+		case "privateDriveQuota":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("privateDriveQuota"))
+			data, err := ec.unmarshalOInt642ᚖint64(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.PrivateDriveQuota = data
+		case "sharedDriveQuota":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("sharedDriveQuota"))
+			data, err := ec.unmarshalOInt642ᚖint64(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.SharedDriveQuota = data
+		case "countVersions":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("countVersions"))
+			data, err := ec.unmarshalNBoolean2bool(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.CountVersions = data
 		}
 	}
 	return it, nil
@@ -16958,6 +18695,155 @@ func (ec *executionContext) _AccessLevelOption(ctx context.Context, sel ast.Sele
 			}
 		case "supportsExpiry":
 			out.Values[i] = ec._AccessLevelOption_supportsExpiry(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferLabelToView), math.MaxInt32)))
+
+	ec.ProcessDeferredGroup(graphql.DeferredGroup{
+		Defers:   deferLabelToView,
+		Path:     graphql.GetPath(ctx),
+		FieldSet: deferredFieldSet,
+		Context:  ctx,
+	})
+
+	return out
+}
+
+var adminDriveImplementors = []string{"AdminDrive"}
+
+func (ec *executionContext) _AdminDrive(ctx context.Context, sel ast.SelectionSet, obj *graphql1.AdminDrive) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, adminDriveImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferredFieldSet := graphql.NewFieldSet(nil)
+	deferLabelToView := make(map[string]*graphql.FieldSetView)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("AdminDrive")
+		case "id":
+			out.Values[i] = ec._AdminDrive_id(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "name":
+			out.Values[i] = ec._AdminDrive_name(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "owner":
+			out.Values[i] = ec._AdminDrive_owner(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "metadata":
+			out.Values[i] = ec._AdminDrive_metadata(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "limitKind":
+			out.Values[i] = ec._AdminDrive_limitKind(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferLabelToView), math.MaxInt32)))
+
+	ec.ProcessDeferredGroup(graphql.DeferredGroup{
+		Defers:   deferLabelToView,
+		Path:     graphql.GetPath(ctx),
+		FieldSet: deferredFieldSet,
+		Context:  ctx,
+	})
+
+	return out
+}
+
+var adminDriveConnectionImplementors = []string{"AdminDriveConnection"}
+
+func (ec *executionContext) _AdminDriveConnection(ctx context.Context, sel ast.SelectionSet, obj *graphql1.AdminDriveConnection) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, adminDriveConnectionImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferredFieldSet := graphql.NewFieldSet(nil)
+	deferLabelToView := make(map[string]*graphql.FieldSetView)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("AdminDriveConnection")
+		case "edges":
+			out.Values[i] = ec._AdminDriveConnection_edges(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "pageInfo":
+			out.Values[i] = ec._AdminDriveConnection_pageInfo(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "totalCount":
+			out.Values[i] = ec._AdminDriveConnection_totalCount(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferLabelToView), math.MaxInt32)))
+
+	ec.ProcessDeferredGroup(graphql.DeferredGroup{
+		Defers:   deferLabelToView,
+		Path:     graphql.GetPath(ctx),
+		FieldSet: deferredFieldSet,
+		Context:  ctx,
+	})
+
+	return out
+}
+
+var adminDriveEdgeImplementors = []string{"AdminDriveEdge"}
+
+func (ec *executionContext) _AdminDriveEdge(ctx context.Context, sel ast.SelectionSet, obj *graphql1.AdminDriveEdge) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, adminDriveEdgeImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferredFieldSet := graphql.NewFieldSet(nil)
+	deferLabelToView := make(map[string]*graphql.FieldSetView)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("AdminDriveEdge")
+		case "cursor":
+			out.Values[i] = ec._AdminDriveEdge_cursor(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "node":
+			out.Values[i] = ec._AdminDriveEdge_node(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
@@ -17511,9 +19397,19 @@ func (ec *executionContext) _DriveMetadata(ctx context.Context, sel ast.Selectio
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
+		case "versionsUsed":
+			out.Values[i] = ec._DriveMetadata_versionsUsed(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
 		case "storageQuota":
 			out.Values[i] = ec._DriveMetadata_storageQuota(ctx, field, obj)
 			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "countsVersions":
+			out.Values[i] = ec._DriveMetadata_countsVersions(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
 		default:
@@ -18766,6 +20662,20 @@ func (ec *executionContext) _Mutation(ctx context.Context, sel ast.SelectionSet)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
+		case "updateStorageSettings":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_updateStorageSettings(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "setDriveLimit":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_setDriveLimit(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
 		case "openInWorkspaceApp":
 			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
 				return ec._Mutation_openInWorkspaceApp(ctx, field)
@@ -18804,6 +20714,20 @@ func (ec *executionContext) _Mutation(ctx context.Context, sel ast.SelectionSet)
 		case "deleteWorkspaceApp":
 			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
 				return ec._Mutation_deleteWorkspaceApp(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "createTenant":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_createTenant(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "updateTenant":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_updateTenant(ctx, field)
 			})
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
@@ -19602,6 +21526,50 @@ func (ec *executionContext) _Query(ctx context.Context, sel ast.SelectionSet) gr
 			}
 
 			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
+		case "storageSettings":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Query_storageSettings(ctx, field)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			rrm := func(ctx context.Context) graphql.Marshaler {
+				return ec.OperationContext.RootResolverMiddleware(ctx,
+					func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
+		case "adminDrives":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Query_adminDrives(ctx, field)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			rrm := func(ctx context.Context) graphql.Marshaler {
+				return ec.OperationContext.RootResolverMiddleware(ctx,
+					func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
 		case "tenantAuthConfig":
 			field := field
 
@@ -19678,6 +21646,28 @@ func (ec *executionContext) _Query(ctx context.Context, sel ast.SelectionSet) gr
 					}
 				}()
 				res = ec._Query_tenantAuthConfigByAlias(ctx, field)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			rrm := func(ctx context.Context) graphql.Marshaler {
+				return ec.OperationContext.RootResolverMiddleware(ctx,
+					func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
+		case "tenants":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Query_tenants(ctx, field)
 				if res == graphql.Null {
 					atomic.AddUint32(&fs.Invalids, 1)
 				}
@@ -20291,6 +22281,64 @@ func (ec *executionContext) _SharedItemEdge(ctx context.Context, sel ast.Selecti
 	return out
 }
 
+var storageSettingsImplementors = []string{"StorageSettings"}
+
+func (ec *executionContext) _StorageSettings(ctx context.Context, sel ast.SelectionSet, obj *graphql1.StorageSettings) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, storageSettingsImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferredFieldSet := graphql.NewFieldSet(nil)
+	deferLabelToView := make(map[string]*graphql.FieldSetView)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("StorageSettings")
+		case "privateDriveQuota":
+			out.Values[i] = ec._StorageSettings_privateDriveQuota(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "sharedDriveQuota":
+			out.Values[i] = ec._StorageSettings_sharedDriveQuota(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "countVersions":
+			out.Values[i] = ec._StorageSettings_countVersions(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "totalUsed":
+			out.Values[i] = ec._StorageSettings_totalUsed(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "totalQuota":
+			out.Values[i] = ec._StorageSettings_totalQuota(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferLabelToView), math.MaxInt32)))
+
+	ec.ProcessDeferredGroup(graphql.DeferredGroup{
+		Defers:   deferLabelToView,
+		Path:     graphql.GetPath(ctx),
+		FieldSet: deferredFieldSet,
+		Context:  ctx,
+	})
+
+	return out
+}
+
 var subscriptionImplementors = []string{"Subscription"}
 
 func (ec *executionContext) _Subscription(ctx context.Context, sel ast.SelectionSet) func(ctx context.Context) graphql.Marshaler {
@@ -20309,6 +22357,79 @@ func (ec *executionContext) _Subscription(ctx context.Context, sel ast.Selection
 	default:
 		panic("unknown field " + strconv.Quote(fields[0].Name))
 	}
+}
+
+var tenantImplementors = []string{"Tenant"}
+
+func (ec *executionContext) _Tenant(ctx context.Context, sel ast.SelectionSet, obj *tenants.Tenant) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, tenantImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferredFieldSet := graphql.NewFieldSet(nil)
+	deferLabelToView := make(map[string]*graphql.FieldSetView)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("Tenant")
+		case "id":
+			out.Values[i] = ec._Tenant_id(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "alias":
+			out.Values[i] = ec._Tenant_alias(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "name":
+			out.Values[i] = ec._Tenant_name(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "isNative":
+			out.Values[i] = ec._Tenant_isNative(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "createdAt":
+			out.Values[i] = ec._Tenant_createdAt(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "userCount":
+			out.Values[i] = ec._Tenant_userCount(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "storageUsed":
+			out.Values[i] = ec._Tenant_storageUsed(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "storageLimit":
+			out.Values[i] = ec._Tenant_storageLimit(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferLabelToView), math.MaxInt32)))
+
+	ec.ProcessDeferredGroup(graphql.DeferredGroup{
+		Defers:   deferLabelToView,
+		Path:     graphql.GetPath(ctx),
+		FieldSet: deferredFieldSet,
+		Context:  ctx,
+	})
+
+	return out
 }
 
 var tenantAuthConfigImplementors = []string{"TenantAuthConfig"}
@@ -21141,6 +23262,52 @@ func (ec *executionContext) marshalNAccessLevelOption2ᚖplatriumᚋinternalᚋg
 	return ec._AccessLevelOption(ctx, sel, v)
 }
 
+func (ec *executionContext) marshalNAdminDrive2ᚖplatriumᚋinternalᚋgraphqlᚐAdminDrive(ctx context.Context, sel ast.SelectionSet, v *graphql1.AdminDrive) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._AdminDrive(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNAdminDriveConnection2ᚖplatriumᚋinternalᚋgraphqlᚐAdminDriveConnection(ctx context.Context, sel ast.SelectionSet, v *graphql1.AdminDriveConnection) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._AdminDriveConnection(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNAdminDriveEdge2ᚕᚖplatriumᚋinternalᚋgraphqlᚐAdminDriveEdgeᚄ(ctx context.Context, sel ast.SelectionSet, v []*graphql1.AdminDriveEdge) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNAdminDriveEdge2ᚖplatriumᚋinternalᚋgraphqlᚐAdminDriveEdge(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNAdminDriveEdge2ᚖplatriumᚋinternalᚋgraphqlᚐAdminDriveEdge(ctx context.Context, sel ast.SelectionSet, v *graphql1.AdminDriveEdge) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._AdminDriveEdge(ctx, sel, v)
+}
+
 func (ec *executionContext) marshalNAdminUser2ᚖplatriumᚋinternalᚋgraphqlᚐAdminUser(ctx context.Context, sel ast.SelectionSet, v *graphql1.AdminUser) graphql.Marshaler {
 	if v == nil {
 		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
@@ -21301,6 +23468,11 @@ func (ec *executionContext) unmarshalNCreateLocalUserInput2platriumᚋinternal�
 	return res, graphql.ErrorOnPath(ctx, err)
 }
 
+func (ec *executionContext) unmarshalNCreateTenantInput2platriumᚋinternalᚋeeᚋtenantsᚐNew(ctx context.Context, v any) (tenants.New, error) {
+	res, err := ec.unmarshalInputCreateTenantInput(ctx, v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
 func (ec *executionContext) unmarshalNDateTime2timeᚐTime(ctx context.Context, v any) (time.Time, error) {
 	res, err := graphql.UnmarshalTime(v)
 	return res, graphql.ErrorOnPath(ctx, err)
@@ -21397,6 +23569,46 @@ func (ec *executionContext) unmarshalNDriveItemType2platriumᚋinternalᚋgraphq
 
 func (ec *executionContext) marshalNDriveItemType2platriumᚋinternalᚋgraphqlᚐDriveItemType(ctx context.Context, sel ast.SelectionSet, v graphql1.DriveItemType) graphql.Marshaler {
 	return v
+}
+
+func (ec *executionContext) unmarshalNDriveLimitKind2platriumᚋinternalᚋorchestratorᚐDriveLimitKind(ctx context.Context, v any) (orchestrator.DriveLimitKind, error) {
+	tmp, err := graphql.UnmarshalString(v)
+	res := unmarshalNDriveLimitKind2platriumᚋinternalᚋorchestratorᚐDriveLimitKind[tmp]
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNDriveLimitKind2platriumᚋinternalᚋorchestratorᚐDriveLimitKind(ctx context.Context, sel ast.SelectionSet, v orchestrator.DriveLimitKind) graphql.Marshaler {
+	_ = sel
+	res := graphql.MarshalString(marshalNDriveLimitKind2platriumᚋinternalᚋorchestratorᚐDriveLimitKind[v])
+	if res == graphql.Null {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+	}
+	return res
+}
+
+var (
+	unmarshalNDriveLimitKind2platriumᚋinternalᚋorchestratorᚐDriveLimitKind = map[string]orchestrator.DriveLimitKind{
+		"DEFAULT":   orchestrator.LimitDefault,
+		"CUSTOM":    orchestrator.LimitCustom,
+		"UNLIMITED": orchestrator.LimitNone,
+	}
+	marshalNDriveLimitKind2platriumᚋinternalᚋorchestratorᚐDriveLimitKind = map[orchestrator.DriveLimitKind]string{
+		orchestrator.LimitDefault: "DEFAULT",
+		orchestrator.LimitCustom:  "CUSTOM",
+		orchestrator.LimitNone:    "UNLIMITED",
+	}
+)
+
+func (ec *executionContext) marshalNDriveMetadata2ᚖplatriumᚋinternalᚋgraphqlᚐDriveMetadata(ctx context.Context, sel ast.SelectionSet, v *graphql1.DriveMetadata) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._DriveMetadata(ctx, sel, v)
 }
 
 func (ec *executionContext) unmarshalNDriveType2platriumᚋinternalᚋgraphqlᚐDriveType(ctx context.Context, v any) (graphql1.DriveType, error) {
@@ -21889,6 +24101,7 @@ var (
 		"POLICIES_MANAGE":      authz.PermPoliciesManage,
 		"TAGS_MANAGE":          authz.PermTagsManage,
 		"WORKSPACE_MANAGE":     authz.PermWorkspaceManage,
+		"STORAGE_MANAGE":       authz.PermStorageManage,
 		"IDP_MANAGE":           authz.PermIdpManage,
 		"TENANTS_MANAGE":       authz.PermTenantsManage,
 		"JOBS_MANAGE":          authz.PermJobsManage,
@@ -21904,6 +24117,7 @@ var (
 		authz.PermPoliciesManage:     "POLICIES_MANAGE",
 		authz.PermTagsManage:         "TAGS_MANAGE",
 		authz.PermWorkspaceManage:    "WORKSPACE_MANAGE",
+		authz.PermStorageManage:      "STORAGE_MANAGE",
 		authz.PermIdpManage:          "IDP_MANAGE",
 		authz.PermTenantsManage:      "TENANTS_MANAGE",
 		authz.PermJobsManage:         "JOBS_MANAGE",
@@ -22217,6 +24431,21 @@ func (ec *executionContext) marshalNSharedItemEdge2ᚖplatriumᚋinternalᚋgrap
 	return ec._SharedItemEdge(ctx, sel, v)
 }
 
+func (ec *executionContext) marshalNStorageSettings2ᚖplatriumᚋinternalᚋgraphqlᚐStorageSettings(ctx context.Context, sel ast.SelectionSet, v *graphql1.StorageSettings) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._StorageSettings(ctx, sel, v)
+}
+
+func (ec *executionContext) unmarshalNStorageSettingsInput2platriumᚋinternalᚋgraphqlᚐStorageSettingsInput(ctx context.Context, v any) (graphql1.StorageSettingsInput, error) {
+	res, err := ec.unmarshalInputStorageSettingsInput(ctx, v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
 func (ec *executionContext) unmarshalNString2string(ctx context.Context, v any) (string, error) {
 	res, err := graphql.UnmarshalString(v)
 	return res, graphql.ErrorOnPath(ctx, err)
@@ -22260,6 +24489,32 @@ func (ec *executionContext) marshalNString2ᚕstringᚄ(ctx context.Context, sel
 	}
 
 	return ret
+}
+
+func (ec *executionContext) marshalNTenant2ᚕᚖplatriumᚋinternalᚋeeᚋtenantsᚐTenantᚄ(ctx context.Context, sel ast.SelectionSet, v []*tenants.Tenant) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNTenant2ᚖplatriumᚋinternalᚋeeᚋtenantsᚐTenant(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNTenant2ᚖplatriumᚋinternalᚋeeᚋtenantsᚐTenant(ctx context.Context, sel ast.SelectionSet, v *tenants.Tenant) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._Tenant(ctx, sel, v)
 }
 
 func (ec *executionContext) marshalNTenantAuthConfig2ᚖplatriumᚋinternalᚋgraphqlᚐTenantAuthConfig(ctx context.Context, sel ast.SelectionSet, v *graphql1.TenantAuthConfig) graphql.Marshaler {
@@ -22697,6 +24952,22 @@ func (ec *executionContext) marshalODriveMetadata2ᚖplatriumᚋinternalᚋgraph
 		return graphql.Null
 	}
 	return ec._DriveMetadata(ctx, sel, v)
+}
+
+func (ec *executionContext) unmarshalODriveType2ᚖplatriumᚋinternalᚋgraphqlᚐDriveType(ctx context.Context, v any) (*graphql1.DriveType, error) {
+	if v == nil {
+		return nil, nil
+	}
+	var res = new(graphql1.DriveType)
+	err := res.UnmarshalGQL(v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalODriveType2ᚖplatriumᚋinternalᚋgraphqlᚐDriveType(ctx context.Context, sel ast.SelectionSet, v *graphql1.DriveType) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return v
 }
 
 func (ec *executionContext) marshalOFileWorkspaceApp2ᚖplatriumᚋinternalᚋgraphqlᚐFileWorkspaceApp(ctx context.Context, sel ast.SelectionSet, v *graphql1.FileWorkspaceApp) graphql.Marshaler {

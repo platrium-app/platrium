@@ -132,6 +132,7 @@ async fn get_file(State(shared): State<Shared>, Path(id): Path<String>, request:
         (status = 408, description = "The body stopped arriving."),
         (status = 409, description = "The file has another lock, or none.", headers(("X-WOPI-Lock" = String, description = "The file's lock. Empty if it has none."))),
         (status = 411, description = "No `Content-Length`."),
+        (status = 413, description = "There is not enough space left for the file."),
         (status = 415, description = "The body has a content encoding."),
         (status = 501, description = "Another `X-WOPI-Override`."),
         (status = 500, description = "The engine or storage failed."),

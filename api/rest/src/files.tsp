@@ -18,6 +18,8 @@ enum EntryErrorCode {
     not_found: "not_found",
     forbidden: "forbidden",
     conflict: "conflict",
+    @doc("The drive, or the organization, has not enough space left.")
+    storage_full: "storage_full",
     invalid: "invalid",
     internal: "internal",
 }

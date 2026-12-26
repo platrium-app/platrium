@@ -40,6 +40,8 @@ func errorCode(err error) string {
 		return "NOT_FOUND"
 	case errors.Is(err, apperr.ErrConflict):
 		return "CONFLICT"
+	case errors.Is(err, apperr.ErrStorageFull):
+		return "STORAGE_FULL"
 	case errors.Is(err, apperr.ErrInvalid):
 		return "BAD_REQUEST"
 	}

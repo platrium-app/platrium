@@ -7,7 +7,7 @@ import PlatriumSDK
 /// error domains, and what it does next (retry, ask the user to sign in, drop the
 /// item, give up) depends on the code.
 public enum FileProviderErrors {
-    private enum Reason { case signedOut, missing, refused, unreachable, other }
+    private enum Reason { case signedOut, missing, refused, full, unreachable, other }
 
     /// For lookups, listings and downloads of `id`.
     public static func reading(_ error: Error, id: NSFileProviderItemIdentifier) -> Error {
@@ -18,7 +18,8 @@ public enum FileProviderErrors {
     }
 
     /// For creating and changing items. The system keeps the user's copy and does not
-    /// retry a change the server refused until the item changes again.
+    /// retry a change the server refused until the item changes again. One that didn't fit it
+    /// retries less and less often, and at once when it hears that there is room.
     public static func writing(_ error: Error, id: NSFileProviderItemIdentifier) -> Error {
         if reason(for: error) == .refused {
             return NSError(
@@ -60,6 +61,7 @@ public enum FileProviderErrors {
         case .signedOut: return NSFileProviderError(.notAuthenticated)
         case .missing: return NSError.fileProviderErrorForNonExistentItem(withIdentifier: id)
         case .unreachable: return NSFileProviderError(.serverUnreachable)
+        case .full: return NSFileProviderError(.insufficientQuota)
         case .refused, .other:
             // Apple's code for "none of the above". The system tries again later.
             return NSError(domain: NSCocoaErrorDomain, code: NSXPCConnectionReplyInvalid, userInfo: [NSUnderlyingErrorKey: error])
@@ -76,6 +78,7 @@ public enum FileProviderErrors {
             switch api.code {
             case "UNAUTHENTICATED": return .signedOut
             case "NOT_FOUND": return .missing
+            case "STORAGE_FULL": return .full
             case "FORBIDDEN", "CONFLICT", "BAD_REQUEST": return .refused
             default: return .other
             }
@@ -84,6 +87,7 @@ public enum FileProviderErrors {
             case .Unauthorized: return .signedOut
             case .NotFound: return .missing
             case .Forbidden, .BadRequest, .Conflict: return .refused
+            case .StorageFull: return .full
             case .ApiError, .InternalError: return .other
             }
         case is URLError:

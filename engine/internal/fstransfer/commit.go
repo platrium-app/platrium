@@ -2,7 +2,9 @@ package fstransfer
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"maps"
 	"slices"
 
 	"platrium/internal/authz"
@@ -263,10 +265,18 @@ func (f *Transfers) holds(ctx context.Context, versionID string, hexHashes []str
 // commitLive writes the given commits inside tx: new files in one bulk insert,
 // new versions one compare-and-swap each.
 func (f *Transfers) commitLive(ctx context.Context, tx *ent.Tx, actor authz.Principal, commits []UploadCommit, live []int, manifests map[int]fsops.Content, driveOf map[string]string, out []*CommitResult) error {
+	st, err := f.files.Storage(ctx, tx.Client(), actor.TenantID, slices.Collect(maps.Values(driveOf))...)
+	if err != nil {
+		return err
+	}
 	var creates []fsops.NewFile
 	for _, i := range live {
 		cl := commits[i].Claims
+		out[i].Err = nil // the transaction may be tried again
 		if cl.Action == ActionCreate {
+			if out[i].Err = st.AddFile(driveOf[cl.ParentID], cl.Size); out[i].Err != nil {
+				continue
+			}
 			creates = append(creates, fsops.NewFile{
 				FileID: cl.FileID, VersionID: cl.VersionID, DriveID: driveOf[cl.ParentID], ParentID: cl.ParentID,
 				Name: cl.Name, C: manifests[i],
@@ -285,16 +295,16 @@ func (f *Transfers) commitLive(ctx context.Context, tx *ent.Tx, actor authz.Prin
 		if cl.Action != ActionNewVersion {
 			continue
 		}
-		_, parent, err := fsops.AppendVersionTx(db.InDrive(ctx, driveOf[cl.FileID]), tx, actor.TenantID, actor.UserID, fsops.NewVersion{
+		_, parent, err := fsops.AppendVersionTx(db.InDrive(ctx, driveOf[cl.FileID]), tx, st, actor.TenantID, actor.UserID, fsops.NewVersion{
 			FileID: cl.FileID, VersionID: cl.VersionID, Base: cl.BaseVersionID, Force: cl.Force, LockID: cl.LockID, C: manifests[i],
 		})
 		if err != nil {
-			if ent.IsConstraintError(err) {
-				return err
+			// These are this file's own outcome, not the batch's.
+			if errors.Is(err, fsops.ErrConflict) || errors.Is(err, fsops.ErrNotFound) || errors.Is(err, fsops.ErrStorageFull) {
+				out[i].Err = err
+				continue
 			}
-			// A conflict or a vanished file is this file's own outcome, not the batch's.
-			out[i].Err = err
-			continue
+			return err
 		}
 		out[i].ParentID = parent
 		written++
@@ -302,5 +312,5 @@ func (f *Transfers) commitLive(ctx context.Context, tx *ent.Tx, actor authz.Prin
 	if written == 0 {
 		return db.ErrNothingChanged
 	}
-	return nil
+	return st.Save(ctx, tx)
 }

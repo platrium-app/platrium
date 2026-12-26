@@ -54,7 +54,10 @@ fun TransferNotices(snackbar: SnackbarHostState, onShowTransfers: () -> Unit) {
                 val message = when (val state = transfer.state) {
                     is TransferState.Failed -> resources.getString(R.string.transfer_failed_named, name, state.message)
                     is TransferState.PartlyFailed ->
-                        resources.getQuantityString(R.plurals.transfer_partly_failed, state.failures.size, state.failures.size)
+                        // One reason for all of them, such as a full drive, says more than how many.
+                        state.failures.map { it.message }.distinct().singleOrNull()
+                            ?.let { resources.getString(R.string.transfer_failed_named, state.failures.singleOrNull()?.path ?: name, it) }
+                            ?: resources.getQuantityString(R.plurals.transfer_partly_failed, state.failures.size, state.failures.size)
                     else -> return@collect
                 }
                 val result = snackbar.showSnackbar(message, resources.getString(R.string.show), duration = SnackbarDuration.Long)

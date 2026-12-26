@@ -8,7 +8,7 @@ query GetDrivesList {
     name
     myCapabilities
     driveMetadata {
-      driveType
+      ...DriveStorageFields
     }
   }
 }

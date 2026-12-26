@@ -40,6 +40,8 @@ models:
       PURPLE: { value: platrium/internal/fsops.Purple }
       PINK: { value: platrium/internal/fsops.Pink }
       GRAY: { value: platrium/internal/fsops.Gray }
+  Tenant: { model: platrium/internal/ee/tenants.Tenant }
+  CreateTenantInput: { model: platrium/internal/ee/tenants.New }
   Map: { model: github.com/99designs/gqlgen/graphql.Map }
   JobArg: { model: platrium/internal/worker.Arg }
   JobArgType:
@@ -57,6 +59,12 @@ models:
       SUCCEEDED: { value: platrium/internal/worker.JobSucceeded }
       FAILED: { value: platrium/internal/worker.JobFailed }
       CRASHED: { value: platrium/internal/worker.JobCrashed }
+  DriveLimitKind:
+    model: platrium/internal/orchestrator.DriveLimitKind
+    enum_values:
+      DEFAULT: { value: platrium/internal/orchestrator.LimitDefault }
+      CUSTOM: { value: platrium/internal/orchestrator.LimitCustom }
+      UNLIMITED: { value: platrium/internal/orchestrator.LimitNone }
   Permission:
     model: platrium/internal/authz.Permission
     enum_values:
@@ -69,6 +77,7 @@ models:
       POLICIES_MANAGE: { value: platrium/internal/authz.PermPoliciesManage }
       TAGS_MANAGE: { value: platrium/internal/authz.PermTagsManage }
       WORKSPACE_MANAGE: { value: platrium/internal/authz.PermWorkspaceManage }
+      STORAGE_MANAGE: { value: platrium/internal/authz.PermStorageManage }
       IDP_MANAGE: { value: platrium/internal/authz.PermIdpManage }
       TENANTS_MANAGE: { value: platrium/internal/authz.PermTenantsManage }
       JOBS_MANAGE: { value: platrium/internal/authz.PermJobsManage }

@@ -1,4 +1,5 @@
 import * as React from "react"
+import { errorCode } from "@/lib/errors"
 import { useMutation, useQuery } from "@apollo/client/react"
 import { AlertTriangle, Link2 } from "lucide-react"
 
@@ -40,7 +41,6 @@ import {
 import {
   asIso,
   endOfDayIso,
-  errorCode,
   friendlyError,
   itemLink,
   type Subject,

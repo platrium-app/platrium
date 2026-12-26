@@ -7,7 +7,7 @@ A scheduled job runs at fixed times, and once more whenever somebody requests it
 
 | Job | When (UTC) | What it does |
 |---|---|---|
-| `purge_expired_trash` | Every hour | Deletes everything that somebody deleted forever, or whose time in the [trash](../storage-engine/trash#the-purge) is up. |
+| `purge_expired_trash` | Every hour, and after *Delete Forever* | Deletes everything that somebody deleted forever, or whose time in the [trash](../storage-engine/trash#the-purge) is up. |
 | `chunkgc` | Every day at midnight | Deletes the [chunks](../storage-engine/chunks) that no file uses. See [below](#freeing-disk-space-chunkgc). |
 
 ## One Run per Planned Time

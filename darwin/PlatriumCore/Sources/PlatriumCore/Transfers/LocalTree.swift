@@ -97,7 +97,10 @@ public extension FileTransfers {
             parentId: job.parentId, batch: batch, options: UploadOptions(versionName: nil, label: nil, transferId: id)
         )
         let failures = result.outcomes.filter { $0.status == .failed }
-            .map { TransferFailure(path: $0.path, message: $0.message ?? "Unknown error") }
+            .map {
+                TransferFailure(path: $0.path, message: $0.failure == .storageFull
+                    ? SharingFormat.storageFull($0.message ?? "") : $0.message ?? "Unknown error")
+            }
         let created = Dictionary(result.folders.map { ($0.path, $0.folderId) }, uniquingKeysWith: { first, _ in first })
         return (failures, tree.leftover(failed: Set(failures.map(\.path)), created: created, in: job.parentId))
     }

@@ -189,6 +189,8 @@ A save is based on the version that the lock stands for. If somebody saved the f
 
 Saving the same content again adds no version, so the answer has the version that the file already had.
 
+If the drive is [full](../storage-engine/storage-limits), the answer is `413` and nothing is saved.
+
 ## Trying It
 
 Start Conduit and make a file token [as described there](./index.mdx#trying-it). Then act like an editor:

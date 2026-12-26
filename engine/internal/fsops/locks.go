@@ -174,18 +174,14 @@ func (f *FSOps) changeLock(ctx context.Context, p authz.Principal, fileID string
 	return err
 }
 
-// moveLockTx makes a new version the base of the lock it was saved with, and returns the base
-// until now. A lock that ended while the content was on its way is good enough, unless
+// savedWithTx returns the lock that a new version is saved with. A lock that ended while the content was on its way is good enough, unless
 // somebody else has taken the file since.
-func moveLockTx(ctx context.Context, tx *ent.Tx, fileID, lockID, versionID string) (string, error) {
+func savedWithTx(ctx context.Context, tx *ent.Tx, fileID, lockID string) (*ent.FileLock, error) {
 	row, err := tx.FileLock.Query().Where(filelock.FileID(fileID)).Only(ctx)
 	if ent.IsNotFound(err) || err == nil && row.LockID != lockID {
-		return "", fmt.Errorf("%w: the file no longer has this lock", ErrConflict)
+		return nil, fmt.Errorf("%w: the file no longer has this lock", ErrConflict)
 	}
-	if err != nil {
-		return "", err
-	}
-	return row.BaseVersionID, tx.FileLock.UpdateOne(row).SetBaseVersionID(versionID).Exec(ctx)
+	return row, err
 }
 
 // lockFromEnt returns nil for a lock that has ended.

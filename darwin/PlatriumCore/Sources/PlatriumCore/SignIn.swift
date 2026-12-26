@@ -150,7 +150,7 @@ public struct SignInService: Sendable {
             message.contains("HTTP 5")
                 ? "The server ran into a problem while signing you in. Please try again, or contact your administrator."
                 : "Couldn't complete sign-in: \(message)"
-        case .NotFound(let message), .Conflict(let message), .InternalError(let message):
+        case .NotFound(let message), .Conflict(let message), .StorageFull(let message), .InternalError(let message):
             "Couldn't complete sign-in: \(message)"
         }
     }

@@ -87,6 +87,8 @@ func entryError(err error) (FilesEntryErrorCode, string) {
 		return Forbidden, err.Error()
 	case errors.Is(err, apperr.ErrConflict):
 		return Conflict, err.Error()
+	case errors.Is(err, apperr.ErrStorageFull):
+		return StorageFull, err.Error()
 	case errors.Is(err, apperr.ErrInvalid):
 		return Invalid, err.Error()
 	}

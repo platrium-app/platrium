@@ -27,6 +27,8 @@ const (
 
 	PermWorkspaceManage Permission = "workspace.manage" // choose the WorkSpace apps that the organization's files open in
 
+	PermStorageManage Permission = "storage.manage" // see what the organization's drives hold, and limit it
+
 	PermIdpManage Permission = "idp.manage" // configure the organization's identity providers (who can sign in, and how)
 
 	PermTenantsManage Permission = "tenants.manage" // cluster: configure tenants (native tenant only)
@@ -61,6 +63,7 @@ var permissionRegistry = []permissionDef{
 	{PermPoliciesManage, ScopeTenant},
 	{PermTagsManage, ScopeTenant},
 	{PermWorkspaceManage, ScopeTenant},
+	{PermStorageManage, ScopeTenant},
 	{PermIdpManage, ScopeTenant},
 	{PermTenantsManage, ScopeCluster},
 	{PermJobsManage, ScopeCluster},
@@ -133,7 +136,7 @@ const (
 // builtinTenantRoles maps each role to the permissions it carries. A role may
 // list cluster permissions: they only take effect for the native tenant.
 var builtinTenantRoles = func() map[string]PermissionSet {
-	admin := []Permission{PermUsersRead, PermUsersCreate, PermUsersUpdate, PermUsersDisable, PermSharedDrivesCreate, PermPoliciesManage, PermTagsManage, PermWorkspaceManage}
+	admin := []Permission{PermUsersRead, PermUsersCreate, PermUsersUpdate, PermUsersDisable, PermSharedDrivesCreate, PermPoliciesManage, PermTagsManage, PermWorkspaceManage, PermStorageManage}
 	return map[string]PermissionSet{
 		TenantRoleMember:     NewPermissionSet(),
 		TenantRoleAdmin:      NewPermissionSet(admin...),

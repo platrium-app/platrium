@@ -82,6 +82,7 @@ The engine never abandons a batch for one file's sake:
 | The platform can't open a file | That file fails with `io` |
 | A chunk's `PUT` fails | Every file in the group sharing that chunk fails with `network` |
 | The server refuses an entry (name, permission) | That entry fails with the server's reason |
+| The drive is full | Files that don't fit fail with `storage_full`, the others are uploaded |
 | A commit finds a conflict | That file fails with `conflict` |
 | The server says you're signed out | The whole batch stops with an error |
 

@@ -187,7 +187,10 @@ private struct TransferRow: View {
         case .partlyFailed(let failures):
             // With one file there is nothing to list, so say why right here.
             if isSingleFile, let failure = failures.first { return failure.message }
-            return "\(failures.count) of \(max(transfer.filesTotal, failures.count)) didn't finish"
+            let count = "\(failures.count) of \(max(transfer.filesTotal, failures.count)) didn't finish"
+            // One reason for all of them, such as a full drive, needs no list either.
+            let reasons = Set(failures.map(\.message))
+            return reasons.count == 1 ? "\(count). \(reasons.first!)" : count
         case .failed(let message): return message
         case .cancelled: return "Cancelled"
         }

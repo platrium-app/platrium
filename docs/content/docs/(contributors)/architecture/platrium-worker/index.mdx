@@ -49,7 +49,7 @@ These are all the jobs:
 
 | Job | Started by | What it does |
 |---|---|---|
-| `purge_expired_trash` | Every hour | Deletes for good what was deleted forever or was in the trash for too long. |
+| `purge_expired_trash` | Every hour, and after *Delete Forever* | Deletes for good what was deleted forever or was in the trash for too long. |
 | `trim_change_feed` | Every day | Forgets what was deleted for good more than 90 days ago. See [The Change Feed](../storage-engine/change-feed.mdx). |
 | `delete_ended_file_tokens` | Every day | Deletes [file tokens](../authn/file-tokens.mdx) that no longer work. |
 | `delete_ended_file_locks` | Every day | Deletes [locks](../storage-engine/locks.mdx) that ended more than a day ago. |

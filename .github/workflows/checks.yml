@@ -131,6 +131,7 @@ jobs:
         working-directory: engine
         run: |
           go vet ./...
+          go vet -tags ee ./...
           go build -o /dev/null ./cmd/engine
           go build -tags ee -o /dev/null ./cmd/engine
       # Packages share the tables of a real database, so one is tested at a time.
@@ -147,7 +148,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - *checkout
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - &node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: npm
@@ -156,7 +158,8 @@ jobs:
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: sdk
-      - uses: taiki-e/install-action@22bcfa50df7492e061fabef284e558f934ac863e # v2.91.9
+      - &wasm-pack
+        uses: taiki-e/install-action@22bcfa50df7492e061fabef284e558f934ac863e # v2.91.9
         with:
           tool: wasm-pack@0.15.0
       # The bindings to the API are in git, and "Generated code" checks them.
@@ -166,6 +169,50 @@ jobs:
       - run: ./nx typecheck web
       - run: ./nx build web --excludeTaskDependencies
       - run: ./nx lint web
+
+  # Keeps the two licenses apart. It fails in two cases:
+  #   1. Community code needs enterprise code: every enterprise file is deleted, and the
+  #      Community Edition must still build and pass its tests.
+  #   2. A new file has a name that the Enterprise Edition License claims, such as "ee_*"
+  #      or a folder "ee", outside the places for enterprise code.
+  # It runs for every pull request, because a file can get such a name anywhere.
+  community:
+    name: Community Edition
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - *checkout
+      - name: Explain this check
+        run: |
+          cat >> "$GITHUB_STEP_SUMMARY" <<'EOF'
+          ### Community Edition
+          This check keeps enterprise code out of the Community Edition. It fails if
+          - **community code imports enterprise code.** All files under the Enterprise Edition License are deleted first, and what is left must build and pass its tests.
+          - **a community file is named like an enterprise one**, such as `ee_*`, `*_ee.*`, or anything in a folder `ee`. `LICENSE-ENTERPRISE` applies to every file with such a name, so the file would come under the wrong license.
+          EOF
+      - name: Check that only enterprise code is named like it
+        run: .github/enterprise-files.sh > "$RUNNER_TEMP/enterprise-files"
+      # From here on, whatever needs the enterprise code fails.
+      - name: Delete the enterprise code
+        run: xargs -d '\n' rm -v < "$RUNNER_TEMP/enterprise-files"
+      - *go
+      - *node
+      - *rust-cache
+      - *wasm-pack
+      - run: ./nx _generate_ent engine
+      - run: ./nx _generate_graphql_bindings engine -c ce
+      - name: Build the engine
+        run: go build -o /dev/null ./cmd/engine
+        working-directory: engine
+      - run: ./nx test engine -c ce --excludeTaskDependencies
+      - run: ./nx _generate_restapi_bindings sdk -c ce --excludeTaskDependencies
+      - run: ./nx build:wasm sdk -c ce --excludeTaskDependencies
+      - name: Check Conduit and the command line app
+        run: cargo check --manifest-path conduit/Cargo.toml && cargo check --manifest-path cli/Cargo.toml
+      - run: npm ci
+        working-directory: web
+      - run: ./nx _generate_graphql_bindings web
+      - run: ./nx build web -c ce --excludeTaskDependencies
 
   rust:
     name: Rust (${{ matrix.project }})
@@ -277,7 +324,7 @@ jobs:
 
   result:
     name: Result
-    needs: [changes, engine, web, rust, android, apple, docs, generated]
+    needs: [changes, engine, web, community, rust, android, apple, docs, generated]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5

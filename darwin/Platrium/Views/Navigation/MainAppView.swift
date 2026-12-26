@@ -1,3 +1,4 @@
+import Combine
 import PlatriumCore
 import PlatriumGraphQL
 import SwiftUI
@@ -54,6 +55,12 @@ struct MainAppView: View {
             guard changes.touch(drives.ids), let apollo = store.apollo else { return }
             Task { await drives.refresh(apollo: apollo) }
         }
+        // Any change can be one of how full a drive is. A big upload is many changes.
+        .onReceive(store.changes.debounce(for: .seconds(1), scheduler: RunLoop.main)) { _ in
+            guard let apollo = store.apollo else { return }
+            Task { await drives.refreshStorage(apollo: apollo) }
+        }
+        .onChange(of: drives.storageFreed) { store.storageFreed() }
         .task(id: store.activeAccount?.id) {
             if let apollo = store.apollo { await drives.load(apollo: apollo) }
         }

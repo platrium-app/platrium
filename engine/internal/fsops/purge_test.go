@@ -138,11 +138,13 @@ func TestPurgeWorksInBatches(t *testing.T) {
 		e.db.FileVersion.Create().SetTenantID(w.tenantID).SetFileID(file).SetSize(v.Size).
 			SetMimeType(v.MimeType).SetChunkCount(v.ChunkCount).SetManifest(v.Manifest).SaveX(db.Unguarded(ctx))
 	}
+	e.db.Drive.UpdateOneID(w.drive.ID).AddVersionsUsed(n * v.Size).ExecX(ctx)
 	e.trash(t, w.p, docs.ID)
 	if err := e.deleteForever(w.p, docs.ID); err != nil {
 		t.Fatal(err)
 	}
 	e.purge(t)
+	e.wantStorage(t, w.drive.ID, 0, 0)
 	if left := e.db.DriveItem.Query().CountX(ctx); left != 1 {
 		t.Errorf("%d items left, want the drive's root", left)
 	}
