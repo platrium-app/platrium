@@ -12,8 +12,10 @@ import com.apollographql.apollo.network.websocket.GraphQLWsProtocol
 import com.apollographql.apollo.network.websocket.WebSocketNetworkTransport
 import java.net.URLEncoder
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 import okio.use
 import org.platrium.platrium.data.files.Change
 import org.platrium.platrium.data.files.ChangePage
@@ -57,7 +59,8 @@ class RemoteLiveServer(
             answer.data?.rootsChanged ?: throw GraphQLException(answer.errors?.firstOrNull()?.message ?: "The server sent no data.")
         }
 
-    private suspend fun get(url: String): Map<*, *> {
+    // Android refuses network calls on the main thread, where this is followed from.
+    private suspend fun get(url: String): Map<*, *> = withContext(Dispatchers.IO) {
         val secret = token() ?: throw signedOut()
         val request = HttpRequest.Builder(HttpMethod.Get, url).addHeader("Authorization", "Bearer $secret").build()
         val response = try {
@@ -65,7 +68,7 @@ class RemoteLiveServer(
         } catch (e: ApolloNetworkException) {
             throw GraphQLException(e.message ?: "network error", isNetwork = true)
         }
-        return response.body.use { body ->
+        response.body.use { body ->
             when (response.statusCode) {
                 200 -> BufferedSourceJsonReader(body!!).value() as Map<*, *>
                 401 -> throw signedOut()
