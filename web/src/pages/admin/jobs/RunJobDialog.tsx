@@ -96,9 +96,12 @@ export function RunJobDialog({
                 disabled={loading}
               />
             ))}
-            {job.state === "RUNNING" && (
+            {(job.state === "RUNNING" || job.waiting) && (
               <p className="text-sm text-muted-foreground">
-                It is running right now, so this run starts after that one.
+                {job.state === "RUNNING" &&
+                  "It is running right now, so this run starts after that one. "}
+                {job.waiting &&
+                  "Another run is waiting to start, and this one takes its place."}
               </p>
             )}
           </div>

@@ -2,10 +2,11 @@ package storage
 
 import (
 	"context"
-	"encoding/json"
 	"path"
 	"regexp"
 	"time"
+
+	nanoid "github.com/matoous/go-nanoid/v2"
 
 	"platrium/internal/fsops"
 )
@@ -15,6 +16,8 @@ type ObjectType string
 
 const (
 	ObjectTypeChunk ObjectType = "chunk"
+	// ObjectTypeTest is what a backend is tried out with while it is set up.
+	ObjectTypeTest ObjectType = "test"
 	// Future Object Type could have a combined category for Video Thumbnail, Profile Picture, etc.
 	// that are stored as full files without CAS chunks.
 )
@@ -37,11 +40,11 @@ func ParseChunkName(name string) (hash, writeID string, ok bool) {
 	return m[1], m[2], true
 }
 
-// GetShardedPath is where an object lives in a backend. Three levels of folders,
-// from the start of its name, keep any one of them small. The layout is the same
-// in every backend.
+// GetShardedPath is where an object lives in a backend. Two levels of folders,
+// from the start of its name, keep any one of them small: there are 65,536 in all. The
+// layout is the same in every backend.
 func GetShardedPath(objectType ObjectType, name string) string {
-	return path.Join(string(objectType), name[0:2], name[2:4], name[4:6], name)
+	return path.Join(string(objectType), name[0:2], name[2:4], name)
 }
 
 // ParseChunkPath returns which copy is stored at a path that a backend reported. ok
@@ -54,6 +57,12 @@ func ParseChunkPath(backendID, p string) (c fsops.ChunkCopy, ok bool) {
 	}
 	return fsops.ChunkCopy{Hash: hash, WriteID: writeID, BackendID: backendID}, true
 }
+
+// TestPath is where a new test object goes. Storage has to report it like any other.
+func TestPath() string { return path.Join(string(ObjectTypeTest), nanoid.Must()) }
+
+// isTestPath says whether TestPath made this path.
+func isTestPath(p string) bool { return path.Dir(p) == string(ObjectTypeTest) }
 
 // DownloadURL is a presigned read target and the moment it stops working. A
 // client may keep and reuse the URL until then, which is what lets it read many
@@ -69,20 +78,22 @@ type ChunkUploadInfo struct {
 	WriteID string
 	// Path is where the object must end up.
 	Path string
+	// Size is exactly how many bytes the chunk has. The storage must refuse any other
+	// number of them, also if they match the hash.
+	Size int64
 }
 
-// BackendFactory is a factory function that enables registering a new backend type with StorageManager.
-type BackendFactory func(ctx context.Context, backendId string, config json.RawMessage) (Backend, error)
-
-type BackendConfig struct {
-	Type   string          `json:"type"`   // "s3", "attached_fs"
-	Config json.RawMessage `json:"config"` // Custom backend properties
+// Upload is where to send the bytes of a chunk, with an HTTP PUT.
+type Upload struct {
+	URL string
+	// Headers have to be sent exactly like this, in addition to what a client sends anyway.
+	Headers map[string]string
 }
 
 // Backend represents a specific storage mechanism (AttachedFS, S3, Ceph, etc.).
 type Backend interface {
 	// GenerateChunkUploadURLs takes chunk metadata to build presigned write targets.
-	GenerateChunkUploadURLs(ctx context.Context, chunks map[string]ChunkUploadInfo) (map[string]string, error)
+	GenerateChunkUploadURLs(ctx context.Context, chunks map[string]ChunkUploadInfo) (map[string]Upload, error)
 
 	// GenerateChunkDownloadURLs builds direct-to-client presigned read targets to bypass the double download tax.
 	// They are returned by chunk hash.

@@ -17,6 +17,8 @@ pub enum PlatriumError {
     /// The drive, or the whole organization, has not enough space left (HTTP 507). The same upload
     /// fails again until somebody frees space or raises the limit.
     StorageFull(String),
+    /// The file was uploaded so recently that the storage is still taking it in. Try again in a moment.
+    Processing(String),
     ApiError(String),
     InternalError(String),
 }
@@ -31,6 +33,7 @@ impl PlatriumError {
             PlatriumError::NotFound(_) => "NotFound",
             PlatriumError::Conflict(_) => "Conflict",
             PlatriumError::StorageFull(_) => "StorageFull",
+            PlatriumError::Processing(_) => "Processing",
             PlatriumError::ApiError(_) => "ApiError",
             PlatriumError::InternalError(_) => "InternalError",
         }
@@ -45,6 +48,7 @@ impl PlatriumError {
             | PlatriumError::NotFound(m)
             | PlatriumError::Conflict(m)
             | PlatriumError::StorageFull(m)
+            | PlatriumError::Processing(m)
             | PlatriumError::ApiError(m)
             | PlatriumError::InternalError(m) => m,
         }
@@ -77,6 +81,7 @@ impl std::fmt::Display for PlatriumError {
             PlatriumError::NotFound(msg) => write!(f, "Not Found: {}", msg),
             PlatriumError::Conflict(msg) => write!(f, "Conflict: {}", msg),
             PlatriumError::StorageFull(msg) => write!(f, "Storage Full: {}", msg),
+            PlatriumError::Processing(msg) => write!(f, "Processing: {}", msg),
             PlatriumError::ApiError(msg) => write!(f, "API Error: {}", msg),
             PlatriumError::InternalError(msg) => write!(f, "Internal Error: {}", msg),
         }

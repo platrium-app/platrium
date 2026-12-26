@@ -19,6 +19,7 @@ import { ItemInfoModal } from "@/components/modals/ItemInfoModal";
 import type { FilePreviewInfo, PluginMenuItem, PreviewFeatures } from "./PluginDefinition";
 
 import { useFilePreviewMenuContext, useRegisterMenu } from "./FilePreviewMenuContext";
+import { ItemName } from "@/components/custom/ItemName"
 
 const QrCodeModal = React.lazy(() => import("@/components/modals/QrCodeModal"));
 
@@ -142,7 +143,7 @@ export const FilePreviewMenuBar: React.FC<FilePreviewMenuBarProps> = ({
                                 className="text-xs font-semibold text-foreground truncate max-w-[200px]"
                                 title={info.fileName}
                             >
-                                {info.fileName}
+                                <ItemName name={info.fileName} />
                             </span>
                             <ConfidentialityBadge tag={info.confidentiality} />
                         </div>

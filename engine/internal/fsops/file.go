@@ -26,6 +26,10 @@ type FSOps struct {
 	manifests *ManifestStore
 	authz     Access
 
+	// ChunkStore says which chunks storage has confirmed. Without it, all count as
+	// confirmed.
+	ChunkStore *ChunkStore
+
 	// TrashRetention is how long an item stays in the trash before it is
 	// deleted for good.
 	TrashRetention time.Duration
@@ -66,6 +70,9 @@ type File struct {
 	VersionID string `json:"version_id"`
 	// Manifest lists the chunks of that version. Read it through ManifestStore.
 	Manifest ManifestRef `json:"-"`
+	// Processing says that storage hasn't confirmed all of its chunks yet, so it can't be
+	// downloaded in full.
+	Processing bool `json:"processing"`
 	// Caps is what the calling principal may do with the file.
 	Caps authz.Capability `json:"-"`
 	// Labels is only set for a copy that was just made.
@@ -91,6 +98,15 @@ type FileVersion struct {
 
 func NewFSOps(d *db.DB, m *ManifestStore, az Access) *FSOps {
 	return &FSOps{db: d, manifests: m, authz: az, TrashRetention: DefaultTrashRetention, FeedRetention: DefaultFeedRetention}
+}
+
+// ChunkLen is how many bytes a chunk of a file of this size has. Only the last one can be
+// shorter than ChunkSize. An empty file has none.
+func ChunkLen(size int64, last bool) int64 {
+	if !last {
+		return ChunkSize
+	}
+	return (size-1)%ChunkSize + 1
 }
 
 // CheckGeometry rejects content whose chunk count cannot belong to its size.
@@ -124,6 +140,9 @@ type Content struct {
 	MimeType string
 	Ref      ManifestRef
 	Name     *string
+	// WaitsFor is the last chunk that storage hasn't confirmed, or nil. A copy has that of
+	// its source. Call CheckArrived once it is saved.
+	WaitsFor *Awaited
 }
 
 // versionCreate prepares the insert of a version row.
@@ -137,6 +156,9 @@ func versionCreate(tx *ent.Tx, tenantID, fileID, versionID string, c Content, cr
 		SetMimeType(c.MimeType).
 		SetChunkCount(c.Ref.Chunks()).
 		SetManifest(c.Ref.Bytes())
+	if c.WaitsFor != nil {
+		create.SetWaitsFor(c.WaitsFor.Hash).SetWaitsForIndex(c.WaitsFor.Index)
+	}
 	if id := c.Ref.StoreID(); id != "" {
 		create.SetManifestID(id)
 	}
@@ -167,7 +189,8 @@ func CreateFilesTx(ctx context.Context, tx *ent.Tx, tenantID, createdBy string, 
 			SetName(nf.Name).
 			SetSize(nf.C.Size).
 			SetMimeType(nf.C.MimeType).
-			SetCurrentVersionID(nf.VersionID)
+			SetCurrentVersionID(nf.VersionID).
+			SetProcessing(nf.C.WaitsFor != nil)
 		versions[i] = versionCreate(tx, tenantID, nf.FileID, nf.VersionID, nf.C, createdBy)
 	}
 	if err := tx.DriveItem.CreateBulk(items...).Exec(ctx); err != nil {
@@ -196,6 +219,7 @@ func (f *FSOps) appendVersion(ctx context.Context, actor authz.Principal, fileID
 		return nil, err
 	}
 	f.NoteVersion(ctx, actor.UserID, fileID)
+	f.CheckArrived(ctx, c.WaitsFor)
 	return versionFromEnt(created, true), nil
 }
 
@@ -269,6 +293,7 @@ func AppendVersionTx(ctx context.Context, tx *ent.Tx, st *Storage, tenantID, use
 		SetSize(nv.C.Size).
 		SetMimeType(nv.C.MimeType).
 		SetCurrentVersionID(nv.VersionID).
+		SetProcessing(nv.C.WaitsFor != nil).
 		Exec(ctx); err != nil {
 		return nil, "", err
 	}
@@ -301,6 +326,8 @@ func FileFromEnt(i *ent.DriveItem, v *ent.FileVersion, caps authz.Capability) (*
 		UpdatedAt: i.UpdatedAt,
 		VersionID: v.ID,
 		Manifest:  ref,
+
+		Processing: v.WaitsFor != nil,
 	}, nil
 }
 
@@ -480,7 +507,7 @@ func (f *FSOps) RestoreFileVersion(ctx context.Context, p authz.Principal, fileI
 	if err != nil {
 		return nil, err
 	}
-	return f.appendVersion(ctx, p, fileID, Content{Size: src.Size, MimeType: src.MimeType, Ref: ref, Name: label})
+	return f.appendVersion(ctx, p, fileID, Content{Size: src.Size, MimeType: src.MimeType, Ref: ref, Name: label, WaitsFor: awaitedBy(src)})
 }
 
 // DeleteFileVersion permanently removes one version from a file's history.
@@ -535,6 +562,7 @@ func (f *FSOps) CopyFile(ctx context.Context, p authz.Principal, fileID, version
 
 	var copied *File
 	var ownTag *string
+	var waitsFor *Awaited
 	err = f.changeAt(ctx, p.TenantID, newParentID, func(ctx context.Context, tx *ent.Tx) error {
 		src, err := tx.DriveItem.Query().
 			Where(driveitem.ID(fileID), driveitem.TenantID(p.TenantID), driveitem.KindEQ(driveitem.KindFILE)).
@@ -575,6 +603,8 @@ func (f *FSOps) CopyFile(ctx context.Context, p authz.Principal, fileID, version
 			return err
 		}
 
+		waitsFor = awaitedBy(sv)
+
 		// The copy keeps the source's name unless given another.
 		name := newName
 		if name == "" {
@@ -595,7 +625,7 @@ func (f *FSOps) CopyFile(ctx context.Context, p authz.Principal, fileID, version
 		fileID, newVersionID := nanoid.Must(), nanoid.Must()
 		if err := CreateFilesTx(ctx, tx, dest.TenantID, p.UserID, []NewFile{{
 			FileID: fileID, VersionID: newVersionID, DriveID: dest.DriveID, ParentID: dest.ID, Name: name,
-			C: Content{Size: sv.Size, MimeType: sv.MimeType, Ref: ref},
+			C: Content{Size: sv.Size, MimeType: sv.MimeType, Ref: ref, WaitsFor: waitsFor},
 		}}); err != nil {
 			return err
 		}
@@ -623,6 +653,7 @@ func (f *FSOps) CopyFile(ctx context.Context, p authz.Principal, fileID, version
 	if err != nil {
 		return nil, err
 	}
+	f.CheckArrived(ctx, waitsFor)
 	return copied, f.label(ctx, p.TenantID, []labeled{{id: copied.ID, parentID: copied.ParentID, ownTag: ownTag, out: &copied.Labels}})
 }
 

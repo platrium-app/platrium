@@ -304,42 +304,47 @@ func TestOnlyOneMakesItReady(t *testing.T) {
 }
 
 func TestDisk(t *testing.T) {
-	d, kv := dbtest.New(t), newKV(t)
-	c, err := Join(t.Context(), d, kv, settings)
+	c, err := Join(t.Context(), dbtest.New(t), newKV(t), settings)
 	if err != nil {
 		t.Fatal(err)
 	}
-	dir := filepath.Join(t.TempDir(), "data")
-	for range 2 {
-		if err := c.ClaimDisk(t.Context(), "default", dir); err != nil {
+	write := func(dir, name, content string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if raw, _ := os.ReadFile(filepath.Join(dir, "cluster-id")); strings.TrimSpace(string(raw)) != c.ID {
-		t.Errorf("the file holds %q", raw)
+	dir := t.TempDir()
+	refused(t, c.CheckDisk("default", dir), "Check that it is mounted")
+	if left, _ := os.ReadDir(dir); len(left) != 0 {
+		t.Errorf("a check marked the folder: %v", left)
 	}
-	if left, _ := os.ReadDir(dir); len(left) != 1 {
-		t.Errorf("left behind: %v", left)
+	for range 2 {
+		if err := errors.Join(c.TagDisk("default", dir), c.CheckDisk("default", dir)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if left, _ := os.ReadDir(dir); len(left) != 2 {
+		t.Errorf("on the disk: %v", left)
+	}
+	for _, claim := range []func(string, string) error{c.TagDisk, c.CheckDisk, c.UntagDisk} {
+		refused(t, claim("second", dir), "belongs to another storage backend, default")
 	}
 
-	empty := filepath.Join(t.TempDir(), "not-mounted")
-	refused(t, c.ClaimDisk(t.Context(), "default", empty), "Check that it is mounted")
-	if _, err := os.Stat(empty); !os.IsNotExist(err) {
-		t.Error("a refused disk must not be made")
-	}
-	if err := os.WriteFile(filepath.Join(dir, "cluster-id"), []byte("other\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	refused(t, c.ClaimDisk(t.Context(), "default", dir), `belongs to installation "other"`)
-
-	// A crash after the file was written, but before that was remembered.
+	// A disk that only says which installation it belongs to is completed.
 	half := t.TempDir()
-	if err := os.WriteFile(filepath.Join(half, "cluster-id"), []byte(c.ID), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := c.ClaimDisk(t.Context(), "second", half); err != nil {
+	write(half, "cluster-id", c.ID)
+	if err := c.CheckDisk("default", half); err != nil {
 		t.Error(err)
 	}
+	refused(t, c.TagDisk("second", half), "another storage backend")
+
+	if err := errors.Join(c.UntagDisk("default", dir), c.TagDisk("second", dir)); err != nil {
+		t.Errorf("a folder can't be used again: %v", err)
+	}
+	write(dir, "cluster-id", "other\n")
+	refused(t, c.CheckDisk("second", dir), "belongs to another installation, other")
+	refused(t, c.TagDisk("second", dir), "belongs to another installation, other")
 }
 
 // Tokens of the change feed only work for the database they were made for.

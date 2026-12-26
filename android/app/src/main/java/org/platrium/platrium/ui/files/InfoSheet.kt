@@ -95,6 +95,7 @@ private fun Rows(details: ItemDetails, sharedRole: String?) {
     }
     InfoRow(R.string.info_kind, kind)
     item.size?.takeIf { !item.isFolder }?.let { InfoRow(R.string.info_size, formatBytes(it)) }
+    if (item.isProcessing) InfoRow(R.string.info_status, stringResource(R.string.processing))
     if (details.path.isNotEmpty()) InfoRow(R.string.info_where, details.path.joinToString(" › ") { it.name })
     item.confidentiality?.let { InfoRow(R.string.confidentiality, it.name) }
     sharedRole?.let { InfoRow(R.string.info_shared_as, humanize(it)) }

@@ -9,6 +9,7 @@ public func userMessage(for error: Error) -> String {
     case .Forbidden: "You don't have permission to do this."
     case .NotFound: "It no longer exists, or you can't open it anymore."
     case .StorageFull(let message): SharingFormat.storageFull(message)
+    case .Processing: "The file was just uploaded and is still being processed. Try again in a moment."
     case .BadRequest(let message), .Conflict(let message), .ApiError(let message), .InternalError(let message): message
     }
 }

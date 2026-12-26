@@ -16,6 +16,7 @@ import (
 	"platrium/internal/infra/db/dbtest"
 	"platrium/internal/infra/driver"
 	"platrium/internal/infra/queue"
+	"platrium/internal/secrets"
 )
 
 type noteArgs struct {
@@ -57,9 +58,9 @@ func (e external) External(a queue.Attributes) (queue.Queue, error) {
 }
 
 // events is a queue of somebody else, which a job reads.
-func events(id, url, job string) queue.Registration {
+func events(id, url, group string) queue.Registration {
 	return queue.Registration{
-		Owner: queue.Owner{Kind: "bucket", ID: id}, Purpose: "events", Job: job,
+		Owner: queue.Owner{Kind: "bucket", ID: id}, JobGroup: group,
 		External: true, Driver: "external", Attributes: queue.Attributes{"url": url},
 	}
 }
@@ -72,17 +73,17 @@ func backends(e external) queue.Backends {
 
 func newQueues(t *testing.T, d *db.DB, e external) *queue.Controller {
 	t.Helper()
-	c, err := queue.NewController(t.Context(), d, "c1", backends(e))
+	c, err := queue.NewController(t.Context(), d, secrets.New("test"), "c1", backends(e))
 	if err != nil {
 		t.Fatal(err)
 	}
 	return c
 }
 
-// startNotes runs a worker for one job, which gets its requests from a queue.
-func startNotes(t *testing.T, queues *queue.Controller, d *db.DB, job noteJob, options ...Option) (jobs *JobController, stop func()) {
+// startNotes runs a worker for one job, which does limit things at once.
+func startNotes(t *testing.T, queues *queue.Controller, d *db.DB, limit int, job noteJob, options ...Option) (jobs *JobController, stop func()) {
 	t.Helper()
-	jobs, err := NewJobController(d, queues, []Handler{Handle(job, options...)})
+	jobs, err := NewJobController(d, queues, []Group{{Name: "notes", Limit: limit, Jobs: []Handler{Handle(job, options...)}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,10 +93,10 @@ func startNotes(t *testing.T, queues *queue.Controller, d *db.DB, job noteJob, o
 	return jobs, start(t, w)
 }
 
-func startOwnNotes(t *testing.T, job noteJob, options ...Option) (jobs *JobController, stop func()) {
+func startOwnNotes(t *testing.T, limit int, job noteJob, options ...Option) (jobs *JobController, stop func()) {
 	t.Helper()
 	d := dbtest.New(t)
-	return startNotes(t, newQueues(t, d, external{queue.NewMemory()}), d, job, options...)
+	return startNotes(t, newQueues(t, d, external{queue.NewMemory()}), d, limit, job, options...)
 }
 
 func requestAndWait(t *testing.T, jobs *JobController, text string) {
@@ -109,7 +110,7 @@ func requestAndWait(t *testing.T, jobs *JobController, text string) {
 
 func TestRequestsThatPileUpAreHandledTogether(t *testing.T) {
 	sizes, release := make(chan int, 10), make(chan struct{})
-	jobs, _ := startOwnNotes(t, func(_ context.Context, notes []string) error {
+	jobs, _ := startOwnNotes(t, 1, func(_ context.Context, notes []string) error {
 		sizes <- len(notes)
 		<-release
 		return nil
@@ -133,14 +134,14 @@ func TestRequestsThatPileUpAreHandledTogether(t *testing.T) {
 
 func TestLimitIsHowManyRunAtOnce(t *testing.T) {
 	var running, most atomic.Int32
-	jobs, _ := startOwnNotes(t, func(context.Context, []string) error {
+	jobs, _ := startOwnNotes(t, 3, func(context.Context, []string) error {
 		n := running.Add(1)
 		for m := most.Load(); n > m && !most.CompareAndSwap(m, n); m = most.Load() {
 		}
 		time.Sleep(20 * time.Millisecond)
 		running.Add(-1)
 		return nil
-	}, Limit(3))
+	})
 	var wg sync.WaitGroup
 	for range 12 {
 		wg.Go(func() { requestAndWait(t, jobs, "a") })
@@ -153,7 +154,7 @@ func TestLimitIsHowManyRunAtOnce(t *testing.T) {
 
 func TestFailedRequestsAreTriedAgain(t *testing.T) {
 	var runs atomic.Int32
-	jobs, _ := startOwnNotes(t, func(context.Context, []string) error {
+	jobs, _ := startOwnNotes(t, 1, func(context.Context, []string) error {
 		switch runs.Add(1) {
 		case 1:
 			return errors.New("it broke")
@@ -171,11 +172,11 @@ func TestFailedRequestsAreTriedAgain(t *testing.T) {
 // While a job works on a message, nobody else may get it.
 func TestALongRunKeepsItsMessages(t *testing.T) {
 	var runs atomic.Int32
-	jobs, _ := startOwnNotes(t, func(context.Context, []string) error {
+	jobs, _ := startOwnNotes(t, 2, func(context.Context, []string) error {
 		runs.Add(1)
 		time.Sleep(300 * time.Millisecond) // five times the lease
 		return nil
-	}, Limit(2)) // the other one is waiting for it
+	}) // there is room for another one
 	requestAndWait(t, jobs, "a")
 	if n := runs.Load(); n != 1 {
 		t.Errorf("handled %d times", n)
@@ -184,7 +185,7 @@ func TestALongRunKeepsItsMessages(t *testing.T) {
 
 func TestStoppingLetsABatchFinish(t *testing.T) {
 	started := make(chan struct{})
-	jobs, stop := startOwnNotes(t, func(ctx context.Context, _ []string) error {
+	jobs, stop := startOwnNotes(t, 1, func(ctx context.Context, _ []string) error {
 		close(started)
 		select {
 		case <-ctx.Done():
@@ -211,7 +212,7 @@ func TestStoppingLetsABatchFinish(t *testing.T) {
 func TestARequestBeforeTheWorkerStarts(t *testing.T) {
 	d := dbtest.New(t)
 	queues := newQueues(t, d, external{queue.NewMemory()})
-	early, err := NewJobController(d, queues, []Handler{Handle(noteJob(nil))})
+	early, err := NewJobController(d, queues, []Group{{Name: "notes", Limit: 1, Jobs: []Handler{Handle(noteJob(nil))}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -219,7 +220,7 @@ func TestARequestBeforeTheWorkerStarts(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := make(chan string, 1)
-	startNotes(t, queues, d, func(_ context.Context, notes []string) error { got <- notes[0]; return nil })
+	startNotes(t, queues, d, 1, func(_ context.Context, notes []string) error { got <- notes[0]; return nil })
 	select {
 	case note := <-got:
 		if note != "early" {
@@ -248,7 +249,7 @@ func TestWorkersFollowTheTable(t *testing.T) {
 	d := dbtest.New(t)
 	e := external{queue.NewMemory()}
 	notes := make(chan string, 100)
-	startNotes(t, newQueues(t, d, e), d, func(_ context.Context, got []string) error {
+	startNotes(t, newQueues(t, d, e), d, 1, func(_ context.Context, got []string) error {
 		for _, n := range got {
 			notes <- n
 		}
@@ -278,7 +279,7 @@ func TestWorkersFollowTheTable(t *testing.T) {
 	}
 
 	other := newQueues(t, d, e)
-	r := events("b1", "https://b1", "note")
+	r := events("b1", "https://b1", "notes")
 	publish("https://b1", "waiting")
 	if err := other.Register(t.Context(), r); err != nil {
 		t.Fatal(err)
@@ -296,13 +297,13 @@ func TestWorkersFollowTheTable(t *testing.T) {
 	publish("https://b1/new", "moved")
 	expect("b1:moved")
 
-	// One for a job that only a newer version has.
+	// One for a group that only a newer version has.
 	if err := other.Register(t.Context(), events("later", "https://later", "later")); err != nil {
 		t.Fatal(err)
 	}
 	publish("https://later", "kept")
 
-	if err := other.Unregister(t.Context(), r.Owner, r.Purpose); err != nil {
+	if err := other.Unregister(t.Context(), r.Owner); err != nil {
 		t.Fatal(err)
 	}
 	time.Sleep(200 * time.Millisecond) // ten looks
@@ -328,7 +329,7 @@ func TestUnregisterLetsABatchFinish(t *testing.T) {
 	e := external{queue.NewMemory()}
 	queues := newQueues(t, d, e)
 	started, ended := make(chan struct{}), make(chan error, 1)
-	startNotes(t, queues, d, func(ctx context.Context, _ []string) error {
+	startNotes(t, queues, d, 1, func(ctx context.Context, _ []string) error {
 		close(started)
 		select {
 		case <-ctx.Done():
@@ -337,14 +338,14 @@ func TestUnregisterLetsABatchFinish(t *testing.T) {
 		ended <- ctx.Err()
 		return ctx.Err()
 	}, fromLines)
-	if err := queues.Register(t.Context(), events("b", "b", "note")); err != nil {
+	if err := queues.Register(t.Context(), events("b", "b", "notes")); err != nil {
 		t.Fatal(err)
 	}
 	if err := e.Queue("b").Publish(t.Context(), []byte("a")); err != nil {
 		t.Fatal(err)
 	}
 	<-started
-	if err := queues.Unregister(t.Context(), queue.Owner{Kind: "bucket", ID: "b"}, "events"); err != nil {
+	if err := queues.Unregister(t.Context(), queue.Owner{Kind: "bucket", ID: "b"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := <-ended; err != nil {
@@ -356,10 +357,10 @@ func TestUnregisterLetsABatchFinish(t *testing.T) {
 func TestArgsOfANewerVersionStay(t *testing.T) {
 	d := dbtest.New(t)
 	queues := newQueues(t, d, external{queue.NewMemory()})
-	jobs, _ := startNotes(t, queues, d, func(context.Context, []string) error { return nil }, Batch(5))
+	jobs, _ := startNotes(t, queues, d, 1, func(context.Context, []string) error { return nil }, Batch(5))
 	answered := make(chan error, 1)
 	go func() {
-		answered <- queues.PublishAndWait(context.Background(), jobs.handlers[0].queue(), []byte(`{"text":"a","color":"red"}`))
+		answered <- queues.PublishAndWait(context.Background(), jobs.groups[0].queue(), []byte(`{"job":"note","args":{"text":"a","color":"red"}}`))
 	}()
 	requestAndWait(t, jobs, "b") // goes on meanwhile
 	select {
@@ -374,7 +375,7 @@ func TestArgsOfANewerVersionStay(t *testing.T) {
 // Administrators start jobs that run at set times, and no others.
 func TestQueueJobsAreNotListed(t *testing.T) {
 	d := dbtest.New(t)
-	jobs, err := NewJobController(d, newQueues(t, d, external{queue.NewMemory()}), []Handler{Handle(noteJob(nil))})
+	jobs, err := NewJobController(d, newQueues(t, d, external{queue.NewMemory()}), one(Handle(noteJob(nil))))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -391,7 +392,7 @@ func TestQueueJobsAreNotListed(t *testing.T) {
 func TestAJobForMessagesOfOthers(t *testing.T) {
 	d := dbtest.New(t)
 	queues := newQueues(t, d, external{queue.NewMemory()})
-	jobs, _ := startNotes(t, queues, d, func(context.Context, []string) error { return nil }, fromLines)
+	jobs, _ := startNotes(t, queues, d, 1, func(context.Context, []string) error { return nil }, fromLines)
 	if err := jobs.Request(t.Context(), noteArgs{"a"}); err == nil {
 		t.Error("it was requested")
 	}
@@ -406,11 +407,125 @@ func TestAJobForMessagesOfOthers(t *testing.T) {
 func TestOurOwnMessagesAreNotSkipped(t *testing.T) {
 	d := dbtest.New(t)
 	queues := newQueues(t, d, external{queue.NewMemory()})
-	startNotes(t, queues, d, func(context.Context, []string) error { return nil }, fromLines)
+	startNotes(t, queues, d, 1, func(context.Context, []string) error { return nil }, fromLines)
 	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
 	defer cancel()
-	r := queue.Registration{Owner: queue.Owner{Kind: "disk", ID: "d"}, Purpose: "events", Job: "note"}
+	r := queue.Registration{Owner: queue.Owner{Kind: "disk", ID: "d"}, JobGroup: "notes"}
 	if err := queues.PublishAndWait(ctx, r, []byte("nonsense")); err == nil {
 		t.Error("it counts as handled")
+	}
+}
+
+type otherArgs struct {
+	N int `json:"n" help:"A number."`
+}
+
+func (otherArgs) JobName() string { return "other" }
+
+type otherJob func(n []int) error
+
+func (otherJob) Description() string { return "A test." }
+
+func (j otherJob) Run(_ context.Context, a otherArgs) (string, error) { return "", j([]int{a.N}) }
+
+func (j otherJob) RunBatch(_ context.Context, args []otherArgs) error {
+	var n []int
+	for _, a := range args {
+		n = append(n, a.N)
+	}
+	return j(n)
+}
+
+// Messages of several jobs arrive together. Each job gets its own as a batch, and only
+// the messages of the one that fails come back.
+func TestJobsOfAGroupDontMix(t *testing.T) {
+	d := dbtest.New(t)
+	queues := newQueues(t, d, external{queue.NewMemory()})
+	notes, numbers := make(chan int, 100), make(chan int, 100)
+	var failed atomic.Bool
+	groups := []Group{{Name: "group", Limit: 2, Jobs: []Handler{
+		Handle(noteJob(func(_ context.Context, n []string) error { notes <- len(n); return nil }), Batch(10)),
+		Handle(otherJob(func(n []int) error {
+			if failed.CompareAndSwap(false, true) {
+				return errors.New("it broke")
+			}
+			numbers <- len(n)
+			return nil
+		}), Batch(2)),
+	}}}
+	w := newWorkerWith(t, queues, d, newClock(noon), groups)
+	for i := range 4 {
+		for _, args := range []Args{noteArgs{"a"}, otherArgs{i}} {
+			if err := w.jobs.Request(t.Context(), args); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	start(t, w)
+	for sum := 0; sum < 4; {
+		n := <-numbers
+		if n > 2 {
+			t.Errorf("a batch of %d, more than the job takes", n)
+		}
+		sum += n
+	}
+	if n := <-notes; n != 4 {
+		t.Errorf("a batch of %d notes, want all 4", n)
+	}
+	time.Sleep(50 * time.Millisecond)
+	if len(notes) != 0 {
+		t.Error("the notes were done again, because another job failed")
+	}
+}
+
+// Before an update, a job was in a group that has another name now, or is gone, or
+// that the job has left. What waited there is still done.
+func TestMovingAJobLosesNothing(t *testing.T) {
+	d := dbtest.New(t)
+	queues := newQueues(t, d, external{queue.NewMemory()})
+	got := make(chan string, 10)
+	note := Handle(noteJob(func(_ context.Context, n []string) error { got <- n[0]; return nil }))
+	timed := hourly(func(context.Context) error { got <- "timed"; return nil })
+	old := newWorkerWith(t, queues, d, newClock(noon), []Group{
+		{Name: "renamed", Limit: 1, Jobs: []Handler{note}}, {Name: "left", Limit: 1, Jobs: []Handler{timed}},
+	})
+	if err := old.jobs.Request(t.Context(), noteArgs{"note"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := old.plan(t.Context(), old.jobs.jobs["test"], &due{}); err != nil {
+		t.Fatal(err)
+	}
+	start(t, newWorkerWith(t, queues, d, newClock(noon), []Group{{Name: "new", Limit: 1, Jobs: []Handler{note, timed}}, {Name: "left", Limit: 1}}))
+	var all []string
+	for range 2 {
+		select {
+		case what := <-got:
+			all = append(all, what)
+		case <-time.After(10 * time.Second):
+			t.Fatalf("only %q was done", all)
+		}
+	}
+	slices.Sort(all)
+	if !slices.Equal(all, []string{"note", "timed"}) {
+		t.Errorf("done: %q", all)
+	}
+}
+
+// A job that only a newer version has is left for its worker, and holds up nothing.
+func TestAJobOfANewerVersionStays(t *testing.T) {
+	d := dbtest.New(t)
+	queues := newQueues(t, d, external{queue.NewMemory()})
+	jobs, _ := startNotes(t, queues, d, 1, func(context.Context, []string) error { return nil })
+	answered := make(chan error, 1)
+	go func() {
+		answered <- queues.PublishAndWait(context.Background(), jobs.groups[0].queue(), []byte(`{"job":"newer","args":{}}`))
+	}()
+	requestAndWait(t, jobs, "b")
+	select {
+	case err := <-answered:
+		if !errors.Is(err, queue.ErrDropped) {
+			t.Errorf("it counts as handled: %v", err)
+		}
+	case <-time.After(50 * time.Millisecond):
 	}
 }

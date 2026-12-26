@@ -1309,6 +1309,21 @@ components:
       type: string
       pattern: ^[a-f0-9]{64}$
       description: Strict SHA-256 Hex Hash validation pattern (64 characters, lowercase hex)
+    Files.ChunkUpload:
+      type: object
+      required:
+        - url
+        - headers
+      properties:
+        url:
+          type: string
+          description: Send the bytes here with an HTTP PUT. The URL authorizes that by itself, so send no other credentials.
+        headers:
+          type: object
+          additionalProperties:
+            type: string
+          description: Headers to send exactly like this. The upload is refused without them.
+      description: Where to send the bytes of a chunk.
     Files.DownloadChunksItem:
       type: object
       required:
@@ -1330,12 +1345,19 @@ components:
       type: object
       required:
         - chunks
+        - processing
       properties:
         chunks:
           type: object
           additionalProperties:
             $ref: '#/components/schemas/Files.DownloadSessionPresignedChunk'
           description: Maps each requested index (as string) to its presigned chunk download details. Indices past the end of the file are left out.
+        processing:
+          type: array
+          items:
+            type: integer
+            format: int32
+          description: Requested indices whose chunk the storage hasn't confirmed yet, which is usual right after an upload. Ask for them again in a moment.
     Files.DownloadEntry:
       type: object
       required:
@@ -1815,13 +1837,13 @@ components:
     Files.UploadSessionChunksResponse:
       type: object
       required:
-        - upload_urls
+        - uploads
         - items
       properties:
-        upload_urls:
+        uploads:
           type: object
           additionalProperties:
-            type: string
+            $ref: '#/components/schemas/Files.ChunkUpload'
           description: Where to PUT each chunk that still needs uploading, keyed by hash. A chunk that already exists has no entry, and a chunk that appears in several files has just one.
         items:
           type: array

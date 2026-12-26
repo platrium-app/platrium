@@ -63,6 +63,7 @@ impl IntoResponse for Refusal {
                 Error::Conflict => StatusCode::CONFLICT,
                 // The only thing about space that an editor knows.
                 Error::StorageFull => StatusCode::PAYLOAD_TOO_LARGE,
+                Error::Processing => StatusCode::SERVICE_UNAVAILABLE,
                 Error::Refused => StatusCode::BAD_REQUEST,
                 Error::NoLength => StatusCode::LENGTH_REQUIRED,
                 Error::Encoded => StatusCode::UNSUPPORTED_MEDIA_TYPE,

@@ -168,20 +168,50 @@ func (r *ChunkStore) GetChunks(ctx context.Context, hashes []string) (map[string
 // page. A page can hold fewer than limit, because records that can't be read are
 // left out.
 func (r *ChunkStore) ListChunks(ctx context.Context, cursor string, limit int) (chunks map[string]*ChunkMetadata, next string, err error) {
+	chunks, _, next, err = r.listChunks(ctx, cursor, limit)
+	return chunks, next, err
+}
+
+func (r *ChunkStore) listChunks(ctx context.Context, cursor string, limit int) (chunks map[string]*ChunkMetadata, unreadable int, next string, err error) {
 	entries, next, err := r.store.Scan(ctx, kvstore.NSChunkMetadata, cursor, limit)
 	if err != nil {
-		return nil, "", err
+		return nil, 0, "", err
 	}
 	chunks = make(map[string]*ChunkMetadata, len(entries))
 	for _, e := range entries {
 		meta, err := UnmarshalChunkMetadata(e.Value)
 		if err != nil {
 			log.Printf("chunk store: ignoring the record of chunk %s: %v", e.ID, err)
+			unreadable++
 			continue
 		}
 		chunks[e.ID] = meta
 	}
-	return chunks, next, nil
+	return chunks, unreadable, next, nil
+}
+
+// AnyIn says whether a storage backend still has chunks. It may have to go through all
+// there are. A record that can't be read may be about one there, so it is an error.
+func (r *ChunkStore) AnyIn(ctx context.Context, backendID string) (bool, error) {
+	const page = 1000
+	for cursor := ""; ; {
+		chunks, unreadable, next, err := r.listChunks(ctx, cursor, page)
+		if err != nil {
+			return false, err
+		}
+		for _, meta := range chunks {
+			if meta.StorageBackend == backendID {
+				return true, nil
+			}
+		}
+		if unreadable > 0 {
+			return false, fmt.Errorf("%d records of chunks can't be read, so nobody knows which storage they are about", unreadable)
+		}
+		if next == "" {
+			return false, nil
+		}
+		cursor = next
+	}
 }
 
 // ReferenceExistingChunks looks chunks up for somebody about to use them, and

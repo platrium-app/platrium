@@ -95,7 +95,7 @@ Each URL comes with `expires_at`. **Until then it can be reused for any number o
 ```
 
 :::warning
-**A chunk with no URL isn't an error right away.** Chunks only become readable once storage confirms them, a moment after the upload (see [Upload Sessions](./upload-sessions)). The SDK asks again for a few seconds, and fails loudly if the chunk never shows up, rather than writing a file with a hole in it.
+**A chunk with no URL isn't an error right away.** Chunks only become readable once storage confirms them, a moment after the upload (see [Upload Sessions](./upload-sessions)). Until then, its index is in the `processing` list of the answer. The SDK asks again for up to 30 seconds, less and less often, and then fails with an error that says so, rather than writing a file with a hole in it.
 :::
 
 ## Stage 3: Stream
@@ -133,4 +133,4 @@ The SDK walks the listing page by page and writes the result either as a **tree*
 | Entries in a page | 1000 (500 by default) |
 | Indices in one presign | 512 |
 | Download ticket lifetime | 30 minutes |
-| Chunk URL lifetime | 15 minutes (attached filesystem) |
+| Chunk URL lifetime | 15 minutes |

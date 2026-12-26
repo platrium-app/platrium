@@ -15,7 +15,7 @@ import (
 func TestSavingThinsVersions(t *testing.T) {
 	ctx, stop := context.WithCancel(t.Context())
 	e := newEnv(t)
-	jobs, err := worker.NewJobController(e.DB, e.queues, []worker.Handler{worker.Handle(&ThinVersions{FSOps: e.FSOps}, worker.Batch(thinBatch))})
+	jobs, err := worker.NewJobController(e.DB, e.queues, []worker.Group{{Name: "maintenance", Limit: 1, Jobs: []worker.Handler{worker.Handle(&ThinVersions{FSOps: e.FSOps}, worker.Batch(thinBatch))}}})
 	if err != nil {
 		t.Fatal(err)
 	}

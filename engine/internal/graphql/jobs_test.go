@@ -8,6 +8,9 @@ import (
 	"github.com/99designs/gqlgen/client"
 
 	"platrium/internal/identity"
+	"platrium/internal/infra/db"
+	"platrium/internal/infra/queue"
+	"platrium/internal/secrets"
 	"platrium/internal/worker"
 )
 
@@ -26,18 +29,29 @@ func (job) Description() string { return "A test." }
 
 func (job) Run(context.Context, jobArgs) (string, error) { return "", nil }
 
+func newJobs(t *testing.T, d *db.DB) (*worker.JobController, error) {
+	t.Helper()
+	queues, err := queue.NewController(t.Context(), d, secrets.New("test"), "c1", queue.Config{Broker: "memory"}.Backends(false))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return worker.NewJobController(d, queues, []worker.Group{{Name: "group", Limit: 1, Jobs: []worker.Handler{
+		worker.Handle(job{}, worker.Every(3600e9, jobArgs{Name: "planned"})),
+	}}})
+}
+
 // Jobs belong to the installation. However much somebody may do in their own
 // organization, only the native tenant's super admin sees them and runs one.
 func TestJobsAreForTheNativeTenant(t *testing.T) {
 	ctx := context.Background()
 	h := newHarness(t)
 	var err error
-	if h.r.Jobs, err = worker.NewJobController(h.db, nil, []worker.Handler{worker.Handle(job{}, worker.Every(3600e9, jobArgs{Name: "planned"}))}); err != nil {
+	if h.r.Jobs, err = newJobs(t, h.db); err != nil {
 		t.Fatal(err)
 	}
 	do := h.adminClient(t)
-	const list = `query { backgroundJobs { id description intervalSeconds state requested startedAt } }`
-	const request = `mutation { requestJob(id: "test", args: {name: "x"}) { id state requested } }`
+	const list = `query { backgroundJobs { id description intervalSeconds state waiting group startedAt } }`
+	const request = `mutation { requestJob(id: "test", args: {name: "x"}) { id state waiting } }`
 
 	refused := func(who, user string) {
 		t.Helper()
@@ -62,15 +76,15 @@ func TestJobsAreForTheNativeTenant(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := resp["backgroundJobs"].([]any)[0].(map[string]any)
-	if got["id"] != "test" || got["description"] != "A test." || got["intervalSeconds"] != 3600.0 || got["state"] != "NEVER_RAN" || got["requested"] != false {
+	if got["id"] != "test" || got["description"] != "A test." || got["intervalSeconds"] != 3600.0 || got["state"] != "NEVER_RAN" || got["waiting"] != false || got["group"] != "group" {
 		t.Errorf("job: %v", got)
 	}
 	resp, err = do(h.bob, request)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := resp["requestJob"].(map[string]any); got["requested"] != true {
-		t.Errorf("requested: %v", got)
+	if got := resp["requestJob"].(map[string]any); got["waiting"] != true {
+		t.Errorf("waiting: %v", got)
 	}
 	_, err = do(h.bob, `mutation { requestJob(id: "other", args: {}) { id } }`)
 	mustFail(t, "an unknown job", err, "NOT_FOUND")
@@ -80,7 +94,7 @@ func TestJobArgs(t *testing.T) {
 	ctx := context.Background()
 	h := newHarness(t)
 	var err error
-	if h.r.Jobs, err = worker.NewJobController(h.db, nil, []worker.Handler{worker.Handle(job{}, worker.Every(3600e9, jobArgs{Name: "planned"}))}); err != nil {
+	if h.r.Jobs, err = newJobs(t, h.db); err != nil {
 		t.Fatal(err)
 	}
 	h.db.Tenant.UpdateOneID(h.tenant).SetNativeSlot(1).ExecX(ctx)
@@ -98,7 +112,7 @@ func TestJobArgs(t *testing.T) {
 		t.Errorf("args:\n%s, want\n%s", got, want)
 	}
 
-	const request = `mutation($args: Map) { requestJob(id: "test", args: $args) { requested } }`
+	const request = `mutation($args: Map) { requestJob(id: "test", args: $args) { waiting } }`
 	for _, bad := range []map[string]any{nil, {}, {"name": nil}, {"name": 5}, {"name": "x", "days": 1.5}, {"name": "x", "days": "1"}, {"name": "x", "dry": "yes"}, {"name": "x", "other": 1}} {
 		_, err := do(h.bob, request, client.Var("args", bad))
 		mustFail(t, fmt.Sprint("args ", bad), err, "BAD_REQUEST")
@@ -110,9 +124,13 @@ func TestJobArgs(t *testing.T) {
 	if _, err := do(h.bob, request, client.Var("args", good)); err != nil {
 		t.Fatal(err)
 	}
-	if raw := h.db.ScheduledJob.GetX(ctx, "test").RequestedArgs; raw == nil || string(*raw) != `{"name":"x","days":3,"rate":0.5,"dry":true}` {
+	if raw := h.db.ScheduledJob.GetX(ctx, "test").WaitingArgs; raw == nil || string(*raw) != `{"name":"x","days":3,"rate":0.5,"dry":true}` {
 		t.Errorf("saved args: %v", raw)
 	}
-	_, err = do(h.bob, request, client.Var("args", map[string]any{"name": "y"}))
-	mustFail(t, "other args while one waits", err, "CONFLICT")
+	if _, err := do(h.bob, request, client.Var("args", map[string]any{"name": "y"})); err != nil {
+		t.Fatal(err)
+	}
+	if raw := h.db.ScheduledJob.GetX(ctx, "test").WaitingArgs; raw == nil || string(*raw) != `{"name":"y"}` {
+		t.Errorf("the later request didn't take the place of the first: %v", raw)
+	}
 }

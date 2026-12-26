@@ -31,12 +31,12 @@ type Devices struct {
 	db  *db.DB
 	now func() time.Time
 	// again asks for a push of what a device missed.
-	again func(Notification)
+	again func(Pushable)
 }
 
 // NewDevices returns the devices in a database. again is the broker's Push, and may be
 // nil where no feed is read.
-func NewDevices(d *db.DB, again func(Notification)) *Devices {
+func NewDevices(d *db.DB, again func(Pushable)) *Devices {
 	return &Devices{db: d, now: time.Now, again: again}
 }
 

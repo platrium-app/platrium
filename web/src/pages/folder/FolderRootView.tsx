@@ -78,6 +78,7 @@ const GET_FOLDER_CONTENTS = graphql(`
           ... on File {
             size
             mimeType
+            processing
           }
           ... on Folder {
             color

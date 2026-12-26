@@ -5,11 +5,11 @@ description: Where chunk bytes live, how presigned URLs work, and what a new bac
 
 import { Accordion, Accordions } from 'fumadocs-ui/components/accordion';
 
-Platrium separates **where bytes live** from **what they mean**. Chunks go to a *storage backend*, and the engine routes to one through the `StorageManager`. Two different kinds of store do two different jobs:
+Platrium separates **where bytes live** from **what they mean**. Chunks go to a *storage backend*, and the engine routes to one through the `StorageManager`. [Storage Backends](./storage-backends) says how they are added. Two different kinds of store do two different jobs:
 
 | Store | Holds | Examples |
 |---|---|---|
-| **Storage backend** | Chunk bytes | AttachedFS (a mounted disk), S3-compatible object storage |
+| **Storage backend** | Chunk bytes | AttachedFS (a mounted disk), Amazon S3 |
 | **Key-value store** | [Manifests](./manifests), [chunk metadata](./chunks), small control records | Badger (embedded) |
 
 This page is about the first one. The key-value store is covered by what [manifests ask of it](./manifests#what-it-asks-of-the-kv-store).
@@ -20,8 +20,8 @@ A backend does five things, and none of them move bytes through the engine:
 
 ```go
 type Backend interface {
-	// Where a client can PUT each missing chunk.
-	GenerateChunkUploadURLs(ctx, chunks map[string]ChunkUploadInfo) (map[string]string, error)
+	// Where a client can PUT each missing chunk, and with which headers.
+	GenerateChunkUploadURLs(ctx, chunks map[string]ChunkUploadInfo) (map[string]Upload, error)
 
 	// Where a client can GET each chunk, and until when.
 	GenerateChunkDownloadURLs(ctx, copies []fsops.ChunkCopy) (map[string]DownloadURL, error)
@@ -37,9 +37,8 @@ type Backend interface {
 }
 
 type UploadEvents struct {
-	// The queue of the storage. Empty if the backend reports in a queue of ours.
-	Driver     string
-	Attributes queue.Attributes
+	// Whether the setup registered the queue already. Otherwise the backend gets one of ours.
+	Elsewhere bool
 
 	// The objects a message is about.
 	Parse func(message []byte) (paths []string, err error)
@@ -50,36 +49,41 @@ type ChunkCopy struct {
 	Hash, WriteID, BackendID string
 }
 
+type Upload struct {
+	URL     string
+	Headers map[string]string // the client has to send exactly these
+}
+
 type DownloadURL struct {
 	URL       string
 	ExpiresAt time.Time // the client may reuse the URL until then
 }
 ```
 
-Each `ChunkUploadInfo` says where the object must go, which includes its [write ID](./chunks#every-upload-writes-its-own-object). The manager makes that ID, so a new backend gets it for free.
+Each `ChunkUploadInfo` says where the object must go, which includes its [write ID](./chunks#every-upload-writes-its-own-object). The manager makes that ID, so a new backend gets it for free. It also has the exact size of the chunk, which the engine works out from the size of the file. A backend only has to make sure that nothing else is stored.
 
 The engine hands clients **presigned URLs** and then stays out of the way: the bytes go straight between the client and storage.
 
 ### Why Download URLs Carry an Expiry
 
-A client reading a PDF may ask for hundreds of small ranges of one chunk. If every read needed a fresh URL, the server would be in the hot path again. With `ExpiresAt`, the client keeps the URL and reuses it until it's nearly out of time. The AttachedFS backend uses 15 minutes.
+A client reading a PDF may ask for hundreds of small ranges of one chunk. If every read needed a fresh URL, the server would be in the hot path again. With `ExpiresAt`, the client keeps the URL and reuses it until it's nearly out of time. Both backends use 15 minutes.
 
 ### Validation Comes From Storage
 
 The upload path never trusts the client about whether a chunk arrived. The backend says so, from its own side: the attached disk's write handler, for example, reports a chunk after it has checked the bytes. Until then, a chunk isn't offered for download and isn't offered as a dedupe hit. See [Chunks](./chunks).
 
-**A backend only says where its reports are and how to read one.** It has no loop, no retries and no shutdown to get right. Its queue is [registered](../platrium-worker/queues) when the backend starts, and the worker does the rest for every backend, with [`storage_events`](../platrium-worker/stream-triggered-jobs#recording-uploads-storage_events). A report names the path of an object, and the server gets the hash and the write ID from that path.
+**A backend only says where its reports are and how to read one.** It has no loop, no retries and no shutdown to get right. Its queue is [registered](../platrium-worker/queues) when the backend is set up or starts, and the worker does the rest for every backend, with [`storage_events`](../platrium-worker/stream-triggered-jobs#recording-uploads-storage_events). A report names the path of an object, and the server gets the hash and the write ID from that path.
 
 **A backend must refuse bytes that don't match the hash in the object's name.** That is why an arrival is enough to trust a chunk.
 
 ## AttachedFS
 
-AttachedFS stores chunks as files on a disk or mount the engine can reach. It is the default and the simplest to run.
+AttachedFS stores chunks as files on a disk or mount the engine can reach. It is what an installation [starts with](./storage-backends#the-first-backend), and the simplest to run. More of them can be added, each with the path of its folder. The folder has to exist, and its file system has to support hard links, which the setup tries out.
 
-- **Layout.** Chunks are sharded by hash prefix: `chunk/ab/cd/ef/<hash>.<writeId>`. Three levels of sharding keep any one directory small.
+- **Layout.** Chunks are sharded by hash prefix: `chunk/ab/cd/<hash>.<writeId>`. The two levels make 65,536 directories, so 4 TiB of chunks are about 16 files in each.
 - **URLs.** Presigned with an HMAC over the backend, name and expiry, served by the engine itself at `/api/attachedfs/<backend>/<hash>.<writeId>?expires=…&sig=…`. Verifying one is a hash comparison, so reads need no session.
-- **The right disk.** A file named `cluster-id` says which installation the disk belongs to. A disk that isn't mounted looks like an empty folder, so the engine refuses to start when that file is missing or has another ID. See [Initial Setup](../../e2e-flows/initial-setup).
-- **Staging.** An upload URL carries a **staging ID**, which only this backend knows about. The bytes go to `writecache/<stagingId>.<random>` first, are checked against their hash on the way, and only then get their final name. The upload session in the key-value store says which chunk, write ID and path a staging ID is for.
+- **The right disk.** The setup writes two files into the folder: `cluster-id` says which installation the disk belongs to, and `storage-id` which backend. So no folder is used twice, and an empty folder where a disk isn't mounted isn't taken for the disk. The engine checks them when it opens the disk, every minute, and before it writes a chunk. If they don't fit, the backend is [unreachable](./storage-backends#states). They go when the backend is removed.
+- **Staging.** An upload URL carries a **staging ID**, which only this backend knows about. The bytes go to `writecache/<stagingId>.<random>` first, are checked against their hash and size on the way, and only then get their final name. The upload session in the key-value store says which chunk, size, write ID and path a staging ID is for.
 - **Range requests.** Downloads are served with Go's `http.ServeContent` over a seekable file, so any byte range is honored natively: a 64 KiB read of a chunk reads 64 KiB from disk. (`attachedfs_test.go` checks closed, open-ended and suffix ranges, clamping, and 416 past the end.)
 - **Speed.** Measured on a laptop, a whole 4 MiB chunk is served in about 1 ms and a 64 KiB range in about 0.1 ms. If a download feels slow, the cause is almost certainly not here.
 
@@ -87,10 +91,52 @@ AttachedFS stores chunks as files on a disk or mount the engine can reach. It is
 Writes are streamed to disk with a signed write URL and the bytes are verified against their hash as they arrive, so a corrupt upload can't become a `VALIDATED` chunk.
 :::
 
+## Amazon S3
+
+Chunks are objects in a bucket, under `chunk/ab/cd/<hash>.<writeId>` as on a disk. Clients talk to S3 themselves, so the bytes never pass through the engine.
+
+```mermaid
+flowchart TD
+    classDef source fill:#3b82f6,stroke:#2563eb,stroke-width:2px,color:#fff,rx:6px,ry:6px;
+    classDef core fill:#10b981,stroke:#059669,stroke-width:2px,color:#fff,rx:6px,ry:6px;
+    classDef store fill:#f59e0b,stroke:#d97706,stroke-width:2px,color:#fff,rx:6px,ry:6px;
+    classDef worker fill:#8b5cf6,stroke:#7c3aed,stroke-width:2px,color:#fff,rx:6px,ry:6px;
+
+    E["Engine"]:::core
+    C["Client"]:::source
+    B["S3 Bucket"]:::store
+    Q["SQS Queue"]:::store
+    W["Worker (storage_events)"]:::worker
+    S["Chunk Store"]:::store
+
+    E -->|"1. URL and headers"| C
+    C -->|"2. PUT chunk"| B
+    B -->|"3. Object created"| Q
+    Q -->|"4. Path of\n the chunk"| W
+    W -->|"5. Record\n the chunk"| S
+```
+
+- **S3 checks the hash and the size.** The SHA-256 of a chunk and its exact length are part of the signature, as the headers `x-amz-checksum-sha256` and `content-length`. S3 refuses anything else.
+- **Arrivals come as events only.** The bucket reports every new object to a queue in Amazon SQS. The server never lists the bucket to look for chunks. So the answer to a `PUT` is a moment ahead of the record, and a file can be [processing](../../e2e-flows/upload-sessions#files-that-are-processing) meanwhile.
+- **Upload URLs work for 12 hours.** A client asks for many at once, and may be slow. Download URLs work for 15 minutes.
+- **The web app needs CORS.** A rule in the bucket allows uploads and downloads from the address of the server (`APP_URL`).
+
+The setup has five steps:
+
+| Step | What it does |
+|---|---|
+| Keys and bucket | Reads the bucket, and warns about public access, versioning, and rules that delete or archive objects. |
+| Queue | Creates a queue in the region of the bucket, which only this bucket may send to. |
+| Events | Has the bucket report new objects under `chunk/` and `test/` to the queue. |
+| CORS | Adds the rule for the web app. |
+| Test | Uploads an object and waits for its event. |
+
+**AWS only replaces the notifications and the CORS rules of a bucket as a whole.** So each step reads them first and keeps those of others. Ours are called `platrium-<backend ID>`, which is also how the removal finds them.
+
 ## Adding a Backend
 
-1. Implement `Backend` and a `BackendFactory` that parses the backend's own config.
-2. Register the type with `StorageManager.RegisterBackendType` and start an instance with `StartBackend`.
+1. Implement `Backend`.
+2. [Write its driver](./storage-backends#adding-a-type), with its settings and the steps that set it up and take it down, and give it to `storage.NewBackends` in `cmd/engine/main.go`.
 3. Run `storagetest.Run` in its tests. It checks the whole contract with real requests: uploads, ranges, deleting one copy of two, wrong bytes, and arrivals that are reported until they are recorded.
 
-The manager picks a backend for new chunks, and for reads it follows the `StorageBackend` recorded in each chunk's metadata, so a deployment can hold chunks in several places at once.
+New chunks go to the backend that [takes new files](./storage-backends#states). For reads, the manager follows the `StorageBackend` recorded in each chunk's metadata, so a deployment can hold chunks in several places at once.

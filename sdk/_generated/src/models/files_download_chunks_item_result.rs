@@ -16,12 +16,16 @@ pub struct FilesDownloadChunksItemResult {
     /// Maps each requested index (as string) to its presigned chunk download details. Indices past the end of the file are left out.
     #[serde(rename = "chunks")]
     pub chunks: std::collections::HashMap<String, models::FilesDownloadSessionPresignedChunk>,
+    /// Requested indices whose chunk the storage hasn't confirmed yet, which is usual right after an upload. Ask for them again in a moment.
+    #[serde(rename = "processing")]
+    pub processing: Vec<i32>,
 }
 
 impl FilesDownloadChunksItemResult {
-    pub fn new(chunks: std::collections::HashMap<String, models::FilesDownloadSessionPresignedChunk>) -> FilesDownloadChunksItemResult {
+    pub fn new(chunks: std::collections::HashMap<String, models::FilesDownloadSessionPresignedChunk>, processing: Vec<i32>) -> FilesDownloadChunksItemResult {
         FilesDownloadChunksItemResult {
             chunks,
+            processing,
         }
     }
 }

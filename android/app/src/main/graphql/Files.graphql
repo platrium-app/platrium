@@ -10,6 +10,7 @@ fragment ItemFields on DriveItem {
     size
     mimeType
     versionId
+    processing
   }
   ... on Folder {
     color

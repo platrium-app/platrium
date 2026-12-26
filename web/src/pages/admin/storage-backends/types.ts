@@ -1,0 +1,29 @@
+import type {
+  StorageBackendsQuery,
+  StorageBackendTypesQuery,
+} from "@/graphql/graphql"
+
+export type BackendNode = StorageBackendsQuery["storageBackends"][number]
+export type StepNode = BackendNode["steps"][number]
+export type BackendType =
+  StorageBackendTypesQuery["storageBackendTypes"][number]
+
+/** What to call it. One without a name goes by its ID. */
+export const nameOf = (b: BackendNode) => b.name || b.id
+
+/** Whether it still has to be set up. */
+export const inSetup = (b: BackendNode) =>
+  b.state === "PROVISIONING" || b.state === "PROVISIONING_FAILED"
+
+/** Whether it is being removed. */
+export const isRemoving = (b: BackendNode) =>
+  b.state === "DEPROVISIONING" || b.state === "DEPROVISIONING_FAILED"
+
+/** The step that the setup or the removal is at. It is undefined once all are done. */
+export const currentStep = (b: BackendNode) =>
+  (isRemoving(b) ? b.teardown : b.steps).find((s) => s.state !== "DONE")
+
+/** Whether the setup goes on only once an administrator did something. */
+export const needsSomebody = (b: BackendNode) =>
+  b.state === "PROVISIONING_FAILED" ||
+  (b.state === "PROVISIONING" && currentStep(b)?.state === "BY_HAND")

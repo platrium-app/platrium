@@ -32,11 +32,11 @@ flowchart TD
     D --> E
     E -->|They differ from the first start| X
     E --> F[Check the ID on the attached disk]
-    F -->|Missing or different| X
-    F --> G[Serve]
+    F -->|The same| G[Serve]
+    F -->|Missing or different| U[Serve, with the disk unreachable]
 ```
 
-The **cluster ID** is a random name for one installation. It is in the `cluster` table, in the key-value store, and in a file named `cluster-id` on the attached disk. An engine that is started with the wrong database, an emptied key-value store, or a disk that isn't mounted would seem to work, and then lose or mix up files. Comparing the IDs stops it first, with a message that says which part doesn't fit.
+The **cluster ID** is a random name for one installation. It is in the `cluster` table, in the key-value store, and in a file named `cluster-id` on every attached disk. An engine that is started with the wrong database, an emptied key-value store, or a disk that isn't mounted would seem to work, and then lose or mix up files. Comparing the IDs stops it first, with a message that says which part doesn't fit. With a disk that doesn't fit, the engine does start, but never opens that disk. It shows up as [unreachable](../architecture/storage-engine/storage-backends#states), and works again once the right disk is there.
 
 The `cluster` table has exactly one row, and its `state` says how far the installation is:
 

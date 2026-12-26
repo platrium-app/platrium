@@ -66,14 +66,14 @@ type pushEnv struct {
 	devices *notifications.Devices
 	sender  *fakeSender
 	job     *PushNotifications
-	again   []notifications.Notification
+	again   []notifications.Pushable
 	driveID string
 	at      int64
 }
 
 func newPushEnv(t *testing.T) *pushEnv {
 	e := &pushEnv{env: newEnv(t), sender: &fakeSender{}}
-	e.devices = notifications.NewDevices(e.DB, func(n notifications.Notification) { e.again = append(e.again, n) })
+	e.devices = notifications.NewDevices(e.DB, func(n notifications.Pushable) { e.again = append(e.again, n) })
 	e.job = &PushNotifications{Devices: e.devices, Sender: e.sender}
 	d := e.DB.Drive.Query().Where(drive.TenantID(e.user.TenantID)).FirstX(t.Context())
 	e.driveID, e.at = d.ID, d.Generation
@@ -139,7 +139,7 @@ func TestPushReachesWhoIsBehind(t *testing.T) {
 	if err := e.devices.Read(ctx, phone, e.driveID, gen); err != nil {
 		t.Fatal(err)
 	}
-	want := []notifications.Notification{&notifications.DriveChanged{DriveID: e.driveID, Generation: gen + 1}}
+	want := []notifications.Pushable{&notifications.DriveChanged{DriveID: e.driveID, Generation: gen + 1}}
 	if !reflect.DeepEqual(e.again, want) {
 		t.Errorf("asked again for %+v", e.again)
 	}
@@ -231,7 +231,7 @@ func TestPushTestAndSignInAgain(t *testing.T) {
 func TestPushThroughTheQueue(t *testing.T) {
 	e := newPushEnv(t)
 	e.device(t, "a", devicepush.Target{Transport: devicepush.FCM, Purpose: devicepush.App, Token: "a"})
-	jobs, err := worker.NewJobController(e.DB, e.queues, []worker.Handler{worker.Handle(e.job, worker.Batch(pushBatch))})
+	jobs, err := worker.NewJobController(e.DB, e.queues, []worker.Group{{Name: "notifications", Limit: 1, Jobs: []worker.Handler{worker.Handle(e.job, worker.Batch(pushBatch))}}})
 	if err != nil {
 		t.Fatal(err)
 	}

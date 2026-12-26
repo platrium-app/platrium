@@ -218,6 +218,19 @@ func (f *Transfers) CommitUploads(ctx context.Context, actor authz.Principal, co
 	if len(live) == 0 {
 		return out, nil
 	}
+	hashes := make([][]string, len(live))
+	for k, i := range live {
+		hashes[k] = commits[i].HexHashes
+	}
+	waitsFor, err := f.files.WaitsFor(ctx, hashes)
+	if err != nil {
+		return nil, fmt.Errorf("failed to look which chunks arrived: %w", err)
+	}
+	for k, i := range live {
+		c := manifests[i]
+		c.WaitsFor = waitsFor[k]
+		manifests[i] = c
+	}
 
 	drives := make([]string, len(live))
 	for k, i := range live {
@@ -233,6 +246,7 @@ func (f *Transfers) CommitUploads(ctx context.Context, actor authz.Principal, co
 			f.files.NoteVersion(ctx, actor.UserID, out[i].FileID)
 		}
 	}
+	f.files.CheckArrived(ctx, waitsFor...)
 	return out, nil
 }
 

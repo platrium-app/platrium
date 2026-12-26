@@ -25,6 +25,7 @@ struct ItemInfoSheet: View {
                     row("Kind", current.kindText)
                     if let mimeType = current.mimeType { row("MIME Type", mimeType) }
                     if let size = current.size { row("Size", Self.sizeText(size)) }
+                    if current.isProcessing { LabeledContent("Status") { ProcessingText(entry: current) {} } }
                     if let path = details?.path, !path.isEmpty { row("Where", path.map(\.name).joined(separator: " › ")) }
                     if let tag = current.confidentiality { LabeledContent("Confidentiality") { TagBadge(tag: tag) } }
                     if let role = entry.sharedRole { row("Shared as", SharingFormat.humanizeRole(role)) }

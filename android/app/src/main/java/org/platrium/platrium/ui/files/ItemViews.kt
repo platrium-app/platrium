@@ -70,6 +70,7 @@ import androidx.compose.ui.unit.dp
 import org.platrium.platrium.R
 import org.platrium.platrium.data.files.DriveItem
 import org.platrium.platrium.data.files.nameMatches
+import org.platrium.platrium.ui.common.ProcessingText
 import org.platrium.platrium.ui.common.TagBadge
 import org.platrium.platrium.ui.common.formatBytes
 import org.platrium.platrium.ui.common.formatDate
@@ -209,6 +210,7 @@ private fun Subtitle(item: DriveItem, kept: Boolean, location: String? = null) {
             )
         }
         item.confidentiality?.let { TagBadge(it) }
+        if (item.isProcessing) return@Row ProcessingText()
         if (location != null) {
             Text(
                 location, Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.MiddleEllipsis,

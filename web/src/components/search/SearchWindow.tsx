@@ -26,11 +26,11 @@ import { isMac } from "@/lib/platform"
 import { cn } from "@/lib/utils"
 import { useDrives } from "@/pages/drives/useDrives"
 import { RECENT_FILES } from "@/pages/recent/recentQueries"
-import { MatchedName } from "./MatchedName"
 import { SearchFilterBar } from "./SearchFilterBar"
 import { PLACES, toSearchFilter, type Filters } from "./searchFilters"
 import { SEARCH } from "./searchQueries"
 import { findCommands, useCommands, type AppCommand } from "./useCommands"
+import { ItemName } from "@/components/custom/ItemName"
 
 const PAGE_SIZE = 20
 const DEBOUNCE_MS = 200
@@ -331,7 +331,7 @@ function ItemRow({
       </span>
       <span className="min-w-0 flex-1">
         <span className="block truncate">
-          {text ? <MatchedName name={item.name} text={text} /> : item.name}
+          <ItemName name={item.name} type={item.type} match={text} />
         </span>
         <span className="block truncate text-xs font-normal text-muted-foreground">
           {note}
@@ -371,7 +371,7 @@ function CommandRow({
       <command.icon className="size-5 text-muted-foreground" />
       <span className="min-w-0 flex-1 truncate">
         {text ? (
-          <MatchedName name={command.label} text={text} />
+          <ItemName name={command.label} type="COMMAND" match={text} />
         ) : (
           command.label
         )}

@@ -30,7 +30,7 @@ export default function AdminJobsView() {
 
   const jobs = data?.backgroundJobs ?? []
   const viewed = jobs.find((j) => j.id === viewedId)
-  const busy = jobs.some((j) => j.requested || j.state === "RUNNING")
+  const busy = jobs.some((j) => j.waiting || j.state === "RUNNING")
   useEffect(() => {
     startPolling(busy ? POLL_BUSY_MS : POLL_IDLE_MS)
     return stopPolling

@@ -646,6 +646,42 @@ async fn a_chunk_with_no_url_is_an_error_not_a_hole() {
     assert!(res.failures[0].message.contains("not available"), "{res:?}");
 }
 
+// Right after an upload, storage may not have confirmed all chunks yet.
+#[tokio::test(start_paused = true)]
+async fn a_download_waits_for_chunks_that_are_processing() {
+    let h = Harness::new().await;
+    let batch = h.batch();
+    h.add(&batch, "a.bin", &bytes(1, 100));
+    h.add(&batch, "b.bin", &bytes(2, 100));
+    h.upload(&batch).await;
+    let (a, b, hash) = {
+        let d = h.drive.lock().unwrap();
+        let id = |p: &str| d.files.iter().find(|f| f.path == p).unwrap().clone();
+        (id("a.bin").id, id("b.bin").id, id("a.bin").chunks[0].clone())
+    };
+    let processing = |times| h.drive.lock().unwrap().processing.insert(hash.clone(), times);
+    let out = Scratch::new();
+    let one = |name: &str| DownloadDestination::new(std::fs::File::create(out.0.join(name)).unwrap().into_raw_fd());
+
+    processing(3);
+    let session = h.api.create_download_session(a.clone(), None).await.unwrap();
+    session.stream_to(&one("a")).await.unwrap();
+    assert_eq!(std::fs::read(out.0.join("a")).unwrap(), bytes(1, 100));
+
+    processing(3);
+    h.api.download_batch(request(&[&a, &b]), &DownloadDestination::zip(std::fs::File::create(out.0.join("zip")).unwrap().into_raw_fd())).await.unwrap();
+
+    // It gives up at some point, and says why.
+    processing(u32::MAX);
+    let session = h.api.create_download_session(a.clone(), None).await.unwrap();
+    let err = session.stream_to(&one("a2")).await.unwrap_err();
+    assert!(matches!(err, PlatriumError::Processing(_)), "{err:?}");
+    let dest = DownloadDestination::tree(Box::new(DirSink { root: out.0.join("t"), finished: Default::default(), refuse: HashSet::new() }));
+    let res = h.api.download_batch(request(&[&a, &b]), &dest).await.unwrap();
+    assert_eq!((res.files_downloaded, res.files_failed), (1, 1), "{res:?}");
+    assert!(res.failures[0].message.contains("still being processed"), "{res:?}");
+}
+
 // Names are not unique, so two files can share a name; a folder being written holds one thing per path.
 #[tokio::test]
 async fn files_with_the_same_name_download_under_distinct_names() {

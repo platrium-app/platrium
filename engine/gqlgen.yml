@@ -72,3 +72,35 @@ models:
       TENANTS_MANAGE: { value: platrium/internal/authz.PermTenantsManage }
       JOBS_MANAGE: { value: platrium/internal/authz.PermJobsManage }
       QUEUES_READ: { value: platrium/internal/authz.PermQueuesRead }
+      QUEUES_MANAGE: { value: platrium/internal/authz.PermQueuesManage }
+      STORAGE_BACKENDS_MANAGE: { value: platrium/internal/authz.PermStorageBackendsManage }
+  StorageBackendState:
+    model: platrium/internal/infra/storage.State
+    enum_values:
+      PROVISIONING: { value: platrium/internal/infra/storage.StateProvisioning }
+      PROVISIONING_FAILED: { value: platrium/internal/infra/storage.StateProvisioningFailed }
+      CONNECTED: { value: platrium/internal/infra/storage.StateConnected }
+      UNREACHABLE: { value: platrium/internal/infra/storage.StateUnreachable }
+      DISABLED: { value: platrium/internal/infra/storage.StateDisabled }
+      DEPROVISIONING: { value: platrium/internal/infra/storage.StateDeprovisioning }
+      DEPROVISIONING_FAILED: { value: platrium/internal/infra/storage.StateDeprovisioningFailed }
+  StorageStepState:
+    model: platrium/internal/infra/storage.StepState
+    enum_values:
+      PENDING: { value: platrium/internal/infra/storage.StepPending }
+      RUNNING: { value: platrium/internal/infra/storage.StepRunning }
+      WAITING: { value: platrium/internal/infra/storage.StepWaiting }
+      BY_HAND: { value: platrium/internal/infra/storage.StepByHand }
+      DONE: { value: platrium/internal/infra/storage.StepDone }
+      FAILED: { value: platrium/internal/infra/storage.StepFailed }
+  WorkerQueue:
+    fields:
+      problem: { resolver: true }
+    extraFields:
+      Registered: { type: platrium/internal/infra/queue.Registered }
+  FormFieldKind:
+    model: platrium/internal/infra/form.Kind
+    enum_values:
+      TEXT: { value: platrium/internal/infra/form.Text }
+      SECRET: { value: platrium/internal/infra/form.Secret }
+      CHOICE: { value: platrium/internal/infra/form.OneOf }

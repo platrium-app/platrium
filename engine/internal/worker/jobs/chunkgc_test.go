@@ -30,7 +30,16 @@ var errCrash = errors.New("crashed")
 type hookedKV struct {
 	kvstore.KVStore
 	afterScan   func()
+	afterRead   func()
 	beforeWrite func() error
+}
+
+func (h *hookedKV) ReadTx(ctx context.Context, fn func(kvstore.Tx) error) error {
+	err := h.KVStore.ReadTx(ctx, fn)
+	if h.afterRead != nil {
+		h.afterRead()
+	}
+	return err
 }
 
 func (h *hookedKV) Scan(ctx context.Context, ns kvstore.Namespace, cursor string, limit int) ([]kvstore.Entry, string, error) {
@@ -125,11 +134,11 @@ func (e *env) upload(ctx context.Context, data []byte) error {
 	if m := known[hash]; m != nil && m.State == fsops.ChunkStateValidated {
 		return nil
 	}
-	urls, err := e.Storage.GenerateChunkUploadURLs(ctx, []string{hash})
+	urls, err := e.Storage.GenerateChunkUploadURLs(ctx, map[string]int64{hash: int64(len(data))})
 	if err != nil {
 		return err
 	}
-	u, err := url.Parse(urls[hash])
+	u, err := url.Parse(urls[hash].URL)
 	if err != nil {
 		return err
 	}

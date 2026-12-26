@@ -8,6 +8,9 @@ import (
 	"io"
 	"platrium/internal/authz"
 	"platrium/internal/fsops"
+	"platrium/internal/infra/form"
+	"platrium/internal/infra/queue"
+	"platrium/internal/infra/storage"
 	"platrium/internal/orchestrator"
 	"platrium/internal/worker"
 	"strconv"
@@ -62,6 +65,13 @@ type AccessLevelOption struct {
 	// The roles this level may carry; empty when it takes none (RESTRICTED).
 	Roles          []string `json:"roles"`
 	SupportsExpiry bool     `json:"supportsExpiry"`
+}
+
+type AddStorageBackendInput struct {
+	Name     string            `json:"name"`
+	Type     string            `json:"type"`
+	Settings []*FormValueInput `json:"settings"`
+	ByHand   bool              `json:"byHand"`
 }
 
 // A drive as an administrator sees it, who can't necessarily open it.
@@ -127,7 +137,9 @@ type AuthParamInput struct {
 // A background job and its latest run.
 type BackgroundJob struct {
 	// The name of the job, which is unique.
-	ID          string `json:"id"`
+	ID string `json:"id"`
+	// The Job Group that it is in. Its runs wait in the queue of that group.
+	Group       string `json:"group"`
 	Description string `json:"description"`
 	// What it can be given when it is run. Empty if it needs nothing.
 	Args []*worker.Arg `json:"args"`
@@ -136,8 +148,8 @@ type BackgroundJob struct {
 	// The next time it runs by itself.
 	NextRunAt time.Time       `json:"nextRunAt"`
 	State     worker.JobState `json:"state"`
-	// Whether a requested run is waiting to start.
-	Requested bool       `json:"requested"`
+	// Whether a run is waiting to start: for a worker with room, or for the end of the one that is running.
+	Waiting   bool       `json:"waiting"`
 	StartedAt *time.Time `json:"startedAt,omitempty"`
 	// When the latest run ended. Empty while it runs and after a crash, as are the error and the result.
 	FinishedAt *time.Time `json:"finishedAt,omitempty"`
@@ -222,6 +234,8 @@ type File struct {
 	MimeType string        `json:"mimeType"`
 	// ID of the current version. Pass it as base_version_id when uploading a new version.
 	VersionID string `json:"versionId"`
+	// Whether the storage is still taking in the current version. Until then, a download may have to wait.
+	Processing bool `json:"processing"`
 	// Every retained version, newest first.
 	Versions       []*FileVersion `json:"versions"`
 	Path           []*Folder      `json:"path"`
@@ -349,6 +363,37 @@ func (this Folder) GetConfidentiality() *ConfidentialityTag { return this.Confid
 func (this Folder) GetOwnConfidentiality() *ConfidentialityTag { return this.OwnConfidentiality }
 func (this Folder) GetCreatedAt() time.Time                    { return this.CreatedAt }
 func (this Folder) GetUpdatedAt() time.Time                    { return this.UpdatedAt }
+
+type FormChoice struct {
+	Value string `json:"value"`
+	Label string `json:"label"`
+}
+
+type FormField struct {
+	Name     string    `json:"name"`
+	Label    string    `json:"label"`
+	Help     string    `json:"help"`
+	Kind     form.Kind `json:"kind"`
+	Required bool      `json:"required"`
+	// What a value looks like.
+	Example *string `json:"example,omitempty"`
+	// Empty unless it is a CHOICE. The first one is chosen at the start.
+	Choices []*FormChoice `json:"choices"`
+	// Which value another field must have for this one to be asked for. Then it is left out otherwise.
+	OnlyIf *FormValue `json:"onlyIf,omitempty"`
+	// Whether it is part of the keys, which can be changed later.
+	IsKey bool `json:"isKey"`
+}
+
+type FormValue struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
+}
+
+type FormValueInput struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
+}
 
 // Who else can open an item beyond the people and groups added by name.
 type GeneralAccess struct {
@@ -616,6 +661,55 @@ type SharedItemEdge struct {
 	Node   *SharedItem `json:"node"`
 }
 
+type StorageBackend struct {
+	ID string `json:"id"`
+	// Empty if nobody gave it one.
+	Name string `json:"name"`
+	// The kind of storage. It is none of storageBackendTypes if another version of the server added it.
+	Type      string        `json:"type"`
+	TypeTitle string        `json:"typeTitle"`
+	State     storage.State `json:"state"`
+	// Why it is UNREACHABLE, or can't be removed.
+	Problem *string `json:"problem,omitempty"`
+	// The settings that aren't secret.
+	Settings []*FormValue `json:"settings"`
+	// The names of the secrets that are saved.
+	SecretsSet []string `json:"secretsSet"`
+	// Whether an administrator does what has to be done at the provider.
+	ByHand bool           `json:"byHand"`
+	Steps  []*StorageStep `json:"steps"`
+	// The steps that undo what the server made at the provider. Empty until it is being removed.
+	Teardown []*StorageStep `json:"teardown"`
+	// What the server made at the provider and hasn't undone yet.
+	Leaves []string `json:"leaves"`
+	// What the server never touches, so it is still there once the storage backend is gone.
+	Stays     []string  `json:"stays"`
+	CreatedAt time.Time `json:"createdAt"`
+}
+
+// A kind of storage that can be added. It says itself what it needs, so clients know no type.
+type StorageBackendType struct {
+	ID          string       `json:"id"`
+	Title       string       `json:"title"`
+	Description string       `json:"description"`
+	Fields      []*FormField `json:"fields"`
+	// Whether an administrator can do a part of the setup at the provider.
+	CanSetUpByHand bool `json:"canSetUpByHand"`
+	// What to do before the fields can be filled in. A name in braces in the code, such as {bucket}, stands for what is filled in there.
+	Before []*StorageInstruction `json:"before"`
+	// The same for somebody who sets it up by hand.
+	BeforeByHand []*StorageInstruction `json:"beforeByHand"`
+	// What setting one up takes, in this order.
+	Steps []*StorageStepInfo `json:"steps"`
+}
+
+// Something to do at the provider.
+type StorageInstruction struct {
+	Text string `json:"text"`
+	// Something to copy.
+	Code *string `json:"code,omitempty"`
+}
+
 // The limits that an organization sets for its drives, and what all of them hold together.
 type StorageSettings struct {
 	// What each private drive may hold, in bytes, unless it has a limit of its own. Null means unlimited.
@@ -636,6 +730,35 @@ type StorageSettingsInput struct {
 	// Null means unlimited.
 	SharedDriveQuota *int64 `json:"sharedDriveQuota,omitempty"`
 	CountVersions    bool   `json:"countVersions"`
+}
+
+// A step of setting a storage backend up, or of undoing that.
+type StorageStep struct {
+	// Names the step among those of its storage backend.
+	Key   string            `json:"key"`
+	Title string            `json:"title"`
+	State storage.StepState `json:"state"`
+	// Why it failed, or what it waits for.
+	Message *string `json:"message,omitempty"`
+	// What to know from then on, such as what must not be deleted.
+	Warnings  []string   `json:"warnings"`
+	StartedAt *time.Time `json:"startedAt,omitempty"`
+	EndedAt   *time.Time `json:"endedAt,omitempty"`
+	// When a step that is WAITING has failed.
+	WaitsUntil *time.Time `json:"waitsUntil,omitempty"`
+	// What to do if it is BY_HAND.
+	Instructions []*StorageInstruction `json:"instructions"`
+	// What to enter after that.
+	Enter []*FormField `json:"enter"`
+	// What was entered the last time.
+	Entered []*FormValue `json:"entered"`
+}
+
+type StorageStepInfo struct {
+	Key   string `json:"key"`
+	Title string `json:"title"`
+	// Whether it is done at the provider when somebody sets the storage up by hand.
+	ByHand bool `json:"byHand"`
 }
 
 type Subscription struct {
@@ -698,7 +821,7 @@ type UpdateUserInput struct {
 type WorkerQueue struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
-	// Who has the queue: what kind of thing that is, such as a type of storage or job, and which one.
+	// Who has the queue: what kind of thing that is, such as a type of storage or a Job Group, and which one.
 	OwnerKind string `json:"ownerKind"`
 	OwnerID   string `json:"ownerId"`
 	// Where its messages are kept, as in QUEUE_BACKEND.
@@ -707,10 +830,15 @@ type WorkerQueue struct {
 	External bool `json:"external"`
 	// What the backend has to know about this queue, such as a URL, by name. Never credentials.
 	Attributes []*QueueAttribute `json:"attributes"`
-	// The job that handles its messages. Empty if none does.
-	Job *string `json:"job,omitempty"`
+	// The Job Group whose jobs handle its messages. Empty if none does.
+	JobGroup *string `json:"jobGroup,omitempty"`
 	// When it was registered first.
 	CreatedAt time.Time `json:"createdAt"`
+	// How to ask for the keys of a queue that has its own. Empty if it uses those in the settings of the server.
+	KeyFields []*FormField `json:"keyFields"`
+	// Why the queue can't be reached. The server tries it right then, so ask for this apart from the rest.
+	Problem    *string          `json:"problem,omitempty"`
+	Registered queue.Registered `json:"-"`
 }
 
 type WorkspaceApp struct {

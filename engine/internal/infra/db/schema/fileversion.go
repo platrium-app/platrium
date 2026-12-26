@@ -37,6 +37,12 @@ func (FileVersion) Fields() []ent.Field {
 		// Set when a save replaced this version without being based on it. Whoever made
 		// that save may not have seen what is in here, so it is never thinned out.
 		field.Bool("replaced_unseen").Default(false),
+		// The last of its chunks that storage hasn't confirmed yet, by hash. NULL once all
+		// have arrived. See fsops.WaitsFor.
+		field.String("waits_for").MaxLen(64).Optional().Nillable(),
+		// Which chunk of the file that is, counted from 0. All after it have arrived, so
+		// the search for the next one starts here. NULL when waits_for is.
+		field.Int("waits_for_index").NonNegative().Optional().Nillable(),
 		// Who uploaded it. Plain column: it must survive the user.
 		field.String("created_by").MaxLen(idLen).SchemaType(idType).Optional().Nillable().Immutable(),
 	}
@@ -55,5 +61,7 @@ func (FileVersion) Indexes() []ent.Index {
 		// The history of a file, in the order its versions were committed.
 		index.Fields("file_id", "created_at"),
 		index.Fields("manifest_id"),
+		// The files that a chunk is needed for once it arrives.
+		index.Fields("waits_for"),
 	}
 }

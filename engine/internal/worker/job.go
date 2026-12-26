@@ -18,8 +18,9 @@ import (
 // needs to ask for them. They hold IDs, never the text of a message or the name of
 // a file.
 type Args interface {
-	// JobName is the name of the job, the same for all of its args. It is stored
-	// and names a queue: lowercase letters, digits and underscores.
+	// JobName is the name of the job, the same for all of its args. It is stored, and
+	// every message that asks for the job has it: lowercase letters, digits and
+	// underscores.
 	JobName() string
 }
 
@@ -64,7 +65,7 @@ type Handler struct {
 	every   time.Duration
 	planned Args // what a planned run is given
 
-	limit, batch int
+	batch int
 	// from reads messages that weren't made by a request. It is nil if the messages
 	// are the args.
 	from *format
@@ -78,15 +79,15 @@ type format struct {
 // Option says when and how a job runs.
 type Option func(*Handler)
 
-// Handle registers a job. It runs whenever it is requested, once for each request,
-// and requests wait in a queue of its own. With Every it runs at set times too.
+// Handle registers a job. It runs whenever it is requested, once for each request.
+// With Every it runs at set times too. Its Group says how much runs at once.
 func Handle[A Args](job Job[A], options ...Option) Handler {
 	var none A
 	h := Handler{
 		name: none.JobName(), description: job.Description(),
 		args: reflect.TypeOf(none), parse: parseArgs[A],
 		run:   func(ctx context.Context, args Args) (string, error) { return job.Run(ctx, args.(A)) },
-		limit: 1, batch: 1,
+		batch: 1,
 	}
 	if b, ok := job.(BatchJob[A]); ok {
 		h.runBatch = func(ctx context.Context, args []Args) error {
@@ -106,22 +107,18 @@ func Handle[A Args](job Job[A], options ...Option) Handler {
 // Every plans a job at every multiple of an interval, counted in UTC: with an
 // hour that is on the hour, and with 24 hours at midnight.
 //
-// Such a job never overlaps itself, and only one request for it waits at a time.
+// Such a job never overlaps itself, and only one run of it waits at a time.
 func Every(interval time.Duration, args Args) Option {
 	return func(h *Handler) { h.timed, h.every, h.planned = true, interval, args }
 }
-
-// Limit is how many runs, or batches, one worker works on at once for each queue of
-// the job. Without it that is one.
-func Limit(n int) Option { return func(h *Handler) { h.limit = n } }
 
 // Batch gives a BatchJob up to n requests at once: those that are there, without
 // waiting for more.
 func Batch(n int) Option { return func(h *Handler) { h.batch = n } }
 
 // From gives a job the messages of queues that others registered for it, such as the
-// events of a storage backend. Nobody can request such a job, and it has no queue of
-// its own. read is given the owner of the queue. It returns the args of every run
+// events of a storage backend. Those say nothing about jobs, so such a job is the
+// only one in its group, and nobody can request it. read is given the owner of the queue. It returns the args of every run
 // that the message asks for, or apperr.ErrInvalid if the message makes no sense.
 func From[A Args](read func(ctx context.Context, owner queue.Owner, message []byte) ([]A, error)) Option {
 	return func(h *Handler) {
@@ -143,15 +140,15 @@ func (h Handler) Name() string { return h.name }
 func (h Handler) check() error {
 	switch {
 	case !validName.MatchString(h.name):
-		return fmt.Errorf("%q can't be the name of a job: use up to 35 lowercase letters, digits and underscores", h.name)
+		return fmt.Errorf("%q can't be the name of a job: use up to 33 lowercase letters, digits and underscores", h.name)
 	case h.timed && h.every <= 0:
 		return fmt.Errorf("the job %s has no interval", h.name)
 	case h.timed && reflect.TypeOf(h.planned) != h.args:
 		return fmt.Errorf("the job %s is planned with the args of another job", h.name)
-	case h.timed && (h.limit != 1 || h.batch != 1 || h.from != nil):
-		return fmt.Errorf("the job %s runs at set times and has no queue, so Limit, Batch and From don't work with it", h.name)
-	case h.limit < 1 || h.batch < 1:
-		return fmt.Errorf("the limit and the batch of the job %s must be at least 1", h.name)
+	case h.timed && (h.batch != 1 || h.from != nil):
+		return fmt.Errorf("the job %s runs at set times, so Batch and From don't work with it", h.name)
+	case h.batch < 1:
+		return fmt.Errorf("the batch of the job %s must be at least 1", h.name)
 	case h.batch > 1 && h.runBatch == nil:
 		return fmt.Errorf("the job %s has a batch, but no RunBatch", h.name)
 	}

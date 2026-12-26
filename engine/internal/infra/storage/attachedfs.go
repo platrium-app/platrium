@@ -22,9 +22,14 @@ import (
 	"platrium/internal/secrets"
 )
 
-// AttachedFSConfig holds the unique database parameters per isolated volume layout.
+// Config says where an installation keeps its files at the start.
+type Config struct {
+	AttachedPath string `env:"STORAGE_ATTACHEDFS_PATH" envDefault:"./data" help:"The folder that a new installation keeps its files in. Only the first start uses it. After that, storage is managed in the admin console."`
+}
+
+// AttachedFSConfig is the settings of one such backend.
 type AttachedFSConfig struct {
-	MountPath string `json:"mount_path"` // e.g., "/mnt/nvme-drive-0" or "./data"
+	MountPath string `json:"mount_path" label:"Path" help:"The mounted disk or folder, as this server sees it. It has to exist already." example:"/mnt/platrium" role:"place"`
 }
 
 const WriteCacheDir = "writecache"
@@ -40,7 +45,7 @@ const (
 // about it yet. The same upload can be sent again.
 var ErrNotRecorded = errors.New("the chunk could not be recorded")
 
-// AttachedFSType is what this type of backend is registered as.
+// AttachedFSType is the name of this type of backend.
 const AttachedFSType = "attachedfs"
 
 // AttachedFSBackend implements StorageBackend for any OS-attached file system.
@@ -51,35 +56,139 @@ type AttachedFSBackend struct {
 	apiBaseURL string
 	hmacSecret string
 	queues     Queues
+	disks      Disks
 }
 
 // Ensure the driver perfectly satisfies the core storage data contract
 var _ Backend = (*AttachedFSBackend)(nil)
 
-// AttachedFSBackendFactory handles the initial closure generation.
-// appURL is the public address of the engine, which serves these chunks itself. The
-// type has to be registered as AttachedFSType.
-func AttachedFSBackendFactory(store AttachedFSStore, queues Queues, appURL string, keys *secrets.Keyring) BackendFactory {
-	signingSecret := keys.SigningSecret()
+// AttachedFS is storage on a disk that the operating system has mounted.
+type AttachedFS struct {
+	Store  AttachedFSStore
+	Queues Queues
+	// AppURL is the public address of the engine, which serves these chunks itself.
+	AppURL string
+	Keys   *secrets.Keyring
+	Disks  Disks
+}
 
-	return func(ctx context.Context, backendId string, rawConfig json.RawMessage) (Backend, error) {
-		var instanceCfg AttachedFSConfig
-		if err := json.Unmarshal(rawConfig, &instanceCfg); err != nil {
-			return nil, fmt.Errorf("failed to parse AFS instance config: %w", err)
-		}
+// Disks notes on every disk whose it is, so that an empty folder where a disk isn't
+// mounted isn't taken for the disk.
+type Disks interface {
+	TagDisk(storageID, folder string) error
+	CheckDisk(storageID, folder string) error
+	UntagDisk(storageID, folder string) error
+}
 
-		if instanceCfg.MountPath == "" {
-			return nil, fmt.Errorf("mount_path is required for independent AFS instances")
-		}
+var _ Driver[AttachedFSConfig] = AttachedFS{}
 
-		return &AttachedFSBackend{
-			store:      store,
-			queues:     queues,
-			backendId:  backendId,
-			mountPath:  instanceCfg.MountPath,
-			apiBaseURL: appURL,
-			hmacSecret: signingSecret,
-		}, nil
+// Type describes this kind of storage.
+func (a AttachedFS) Type() Type { return Describe[AttachedFSConfig](a) }
+
+// About implements Driver.
+func (AttachedFS) About() About {
+	return About{Name: AttachedFSType, Title: "Attached FS", Description: "A disk or folder that is mounted on this server."}
+}
+
+// Setup implements Driver.
+func (a AttachedFS) Setup() []StepOf[AttachedFSConfig] {
+	return []StepOf[AttachedFSConfig]{
+		{
+			Step: Step{ID: "folder", Title: "Find the folder"},
+			Do:   func(_ context.Context, w *Work[AttachedFSConfig]) error { return findFolder(w.Settings.MountPath) },
+		},
+		{
+			Step: Step{
+				ID: "tag", Title: "Mark it as this storage",
+				Warnings: []string{"Keep the files cluster-id and storage-id in the folder. They show that the right disk is mounted."},
+			},
+			Do: func(_ context.Context, w *Work[AttachedFSConfig]) error {
+				return a.Disks.TagDisk(w.ID, w.Settings.MountPath)
+			},
+		},
+		{
+			Step: Step{ID: "test", Title: "Write and read a test file"},
+			Do:   func(_ context.Context, w *Work[AttachedFSConfig]) error { return tryFolder(w.Settings.MountPath) },
+		},
+	}
+}
+
+// Teardown implements Driver.
+func (a AttachedFS) Teardown() Teardown[AttachedFSConfig] {
+	return Teardown[AttachedFSConfig]{
+		Steps: []UndoOf[AttachedFSConfig]{{
+			Undo: Undo{ID: "untag", Title: "Remove the marks from the folder", Undoes: "tag"},
+			Do: func(_ context.Context, on On[AttachedFSConfig]) error {
+				if err := findFolder(on.Settings.MountPath); err != nil {
+					return err
+				}
+				return a.Disks.UntagDisk(on.ID, on.Settings.MountPath)
+			},
+			Leaves: func(on On[AttachedFSConfig]) string {
+				return "The files cluster-id and storage-id in " + on.Settings.MountPath
+			},
+		}},
+		Stays: func(on On[AttachedFSConfig]) []string { return []string{"The folder " + on.Settings.MountPath} },
+	}
+}
+
+// Open implements Driver.
+func (a AttachedFS) Open(_ context.Context, on On[AttachedFSConfig]) (Backend, error) {
+	if err := a.Disks.CheckDisk(on.ID, on.Settings.MountPath); err != nil {
+		return nil, err
+	}
+	return a.Backend(on.ID, on.Settings), nil
+}
+
+// Check implements Driver.
+func (a AttachedFS) Check(_ context.Context, on On[AttachedFSConfig]) error {
+	return a.Disks.CheckDisk(on.ID, on.Settings.MountPath)
+}
+
+func findFolder(folder string) error {
+	if !filepath.IsAbs(folder) {
+		return errors.New("the path must be a full one, such as /mnt/platrium")
+	}
+	info, err := os.Stat(folder)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		return fmt.Errorf("there is no folder %s on this server. Mount the disk or create the folder, then try again", folder)
+	case err != nil:
+		return err
+	case !info.IsDir():
+		return fmt.Errorf("%s is not a folder", folder)
+	}
+	return nil
+}
+
+// tryFolder does what an upload does, and cleans up.
+func tryFolder(folder string) error {
+	path := TestPath()
+	staged, final := filepath.Join(folder, WriteCacheDir, filepath.Base(path)), filepath.Join(folder, path)
+	defer os.Remove(filepath.Dir(final)) // only if it is empty
+	defer os.Remove(final)
+	defer os.Remove(staged)
+	err := errors.Join(os.MkdirAll(filepath.Dir(staged), 0o755), os.MkdirAll(filepath.Dir(final), 0o755))
+	if err == nil {
+		err = os.WriteFile(staged, []byte(path), 0o644)
+	}
+	if err != nil {
+		return fmt.Errorf("the server can't write to the folder: %w", err)
+	}
+	if err := os.Link(staged, final); err != nil {
+		return fmt.Errorf("the file system of the folder must support hard links: %w", err)
+	}
+	if found, err := os.ReadFile(final); err != nil || string(found) != path {
+		return errors.Join(errors.New("a test file couldn't be read again"), err)
+	}
+	return nil
+}
+
+// Backend returns the storage in one folder.
+func (a AttachedFS) Backend(id string, c AttachedFSConfig) *AttachedFSBackend {
+	return &AttachedFSBackend{
+		store: a.Store, queues: a.Queues, disks: a.Disks, backendId: id, mountPath: c.MountPath,
+		apiBaseURL: a.AppURL, hmacSecret: a.Keys.SigningSecret(),
 	}
 }
 
@@ -109,21 +218,21 @@ func (l *AttachedFSBackend) report(ctx context.Context, path string) error {
 	if err != nil {
 		return err
 	}
-	return l.queues.PublishAndWait(ctx, EventQueue(AttachedFSType, l.backendId, l.UploadEvents()), message)
+	return l.queues.PublishAndWait(ctx, EventQueue(AttachedFSType, l.backendId), message)
 }
 
 // GenerateChunkUploadURLs registers temporary write sessions in KV and targets the local instance route with HMAC.
-func (l *AttachedFSBackend) GenerateChunkUploadURLs(ctx context.Context, chunks map[string]ChunkUploadInfo) (map[string]string, error) {
-	urls := make(map[string]string)
+func (l *AttachedFSBackend) GenerateChunkUploadURLs(ctx context.Context, chunks map[string]ChunkUploadInfo) (map[string]Upload, error) {
+	urls := make(map[string]Upload, len(chunks))
 	for hash, info := range chunks {
 		stagingId := nanoid.Must()
 
-		if err := l.store.SetUpload(ctx, stagingId, UploadSession{Hash: hash, WriteID: info.WriteID, Path: info.Path}); err != nil {
+		if err := l.store.SetUpload(ctx, stagingId, UploadSession{Hash: hash, WriteID: info.WriteID, Path: info.Path, Size: info.Size}); err != nil {
 			return nil, fmt.Errorf("failed to create upload session: %w", err)
 		}
 
 		sig := l.SignWriteURL(stagingId)
-		urls[hash] = fmt.Sprintf("%s/api/attachedfs/%s/%s?sig=%s", l.apiBaseURL, l.backendId, stagingId, sig)
+		urls[hash] = Upload{URL: fmt.Sprintf("%s/api/attachedfs/%s/%s?sig=%s", l.apiBaseURL, l.backendId, stagingId, sig)}
 	}
 	return urls, nil
 }
@@ -165,7 +274,12 @@ func (l *AttachedFSBackend) CommitLocalWrite(ctx context.Context, stagingId stri
 	stagingDir := filepath.Join(l.mountPath, WriteCacheDir)
 	finalPath := filepath.Join(l.mountPath, upload.Path)
 
-	// 2. Provision directories for the staging write cache
+	// 2. Without the disk, the bytes would end up in the empty folder where it belongs
+	if err := l.disks.CheckDisk(l.backendId, l.mountPath); err != nil {
+		return err
+	}
+
+	// Provision directories for the staging write cache
 	if err := os.MkdirAll(stagingDir, 0755); err != nil {
 		return fmt.Errorf("failed to create write cache dir: %w", err)
 	}
@@ -187,8 +301,9 @@ func (l *AttachedFSBackend) CommitLocalWrite(ctx context.Context, stagingId stri
 		}
 	}()
 
-	// 4. Build the ingestion pipeline with inline cryptographic hash verification
-	pipeline := pipelines.NewEncodingPipeline(stream).EnableHashVerification(upload.Hash)
+	// 4. Build the ingestion pipeline with inline cryptographic hash verification. One byte
+	// too many is enough to know that the size is wrong.
+	pipeline := pipelines.NewEncodingPipeline(io.LimitReader(stream, upload.Size+1)).EnableHashVerification(upload.Hash)
 	validStream, err := pipeline.Build()
 	if err != nil {
 		return fmt.Errorf("failed to build pipeline: %w", err)
@@ -200,8 +315,12 @@ func (l *AttachedFSBackend) CommitLocalWrite(ctx context.Context, stagingId stri
 	}
 
 	// 5. Stream the verified payload directly to the staging file
-	if _, err := io.Copy(tmpFile, validStream); err != nil {
+	n, err := io.Copy(tmpFile, validStream)
+	if err != nil {
 		return fmt.Errorf("upload or verification failed: %w", err)
+	}
+	if n != upload.Size {
+		return fmt.Errorf("the chunk has to have %d bytes", upload.Size)
 	}
 
 	// Flush writes to hardware platters before closing handles

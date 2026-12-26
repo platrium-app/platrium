@@ -16,6 +16,7 @@ fragment DriveEntryFields on DriveItem {
     size
     mimeType
     versionId
+    processing
   }
   ... on Folder {
     color

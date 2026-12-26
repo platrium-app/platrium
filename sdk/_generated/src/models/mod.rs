@@ -38,6 +38,8 @@ pub mod errors_not_found;
 pub use self::errors_not_found::ErrorsNotFound;
 pub mod errors_unauthorized;
 pub use self::errors_unauthorized::ErrorsUnauthorized;
+pub mod files_chunk_upload;
+pub use self::files_chunk_upload::FilesChunkUpload;
 pub mod files_download_chunks_item;
 pub use self::files_download_chunks_item::FilesDownloadChunksItem;
 pub mod files_download_chunks_item_result;

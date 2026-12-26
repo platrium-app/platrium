@@ -18,6 +18,8 @@ enum Permission {
   TENANTS_MANAGE
   JOBS_MANAGE
   QUEUES_READ
+  QUEUES_MANAGE
+  STORAGE_BACKENDS_MANAGE
 }
 
 "The signed-in user, with what they may do. Clients show or hide admin features from `permissions`, never from `role`."

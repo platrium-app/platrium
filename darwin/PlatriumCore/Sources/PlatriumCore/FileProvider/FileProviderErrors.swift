@@ -88,7 +88,8 @@ public enum FileProviderErrors {
             case .NotFound: return .missing
             case .Forbidden, .BadRequest, .Conflict: return .refused
             case .StorageFull: return .full
-            case .ApiError, .InternalError: return .other
+            // Worth another try soon, like the ones the system makes for these.
+            case .Processing, .ApiError, .InternalError: return .other
             }
         case is URLError:
             return .unreachable

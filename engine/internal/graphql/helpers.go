@@ -103,15 +103,16 @@ func mapDriveItemRecord(item *fsops.DriveItemRecord) DriveItem {
 			versionID = *item.VersionID
 		}
 		return &File{
-			ID:        item.ID,
-			ParentID:  pid,
-			Name:      item.Name,
-			Type:      DriveItemTypeFile,
-			Size:      size,
-			MimeType:  mime,
-			VersionID: versionID,
-			CreatedAt: item.CreatedAt,
-			UpdatedAt: item.UpdatedAt,
+			ID:         item.ID,
+			ParentID:   pid,
+			Name:       item.Name,
+			Type:       DriveItemTypeFile,
+			Size:       size,
+			MimeType:   mime,
+			VersionID:  versionID,
+			Processing: item.Processing,
+			CreatedAt:  item.CreatedAt,
+			UpdatedAt:  item.UpdatedAt,
 
 			MyCapabilities: item.Caps.Verbs(),
 
@@ -126,15 +127,16 @@ func mapFileRecord(file *fsops.File) *File {
 		return nil
 	}
 	return &File{
-		ID:        file.ID,
-		ParentID:  file.ParentID,
-		Name:      file.Name,
-		Type:      DriveItemTypeFile,
-		Size:      file.Size,
-		MimeType:  file.MimeType,
-		VersionID: file.VersionID,
-		CreatedAt: file.CreatedAt,
-		UpdatedAt: file.UpdatedAt,
+		ID:         file.ID,
+		ParentID:   file.ParentID,
+		Name:       file.Name,
+		Type:       DriveItemTypeFile,
+		Size:       file.Size,
+		MimeType:   file.MimeType,
+		VersionID:  file.VersionID,
+		Processing: file.Processing,
+		CreatedAt:  file.CreatedAt,
+		UpdatedAt:  file.UpdatedAt,
 
 		MyCapabilities: file.Caps.Verbs(),
 

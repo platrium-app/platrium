@@ -4,6 +4,7 @@ export const BACKGROUND_JOBS = graphql(`
   query BackgroundJobs {
     backgroundJobs {
       id
+      group
       description
       args {
         name
@@ -14,7 +15,7 @@ export const BACKGROUND_JOBS = graphql(`
       intervalSeconds
       nextRunAt
       state
-      requested
+      waiting
       startedAt
       finishedAt
       error
@@ -28,7 +29,7 @@ export const REQUEST_JOB = graphql(`
     requestJob(id: $id, args: $args) {
       id
       state
-      requested
+      waiting
     }
   }
 `)

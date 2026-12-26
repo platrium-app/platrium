@@ -22,8 +22,9 @@ use platrium_restapi::apis::configuration::Configuration;
 use platrium_restapi::apis::files_api;
 use platrium_restapi::models;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use super::zip::{self, ZipWriter};
 use super::Api;
@@ -45,6 +46,54 @@ const URL_SLACK_SECS: i64 = 60;
 const TICKET_SLACK_SECS: i64 = 300;
 /// Most chunk indices in one presign call (the server's cap).
 const PRESIGN_INDICES: usize = 512;
+
+/// How long a download waits, in all, for storage to confirm chunks that were just uploaded.
+const PROCESSING_WAIT: Duration = Duration::from_secs(30);
+
+/// How long a download still waits for chunks that storage hasn't confirmed, a little longer each
+/// time it asks.
+struct Patience {
+    left: Duration,
+    next: Duration,
+}
+
+impl Patience {
+    fn new() -> Self {
+        Self { left: PROCESSING_WAIT, next: Duration::from_millis(250) }
+    }
+
+    /// Waits before the next try. False if the time is up.
+    async fn wait(&mut self) -> bool {
+        if self.left.is_zero() {
+            return false;
+        }
+        let pause = self.next.min(self.left);
+        self.left -= pause;
+        self.next = (self.next * 2).min(Duration::from_secs(4));
+        sleep(pause).await;
+        true
+    }
+}
+
+fn still_processing() -> PlatriumError {
+    PlatriumError::Processing("the file was just uploaded and is still being processed; try again in a moment".into())
+}
+
+async fn sleep(time: Duration) {
+    #[cfg(not(target_arch = "wasm32"))]
+    tokio::time::sleep(time).await;
+    #[cfg(target_arch = "wasm32")]
+    {
+        // A window and a worker both have it, but they share no type that says so.
+        let done = js_sys::Promise::new(&mut |resolve, _| {
+            use wasm_bindgen::JsCast;
+            let global = js_sys::global();
+            let set_timeout: js_sys::Function = js_sys::Reflect::get(&global, &"setTimeout".into()).expect("setTimeout").unchecked_into();
+            let _ = set_timeout.call2(&global, &resolve, &(time.as_millis() as f64).into());
+        });
+        let _ = wasm_bindgen_futures::JsFuture::from(done).await;
+    }
+}
 
 fn now_secs() -> i64 {
     #[cfg(not(target_arch = "wasm32"))]
@@ -235,19 +284,19 @@ fn ticket_expired(e: &PlatriumError) -> bool {
 }
 
 /// Asks for URLs of `indices` of the file the ticket is for.
-async fn presign(config: &Configuration, items: Vec<(&str, Vec<i32>)>) -> Result<Vec<HashMap<String, models::FilesDownloadSessionPresignedChunk>>, PlatriumError> {
+async fn presign(config: &Configuration, items: Vec<(&str, Vec<i32>)>) -> Result<Vec<models::FilesDownloadChunksItemResult>, PlatriumError> {
     let items = items.into_iter().map(|(t, i)| models::FilesDownloadChunksItem::new(t.to_string(), i)).collect();
     let resp = files_api::download_session_chunks(config, models::FilesDownloadSessionChunksRequest::new(items))
         .await
         .map_err(PlatriumError::from_api)?;
-    Ok(resp.items.into_iter().map(|r| r.chunks).collect())
+    Ok(resp.items)
 }
 
 /// Asks for a fresh URL for one chunk.
 async fn presign_one(config: &Configuration, ticket: &str, index: usize) -> Result<String, PlatriumError> {
     let mut r = presign(config, vec![(ticket, vec![index as i32])]).await?;
     r.pop()
-        .and_then(|mut m| m.remove(&index.to_string()))
+        .and_then(|mut r| r.chunks.remove(&index.to_string()))
         .map(|c| c.download_url)
         .ok_or_else(|| PlatriumError::ApiError(format!("chunk {index} of the file is not available")))
 }
@@ -332,11 +381,33 @@ impl DownloadSessionInner {
         }
     }
 
-    /// URLs for `indices`: from what the session already holds, and from the server for the rest.
-    /// A chunk the server gives no URL for is an error, never a silently missing piece of the file.
+    /// URLs for `indices`, but at least for the first, which it waits for if storage hasn't
+    /// confirmed that chunk yet. If there is none for the first, that is an error, never a
+    /// silently missing piece of the file.
     async fn urls_for(&self, indices: &[usize]) -> Result<HashMap<usize, String>, PlatriumError> {
+        let mut patience = Patience::new();
+        loop {
+            let (got, processing) = self.ask_urls(indices).await?;
+            match indices.first() {
+                Some(first) if !got.contains_key(first) => {
+                    if !processing.contains(first) {
+                        return Err(PlatriumError::ApiError(format!("chunk {first} of the file is not available")));
+                    }
+                    if !patience.wait().await {
+                        return Err(still_processing());
+                    }
+                }
+                _ => return Ok(got),
+            }
+        }
+    }
+
+    /// The URLs for `indices` that there are, from what the session already holds and from the
+    /// server for the rest, and which of `indices` storage hasn't confirmed yet.
+    async fn ask_urls(&self, indices: &[usize]) -> Result<(HashMap<usize, String>, HashSet<usize>), PlatriumError> {
         let now = now_secs();
         let mut got = HashMap::new();
+        let mut processing = HashSet::new();
         {
             let urls = self.urls.lock().expect("url lock");
             for &i in indices {
@@ -350,9 +421,11 @@ impl DownloadSessionInner {
         let missing: Vec<i32> = indices.iter().filter(|i| !got.contains_key(i)).map(|&i| i as i32).collect();
         for batch in missing.chunks(PRESIGN_INDICES) {
             let mut renewed = false;
-            let chunks = loop {
+            let answer = loop {
                 match presign(&self.api_config, vec![(&self.ticket(), batch.to_vec())]).await {
-                    Ok(mut r) => break r.pop().unwrap_or_default(),
+                    Ok(mut r) => {
+                        break r.pop().ok_or_else(|| PlatriumError::ApiError("the server said nothing about the file".into()))?;
+                    }
                     Err(e) if ticket_expired(&e) && !renewed => {
                         self.renew_ticket().await?;
                         renewed = true;
@@ -360,17 +433,15 @@ impl DownloadSessionInner {
                     Err(e) => return Err(e),
                 }
             };
-            for (idx, c) in &chunks {
+            for (idx, c) in &answer.chunks {
                 if let Ok(i) = idx.parse::<usize>() {
                     got.insert(i, c.download_url.clone());
                 }
             }
-            self.remember(chunks);
+            processing.extend(answer.processing.iter().map(|&i| i as usize));
+            self.remember(answer.chunks);
         }
-        if let Some(first) = indices.iter().find(|i| !got.contains_key(i)) {
-            return Err(PlatriumError::ApiError(format!("chunk {first} of the file is not available")));
-        }
-        Ok(got)
+        Ok((got, processing))
     }
 
     /// Fetches bytes of one chunk, asking for a fresh URL once if the held one was refused.
@@ -453,7 +524,10 @@ impl DownloadSessionInner {
                 if !urls.contains_key(&chunk_idx) {
                     // URLs for the next stretch of chunks, in one call.
                     let upcoming = &indices[place..(place + PRESIGN_INDICES).min(indices.len())];
-                    urls = self.urls_for(upcoming).await?;
+                    urls = tokio::select! {
+                        _ = cancel_token.cancelled() => return Err(PlatriumError::InternalError("Transfer cancelled".to_string())),
+                        r = self.urls_for(upcoming) => r?,
+                    };
                 }
                 let url = urls
                     .remove(&chunk_idx)
@@ -577,9 +651,12 @@ impl DownloadSession {
         let end = end.min(inner.file_size - 1);
         let indices: Vec<usize> = crate::fs::chunks::byte_range_to_chunk_indices(start, end).collect();
         let mut out = Vec::with_capacity((end - start + 1) as usize);
-        let urls = inner.urls_for(&indices).await?;
+        let mut urls = inner.urls_for(&indices).await?;
         for index in indices {
             let (from, to) = crate::fs::chunks::get_chunk_local_range(start, end, index);
+            if !urls.contains_key(&index) {
+                urls = inner.urls_for(&[index]).await?;
+            }
             let _slot = inner.transfer_manager.acquire_slot().await;
             out.extend_from_slice(&inner.fetch_chunk(index, &urls[&index], from, to).await?);
         }
@@ -679,6 +756,8 @@ struct BulkState {
     files: Vec<Ticketed>,
     /// Presigned URLs by (file, chunk), with their expiry.
     urls: HashMap<(usize, usize), (String, i64)>,
+    /// Chunks that storage hadn't confirmed when last asked, by (file, chunk).
+    processing: HashSet<(usize, usize)>,
     tickets_expire_at: i64,
 }
 
@@ -717,13 +796,31 @@ impl BulkState {
     }
 
     /// The URL for chunk `c` of file `f`, which is at `steps[pos]`, asking for it (and the chunks
-    /// after it) if it is not held. `None` means the server gave none.
-    async fn url_for(&mut self, config: &Configuration, steps: &[Step], pos: usize, f: usize, c: usize) -> Result<Option<String>, PlatriumError> {
+    /// after it) if it is not held, and waiting if storage hasn't confirmed it yet. The inner error
+    /// is why there is none.
+    async fn url_for(
+        &mut self,
+        config: &Configuration,
+        steps: &[Step],
+        pos: usize,
+        patience: &mut Patience,
+    ) -> Result<Result<String, PlatriumError>, PlatriumError> {
+        let Step::Chunk(f, c) = steps[pos] else { unreachable!("only chunks have URLs") };
         let held = |s: &BulkState| s.urls.get(&(f, c)).filter(|(_, exp)| *exp > now_secs() + URL_SLACK_SECS).map(|(u, _)| u.clone());
-        if held(self).is_none() {
+        loop {
+            if let Some(url) = held(self) {
+                return Ok(Ok(url));
+            }
             self.ensure_urls(config, steps, pos).await?;
+            if held(self).is_none() {
+                if !self.processing.contains(&(f, c)) {
+                    return Ok(Err(PlatriumError::ApiError(format!("chunk {c} of {} is not available", self.files[f].path))));
+                }
+                if !patience.wait().await {
+                    return Ok(Err(still_processing()));
+                }
+            }
         }
-        Ok(held(self))
     }
 
     /// Makes sure URLs are held for the next chunks in `steps` from `pos`, asking for as many as one call allows.
@@ -753,8 +850,10 @@ impl BulkState {
         }
         let items: Vec<(&str, Vec<i32>)> = want.iter().map(|(f, idx)| (self.files[*f].ticket.as_str(), idx.clone())).collect();
         let results = presign(config, items).await?;
-        for ((f, _), chunks) in want.iter().zip(results) {
-            for (idx, c) in chunks {
+        self.processing.clear();
+        for ((f, _), answer) in want.iter().zip(results) {
+            self.processing.extend(answer.processing.iter().map(|&i| (*f, i as usize)));
+            for (idx, c) in answer.chunks {
                 if let Ok(i) = idx.parse::<usize>() {
                     self.urls.insert((*f, i), (c.download_url, c.expires_at));
                 }
@@ -822,6 +921,8 @@ impl super::ApiInner {
         // Names are not unique on the server, but a destination holds one thing per path.
         let mut used_paths: std::collections::HashSet<String> = std::collections::HashSet::new();
         let mut seen_dirs: std::collections::HashSet<String> = std::collections::HashSet::new();
+        // One for the whole download, so that many such files don't add up.
+        let mut patience = Patience::new();
         self.transfer_manager.start_transfer(transfer_id);
 
         loop {
@@ -836,7 +937,7 @@ impl super::ApiInner {
                 .map_err(PlatriumError::from_api)?;
 
             result.skipped += page.skipped.max(0) as u32;
-            let mut state = BulkState { files: Vec::new(), urls: HashMap::new(), tickets_expire_at: page.tickets_expire_at };
+            let mut state = BulkState { files: Vec::new(), urls: HashMap::new(), processing: HashSet::new(), tickets_expire_at: page.tickets_expire_at };
             let mut steps: Vec<Step> = Vec::new();
             let mut page_bytes = 0u64;
             for entry in page.entries {
@@ -865,7 +966,7 @@ impl super::ApiInner {
             }
             self.transfer_manager.grow_transfer(transfer_id, page_bytes, state.files.len() as u32);
 
-            self.download_page(transfer_id, cancel, &mut state, steps, &mut writer, &mut result).await?;
+            self.download_page(transfer_id, cancel, &mut state, steps, &mut patience, &mut writer, &mut result).await?;
 
             match page.next_cursor {
                 Some(c) => cursor = Some(c),
@@ -889,6 +990,7 @@ impl super::ApiInner {
         cancel: &tokio_util::sync::CancellationToken,
         state: &mut BulkState,
         steps: Vec<Step>,
+        patience: &mut Patience,
         writer: &mut Writer,
         result: &mut BatchDownloadResult,
     ) -> Result<(), PlatriumError> {
@@ -930,14 +1032,19 @@ impl super::ApiInner {
                             continue;
                         }
                         state.renew_if_due(&self.api_config, f).await?;
-                        let Some(url) = state.url_for(&self.api_config, &steps, step_idx, f, c).await? else {
+                        let url = tokio::select! {
+                            _ = cancel.cancelled() => return Err(PlatriumError::InternalError("Transfer cancelled".into())),
+                            r = state.url_for(&self.api_config, &steps, step_idx, patience) => r?,
+                        };
+                        let url = match url {
+                            Ok(url) => url,
                             // A zip entry cut short would be silently wrong, so it fails the download.
-                            if zip_mode {
-                                return Err(PlatriumError::ApiError(format!("chunk {c} of {} is not available", state.files[f].path)));
+                            Err(e) if zip_mode => return Err(e),
+                            Err(e) => {
+                                state.files[f].failed = Some(e.message().to_string());
+                                inflight.push_back(Box::pin(async move { Ok((f, c, None)) }));
+                                continue;
                             }
-                            state.files[f].failed = Some(format!("chunk {c} is not available"));
-                            inflight.push_back(Box::pin(async move { Ok((f, c, None)) }));
-                            continue;
                         };
                         let len = (state.files[f].size - c as u64 * CHUNK_SIZE_BYTES).min(CHUNK_SIZE_BYTES);
                         let ticket = state.files[f].ticket.clone();

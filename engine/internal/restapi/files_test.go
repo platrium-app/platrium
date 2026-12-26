@@ -2,7 +2,6 @@ package restapi_test
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"testing"
 	"time"
@@ -21,16 +20,17 @@ import (
 	"platrium/internal/infra/storage/storagetest"
 	"platrium/internal/restapi"
 	"platrium/internal/secrets"
+	"platrium/internal/ticket"
 )
 
 // fakeBackend hands out predictable URLs, so a test can follow a chunk through
 // the protocol without moving bytes.
 type fakeBackend struct{}
 
-func (fakeBackend) GenerateChunkUploadURLs(_ context.Context, chunks map[string]storage.ChunkUploadInfo) (map[string]string, error) {
-	out := make(map[string]string, len(chunks))
-	for h := range chunks {
-		out[h] = "http://fake/up/" + h
+func (fakeBackend) GenerateChunkUploadURLs(_ context.Context, chunks map[string]storage.ChunkUploadInfo) (map[string]storage.Upload, error) {
+	out := make(map[string]storage.Upload, len(chunks))
+	for h, info := range chunks {
+		out[h] = storage.Upload{URL: fmt.Sprintf("http://fake/up/%s?size=%d", h, info.Size)}
 	}
 	return out, nil
 }
@@ -76,10 +76,10 @@ func newFilesEnv(t *testing.T) *filesEnv {
 	fs := fsops.NewFSOps(d, ms, az)
 	chunkStore := fsops.NewChunkStore(kv)
 	sm := storage.NewManager(chunkStore, storagetest.NewQueues())
-	sm.RegisterBackendType("fake", func(context.Context, string, json.RawMessage) (storage.Backend, error) { return fakeBackend{}, nil })
-	if err := sm.StartBackend(bg, "fake", storage.BackendConfig{Type: "fake"}); err != nil {
+	if err := sm.StartBackend(bg, "fake", "fake", fakeBackend{}); err != nil {
 		t.Fatal(err)
 	}
+	sm.UploadTo("fake")
 
 	users := identity.NewUserStore(d)
 	api := restapi.NewRestAPI(restapi.AuthConfig{}, secrets.New("test-secret-key"), fs, actor.NewResolver(az, users), chunkStore, sm, nil, users, nil, session.NewManager(), nil, nil)
@@ -407,8 +407,8 @@ func TestPresignDeduplicatesAcrossFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	ok := res.(restapi.UploadSessionChunks200JSONResponse)
-	if len(ok.UploadUrls) != 3 {
-		t.Errorf("one URL per distinct chunk: %v", ok.UploadUrls)
+	if len(ok.Uploads) != 3 {
+		t.Errorf("one URL per distinct chunk: %v", ok.Uploads)
 	}
 	// Receipts are per file: the shared chunk's receipt for A does not work for B.
 	if ok.Items[0].Receipts[shared] == ok.Items[1].Receipts[shared] {
@@ -723,5 +723,59 @@ func TestEmptyFileAndValidation(t *testing.T) {
 		t.Error("expected a response")
 	} else if _, ok := res.(restapi.DownloadSessionInitialize404JSONResponse); !ok {
 		t.Errorf("a missing item: %+v", res)
+	}
+}
+
+// Storage is told how long every chunk is, and refuses any other.
+func TestUploadURLsAreForTheExactSize(t *testing.T) {
+	e := newFilesEnv(t)
+	plan := e.plan(t, e.file("a", e.drive, "a.bin", 3), e.file("b", e.drive, "b.bin", 1))
+	h := chunkHashes(0, 3)
+	call := func(items ...restapi.FilesUploadChunksItem) restapi.UploadSessionChunksResponseObject {
+		t.Helper()
+		res, err := e.api.UploadSessionChunks(e.ctx, restapi.UploadSessionChunksRequestObject{Body: &restapi.FilesUploadSessionChunksRequest{Items: items}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res
+	}
+	item := func(file int, eof bool, hashes ...string) restapi.FilesUploadChunksItem {
+		return restapi.FilesUploadChunksItem{Ticket: *plan[file].Ticket, Hashes: hashes, ContainsEofChunk: &eof}
+	}
+	var last fstransfer.UploadClaims
+	if err := e.api.Tickets.Open(ticket.KindUpload, *plan[0].Ticket, &last); err != nil {
+		t.Fatal(err)
+	}
+	ok, is := call(item(0, true, h...)).(restapi.UploadSessionChunks200JSONResponse)
+	if !is {
+		t.Fatal("refused")
+	}
+	for i, size := range []int64{fsops.ChunkSize, fsops.ChunkSize, last.Size - 2*fsops.ChunkSize} {
+		if got, want := ok.Uploads[h[i]].Url, fmt.Sprintf("http://fake/up/%s?size=%d", h[i], size); got != want {
+			t.Errorf("chunk %d: %s, want %s", i, got, want)
+		}
+	}
+	for name, res := range map[string]restapi.UploadSessionChunksResponseObject{
+		"in one file":  call(item(0, true, h[0], h[0])),
+		"in two files": call(item(0, false, h[0]), item(1, true, h[0])),
+	} {
+		if _, is := res.(restapi.UploadSessionChunks400JSONResponse); !is {
+			t.Errorf("one chunk with two sizes %s: %+v", name, res)
+		}
+	}
+}
+
+func TestChunkLen(t *testing.T) {
+	for _, c := range []struct {
+		size int64
+		last bool
+		want int64
+	}{
+		{1, true, 1}, {fsops.ChunkSize, true, fsops.ChunkSize}, {fsops.ChunkSize + 1, true, 1},
+		{2 * fsops.ChunkSize, true, fsops.ChunkSize}, {fsops.ChunkSize + 1, false, fsops.ChunkSize}, {0, true, 0},
+	} {
+		if got := fsops.ChunkLen(c.size, c.last); got != c.want {
+			t.Errorf("a file of %d, last %v: %d, want %d", c.size, c.last, got, c.want)
+		}
 	}
 }

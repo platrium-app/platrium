@@ -34,6 +34,8 @@ enum JobState {
 type BackgroundJob {
   "The name of the job, which is unique."
   id: ID!
+  "The Job Group that it is in. Its runs wait in the queue of that group."
+  group: String!
   description: String!
   "What it can be given when it is run. Empty if it needs nothing."
   args: [JobArg!]!
@@ -42,8 +44,8 @@ type BackgroundJob {
   "The next time it runs by itself."
   nextRunAt: DateTime!
   state: JobState!
-  "Whether a requested run is waiting to start."
-  requested: Boolean!
+  "Whether a run is waiting to start: for a worker with room, or for the end of the one that is running."
+  waiting: Boolean!
   startedAt: DateTime
   "When the latest run ended. Empty while it runs and after a crash, as are the error and the result."
   finishedAt: DateTime
@@ -58,8 +60,8 @@ extend type Query {
 
 extend type Mutation {
   """
-  Runs a job as soon as possible, with these args. If it is running, it runs once more after that, however often the same is requested meanwhile.
-  A request with other args is a CONFLICT while one waits. Args that the job doesn't take, that are missing or that have the wrong type are a
+  Runs a job as soon as possible, with these args. If it is running, it runs once more after that. Only one run waits at a time, and this one takes
+  the place of another that hasn't started. Args that the job doesn't take, that are missing or that have the wrong type are a
   BAD_REQUEST, and nothing is started.
   Returns the job as it is right after the request, so the run may not have started yet.
   """

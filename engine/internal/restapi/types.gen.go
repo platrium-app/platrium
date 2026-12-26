@@ -376,6 +376,15 @@ type ErrorsUnauthorized struct {
 // FilesChunkHash Strict SHA-256 Hex Hash validation pattern (64 characters, lowercase hex)
 type FilesChunkHash = string
 
+// FilesChunkUpload Where to send the bytes of a chunk.
+type FilesChunkUpload struct {
+	// Headers Headers to send exactly like this. The upload is refused without them.
+	Headers map[string]string `json:"headers"`
+
+	// Url Send the bytes here with an HTTP PUT. The URL authorizes that by itself, so send no other credentials.
+	Url string `json:"url"`
+}
+
 // FilesDownloadChunksItem defines model for Files.DownloadChunksItem.
 type FilesDownloadChunksItem struct {
 	// Indices Chunk indices to presign. Capped at 512 across all items.
@@ -389,6 +398,9 @@ type FilesDownloadChunksItem struct {
 type FilesDownloadChunksItemResult struct {
 	// Chunks Maps each requested index (as string) to its presigned chunk download details. Indices past the end of the file are left out.
 	Chunks map[string]FilesDownloadSessionPresignedChunk `json:"chunks"`
+
+	// Processing Requested indices whose chunk the storage hasn't confirmed yet, which is usual right after an upload. Ask for them again in a moment.
+	Processing []int32 `json:"processing"`
 }
 
 // FilesDownloadEntry defines model for Files.DownloadEntry.
@@ -725,8 +737,8 @@ type FilesUploadSessionChunksResponse struct {
 	// Items One result per request item, in order.
 	Items []FilesUploadChunksItemResult `json:"items"`
 
-	// UploadUrls Where to PUT each chunk that still needs uploading, keyed by hash. A chunk that already exists has no entry, and a chunk that appears in several files has just one.
-	UploadUrls map[string]string `json:"upload_urls"`
+	// Uploads Where to PUT each chunk that still needs uploading, keyed by hash. A chunk that already exists has no entry, and a chunk that appears in several files has just one.
+	Uploads map[string]FilesChunkUpload `json:"uploads"`
 }
 
 // FilesUploadSessionCommitChunk defines model for Files.UploadSessionCommitChunk.

@@ -31,39 +31,46 @@ flowchart TD
 
 ## The `queues` Table
 
-A row says that a queue exists and which job handles its messages. The messages themselves are never in the database.
+A row says that a queue exists and which [Job Group](./index.mdx#job-groups) handles its messages. The messages themselves are never in the database.
 
 | Column | What it says |
 |---|---|
 | `name` | What the queue is called. Unique together with `driver`. |
 | `owner_kind`, `owner_id` | Who has the queue, such as `attachedfs` and the ID of the storage backend. |
-| `purpose` | What the queue is for, such as `storage_events`. |
 | `driver` | The kind of queue, as in `QUEUE_BACKEND`. |
 | `external` | Whether somebody else made the queue, so that the server only reads it. |
 | `attributes` | What the driver has to know about this queue, such as its URL. |
-| `job` | The job that handles the messages. |
+| `secrets` | The queue's [own keys](#keys), sealed, if it has any. |
+| `job_group` | The Job Group that handles the messages. |
 
 - **Queues are [cluster-scoped](../identity/multi-tenancy.mdx#tenant-scoped-and-cluster-scoped)**. If a job works for one tenant, the tenant's ID is one of the args.
-- **Every job and every storage backend has a queue of its own.** Uploads to one storage backend don't wait for those to another.
+- **Every Job Group and every storage backend has a queue of its own.** Uploads to one storage backend don't wait for those to another.
 
 ### Names
 
-Nobody chooses the name of a queue. A caller says who it is and what the queue is for, and the name is made of that: `<owner kind>_<owner ID>_<purpose>`.
+Nobody chooses the name of a queue. A caller says who it is, and the name is made of that: `<owner kind>_<owner ID>`. An owner has one queue, and the Job Group says what it is for.
 
 | Queue | Whose it is |
 |---|---|
-| `attachedfs_default_storage_events` | The attached disk `default`, for what arrived in it |
-| `job_example_requests` | The job `example`, for the requests to run it |
+| `attachedfs_default` | The attached disk `default`, for what arrived in it |
+| `s3_CX42BcaN4hzOtQmyyAMil` | The S3 bucket behind the storage backend with that ID |
+| `job_group_maintenance` | The Job Group `maintenance`, for the runs of its jobs |
 
 If a queue of another owner already has the name, the controller refuses the new one. So nobody can take over a queue by accident.
 
-In the queue service, our own queues are called `platrium-<cluster ID>-<name>`, so two installations can share an account.
+In the queue service, our own queues are called `platrium-<cluster ID>-<name>`, so two installations can share an account. A name has at most 80 characters, as SQS allows.
 
 ### Attributes
 
 Each driver has its own attributes. They hold things such as a URL, a region or an account ID, as text. For a queue of somebody else, whoever registers it gives them, and the driver refuses it if one is missing or unknown. For a queue of ours, the driver returns them when it has made the queue.
 
-**Credentials are never attributes.** Administrators see attributes, so credentials are settings of the driver.
+**Credentials are never attributes.** Administrators see attributes.
+
+### Keys
+
+A queue is opened with the keys in the settings of its driver, unless it was registered with keys of its own. That is so for the queue of an S3 bucket, which may be in another AWS account than the rest. Its own keys are sealed with `PLATRIUM_SECRET_KEY`, bound to the queue, and never returned by the API.
+
+Once a queue is registered, its keys belong to it alone. Changing those of the storage backend doesn't change them.
 
 ## Who Reads What
 
@@ -71,13 +78,15 @@ A worker looks at the table every 30 seconds, and at once when its own process r
 
 - **Removing a queue** lets running work finish. The queue itself stays, with everything in it.
 - **If the database can't be reached**, the worker goes on with the queues it knows.
-- **A queue for a job that this version doesn't have** is left alone, and the log says so once. During an update, workers of two versions may run side by side.
+- **The queue of a group that this version doesn't have** is still read, for jobs that have moved since. A message for a job that this version doesn't know goes back into the queue. During an update, workers of two versions may run side by side.
 
 ## The Queues Page
 
-Administrators see every registered queue in the admin console under **Cluster Administration → Queues**: where it is kept, which job handles it, whose it is, and since when it is registered. **More info** also shows its attributes. The page only shows queues and changes nothing.
+Administrators see every registered queue in the admin console under **Cluster Administration → Queues**: where it is kept, which Job Group handles it, and whether the server can reach it. If it can't, the page says why. That is checked whenever the page asks. **More info** also shows whose the queue is, and its attributes.
 
-Queues belong to the installation, so this takes the `queues.read` [permission](../authz/permissions.mdx), which only the native tenant's super admins hold.
+The keys of a queue that has its own can be replaced there. New keys are tried on the queue first, and only saved if they work.
+
+Queues belong to the installation, so seeing them takes the `queues.read` [permission](../authz/permissions.mdx) and changing keys takes `queues.manage`. Only the native tenant's super admins hold these.
 
 ## Publishing
 
@@ -85,9 +94,8 @@ Nobody can publish to a queue that doesn't exist. The caller describes the queue
 
 ```go
 q := queue.Registration{
-	Owner:   queue.Owner{Kind: "job", ID: "example"},
-	Purpose: "requests",
-	Job:     "example",
+	Owner:    queue.Owner{Kind: "job_group", ID: "example"},
+	JobGroup: "example",
 }
 err := queues.Publish(ctx, q, body)
 ```
@@ -100,7 +108,7 @@ A message is text of at most 256 KiB, with every driver. One message goes to one
 
 ## Queues of Somebody Else
 
-Every [storage backend](../storage-engine/supported-backends) has a queue with what arrived in it, which the storage manager registers when the backend starts. An attached disk uses a queue of ours. Other storage can have its own queue, and then its driver and attributes say where that is. Workers read both in the same way.
+Every [storage backend](../storage-engine/supported-backends) has a queue with what arrived in it, which the storage manager registers when the backend starts. An attached disk uses a queue of ours. S3 can only report to a queue in Amazon SQS, in the region of the bucket. So a bucket gets one there, even while our own queues are in memory. Workers read both in the same way.
 
 What arrives from outside is only data. A message that can't be read is logged and skipped, and a path only counts if it is one that Platrium gives a chunk in that very backend.
 
@@ -111,6 +119,9 @@ What arrives from outside is only data. A message that can't be read is logged a
 | `QUEUE_BACKEND` | Where messages are | Shared between processes |
 |---|---|---|
 | `memory` (default) | In the engine's memory | No |
+| `sqs` | In Amazon SQS | Yes |
+
+With `sqs`, `QUEUE_SQS_REGION` says where the queues are. `QUEUE_SQS_ACCESS_KEY` and `QUEUE_SQS_SECRET_KEY` are the keys, and without them the server uses its AWS role.
 
 After a change of `QUEUE_BACKEND`, new messages go to the new driver. The queues of the old one are still read, as long as its settings are there. Only queues in memory are forgotten, since they ended with their process.
 
@@ -129,10 +140,14 @@ type Queue interface {
 	Receive(ctx, limit int, hide time.Duration) ([]Message, error)
 	Hide(ctx, msgs []Message, d time.Duration) error
 	Done(ctx, msgs []Message) error
+	Check(ctx) error  // why it can't be used right now
+	Delete(ctx) error // one of ours, with everything in it
 }
 ```
 
 What is special about a service stays in its driver, such as how many messages it hands out per call, or how it gives up on a message that keeps failing. The in-memory queue gives up after 20 attempts and logs that.
+
+**Amazon SQS** keeps a message for 14 days, and hands out 10 per call, so a batch is made of several calls. If somebody deletes one of our queues there, the worker makes it again under the same name. A driver whose queues can have their own keys also says which keys to ask for, by implementing `Keyed`.
 
 ### Adding a Driver
 

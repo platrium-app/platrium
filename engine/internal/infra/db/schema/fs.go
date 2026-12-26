@@ -123,6 +123,9 @@ func (DriveItem) Fields() []ent.Field {
 		// sets both in one transaction.
 		field.String("current_version_id").MaxLen(idLen).SchemaType(idType).Optional().Nillable(),
 
+		// Whether that version still waits for chunks, which is false for a folder.
+		field.Bool("processing").Default(false),
+
 		// The confidentiality tag of the item itself. See fsops.Labels for what it
 		// counts as.
 		field.String("tag_id").MaxLen(idLen).SchemaType(idType).Optional().Nillable(),

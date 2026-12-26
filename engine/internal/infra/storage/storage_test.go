@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"io"
 	"io/fs"
@@ -66,14 +65,15 @@ func newRig(t *testing.T) *rig {
 	t.Cleanup(func() { kv.Close() })
 	r := &rig{chunkKV: &flakyKV{KVStore: kv}, dir: t.TempDir()}
 	r.chunks = fsops.NewChunkStore(r.chunkKV)
-	queues, err := queue.NewController(t.Context(), dbtest.New(t), "c1", queue.Config{Broker: "memory"}.Backends(false))
+	d := dbtest.New(t)
+	queues, err := queue.NewController(t.Context(), d, secrets.New("test"), "c1", queue.Config{Broker: "memory"}.Backends(false))
 	if err != nil {
 		t.Fatal(err)
 	}
 	r.m = storage.NewManager(r.chunks, queues)
-	r.jobs, err = worker.NewJobController(nil, queues, []worker.Handler{
-		worker.Handle(&jobs.StorageEvents{Chunks: r.chunks, Storage: r.m}, worker.Batch(100), worker.From(r.m.ReadStorageEvent)),
-	})
+	r.jobs, err = worker.NewJobController(nil, queues, []worker.Group{{Name: storage.EventsGroup, Limit: 1, Jobs: []worker.Handler{
+		worker.Handle(&jobs.StorageEvents{Chunks: r.chunks, FSOps: fsops.NewFSOps(d, nil, nil), Storage: r.m}, worker.Batch(100), worker.From(r.m.ReadStorageEvent)),
+	}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,13 +91,12 @@ func newRig(t *testing.T) *rig {
 // open starts the attached disk, which reports what arrives in queues.
 func (r *rig) open(t *testing.T, queues storage.Queues) {
 	t.Helper()
-	r.m.RegisterBackendType("attachedfs", storage.AttachedFSBackendFactory(storage.NewAttachedFSStore(r.kv), queues, r.url, secrets.New("test-secret-key")))
-	cfg, _ := json.Marshal(storage.AttachedFSConfig{MountPath: r.dir})
-	if err := r.m.StartBackend(t.Context(), "default", storage.BackendConfig{Type: "attachedfs", Config: cfg}); err != nil {
+	disks := storage.AttachedFS{Store: storage.NewAttachedFSStore(r.kv), Queues: queues, AppURL: r.url, Disks: storagetest.Disks{}, Keys: secrets.New("test-secret-key")}
+	r.afs = disks.Backend("default", storage.AttachedFSConfig{MountPath: r.dir})
+	if err := r.m.StartBackend(t.Context(), storage.AttachedFSType, "default", r.afs); err != nil {
 		t.Fatal(err)
 	}
-	b, _ := r.m.GetActiveBackend("default")
-	r.afs = b.(*storage.AttachedFSBackend)
+	r.m.UploadTo("default")
 }
 
 // work starts a worker that records what arrives, until the test ends.
@@ -113,7 +112,7 @@ func (r *rig) work(t *testing.T) {
 }
 
 func TestAttachedFSContract(t *testing.T) {
-	storagetest.Run(t, "attachedfs", "default", func(t *testing.T, queues storage.Queues) (storage.Backend, queue.Broker) {
+	storagetest.Run(t, "attachedfs", "default", func(t *testing.T, queues storage.Queues) (storage.Backend, queue.Queue) {
 		r := newRig(t)
 		r.open(t, queues)
 		return r.afs, nil
@@ -123,9 +122,9 @@ func TestAttachedFSContract(t *testing.T) {
 // The bucket is only a test, but shows that the contract fits storage that reports to
 // a queue.
 func TestBucketContract(t *testing.T) {
-	storagetest.Run(t, "bucket", "b1", func(t *testing.T, _ storage.Queues) (storage.Backend, queue.Broker) {
-		queues := storagetest.NewEventQueues()
-		return storagetest.NewBucket(t, "b1", queues), queues
+	storagetest.Run(t, "bucket", "b1", func(t *testing.T, _ storage.Queues) (storage.Backend, queue.Queue) {
+		b := storagetest.NewBucket(t, "b1", storagetest.NewEventQueues())
+		return b, b.Events()
 	})
 }
 
@@ -136,8 +135,7 @@ func (silent) UploadEvents() storage.UploadEvents { return storage.UploadEvents{
 // Otherwise its chunks would be stored but never usable, and nobody would know why.
 func TestABackendMustSayWhatArrives(t *testing.T) {
 	m := storage.NewManager(nil, storagetest.NewQueues())
-	m.RegisterBackendType("silent", func(context.Context, string, json.RawMessage) (storage.Backend, error) { return silent{}, nil })
-	if err := m.StartBackend(t.Context(), "b", storage.BackendConfig{Type: "silent"}); err == nil {
+	if err := m.StartBackend(t.Context(), "silent", "b", silent{}); err == nil {
 		t.Error("it was started")
 	}
 	if _, active := m.GetActiveBackend("b"); active {
@@ -151,13 +149,14 @@ func hashOf(data []byte) string {
 }
 
 // presign returns the staging ID and signature of a new upload.
-func (r *rig) presign(t *testing.T, hash string) (stagingID, sig string) {
+func (r *rig) presign(t *testing.T, data []byte) (stagingID, sig string) {
 	t.Helper()
-	urls, err := r.m.GenerateChunkUploadURLs(t.Context(), []string{hash})
+	hash := hashOf(data)
+	urls, err := r.m.GenerateChunkUploadURLs(t.Context(), map[string]int64{hash: int64(len(data))})
 	if err != nil {
 		t.Fatal(err)
 	}
-	u, err := url.Parse(urls[hash])
+	u, err := url.Parse(urls[hash].URL)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -194,8 +193,8 @@ func TestTwoUploadsOfOneChunkLeaveOneFile(t *testing.T) {
 	r.work(t)
 	data := []byte("the same bytes")
 	hash := hashOf(data)
-	idA, sigA := r.presign(t, hash)
-	idB, sigB := r.presign(t, hash)
+	idA, sigA := r.presign(t, data)
+	idB, sigB := r.presign(t, data)
 	for _, u := range [][2]string{{idA, sigA}, {idB, sigB}} {
 		if err := r.afs.CommitLocalWrite(t.Context(), u[0], u[1], bytes.NewReader(data)); err != nil {
 			t.Fatal(err)
@@ -223,7 +222,7 @@ func TestTwoUploadsOfOneChunkLeaveOneFile(t *testing.T) {
 
 func TestWrongBytesAreNotStored(t *testing.T) {
 	r := newRig(t)
-	id, sig := r.presign(t, hashOf([]byte("right")))
+	id, sig := r.presign(t, []byte("right"))
 	if err := r.afs.CommitLocalWrite(t.Context(), id, sig, bytes.NewReader([]byte("wrong"))); err == nil {
 		t.Error("bytes that don't match the hash must be refused")
 	}
@@ -241,7 +240,7 @@ func TestAnUploadIsAnsweredOnceItsChunkIsRecorded(t *testing.T) {
 	r := newRig(t)
 	data := []byte("not recorded yet")
 	hash := hashOf(data)
-	id, sig := r.presign(t, hash)
+	id, sig := r.presign(t, data)
 	answered := make(chan error, 1)
 	go func() { answered <- r.afs.CommitLocalWrite(context.Background(), id, sig, bytes.NewReader(data)) }()
 	select {
@@ -264,7 +263,7 @@ func TestAnUploadThatWasNotRecordedCanBeSentAgain(t *testing.T) {
 	r := newRig(t)
 	data := []byte("sent twice")
 	hash := hashOf(data)
-	id, sig := r.presign(t, hash)
+	id, sig := r.presign(t, data)
 	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
 	defer cancel()
 	if err := r.afs.CommitLocalWrite(ctx, id, sig, bytes.NewReader(data)); !errors.Is(err, storage.ErrNotRecorded) {
@@ -288,7 +287,7 @@ func TestUploadsWaitForTheStoreToComeBack(t *testing.T) {
 	r.work(t)
 	data := []byte("arrived during an outage")
 	hash := hashOf(data)
-	id, sig := r.presign(t, hash)
+	id, sig := r.presign(t, data)
 	r.chunkKV.down.Store(true)
 	time.AfterFunc(200*time.Millisecond, func() { r.chunkKV.down.Store(false) })
 	if err := r.afs.CommitLocalWrite(t.Context(), id, sig, bytes.NewReader(data)); err != nil {
@@ -306,7 +305,7 @@ func TestChunkPaths(t *testing.T) {
 	if got, ok := storage.ParseChunkPath("b", p); !ok || got != c {
 		t.Errorf("parsed %+v, %v", got, ok)
 	}
-	for _, bad := range []string{"", ".", "/", name, "/" + p, "other/" + p, "chunk/00/00/00/" + name, path.Dir(p)} {
+	for _, bad := range []string{"", ".", "/", name, "/" + p, "other/" + p, "chunk/00/00/" + name, path.Dir(p)} {
 		if got, ok := storage.ParseChunkPath("b", bad); ok {
 			t.Errorf("%q must be refused, got %+v", bad, got)
 		}

@@ -10,12 +10,14 @@ import {
 } from "@/components/ui/dialog"
 import { Spinner } from "@/components/ui/spinner"
 import { ConfidentialityBadge } from "@/components/custom/ConfidentialityBadge"
+import { ProcessingText } from "@/components/custom/ProcessingText"
 import { dialogLayout } from "@/components/custom/dialogLayout"
 import { readStorage } from "@/components/storage/storage"
 import { useDrives } from "@/pages/drives/useDrives"
 import { errorMessage } from "@/lib/errors"
 import { formatBytes, formatDateTime } from "@/lib/format"
 import { humanizeRole } from "./share/shareUtils"
+import { ItemName } from "@/components/custom/ItemName"
 
 const GET_ITEM_INFO = graphql(`
   query GetItemInfo($id: ID!) {
@@ -40,6 +42,7 @@ const GET_ITEM_INFO = graphql(`
       ... on File {
         size
         mimeType
+        processing
         versions {
           id
           name
@@ -94,7 +97,7 @@ function ItemInfo({ item }: { item: InfoItem }) {
     <>
       <DialogHeader className={dialogLayout.header}>
         <DialogTitle className="pr-8 break-words">
-          {info?.name ?? item.name}
+          <ItemName name={info?.name ?? item.name} type={info && !file ? "FOLDER" : "FILE"} />
         </DialogTitle>
         <DialogDescription className="sr-only">
           Details about this item.
@@ -109,6 +112,9 @@ function ItemInfo({ item }: { item: InfoItem }) {
               </Row>
               {file && <Row label="MIME type">{file.mimeType}</Row>}
               {file && <Row label="Size">{sizeText(Number(file.size))}</Row>}
+              {file?.processing && (
+                <Row label="Status"><ProcessingText item={file} /></Row>
+              )}
               {!!where?.length && <Row label="Where">{where.join(" › ")}</Row>}
               {info.confidentiality && (
                 <Row label="Confidentiality"><ConfidentialityBadge tag={info.confidentiality} /></Row>

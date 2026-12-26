@@ -64,6 +64,8 @@ type File implements DriveItem {
   mimeType: String!
   "ID of the current version. Pass it as base_version_id when uploading a new version."
   versionId: ID!
+  "Whether the storage is still taking in the current version. Until then, a download may have to wait."
+  processing: Boolean!
   "Every retained version, newest first."
   versions: [FileVersion!]!
   path: [Folder!]!

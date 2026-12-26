@@ -376,7 +376,7 @@ struct FolderDetailView: View {
                 }
 
                 TableColumn("Last Modified", value: \.sortableDate) { item in
-                    Text(item.modifiedText).foregroundStyle(.secondary)
+                    ProcessingText(entry: item) { Text(item.modifiedText) }.foregroundStyle(.secondary)
                 }
 
                 TableColumn("Size", value: \.sortableSize) { item in

@@ -11,7 +11,9 @@ import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
 import { ConfidentialityBadge } from "@/components/custom/ConfidentialityBadge"
 import { ItemIcon } from "@/components/custom/ItemIcon"
+import { ProcessingText } from "@/components/custom/ProcessingText"
 import { formatBytes } from "@/lib/format"
+import { ItemName } from "@/components/custom/ItemName"
 
 function formatDate(dateStr?: string): string {
     if (!dateStr) return "--"
@@ -133,7 +135,7 @@ export function FolderContentListView({
                                     {/* Name Column */}
                                     <div className="col-span-5 flex items-center gap-2.5 truncate">
                                         <ItemIcon type={item.type} mimeType={item.mimeType} color={item.color} />
-                                        <span className="truncate">{item.name}</span>
+                                        <span className="truncate"><ItemName name={item.name} type={item.type} /></span>
                                         <ConfidentialityBadge tag={item.confidentiality} />
                                     </div>
 
@@ -144,12 +146,16 @@ export function FolderContentListView({
 
                                     {/* Last Modified Column */}
                                     <div className="col-span-2 hidden truncate text-xs text-muted-foreground md:block">
-                                        {formatDate(item.updatedAt)}
+                                        <ProcessingText item={item}>{formatDate(item.updatedAt)}</ProcessingText>
                                     </div>
 
                                     {/* Size Column */}
                                     <div className="col-span-5 sm:col-span-2 md:col-span-2 text-right text-xs text-muted-foreground font-mono">
-                                        {item.size ? formatBytes(item.size) : "--"}
+                                        {/* Where there is no room for the date */}
+                                        {item.processing && <ProcessingText item={item} className="md:hidden" />}
+                                        <span className={cn(item.processing && "hidden md:inline")}>
+                                            {item.size ? formatBytes(item.size) : "--"}
+                                        </span>
                                     </div>
 
                                     {/* Item Options Dropdown Button */}

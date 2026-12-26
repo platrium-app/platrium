@@ -47,7 +47,7 @@ type RestAPI struct {
 	// Devices knows what can be pushed to.
 	Devices *notifications.Devices
 	// Push has the worker push something. It is nil if this server doesn't push.
-	Push func(notifications.Notification)
+	Push func(notifications.Pushable)
 	// OIDC starts OpenID Connect sign-ins (GET /auth/login for an OIDC provider).
 	OIDC *oidc.Handler
 	// Setup is the onboarding of a new installation.
