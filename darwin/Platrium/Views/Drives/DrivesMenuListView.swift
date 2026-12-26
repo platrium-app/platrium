@@ -5,6 +5,10 @@ import Apollo
 
 typealias DriveNode = PlatriumGraphQL.GetDrivesListQuery.Data.DriveNode
 
+extension DriveNode {
+    var storage: DriveStorage? { (driveMetadata?.fragments.driveStorageFields).map(DriveStorage.init) }
+}
+
 // MARK: - ViewModel
 
 @MainActor
@@ -19,6 +23,8 @@ final class DrivesViewModel {
     private(set) var canCreateSharedDrive = false
     /// Whether the organization has confidentiality tags to choose from.
     private(set) var hasTags = false
+    /// Goes up when a drive has more room than before.
+    private(set) var storageFreed = 0
     /// Shows the "New Shared Drive" sheet, which several places can ask for.
     var isCreatingSharedDrive = false
 
@@ -56,6 +62,11 @@ final class DrivesViewModel {
     }
 
     private func show(_ data: PlatriumGraphQL.GetDrivesListQuery.Data) {
+        let before = Dictionary(uniqueKeysWithValues: (privateDrives + sharedDrives).map { ($0.id, $0.storage) })
+        if data.driveNodes.contains(where: { drive in
+            guard let now = drive.storage, let old = before[drive.id] ?? nil else { return false }
+            return now.hasMoreRoom(than: old)
+        }) { storageFreed += 1 }
         me = data.me
         privateDrives = data.driveNodes.filter { $0.driveMetadata?.driveType.value == .private }
         sharedDrives = data.driveNodes.filter { $0.driveMetadata?.driveType.value == .shared }
@@ -81,6 +92,13 @@ final class DrivesViewModel {
             errorMessage = error.localizedDescription
         }
         isLoading = false
+    }
+
+    /// Reads only the drives again, for how full they are.
+    func refreshStorage(apollo: ApolloClient) async {
+        let mine = generation
+        guard let data = try? await apollo.read(PlatriumGraphQL.GetDrivesListQuery()), mine == generation else { return }
+        show(data)
     }
 
     /// Looks again whether there are tags, since an administrator can add the first one at any time.

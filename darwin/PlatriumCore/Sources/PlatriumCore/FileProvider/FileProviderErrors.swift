@@ -18,7 +18,8 @@ public enum FileProviderErrors {
     }
 
     /// For creating and changing items. The system keeps the user's copy and does not
-    /// retry a change the server refused until the item changes again.
+    /// retry a change the server refused until the item changes again. One that didn't fit it
+    /// retries less and less often, and at once when it hears that there is room.
     public static func writing(_ error: Error, id: NSFileProviderItemIdentifier) -> Error {
         if reason(for: error) == .refused {
             return NSError(
@@ -77,6 +78,7 @@ public enum FileProviderErrors {
             switch api.code {
             case "UNAUTHENTICATED": return .signedOut
             case "NOT_FOUND": return .missing
+            case "STORAGE_FULL": return .full
             case "FORBIDDEN", "CONFLICT", "BAD_REQUEST": return .refused
             default: return .other
             }

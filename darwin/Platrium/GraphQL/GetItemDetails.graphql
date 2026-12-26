@@ -17,9 +17,7 @@ query GetItemDetails($id: ID!) {
   drives {
     id
     driveMetadata {
-      driveType
-      storageUsed
-      storageQuota
+      ...DriveStorageFields
     }
   }
 }

@@ -30,6 +30,24 @@ struct ItemInfoSheet: View {
                     if let role = entry.sharedRole { row("Shared as", SharingFormat.humanizeRole(role)) }
                 }
 
+                if let drive = details?.drive {
+                    Section {
+                        row("Drive Type", drive.isShared ? "Shared Drive" : "Private Drive")
+                        row("Files, with the Trash", DriveStorage.size(drive.storage.files))
+                        row("Old Versions", DriveStorage.size(drive.storage.versions))
+                        LabeledContent("Limit") {
+                            HStack(spacing: 8) {
+                                Text(limitText(drive.storage)).textSelection(.enabled)
+                                StorageRing(storage: drive.storage).accessibilityHidden(true)
+                            }
+                        }
+                    } header: {
+                        Text("Storage")
+                    } footer: {
+                        if drive.storage.limit != nil, !drive.storage.countsVersions { Text("Old versions don't count toward the limit.") }
+                    }
+                }
+
                 Section("Dates") {
                     row("Created", Self.dateText(current.createdAt))
                     row("Modified", Self.dateText(current.updatedAt))
@@ -39,14 +57,6 @@ struct ItemInfoSheet: View {
                     Section("Versions") {
                         row("Saved Versions", count.formatted())
                         if let name = details?.versionName { row("Current Version", name) }
-                    }
-                }
-
-                if let drive = details?.drive {
-                    Section("Storage") {
-                        row("Drive Type", drive.isShared ? "Shared Drive" : "Private Drive")
-                        row("Used", drive.storageUsed.formatted(.byteCount(style: .file)))
-                        row("Limit", drive.storageQuota?.formatted(.byteCount(style: .file)) ?? "None")
                     }
                 }
 
@@ -104,6 +114,11 @@ struct ItemInfoSheet: View {
         LabeledContent(title) {
             Text(value).textSelection(.enabled).multilineTextAlignment(.trailing)
         }
+    }
+
+    private func limitText(_ storage: DriveStorage) -> String {
+        guard let limit = storage.limit, let percent = storage.percent else { return "Unlimited" }
+        return "\(DriveStorage.size(limit)), \(percent)% used"
     }
 
     private static func dateText(_ date: Date?) -> String {

@@ -154,11 +154,7 @@ public struct DriveService: Sendable {
             versionCount: versions?.count,
             versionName: versions?.first(where: \.isCurrent)?.name,
             drive: data.drives.first { $0.id == item.id }?.driveMetadata.map {
-                DriveEntryDetails.Drive(
-                    isShared: $0.driveType == .shared,
-                    storageUsed: Swift.Int64($0.storageUsed) ?? 0,
-                    storageQuota: $0.storageQuota.flatMap { Swift.Int64($0) }
-                )
+                DriveEntryDetails.Drive(isShared: $0.driveType == .shared, storage: DriveStorage($0.fragments.driveStorageFields))
             }
         )
     }
@@ -300,5 +296,14 @@ public struct DriveService: Sendable {
 
     private static func tag(_ f: TagFields) -> ConfidentialityTag {
         ConfidentialityTag(id: f.id, name: f.name, details: f.description, color: ItemColor(rawValue: f.color.rawValue))
+    }
+}
+
+extension DriveStorage {
+    public init(_ fields: DriveStorageFields) {
+        self.init(
+            files: Swift.Int64(fields.storageUsed) ?? 0, versions: Swift.Int64(fields.versionsUsed) ?? 0,
+            limit: fields.storageQuota.flatMap { Swift.Int64($0) }, countsVersions: fields.countsVersions
+        )
     }
 }

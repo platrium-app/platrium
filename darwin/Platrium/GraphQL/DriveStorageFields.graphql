@@ -1,0 +1,7 @@
+fragment DriveStorageFields on DriveMetadata {
+  driveType
+  storageUsed
+  versionsUsed
+  storageQuota
+  countsVersions
+}
