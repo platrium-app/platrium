@@ -74,7 +74,7 @@ Once a queue is registered, its keys belong to it alone. Changing those of the s
 
 ## Who Reads What
 
-A worker looks at the table every 30 seconds, and at once when its own process registers a queue. It starts reading queues that are new, and stops reading those that are gone. So a queue can be added or removed without restarting any worker.
+A worker looks at the table every 30 seconds, and at once when its own process registers a queue or opens a storage backend that another one added. It starts reading queues that are new, and stops reading those that are gone. So a queue can be added or removed without restarting any worker.
 
 - **Removing a queue** lets running work finish. The queue itself stays, with everything in it.
 - **If the database can't be reached**, the worker goes on with the queues it knows.
@@ -82,11 +82,11 @@ A worker looks at the table every 30 seconds, and at once when its own process r
 
 ## The Queues Page
 
-Administrators see every registered queue in the admin console under **Cluster Administration → Queues**: where it is kept, which Job Group handles it, and whether the server can reach it. If it can't, the page says why. That is checked whenever the page asks. **More info** also shows whose the queue is, and its attributes.
+Administrators see every registered queue in the admin console under **Cluster Administration → Queues**: where it is kept, which Job Group handles it, and whether the server can reach it. If it can't, the page says why. If Redis is set up in a way that can lose work, because it removes data when its memory is full or doesn't save what it holds, the page says that too. Both are checked whenever the page asks. **More info** also shows whose the queue is, and its attributes.
 
 The keys of a queue that has its own can be replaced there. New keys are tried on the queue first, and only saved if they work.
 
-Queues belong to the installation, so seeing them takes the `queues.read` [permission](../authz/permissions.mdx) and changing keys takes `queues.manage`. Only the native tenant's super admins hold these.
+Queues belong to the installation, so seeing them takes the `queues.read` [permission](../authz/permissions.mdx), and changing keys or removing a queue takes `queues.manage`. Only the native tenant's super admins hold these.
 
 ## Publishing
 
@@ -119,11 +119,14 @@ What arrives from outside is only data. A message that can't be read is logged a
 | `QUEUE_BACKEND` | Where messages are | Shared between processes |
 |---|---|---|
 | `memory` (default) | In the engine's memory | No |
+| `redis` | In Redis or Valkey, at `REDIS_URL` | Yes |
 | `sqs` | In Amazon SQS | Yes |
 
 With `sqs`, `QUEUE_SQS_REGION` says where the queues are. `QUEUE_SQS_ACCESS_KEY` and `QUEUE_SQS_SECRET_KEY` are the keys, and without them the server uses its AWS role.
 
 After a change of `QUEUE_BACKEND`, new messages go to the new driver. The queues of the old one are still read, as long as its settings are there. Only queues in memory are forgotten, since they ended with their process.
+
+The Queues page marks an old queue as **No longer used**, once its owner has one in the new driver. It can be removed there when nothing is left in it. If it can't be reached, nobody knows what is left, so the page asks whether to remove it anyway.
 
 A driver opens a `Broker`, which hands out queues:
 
@@ -141,11 +144,14 @@ type Queue interface {
 	Hide(ctx, msgs []Message, d time.Duration) error
 	Done(ctx, msgs []Message) error
 	Check(ctx) error  // why it can't be used right now
+	Empty(ctx) (bool, error)
 	Delete(ctx) error // one of ours, with everything in it
 }
 ```
 
 What is special about a service stays in its driver, such as how many messages it hands out per call, or how it gives up on a message that keeps failing. The in-memory queue gives up after 20 attempts and logs that.
+
+**Redis** keeps the messages of a queue in a sorted set, by the time at which each may be handed out. Hiding a message moves that time. Lua scripts do each step as one, so two workers never get the same message at once. A worker that waits is told about new messages, and doesn't have to keep asking.
 
 **Amazon SQS** keeps a message for 14 days, and hands out 10 per call, so a batch is made of several calls. If somebody deletes one of our queues there, the worker makes it again under the same name. A driver whose queues can have their own keys also says which keys to ask for, by implementing `Keyed`.
 

@@ -29,6 +29,9 @@ A bus isn't a [queue](../platrium-worker/queues.mdx): everybody hears every mess
 | Driver | Reaches | For |
 |---|---|---|
 | `memory` | This process | `standalone` |
+| `redis` | Every process with the same Redis or Valkey | [Clusters](../clusters) |
+
+`redis` publishes on one channel for each installation. It uses the Redis in `REDIS_URL`, or the one in `LIVE_BUS_REDIS_URL`. After its connection was cut, it says that it may have missed something.
 
 A driver implements `Bus` in `internal/infra/livebus`, and has to pass the tests in `livebustest`.
 

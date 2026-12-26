@@ -1,0 +1,76 @@
+---
+title: Clusters
+description: What several engines and workers share, and what happens when one of them stops.
+---
+
+An installation is either `standalone` or a `cluster`, which `PLATRIUM_DEPLOYMENT_TYPE` says.
+
+- **Standalone** is one engine process with the [worker](./platrium-worker) in it. It needs no other service.
+- **A cluster** has any number of engines behind a load balancer, and any number of workers. No process keeps anything that another one needs, so each can be stopped, replaced or added at any time.
+
+```mermaid
+flowchart TD
+    classDef source fill:#3b82f6,stroke:#2563eb,stroke-width:2px,color:#fff,rx:6px,ry:6px;
+    classDef core fill:#10b981,stroke:#059669,stroke-width:2px,color:#fff,rx:6px,ry:6px;
+    classDef store fill:#f59e0b,stroke:#d97706,stroke-width:2px,color:#fff,rx:6px,ry:6px;
+    classDef worker fill:#8b5cf6,stroke:#7c3aed,stroke-width:2px,color:#fff,rx:6px,ry:6px;
+
+    C["Browsers and Apps"]:::source
+    LB["Load Balancer"]:::source
+    E["Engines"]:::core
+    W["Workers"]:::worker
+
+    subgraph Shared["What They Share"]
+        DB["Database"]:::store
+        KV["Key-Value Store"]:::store
+        R["Redis or Valkey"]:::store
+        S["Storage Backends"]:::store
+    end
+
+    C --> LB
+    LB --> E
+    E --> Shared
+    W --> Shared
+```
+
+`cmd/engine` and `cmd/worker` are two programs that start in the same way, in `internal/app`. The engine then serves the API, and the worker runs jobs. `cmd/worker` only starts in a cluster.
+
+## What Is Shared
+
+| What | Standalone | Cluster |
+|---|---|---|
+| [Database](./database/overview) | SQLite, Postgres, MySQL or MariaDB | Postgres, MySQL or MariaDB |
+| [Key-value store](./storage-engine/supported-backends#key-value-stores) | Badger or DynamoDB | DynamoDB |
+| [Queues](./platrium-worker/queues#drivers) | In memory, Redis or Amazon SQS | Redis or Amazon SQS |
+| [Live bus](./notifications-broker/live-updates#the-live-bus) | In memory or Redis | Redis |
+| Web sign-ins, and how often somebody tried to sign in | In memory, or in Redis if there is one | Redis |
+| Files | A folder from the start | The [storage backends](./storage-engine/storage-backends) that an administrator adds |
+
+**Every driver says whether it can be shared.** An engine that is started as part of a cluster refuses one that can't, and lists everything that doesn't fit at once. So a cluster never runs with something that only one of its processes sees.
+
+A cluster starts **without storage**, since there is no disk that all of it could be sure to have. The setup ends on the page where storage is added, and until then an upload is refused with a message that says so. An attached disk works too, if it is mounted at the same path everywhere.
+
+An installation remembers its type. A standalone one becomes a cluster when it is started as one with stores that can be shared. A cluster doesn't become standalone again.
+
+## Redis and Valkey
+
+All that is said about Redis is true for Valkey too. `internal/connectors/redis` holds the connection, and everything that uses `REDIS_URL` shares one. It can be a single server, Sentinel or a Redis Cluster.
+
+Every key starts with `platrium:` and has the ID of the installation in it, so several installations can share a Redis. All keys of a queue have the same hash tag, which keeps them on one node of a Redis Cluster.
+
+## Health
+
+| Request | Answer |
+|---|---|
+| `GET /api/health` | `200` while the process runs. |
+| `GET /api/health/ready` | `200` if the database, the key-value store and Redis all answer within two seconds. Otherwise `503`, with their names in `unreachable`. |
+
+A load balancer asks the second one. The first one is for whatever restarts processes that hang: a store that can't be reached doesn't come back because an engine is started again.
+
+## Stopping
+
+- **An engine** takes no new requests after `SIGTERM`, and finishes those it has, for up to 30 seconds.
+- **A worker** takes no new messages, and gives running jobs a little time to finish. What it couldn't finish goes back.
+- **After a crash**, nothing has to be cleaned up. The messages that a worker had come back after 30 seconds, and [another one takes over its jobs](./platrium-worker/scheduled-jobs.mdx). An app that lost its engine during an upload asks for its chunks again, and only sends what hasn't arrived.
+
+`e2e/cluster_test.go` checks this with the real programs: two engines and two workers start at once on empty stores, and are stopped, killed and cut off from Redis during uploads.

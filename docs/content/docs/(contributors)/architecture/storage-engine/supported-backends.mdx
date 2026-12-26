@@ -10,9 +10,9 @@ Platrium separates **where bytes live** from **what they mean**. Chunks go to a 
 | Store | Holds | Examples |
 |---|---|---|
 | **Storage backend** | Chunk bytes | AttachedFS (a mounted disk), Amazon S3 |
-| **Key-value store** | [Manifests](./manifests), [chunk metadata](./chunks), small control records | Badger (embedded) |
+| **Key-value store** | [Manifests](./manifests), [chunk metadata](./chunks), small control records | Badger (embedded), Amazon DynamoDB |
 
-This page is about the first one. The key-value store is covered by what [manifests ask of it](./manifests#what-it-asks-of-the-kv-store).
+Most of this page is about the first one. The other is [at the end](#key-value-stores).
 
 ## The Backend Contract
 
@@ -140,3 +140,20 @@ The setup has five steps:
 3. Run `storagetest.Run` in its tests. It checks the whole contract with real requests: uploads, ranges, deleting one copy of two, wrong bytes, and arrivals that are reported until they are recorded.
 
 New chunks go to the backend that [takes new files](./storage-backends#states). For reads, the manager follows the `StorageBackend` recorded in each chunk's metadata, so a deployment can hold chunks in several places at once.
+
+## Key-Value Stores
+
+`KV_BACKEND` chooses the store for the small records. What it has to do is little, as [manifests](./manifests#what-it-asks-of-the-kv-store) explain, and the same tests check every driver.
+
+| `KV_BACKEND` | Where the records are | Shared between processes |
+|---|---|---|
+| `badger` (default) | In a folder, at `KV_BADGER_PATH` | No |
+| `dynamodb` | In a table in Amazon DynamoDB | Yes |
+
+The DynamoDB driver keeps everything in one table, named by `KV_DYNAMODB_TABLE` in the region `KV_DYNAMODB_REGION`. If there is none, the server creates it, with on-demand capacity and protected from deletion.
+
+- **Transactions are optimistic.** Every item has a random revision. What a transaction read is compared when it is written, and if somebody else was faster, it runs again. DynamoDB takes at most 100 items and 4 MB at once.
+- **Items are spread by the first character of their ID.** So many uploads at once don't all go to one partition, and a scan still reads them in order.
+- **Records that expire** are left out when they are read, because DynamoDB can take days to delete them.
+
+The server signs in with its AWS role, or with `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`. It needs these permissions for the table: `DescribeTable`, `CreateTable`, `DescribeTimeToLive`, `UpdateTimeToLive`, `GetItem`, `BatchGetItem`, `Query`, `PutItem`, `DeleteItem` and `ConditionCheckItem`.

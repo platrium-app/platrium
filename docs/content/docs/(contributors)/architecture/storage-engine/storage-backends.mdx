@@ -31,9 +31,9 @@ The table is [cluster-scoped](../identity/multi-tenancy.mdx#tenant-scoped-and-cl
 
 ## The First Backend
 
-When the engine starts and there is no storage at all, it adds an [Attached FS](./supported-backends#attachedfs) with the ID `default`. Its folder is `STORAGE_ATTACHEDFS_PATH`, or `./data` if that isn't set, and is made if it isn't there. It takes the same steps as every other backend, before the engine answers its first request. If a step fails, the engine starts anyway, and the backend is in the state **Provisioning failed**.
+When a standalone engine starts and there is no storage at all, it adds an [Attached FS](./supported-backends#attachedfs) with the ID `default`. Its folder is `STORAGE_ATTACHEDFS_PATH`, or `./data` if that isn't set, and is made if it isn't there. It takes the same steps as every other backend, before the engine answers its first request. If a step fails, the engine starts anyway, and the backend is in the state **Provisioning failed**.
 
-Only this first start uses the setting. After that, the table says where files are.
+Only this first start uses the setting. After that, the table says where files are. A [cluster](../clusters) starts without a backend.
 
 ## States
 

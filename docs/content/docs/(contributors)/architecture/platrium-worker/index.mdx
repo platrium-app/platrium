@@ -3,7 +3,7 @@ title: Platrium Worker
 description: Work that nobody waits for, and the words we use for it.
 ---
 
-Some work has no user waiting for it, like deleting what has been in the trash for too long. The **worker** does that work. In a `standalone` installation it is part of the engine process, so there's nothing extra to start.
+Some work has no user waiting for it, like deleting what has been in the trash for too long. The **worker** does that work. In a `standalone` installation it is part of the engine process, so there's nothing extra to start. In a [cluster](../clusters) it is a program of its own, `cmd/worker`, and any number of them share the work.
 
 ## What We Call Things
 

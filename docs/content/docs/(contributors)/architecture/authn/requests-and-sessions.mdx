@@ -107,7 +107,7 @@ The orchestrators go further and **do not use the remembered identity at all**. 
 
 ## Signing A User Out Everywhere
 
-Sessions are opaque IDs in a store (SCS), and tokens are rows. Neither can be searched by user in every deployment, and an in-memory session store cannot be searched by user at all. So Platrium does not try to find and delete a user's sessions. It records **when they stopped being valid**.
+Sessions are opaque IDs in a store (SCS), which is Redis if `REDIS_URL` is set and memory otherwise, and tokens are rows. Neither can be searched by user in every deployment, and an in-memory session store cannot be searched by user at all. So Platrium does not try to find and delete a user's sessions. It records **when they stopped being valid**.
 
 `users.sessions_valid_after` is a nullable timestamp. A session records when it was issued (`IssuedAt`, set at sign-in, or the token's creation time). If the issue time is earlier than the user's `sessions_valid_after`, the identity is refused.
 
@@ -140,7 +140,7 @@ The single entry point is `UserStore.RevokeSessionsTx`. Anything that should sig
 
 <Accordions>
   <Accordion title="Why a timestamp and not a list of sessions?">
-    A list needs every session store to be searchable by user, and it would have to be kept in step with tokens, cookies and any future store. A timestamp is one column that is already on the row every request reads. It works with the in-memory store, with a future Redis store, with several engine instances, and for cookies and tokens alike. The price is that revocation is **all or nothing** per user: you cannot void just one of their sessions this way. Signing out a single device deletes that device's token.
+    A list needs every session store to be searchable by user, and it would have to be kept in step with tokens, cookies and any future store. A timestamp is one column that is already on the row every request reads. It works with the in-memory store, with the one in [Redis](../clusters#redis-and-valkey), with several engine instances, and for cookies and tokens alike. The price is that revocation is **all or nothing** per user: you cannot void just one of their sessions this way. Signing out a single device deletes that device's token.
   </Accordion>
   <Accordion title="Why is it on the user and not on local_credentials?">
     Because it is about the user's sessions, not about a password. A reset is only one thing that should trigger it. An identity provider's logout notice or a failed token refresh would call it too, and those users have no `local_credentials` row. It is also free to check: the identity already reads the user row.
