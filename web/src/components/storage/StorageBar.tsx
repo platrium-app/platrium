@@ -8,9 +8,7 @@ export function StorageBar({ storage }: { storage: DriveStorage }) {
 
   return (
     <div className="min-w-0">
-      <div className="truncate" title={storageText(storage)}>
-        {storageText(storage)}
-      </div>
+      {storageText(storage)}
       {percent !== null && (
         <div
           aria-hidden
