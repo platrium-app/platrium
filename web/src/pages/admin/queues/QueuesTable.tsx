@@ -1,4 +1,4 @@
-import { InfoIcon, KeyRound, MoreHorizontal } from "lucide-react"
+import { InfoIcon, KeyRound, MoreHorizontal, Trash2 } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -10,7 +10,7 @@ import {
 import { formatDateTime } from "@/lib/format"
 import { backendName } from "./format"
 import { QueueStateBadge } from "./QueueStateBadge"
-import type { Problem, QueueNode } from "./types"
+import type { Checked, QueueNode } from "./types"
 
 const COL = {
   queue: "col-span-7 min-w-0 md:col-span-4",
@@ -23,15 +23,17 @@ const COL = {
 /** Every queue: whether it can be reached, where it is kept, and which job group handles it. */
 export function QueuesTable({
   queues,
-  problemOf,
+  checkedOf,
   onMoreInfo,
   onChangeKeys,
+  onRemove,
 }: {
   queues: QueueNode[]
-  problemOf: (queue: QueueNode) => Problem
+  checkedOf: (queue: QueueNode) => Checked | undefined
   onMoreInfo: (queue: QueueNode) => void
-  /** Undefined for somebody who may not do it. */
+  /** Both are undefined for somebody who may not do it. */
   onChangeKeys?: (queue: QueueNode) => void
+  onRemove?: (queue: QueueNode) => void
 }) {
   return (
     <div className="flex min-h-0 w-full flex-1 flex-col overflow-hidden">
@@ -44,7 +46,8 @@ export function QueuesTable({
       </div>
       <div className="w-full flex-1 overflow-auto">
         {queues.map((queue) => {
-          const problem = problemOf(queue)
+          const checked = checkedOf(queue)
+          const note = checked?.problem || checked?.warning
           const since = `Registered ${formatDateTime(queue.createdAt)}`
           return (
             <div
@@ -66,13 +69,13 @@ export function QueuesTable({
                 </div>
               </div>
               <div className={COL.state}>
-                <QueueStateBadge problem={problem} />
-                {problem && (
+                <QueueStateBadge checked={checked} />
+                {note && (
                   <div
                     className="mt-1 truncate text-xs text-muted-foreground first-letter:uppercase"
-                    title={problem}
+                    title={note}
                   >
-                    {problem}
+                    {note}
                   </div>
                 )}
               </div>
@@ -80,6 +83,11 @@ export function QueuesTable({
                 <Badge variant="secondary" className="max-w-full">
                   <span className="truncate">{backendName(queue.backend)}</span>
                 </Badge>
+                {queue.replaced && (
+                  <div className="mt-1 truncate text-xs text-muted-foreground">
+                    No longer used
+                  </div>
+                )}
               </div>
               <div className={COL.group}>
                 {queue.jobGroup ? (
@@ -113,6 +121,15 @@ export function QueuesTable({
                       <DropdownMenuItem onClick={() => onChangeKeys(queue)}>
                         <KeyRound />
                         Change keys
+                      </DropdownMenuItem>
+                    )}
+                    {onRemove && queue.replaced && (
+                      <DropdownMenuItem
+                        variant="destructive"
+                        onClick={() => onRemove(queue)}
+                      >
+                        <Trash2 />
+                        Remove
                       </DropdownMenuItem>
                     )}
                   </DropdownMenuContent>

@@ -214,6 +214,12 @@ func (q *redisQueue) Check(ctx context.Context) error {
 	return err
 }
 
+// Empty implements Queue.
+func (q *redisQueue) Empty(ctx context.Context) (bool, error) {
+	n, err := q.client.Exists(ctx, q.keys.Due).Result()
+	return n == 0, err
+}
+
 // Delete implements Queue.
 func (q *redisQueue) Delete(ctx context.Context) error {
 	if err := q.client.Unlink(ctx, q.keys.Exists, q.keys.Due, q.keys.Body, q.keys.Tries).Err(); err != nil {

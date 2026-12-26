@@ -837,7 +837,11 @@ type WorkerQueue struct {
 	// How to ask for the keys of a queue that has its own. Empty if it uses those in the settings of the server.
 	KeyFields []*FormField `json:"keyFields"`
 	// Why the queue can't be reached. The server tries it right then, so ask for this apart from the rest.
-	Problem    *string          `json:"problem,omitempty"`
+	Problem *string `json:"problem,omitempty"`
+	// How its backend should be set up so that it doesn't lose work, if it isn't. The server asks it right then, too.
+	Warning *string `json:"warning,omitempty"`
+	// Whether the queue is from before QUEUE_BACKEND was changed. Workers still do what is left in it, and nothing new gets there.
+	Replaced   bool             `json:"replaced"`
 	Registered queue.Registered `json:"-"`
 }
 

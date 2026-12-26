@@ -22,6 +22,14 @@ func (r *mutationResolver) ChangeWorkerQueueKeys(ctx context.Context, id string,
 	return r.mapQueue(q), nil
 }
 
+// RemoveWorkerQueue is the resolver for the removeWorkerQueue field.
+func (r *mutationResolver) RemoveWorkerQueue(ctx context.Context, id string, force bool) (bool, error) {
+	if err := r.Queues.RemoveReplaced(ctx, id, force); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
 // WorkerQueues is the resolver for the workerQueues field.
 func (r *queryResolver) WorkerQueues(ctx context.Context) ([]*WorkerQueue, error) {
 	queues, err := r.Queues.List(ctx)
@@ -41,6 +49,13 @@ func (r *workerQueueResolver) Problem(ctx context.Context, obj *WorkerQueue) (*s
 		return orNil(err.Error()), nil
 	}
 	return nil, nil
+}
+
+// Warning is the resolver for the warning field.
+func (r *workerQueueResolver) Warning(ctx context.Context, obj *WorkerQueue) (*string, error) {
+	// Why it can't be reached is the problem, and not said twice.
+	warning, _ := r.Queues.Warning(ctx, obj.Registered.Registration)
+	return orNil(warning), nil
 }
 
 // WorkerQueue returns WorkerQueueResolver implementation.

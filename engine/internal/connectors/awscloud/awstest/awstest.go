@@ -17,6 +17,7 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -445,6 +446,7 @@ func (q *sqsQueue) send(body string) {
 type sqsRequest struct {
 	QueueName, QueueUrl, MessageBody string
 	Attributes                       map[string]string
+	AttributeNames                   []string
 	MaxNumberOfMessages              int
 	WaitTimeSeconds                  int
 	VisibilityTimeout                int
@@ -494,7 +496,19 @@ func (c *Cloud) sqs(w http.ResponseWriter, r *http.Request, call string, body []
 	case "GetQueueUrl":
 		reply(map[string]string{"QueueUrl": c.queueURL(name)})
 	case "GetQueueAttributes":
-		reply(map[string]any{"Attributes": q.attributes})
+		out := map[string]string{}
+		for _, name := range in.AttributeNames {
+			if v, ok := q.attributes[name]; ok {
+				out[name] = v
+			}
+			if strings.HasPrefix(name, "ApproximateNumberOfMessages") {
+				out[name] = "0"
+			}
+			if name == "ApproximateNumberOfMessages" { // the hidden ones too, which is simpler
+				out[name] = strconv.Itoa(len(q.messages))
+			}
+		}
+		reply(map[string]any{"Attributes": out})
 	case "SetQueueAttributes":
 		for k, v := range in.Attributes {
 			q.attributes[k] = v

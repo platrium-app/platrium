@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -86,6 +87,9 @@ func (r Registration) Equal(other Registration) bool {
 type Registered struct {
 	ID        string
 	CreatedAt time.Time
+	// Replaced says that this queue is from before QUEUE_BACKEND was changed. Its owner has
+	// another one now, and workers only read what is left here. Only List knows it.
+	Replaced bool
 	Registration
 }
 
@@ -398,8 +402,15 @@ func (c *Controller) List(ctx context.Context) ([]Registered, error) {
 		return nil, fmt.Errorf("failed to read the queues: %w", err)
 	}
 	out := make([]Registered, len(rows))
+	ours := map[string]bool{} // in the driver that is used now
 	for i, row := range rows {
 		out[i] = registered(row)
+		if row.Driver == c.backends.Own && !row.External {
+			ours[row.Name] = true
+		}
+	}
+	for i, r := range out {
+		out[i].Replaced = !r.External && r.Driver != c.backends.Own && ours[r.Name()]
 	}
 	return out, nil
 }
@@ -462,6 +473,21 @@ func (c *Controller) Check(ctx context.Context, r Registration) error {
 	return q.Check(ctx)
 }
 
+// Warning says how the product that a queue is in should be set up to lose no work, or
+// nothing.
+func (c *Controller) Warning(ctx context.Context, r Registration) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, checkTimeout)
+	defer cancel()
+	q, err := c.find(ctx, r)
+	if err != nil {
+		return "", err
+	}
+	if w, ok := q.(Warner); ok {
+		return w.Warning(ctx)
+	}
+	return "", nil
+}
+
 // KeyFields says how to ask for the keys of a queue that has its own. For any other it
 // returns nothing.
 func (c *Controller) KeyFields(r Registration) []form.Field {
@@ -522,35 +548,85 @@ func (c *Controller) Find(ctx context.Context, owner Owner) (r Registered, ok bo
 	return registered(row), true, nil
 }
 
-// Delete unregisters a queue, and removes it with everything in it if it is ours. If
-// that fails, it stays registered, but nobody reads it any more.
+// Delete unregisters the queues of an owner, and removes those of ours with everything in
+// them. If that fails, a queue stays registered, but nobody reads it any more.
 func (c *Controller) Delete(ctx context.Context, owner Owner) error {
 	for {
 		r, ok, err := c.Find(ctx, owner)
 		if err != nil || !ok {
 			return err
 		}
-		if !r.External {
-			// First of all, because a worker makes a queue again that is gone and that it
-			// should read.
-			if err := c.db.Queue.UpdateOneID(r.ID).SetJobGroup("").Exec(ctx); err != nil && !ent.IsNotFound(err) {
-				return err
-			}
-			c.mu.Lock()
-			c.wake()
-			c.mu.Unlock()
-			q, err := c.find(ctx, r.Registration)
-			if err == nil {
-				err = q.Delete(ctx)
-			}
-			if err != nil {
-				return fmt.Errorf("the queue %s can't be deleted: %w", r.Name(), err)
-			}
-		}
-		if err := c.Unregister(ctx, owner); err != nil {
+		if err := c.remove(ctx, r, false); err != nil {
 			return err
 		}
 	}
+}
+
+// remove deletes one queue. With force, it is forgotten even if it can't be deleted.
+func (c *Controller) remove(ctx context.Context, r Registered, force bool) error {
+	if !r.External {
+		// First of all, because a worker makes a queue again that is gone and that it
+		// should read.
+		if err := c.db.Queue.UpdateOneID(r.ID).SetJobGroup("").Exec(ctx); err != nil && !ent.IsNotFound(err) {
+			return err
+		}
+		c.forget(r.Registration)
+		deleting, cancel := context.WithTimeout(ctx, checkTimeout)
+		defer cancel()
+		q, err := c.find(deleting, r.Registration)
+		if err == nil {
+			err = q.Delete(deleting)
+		}
+		if err != nil && !force {
+			return fmt.Errorf("the queue %s can't be deleted: %w", r.Name(), err)
+		}
+	}
+	if _, err := c.db.Queue.Delete().Where(entqueue.ID(r.ID)).Exec(ctx); err != nil {
+		return fmt.Errorf("failed to unregister the queue %s: %w", r.Name(), err)
+	}
+	c.forget(r.Registration)
+	return nil
+}
+
+// forget has this process look at the queues again.
+func (c *Controller) forget(r Registration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if have, ok := c.known[r.Name()]; ok && have.Owner == r.Owner && have.Driver == r.Driver {
+		delete(c.known, r.Name())
+	}
+	c.wake()
+}
+
+// RemoveReplaced deletes a queue that another one took the place of. There must be nothing
+// left in it. If it can't be reached, nobody knows, and only force removes it.
+func (c *Controller) RemoveReplaced(ctx context.Context, id string, force bool) error {
+	all, err := c.List(ctx)
+	if err != nil {
+		return err
+	}
+	i := slices.IndexFunc(all, func(r Registered) bool { return r.ID == id })
+	if i < 0 {
+		return fmt.Errorf("%w: queue %q", apperr.ErrNotFound, id)
+	}
+	r := all[i]
+	if !r.Replaced {
+		return fmt.Errorf("%w: this queue is in use", apperr.ErrConflict)
+	}
+	looking, cancel := context.WithTimeout(ctx, checkTimeout)
+	defer cancel()
+	q, err := c.find(looking, r.Registration)
+	empty := false
+	if err == nil {
+		empty, err = q.Empty(looking)
+	}
+	switch {
+	case err != nil && !force:
+		return fmt.Errorf("%w: the queue can't be reached, so nobody knows whether work is left in it: %w", apperr.ErrConflict, err)
+	case err == nil && !empty:
+		return fmt.Errorf("%w: there is still work in this queue. The workers do it first, so try again later", apperr.ErrConflict)
+	}
+	return c.remove(ctx, r, force)
 }
 
 // Own is the driver of our own queues.

@@ -90,6 +90,9 @@ type Queue interface {
 	Done(ctx context.Context, msgs []Message) error
 	// Check returns why the queue can't be used right now.
 	Check(ctx context.Context) error
+	// Empty says whether there are no messages, counting those that are hidden. If somebody
+	// else changed that within the last minute, it may not know yet.
+	Empty(ctx context.Context) (bool, error)
 	// Delete removes a queue of ours with everything in it. It is fine if there is none.
 	Delete(ctx context.Context) error
 }

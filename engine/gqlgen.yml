@@ -96,6 +96,7 @@ models:
   WorkerQueue:
     fields:
       problem: { resolver: true }
+      warning: { resolver: true }
     extraFields:
       Registered: { type: platrium/internal/infra/queue.Registered }
   FormFieldKind:

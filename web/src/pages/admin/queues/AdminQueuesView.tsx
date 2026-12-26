@@ -3,11 +3,13 @@ import { useMutation, useQuery } from "@apollo/client/react"
 import { CircleAlertIcon, Layers, ShieldCheck } from "lucide-react"
 import { PlaceholderView } from "@/components/custom/PlaceholderView"
 import { ChangeKeysModal } from "@/components/modals/ChangeKeysModal"
+import { ConfirmModal } from "@/components/modals/ConfirmModal"
 import { Spinner } from "@/components/ui/spinner"
 import { useSetBreadcrumbs } from "@/contexts/BreadcrumbContext"
 import { usePermissions } from "@/hooks/usePermissions"
 import {
   CHANGE_WORKER_QUEUE_KEYS,
+  REMOVE_WORKER_QUEUE,
   WORKER_QUEUE_PROBLEMS,
   WORKER_QUEUES,
 } from "./queueQueries"
@@ -36,15 +38,20 @@ export default function AdminQueuesView() {
   const [changeKeys] = useMutation(CHANGE_WORKER_QUEUE_KEYS, {
     refetchQueries: ["WorkerQueueProblems"],
   })
+  const [remove] = useMutation(REMOVE_WORKER_QUEUE, {
+    refetchQueries: ["WorkerQueues"],
+    awaitRefetchQueries: true,
+  })
   const [dialog, setDialog] = useState<{
-    kind: "info" | "keys"
+    kind: "info" | "keys" | "remove"
     id: string
   } | null>(null)
   const close = () => setDialog(null)
   const queues = data?.workerQueues ?? []
   const chosen = queues.find((q) => q.id === dialog?.id)
-  const problemOf = (queue: QueueNode) =>
-    checked.data?.workerQueues.find((q) => q.id === queue.id)?.problem
+  const checkedOf = (queue: QueueNode) =>
+    checked.data?.workerQueues.find((q) => q.id === queue.id)
+  const unreachable = !!chosen && !!checkedOf(chosen)?.problem
 
   return (
     <div className="flex h-full w-full flex-1 flex-col overflow-hidden">
@@ -68,11 +75,16 @@ export default function AdminQueuesView() {
       ) : (
         <QueuesTable
           queues={queues}
-          problemOf={problemOf}
+          checkedOf={checkedOf}
           onMoreInfo={(q) => setDialog({ kind: "info", id: q.id })}
           onChangeKeys={
             can("QUEUES_MANAGE")
               ? (q) => setDialog({ kind: "keys", id: q.id })
+              : undefined
+          }
+          onRemove={
+            can("QUEUES_MANAGE")
+              ? (q) => setDialog({ kind: "remove", id: q.id })
               : undefined
           }
         />
@@ -81,8 +93,25 @@ export default function AdminQueuesView() {
       {chosen && dialog?.kind === "info" && (
         <QueueInfoDialog
           queue={chosen}
-          problem={problemOf(chosen)}
+          checked={checkedOf(chosen)}
           onClose={close}
+        />
+      )}
+      {chosen && dialog?.kind === "remove" && (
+        <ConfirmModal
+          isOpen
+          onClose={close}
+          title={`Remove ${chosen.name}?`}
+          description={
+            unreachable
+              ? "The server can't reach this old queue, so it doesn't know whether work is left in it. Whatever is left will be lost."
+              : "The server uses another backend now. This deletes the old queue, which only works if it is empty."
+          }
+          confirmLabel={unreachable ? "Remove anyway" : "Remove"}
+          destructive
+          onConfirm={() =>
+            remove({ variables: { id: chosen.id, force: unreachable } })
+          }
         />
       )}
       {chosen && dialog?.kind === "keys" && (
