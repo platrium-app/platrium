@@ -27,6 +27,7 @@ fun userMessage(error: Throwable): String = when (error) {
     is PlatriumException.NotFound -> "It no longer exists, or you can't open it anymore."
     is PlatriumException.BadRequest -> error.v1
     is PlatriumException.Conflict -> error.v1
+    is PlatriumException.StorageFull -> error.v1
     is PlatriumException.ApiException -> error.v1
     is PlatriumException.InternalException -> error.v1
     else -> error.message?.takeIf { it.isNotBlank() } ?: SOMETHING_WRONG

@@ -121,6 +121,7 @@ class SignInService(
             is PlatriumException.Forbidden -> "Couldn't complete sign-in: ${error.v1}"
             is PlatriumException.NotFound -> "Couldn't complete sign-in: ${error.v1}"
             is PlatriumException.Conflict -> "Couldn't complete sign-in: ${error.v1}"
+            is PlatriumException.StorageFull -> "Couldn't complete sign-in: ${error.v1}"
         }
 
         internal fun code(callback: String, expectedState: String): String {

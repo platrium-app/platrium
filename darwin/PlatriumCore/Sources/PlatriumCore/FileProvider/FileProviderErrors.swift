@@ -7,7 +7,7 @@ import PlatriumSDK
 /// error domains, and what it does next (retry, ask the user to sign in, drop the
 /// item, give up) depends on the code.
 public enum FileProviderErrors {
-    private enum Reason { case signedOut, missing, refused, unreachable, other }
+    private enum Reason { case signedOut, missing, refused, full, unreachable, other }
 
     /// For lookups, listings and downloads of `id`.
     public static func reading(_ error: Error, id: NSFileProviderItemIdentifier) -> Error {
@@ -60,6 +60,7 @@ public enum FileProviderErrors {
         case .signedOut: return NSFileProviderError(.notAuthenticated)
         case .missing: return NSError.fileProviderErrorForNonExistentItem(withIdentifier: id)
         case .unreachable: return NSFileProviderError(.serverUnreachable)
+        case .full: return NSFileProviderError(.insufficientQuota)
         case .refused, .other:
             // Apple's code for "none of the above". The system tries again later.
             return NSError(domain: NSCocoaErrorDomain, code: NSXPCConnectionReplyInvalid, userInfo: [NSUnderlyingErrorKey: error])
@@ -84,6 +85,7 @@ public enum FileProviderErrors {
             case .Unauthorized: return .signedOut
             case .NotFound: return .missing
             case .Forbidden, .BadRequest, .Conflict: return .refused
+            case .StorageFull: return .full
             case .ApiError, .InternalError: return .other
             }
         case is URLError:
