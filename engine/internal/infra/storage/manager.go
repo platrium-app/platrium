@@ -50,6 +50,8 @@ func (m *Manager) StartBackend(ctx context.Context, backendType, backendID strin
 		}
 		return fmt.Errorf("failed to follow the uploads of storage backend %q: %w", backendID, err)
 	}
+	// Another process may have set the backend up, and its queue with it.
+	m.queues.LookAgain()
 	return nil
 }
 

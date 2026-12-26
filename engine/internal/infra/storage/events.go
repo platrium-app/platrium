@@ -43,6 +43,7 @@ type Queues interface {
 	Unregister(ctx context.Context, owner queue.Owner) error
 	Publish(ctx context.Context, r queue.Registration, body []byte) error
 	PublishAndWait(ctx context.Context, r queue.Registration, body []byte) error
+	LookAgain()
 }
 
 // EventQueue is the queue with the events of a backend that publishes them itself.

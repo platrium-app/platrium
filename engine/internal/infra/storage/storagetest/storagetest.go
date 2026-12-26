@@ -37,6 +37,9 @@ func NewQueues() Queues { return Queues{queue.NewMemory()} }
 // Register implements storage.Queues.
 func (Queues) Register(context.Context, queue.Registration) error { return nil }
 
+// LookAgain implements storage.Queues.
+func (Queues) LookAgain() {}
+
 // Find implements storage.Queues.
 func (Queues) Find(context.Context, queue.Owner) (queue.Registered, bool, error) {
 	return queue.Registered{}, false, nil

@@ -632,12 +632,19 @@ func (c *Controller) RemoveReplaced(ctx context.Context, id string, force bool) 
 // Own is the driver of our own queues.
 func (c *Controller) Own() string { return c.backends.Own }
 
-// Changed returns a channel that is closed when this process next registers or
-// removes a queue. What other processes do shows only in List.
+// Changed returns a channel that is closed when this process next registers or removes a
+// queue, or learns from LookAgain that another one did. Everything else shows only in List.
 func (c *Controller) Changed() <-chan struct{} {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.changed
+}
+
+// LookAgain says that another process may have registered queues.
+func (c *Controller) LookAgain() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.wake()
 }
 
 func (c *Controller) wake() {
