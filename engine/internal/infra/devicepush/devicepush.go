@@ -12,7 +12,7 @@ import (
 	"slices"
 	"strings"
 
-	"platrium/internal/infra/driver"
+	"platrium/internal/framework/driver"
 )
 
 // Transport is the service that a token belongs to.

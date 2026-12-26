@@ -15,11 +15,11 @@ import (
 
 	"platrium/internal/authz"
 	"platrium/internal/authz/sqlauthz"
+	"platrium/internal/connectors/awscloud"
+	"platrium/internal/connectors/awscloud/awstest"
 	"platrium/internal/fsops"
 	"platrium/internal/fstransfer"
 	"platrium/internal/fstransfer/transfertest"
-	"platrium/internal/infra/awscloud"
-	"platrium/internal/infra/awscloud/awstest"
 	"platrium/internal/infra/db"
 	"platrium/internal/infra/db/dbtest"
 	"platrium/internal/infra/db/ent"

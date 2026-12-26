@@ -6,7 +6,6 @@ import (
 	"github.com/alexedwards/scs/v2"
 )
 
-
 // Middleware returns an HTTP middleware that extracts the PlatriumSession struct from SCS
 // and injects it into the request context.
 // If devFallback is non-nil and no active session exists in request, devFallback will be used instead.

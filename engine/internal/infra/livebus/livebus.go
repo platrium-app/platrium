@@ -9,7 +9,7 @@ import (
 	"fmt"
 	"strings"
 
-	"platrium/internal/infra/driver"
+	"platrium/internal/framework/driver"
 )
 
 // MaxMessage is how many bytes a message may have, whatever the driver allows.

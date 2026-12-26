@@ -18,9 +18,9 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/sqs"
 	"github.com/aws/aws-sdk-go-v2/service/sqs/types"
 
-	"platrium/internal/infra/awscloud"
-	"platrium/internal/infra/driver"
-	"platrium/internal/infra/form"
+	"platrium/internal/connectors/awscloud"
+	"platrium/internal/framework/driver"
+	"platrium/internal/framework/form"
 )
 
 // SQS is the name of the driver for Amazon SQS.

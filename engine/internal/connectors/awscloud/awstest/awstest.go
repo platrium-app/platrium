@@ -25,7 +25,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	v4 "github.com/aws/aws-sdk-go-v2/aws/signer/v4"
 
-	"platrium/internal/infra/awscloud"
+	"platrium/internal/connectors/awscloud"
 )
 
 const (

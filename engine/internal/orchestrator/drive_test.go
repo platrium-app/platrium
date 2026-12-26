@@ -22,7 +22,6 @@ type driveEnv struct {
 	idp    string
 }
 
-
 func newDriveEnv(t *testing.T) *driveEnv {
 	t.Helper()
 	ctx := context.Background()

@@ -11,9 +11,9 @@ import (
 	"strings"
 	"time"
 
-	"platrium/internal/infra/awscloud"
-	"platrium/internal/infra/driver"
-	"platrium/internal/infra/form"
+	"platrium/internal/connectors/awscloud"
+	"platrium/internal/framework/driver"
+	"platrium/internal/framework/form"
 )
 
 // MaxBody is how many bytes a message may have, whatever the driver allows. What

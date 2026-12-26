@@ -6,7 +6,7 @@ import (
 	"slices"
 
 	"platrium/internal/apperr"
-	"platrium/internal/infra/form"
+	"platrium/internal/framework/form"
 )
 
 func mapFormFields(fields []form.Field) []*FormField {

@@ -26,9 +26,9 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/s3/types"
 
+	"platrium/internal/connectors/awscloud"
+	"platrium/internal/framework/form"
 	"platrium/internal/fsops"
-	"platrium/internal/infra/awscloud"
-	"platrium/internal/infra/form"
 	"platrium/internal/infra/queue"
 )
 

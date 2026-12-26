@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"platrium/internal/apperr"
-	"platrium/internal/infra/awscloud/awstest"
+	"platrium/internal/connectors/awscloud/awstest"
 	"platrium/internal/infra/kvstore"
 	"platrium/internal/infra/storage"
 )

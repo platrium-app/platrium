@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"platrium/internal/infra/driver"
+	"platrium/internal/framework/driver"
 	"platrium/internal/infra/kvstore"
 )
 

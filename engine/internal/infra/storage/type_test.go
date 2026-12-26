@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"platrium/internal/infra/form"
+	"platrium/internal/framework/form"
 )
 
 type sample struct {
