@@ -1,15 +1,35 @@
 ---
 title: Storage Backends
-description: How an installation knows where its files are, and how a storage backend is added and set up.
+description: The table that says where files are, the job that sets a storage backend up, and how a type describes itself.
 ---
 
 The bytes of files are in one or more **storage backends**, such as an attached disk. New files go to one that works. Files that are there already stay where they are, because the record of each [chunk](./chunks) names its backend.
 
-Each backend is a row in the `storage_backends` table, and has a **type**, which is the driver behind it. A backend without a name is shown by its ID.
+## The `storage_backends` Table
+
+Each backend is a row:
+
+| Column | What it says |
+|---|---|
+| `id` | Names the backend in the record of each chunk, so it never changes. |
+| `name` | What administrators call it. It may be empty. |
+| `type` | The driver behind it, such as `attachedfs`. |
+| `settings` | What the type has to know, such as a path. |
+| `secrets` | The settings that are [secret](#secrets), sealed. |
+| `state`, `problem` | [How it is doing](#states), and why it is unreachable. |
+| `enabled` | Whether an administrator left it on. |
+| `steps` | How far each step of the setup is, with its results. |
+| `by_hand` | Whether an administrator does the steps at the provider. |
+| `arrived` | The [test objects](#testing-uploads) that the storage reported. |
+| `run_id`, `running_until` | Which run of the setup is in charge, and until when it counts as alive. |
+| `version` | Counts the changes, so that two at once don't undo each other. |
+| `checked_at` | When somebody last looked whether it can be reached. |
+
+The table is [cluster-scoped](../identity/multi-tenancy.mdx#tenant-scoped-and-cluster-scoped). Changing it takes the `storage_backends.manage` [permission](../authz/permissions.mdx), which only the native tenant's super admins hold.
 
 ## The First Backend
 
-When the engine starts and there is no storage at all, it adds an [Attached FS](./supported-backends#attachedfs) with the ID `default`. Its folder is `STORAGE_ATTACHEDFS_PATH`, or `./data` if that isn't set, and is made if it isn't there. It takes the same steps as every other backend, before the engine answers its first request. If a step fails, the page says why, and the folder can be changed there.
+When the engine starts and there is no storage at all, it adds an [Attached FS](./supported-backends#attachedfs) with the ID `default`. Its folder is `STORAGE_ATTACHEDFS_PATH`, or `./data` if that isn't set, and is made if it isn't there. It takes the same steps as every other backend, before the engine answers its first request. If a step fails, the engine starts anyway, and the backend is in the state **Provisioning failed**.
 
 Only this first start uses the setting. After that, the table says where files are.
 
@@ -27,20 +47,9 @@ Only this first start uses the setting. After that, the table says where files a
 - **Only an empty backend can be removed.** One that was set up has to be disabled first, and is then searched for chunks.
 - **Every process notices changes.** A change is announced on the [live bus](../notifications-broker/live-updates.mdx), and every process also looks at the table every 30 seconds, and whenever it meets a backend it doesn't know. Nothing has to be restarted.
 
-## Adding a Backend
+## How the Setup Runs
 
-Administrators do this in the admin console under **Cluster Administration → Storage Backends**. They choose the backend, such as Attached FS, and fill in its settings. Then the window shows each step of the setup while it happens. The setup goes on when the window is closed, and **Setup progress** in the menu of the backend opens it again.
-
-Many kinds of storage need something at the provider, such as a queue. There are two ways to get it:
-
-- **Set it up for me.** The server does it, with the access it was given.
-- **I'll do it myself.** The window shows what to do, with the parts to copy, and asks for what the server has to know. The checks and tests still run, so a mistake shows up at once.
-
-Storage backends are [cluster-scoped](../identity/multi-tenancy.mdx#tenant-scoped-and-cluster-scoped), so this takes the `storage_backends.manage` [permission](../authz/permissions.mdx), which only the native tenant's super admins hold.
-
-### How the Setup Runs
-
-The job `provision_storage` does the steps, one after the other, and saves how far it is after each one:
+A new backend starts in the state **Provisioning**. The job `provision_storage` does the steps, one after the other, and saves how far it is after each one:
 
 ```mermaid
 flowchart TD
@@ -70,18 +79,19 @@ flowchart TD
 - **Waiting takes no worker.** The job ends, and is requested again when what it waits for has happened. If that takes too long, the step fails.
 - **A crash loses nothing.** The run says every 20 seconds that it is alive. A minute after it stopped doing so, another run goes on with the step it was at.
 - **One run works on a backend at a time**, whoever requests it.
+- **Steps at the provider can be done by hand.** With `by_hand`, the job stops at such a step, and the API returns the instructions of the type. What the administrator enters is saved as the results of the step. All other steps still run, so the checks and tests find a mistake.
 
-### Testing Uploads
+## Testing Uploads
 
 The server only learns what was uploaded [from the storage](./supported-backends#validation-comes-from-storage). To see that this works, a step stores a test object under `test/` and waits. Its report takes the same way as that of a chunk, through the queue of the backend and the job [`storage_events`](../platrium-worker/stream-triggered-jobs#recording-uploads-storage_events), which then has the setup go on.
 
-### Secrets
+## Secrets
 
 Settings that are secret, such as an access key, are sealed with `PLATRIUM_SECRET_KEY` and bound to their backend. The API only says that there is one. If an error of a provider repeats a secret, it is taken out before the error is saved or shown.
 
 ## Adding a Type
 
-A type of storage describes itself in Go. The job, the API and the wizard know no type by name, so nothing has to change there:
+A type of storage describes itself in Go. The job, the API and the web app know no type by name, so nothing has to change there:
 
 ```go
 storage.Describe(storage.Description[Settings]{
@@ -120,6 +130,6 @@ type Settings struct {
 
 A description that makes no sense, such as a setting without a help text, stops the engine as soon as it starts.
 
-### Trying the Wizard
+### The Mock Type
 
 Development builds have the type **Mock storage**. It stores nothing. Its steps take as long as you like, and fail or wait on request, and its test event really goes through a queue and the worker. Releases are built with the tag `embed_ui` and don't have it.
