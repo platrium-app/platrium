@@ -748,7 +748,7 @@ impl ApiInner {
         let client = &self.http_client;
         let manager = &self.transfer_manager;
         let mut uploads = FuturesUnordered::new();
-        for (hash, url) in &resp.upload_urls {
+        for (hash, upload) in &resp.uploads {
             let Some(&(j, index)) = source_of.get(hash.as_str()) else { continue };
             let job = &jobs[j];
             let Some(file) = job.handle.clone() else { continue };
@@ -760,7 +760,11 @@ impl ApiInner {
                     let _slot = manager.acquire_slot().await;
                     let processor = ChunkProcessor::new(&file);
                     let bytes = processor.read_single_chunk(index).await.map_err(|e| (FailureKind::Io, e))?;
-                    let put = client.put(url).body(bytes).send();
+                    let mut put = client.put(&upload.url).body(bytes);
+                    for (name, value) in &upload.headers {
+                        put = put.header(name, value);
+                    }
+                    let put = put.send();
                     let res = tokio::select! {
                         _ = cancel.cancelled() => return Err((FailureKind::Cancelled, "Transfer cancelled".to_string())),
                         r = put => r.map_err(|e| (FailureKind::Network, format!("chunk PUT failed: {}", e.without_url())))?,
@@ -791,7 +795,7 @@ impl ApiInner {
         // Chunks the server already had need no upload but still count as progress.
         for &k in &live {
             let w = &group[k];
-            let missing = |h: &String| resp.upload_urls.contains_key(h);
+            let missing = |h: &String| resp.uploads.contains_key(h);
             for (i, h) in w.hashes.iter().enumerate() {
                 if !missing(h) && jobs[w.job].failure.is_none() {
                     let len = jobs[w.job].chunk_len(w.start + i);

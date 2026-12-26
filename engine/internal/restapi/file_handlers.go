@@ -225,7 +225,7 @@ func (api *RestAPI) UploadSessionChunks(ctx context.Context, request UploadSessi
 			missing = append(missing, h)
 		}
 	}
-	urls := map[string]string{}
+	urls := map[string]storage.Upload{}
 	if len(missing) > 0 {
 		if urls, err = api.StorageManager.GenerateChunkUploadURLs(ctx, missing); err != nil {
 			return nil, fmt.Errorf("failed to generate upload URLs: %w", err)
@@ -237,7 +237,16 @@ func (api *RestAPI) UploadSessionChunks(ctx context.Context, request UploadSessi
 		}
 	}
 
-	resp := UploadSessionChunks200JSONResponse{UploadUrls: urls, Items: make([]FilesUploadChunksItemResult, len(items))}
+	resp := UploadSessionChunks200JSONResponse{
+		Uploads: make(map[string]FilesChunkUpload, len(urls)), Items: make([]FilesUploadChunksItemResult, len(items)),
+	}
+	for h, u := range urls {
+		headers := u.Headers
+		if headers == nil {
+			headers = map[string]string{}
+		}
+		resp.Uploads[h] = FilesChunkUpload{Url: u.URL, Headers: headers}
+	}
 	for i, it := range items {
 		receipts := make(map[string]string, len(it.hashes))
 		for k, h := range it.hashes {
@@ -457,12 +466,16 @@ func (api *RestAPI) DownloadSessionChunks(ctx context.Context, request DownloadS
 	resp := DownloadSessionChunks200JSONResponse{Items: make([]FilesDownloadChunksItemResult, len(resolved))}
 	for i, hashes := range resolved {
 		chunks := make(map[string]FilesDownloadSessionPresignedChunk, len(hashes))
+		processing := []int32{}
 		for idx, h := range hashes {
 			if u, ok := urls[h]; ok {
 				chunks[strconv.Itoa(int(idx))] = presigned(u)
+			} else {
+				processing = append(processing, idx)
 			}
 		}
-		resp.Items[i] = FilesDownloadChunksItemResult{Chunks: chunks}
+		slices.Sort(processing)
+		resp.Items[i] = FilesDownloadChunksItemResult{Chunks: chunks, Processing: processing}
 	}
 	return resp, nil
 }

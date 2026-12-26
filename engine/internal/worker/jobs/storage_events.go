@@ -13,6 +13,7 @@ import (
 // then nobody can download them, and an upload of the same bytes sends them again.
 type StorageEvents struct {
 	Chunks  *fsops.ChunkStore
+	FSOps   *fsops.FSOps
 	Storage *storage.Manager
 }
 
@@ -48,6 +49,14 @@ func (j *StorageEvents) RunBatch(ctx context.Context, args []storage.StorageEven
 		if err := j.Storage.DeleteChunks(ctx, unused); err != nil {
 			// Only wasted space: nothing points at these.
 			log.Printf("storage_events: some duplicate chunks could not be deleted: %v", err)
+		}
+		// After a crash, this is reached again with the same chunks.
+		hashes := make([]string, n)
+		for i, c := range copies[:n] {
+			hashes[i] = c.Hash
+		}
+		if err := j.FSOps.ChunksArrived(ctx, hashes); err != nil {
+			return err
 		}
 		copies = copies[n:]
 	}

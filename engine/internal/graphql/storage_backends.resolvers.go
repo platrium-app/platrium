@@ -12,7 +12,7 @@ import (
 
 // AddStorageBackend is the resolver for the addStorageBackend field.
 func (r *mutationResolver) AddStorageBackend(ctx context.Context, input AddStorageBackendInput) (*StorageBackend, error) {
-	settings, err := storageValues(input.Settings)
+	settings, err := formValues(input.Settings)
 	if err != nil {
 		return nil, err
 	}
@@ -26,8 +26,8 @@ func (r *mutationResolver) RenameStorageBackend(ctx context.Context, id string, 
 }
 
 // ReconfigureStorageBackend is the resolver for the reconfigureStorageBackend field.
-func (r *mutationResolver) ReconfigureStorageBackend(ctx context.Context, id string, settings []*StorageValueInput, byHand bool) (*StorageBackend, error) {
-	values, err := storageValues(settings)
+func (r *mutationResolver) ReconfigureStorageBackend(ctx context.Context, id string, settings []*FormValueInput, byHand bool) (*StorageBackend, error) {
+	values, err := formValues(settings)
 	if err != nil {
 		return nil, err
 	}
@@ -35,12 +35,21 @@ func (r *mutationResolver) ReconfigureStorageBackend(ctx context.Context, id str
 }
 
 // CompleteStorageStep is the resolver for the completeStorageStep field.
-func (r *mutationResolver) CompleteStorageStep(ctx context.Context, id string, step string, values []*StorageValueInput) (*StorageBackend, error) {
-	entered, err := storageValues(values)
+func (r *mutationResolver) CompleteStorageStep(ctx context.Context, id string, step string, values []*FormValueInput) (*StorageBackend, error) {
+	entered, err := formValues(values)
 	if err != nil {
 		return nil, err
 	}
 	return r.storageBackend(ctx, id, r.Backends.CompleteStep(ctx, id, step, entered))
+}
+
+// ChangeStorageBackendKeys is the resolver for the changeStorageBackendKeys field.
+func (r *mutationResolver) ChangeStorageBackendKeys(ctx context.Context, id string, keys []*FormValueInput) (*StorageBackend, error) {
+	values, err := formValues(keys)
+	if err != nil {
+		return nil, err
+	}
+	return r.storageBackend(ctx, id, r.Backends.ChangeKeys(ctx, id, values))
 }
 
 // RetryStorageBackend is the resolver for the retryStorageBackend field.
@@ -60,6 +69,12 @@ func (r *mutationResolver) SetStorageBackendEnabled(ctx context.Context, id stri
 // RemoveStorageBackend is the resolver for the removeStorageBackend field.
 func (r *mutationResolver) RemoveStorageBackend(ctx context.Context, id string) (bool, error) {
 	err := r.Backends.Remove(ctx, id)
+	return err == nil, err
+}
+
+// RemoveStorageBackendAnyway is the resolver for the removeStorageBackendAnyway field.
+func (r *mutationResolver) RemoveStorageBackendAnyway(ctx context.Context, id string) (bool, error) {
+	err := r.Backends.RemoveAnyway(ctx, id)
 	return err == nil, err
 }
 

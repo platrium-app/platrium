@@ -10,7 +10,7 @@ import (
 // of the backend, and how far they are is saved after each of them.
 type ProvisionStorage struct{ Backends *storage.Backends }
 
-func (*ProvisionStorage) Description() string { return "Sets up storage backends." }
+func (*ProvisionStorage) Description() string { return "Sets up and removes storage backends." }
 
 func (j *ProvisionStorage) Run(ctx context.Context, args storage.ProvisionArgs) (string, error) {
 	return "", j.Backends.Provision(ctx, args.Backend)

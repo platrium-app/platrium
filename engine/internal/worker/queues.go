@@ -30,7 +30,7 @@ func (w *Worker) follow(ctx context.Context) {
 	if queues == nil {
 		return
 	}
-	f := follower{w: w, queues: queues, reading: map[string]reading{}, ignored: map[string]bool{}}
+	f := follower{w: w, queues: queues, reading: map[string]reading{}, ignored: map[string]bool{}, lost: make(chan struct{}, 1)}
 	defer f.readers.Wait()
 	ticker := time.NewTicker(w.check)
 	defer ticker.Stop()
@@ -45,6 +45,7 @@ func (w *Worker) follow(ctx context.Context) {
 			return
 		case <-ticker.C:
 		case <-changed:
+		case <-f.lost:
 		}
 	}
 }
@@ -57,6 +58,8 @@ type follower struct {
 	reading map[string]reading
 	// ignored has the queues that this worker said it can't read.
 	ignored map[string]bool
+	// lost receives when the queue of a reader is gone.
+	lost chan struct{}
 }
 
 type reading struct {
@@ -87,6 +90,7 @@ func (f *follower) look(ctx context.Context) error {
 			delete(f.reading, id)
 		} else if r.gone.Load() {
 			log.Printf("worker: somebody deleted the queue %s, so it is made again", r.as.Name())
+			r.stop()
 			delete(f.reading, id) // opening it does that
 		}
 	}
@@ -130,8 +134,15 @@ func (f *follower) read(ctx context.Context, r queue.Registered) error {
 	}
 	receiving, stop := context.WithCancel(ctx)
 	gone := new(atomic.Bool)
+	lost := func() {
+		gone.Store(true)
+		select {
+		case f.lost <- struct{}{}:
+		default:
+		}
+	}
 	f.reading[r.ID] = reading{r.Registration, stop, gone}
-	rd := reader{Worker: f.w, gone: gone, from: r.Registration, queue: q, batch: g.batch(), room: make(chan struct{}, g.Limit)}
+	rd := reader{Worker: f.w, lost: lost, from: r.Registration, queue: q, batch: g.batch(), room: make(chan struct{}, g.Limit)}
 	if !own {
 		rd.reads = &listed{*g.reads(), g}
 	}
@@ -142,7 +153,7 @@ func (f *follower) read(ctx context.Context, r queue.Registered) error {
 // reader works on the messages of one queue.
 type reader struct {
 	*Worker
-	gone  *atomic.Bool
+	lost  func()
 	from  queue.Registration
 	queue queue.Queue
 	batch int
@@ -165,6 +176,7 @@ type batch struct {
 func (r reader) read(ctx, receiving context.Context) {
 	var working sync.WaitGroup
 	defer working.Wait()
+	wait, said := r.minRetry, ""
 	for {
 		select {
 		case <-receiving.Done():
@@ -178,16 +190,21 @@ func (r reader) read(ctx, receiving context.Context) {
 				return
 			}
 			if errors.Is(err, queue.ErrGone) {
-				r.gone.Store(true)
+				r.lost()
 				return
 			}
-			log.Printf("worker: could not read the queue %s, trying again soon: %v", r.from.Name(), err)
+			if said != err.Error() { // such as that the keys don't work any more
+				said = err.Error()
+				log.Printf("worker: could not read the queue %s, trying again until it works: %s", r.from.Name(), said)
+			}
 			select {
 			case <-receiving.Done():
-			case <-time.After(r.minRetry):
+			case <-time.After(wait):
 			}
+			wait = min(2*wait, maxRetry)
 			continue
 		}
+		wait, said = r.minRetry, ""
 		room := true
 		for _, b := range r.sort(ctx, msgs) {
 			if !room {

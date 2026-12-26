@@ -10,6 +10,7 @@ import (
 	"platrium/internal/identity"
 	"platrium/internal/infra/db"
 	"platrium/internal/infra/queue"
+	"platrium/internal/secrets"
 	"platrium/internal/worker"
 )
 
@@ -30,7 +31,7 @@ func (job) Run(context.Context, jobArgs) (string, error) { return "", nil }
 
 func newJobs(t *testing.T, d *db.DB) (*worker.JobController, error) {
 	t.Helper()
-	queues, err := queue.NewController(t.Context(), d, "c1", queue.Config{Broker: "memory"}.Backends(false))
+	queues, err := queue.NewController(t.Context(), d, secrets.New("test"), "c1", queue.Config{Broker: "memory"}.Backends(false))
 	if err != nil {
 		t.Fatal(err)
 	}

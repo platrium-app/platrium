@@ -25,6 +25,7 @@ pub struct Req {
     pub raw: Vec<u8>,
     pub range: Option<String>,
     pub authorization: Option<String>,
+    pub checksum: Option<String>,
 }
 
 pub struct Resp {
@@ -89,10 +90,10 @@ pub async fn serve(handler: Arc<Handler>) -> String {
                 let header = |name: &str| {
                     head.lines().find_map(|l| l.split_once(':').filter(|(k, _)| k.eq_ignore_ascii_case(name)).map(|(_, v)| v.trim().to_string()))
                 };
-                let (range, authorization) = (header("range"), header("authorization"));
+                let (range, authorization, checksum) = (header("range"), header("authorization"), header("x-checksum"));
                 let raw = buf[head_end..].to_vec();
                 let json = serde_json::from_slice(&raw).unwrap_or(serde_json::Value::Null);
-                let resp = handler(&Req { method, path, json, raw, range, authorization });
+                let resp = handler(&Req { method, path, json, raw, range, authorization, checksum });
 
                 let reason = if resp.status < 300 { "OK" } else { "Error" };
                 let mut out = format!("HTTP/1.1 {} {reason}\r\ncontent-length: {}\r\nconnection: close\r\n", resp.status, resp.body.len());
@@ -145,6 +146,8 @@ pub struct Drive {
     pub calls: HashMap<String, usize>,
     /// PUTs that must fail.
     pub fail_puts: HashSet<String>,
+    /// How many more times a chunk is said to be processing when it is asked for.
+    pub processing: HashMap<String, u32>,
     /// Chunk URLs answered with 403 the first time they are used.
     pub expire_once: HashSet<String>,
     /// Entries per listing page (0 = honor `limit`).
@@ -271,12 +274,12 @@ fn handle(state: &Shared, req: &Req) -> Resp {
                     let last = eof && k == hashes.len() - 1;
                     receipts.insert(h.clone(), format!("R|{version}|{h}|{last}").into());
                     if !d.chunks.contains_key(h) {
-                        urls.insert(h.clone(), format!("{base}/up/{h}").into());
+                        urls.insert(h.clone(), serde_json::json!({"url": format!("{base}/up/{h}"), "headers": {"x-checksum": h}}));
                     }
                 }
                 items.push(serde_json::json!({"receipts": receipts}));
             }
-            Resp::json(200, serde_json::json!({"upload_urls": urls, "items": items}).to_string())
+            Resp::json(200, serde_json::json!({"uploads": urls, "items": items}).to_string())
         }
 
         "POST /files/uploadsession/commit" => {
@@ -374,14 +377,19 @@ fn handle(state: &Shared, req: &Req) -> Resp {
                     return Resp::json(401, r#"{"message":"invalid ticket"}"#);
                 };
                 let mut chunks = serde_json::Map::new();
+                let mut processing = Vec::new();
                 for i in it["indices"].as_array().unwrap() {
                     let i = i.as_u64().unwrap() as usize;
+                    let left = f.chunks.get(i).and_then(|h| d.processing.get_mut(h)).filter(|n| **n > 0);
                     // As on the real server, a chunk storage does not hold has no URL.
-                    if i < f.chunks.len() && d.chunks.contains_key(&f.chunks[i]) {
+                    if let Some(left) = left {
+                        *left -= 1;
+                        processing.push(i);
+                    } else if i < f.chunks.len() && d.chunks.contains_key(&f.chunks[i]) {
                         chunks.insert(i.to_string(), serde_json::json!({"download_url": format!("{base}/dl/{}", f.chunks[i]), "expires_at": now + 900}));
                     }
                 }
-                items.push(serde_json::json!({"chunks": chunks}));
+                items.push(serde_json::json!({"chunks": chunks, "processing": processing}));
             }
             Resp::json(200, serde_json::json!({"items": items}).to_string())
         }
@@ -395,6 +403,9 @@ fn handle(state: &Shared, req: &Req) -> Resp {
             let hash = req.path.trim_start_matches("/up/").to_string();
             if d.fail_puts.contains(&hash) {
                 return Resp::json(500, r#"{"message":"disk full"}"#);
+            }
+            if req.checksum.as_ref() != Some(&hash) {
+                return Resp::json(403, r#"{"message":"the headers aren't those that were signed"}"#);
             }
             let got = hex(&Sha256::digest(&req.raw));
             if got != hash {

@@ -23,7 +23,7 @@ import (
 	"platrium/internal/infra/db/ent"
 	"platrium/internal/infra/db/ent/storagebackend"
 	"platrium/internal/infra/db/schema"
-	"platrium/internal/infra/queue"
+	"platrium/internal/infra/form"
 	"platrium/internal/secrets"
 )
 
@@ -39,6 +39,9 @@ const (
 	// StateDisabled is one that an administrator turned off. It is never stored: what
 	// is stored is whether it could be used.
 	StateDisabled State = "DISABLED"
+	// StateDeprovisioning is one that is being removed.
+	StateDeprovisioning       State = "DEPROVISIONING"
+	StateDeprovisioningFailed State = "DEPROVISIONING_FAILED"
 )
 
 const (
@@ -48,6 +51,12 @@ const (
 	checkEvery = time.Minute
 	// checkTimeout bounds that, and opening a backend.
 	checkTimeout = 20 * time.Second
+	// tryTimeout bounds what somebody waits for in the web app.
+	tryTimeout = 45 * time.Second
+
+	// uploadsMargin is added to the time that an upload URL works. The end of an upload
+	// that began before may come later, and so may the news of it.
+	uploadsMargin = time.Hour
 
 	maxBackendName = 100
 )
@@ -74,6 +83,10 @@ type Backends struct {
 	opened map[string]string
 	// said is why a backend couldn't be opened, so that the log has it once.
 	said map[string]string
+
+	uploadsMu sync.Mutex
+	// uploadsUntil is what this process last saved as uploads_until.
+	uploadsUntil map[string]time.Time
 }
 
 // NewBackends returns the backends in the database, which can be of these types.
@@ -82,10 +95,10 @@ func NewBackends(d *db.DB, m *Manager, keys *secrets.Keyring, types ...Type) *Ba
 		db: d, manager: m, keys: keys, types: types,
 		Changed: func() {}, Request: func(context.Context, ProvisionArgs) error { return nil },
 		lease: provisionLease, checkEvery: checkEvery, now: time.Now,
-		opened: map[string]string{}, said: map[string]string{},
+		opened: map[string]string{}, said: map[string]string{}, uploadsUntil: map[string]time.Time{},
 	}
 	m.Look = func(ctx context.Context) error { _, err := b.Look(ctx); return err }
-	m.TestArrived = b.testArrived
+	m.TestArrived, m.Uploading = b.testArrived, b.uploading
 	return b
 }
 
@@ -96,7 +109,7 @@ func (b *Backends) typeOf(name string) (Type, bool) {
 	i := slices.IndexFunc(b.types, func(t Type) bool { return t.Name == name })
 	if i < 0 {
 		// Another version of the engine added it.
-		return Type{Name: name, Title: name, StoresNothing: true}, false
+		return Type{About: About{Name: name, Title: name, StoresNothing: true}}, false
 	}
 	return b.types[i], true
 }
@@ -137,7 +150,7 @@ type Status struct {
 	Name  string
 	Type  Type
 	State State
-	// Problem is why it is unreachable.
+	// Problem is why it is unreachable, or can't be removed.
 	Problem string
 	// Settings has the values that aren't secret, and SecretsSet the names of those
 	// that are.
@@ -146,7 +159,11 @@ type Status struct {
 	Enabled    bool
 	ByHand     bool
 	Steps      []StepStatus
-	CreatedAt  time.Time
+	// Teardown is how far the removal is, if it began.
+	Teardown []StepStatus
+	// Leaves names what we made and didn't undo yet, and Stays what we never touch.
+	Leaves, Stays []string
+	CreatedAt     time.Time
 }
 
 // StepStatus is how far a step is.
@@ -207,7 +224,7 @@ func (b *Backends) status(r *ent.StorageBackend) (Status, error) {
 	if ready(r) && !r.Enabled {
 		s.State = StateDisabled
 	}
-	if State(r.State) == StateUnreachable {
+	if State(r.State) == StateUnreachable || State(r.State) == StateDeprovisioningFailed {
 		s.Problem = r.Problem
 	}
 	secret, err := b.openSecrets(r)
@@ -215,19 +232,37 @@ func (b *Backends) status(r *ent.StorageBackend) (Status, error) {
 		return s, err
 	}
 	s.SecretsSet = slices.Sorted(maps.Keys(secret))
+	// Without the secrets, because all that comes from it is shown.
+	on := On[map[string]string]{ID: r.ID, Settings: r.Settings, Results: results(r), ByHand: r.ByHand}
 	for _, step := range t.Steps {
-		at := stepOf(r, step.ID)
-		view := StepStatus{
-			Step: step, State: StepState(at.State), Message: at.Message,
-			StartedAt: at.StartedAt, EndedAt: at.EndedAt, WaitUntil: at.WaitUntil, Entered: at.Entered,
-		}
+		at := stepOf(r.Steps, step.ID)
+		view := viewOf(step, at)
 		if view.State == StepByHand && step.byHand != nil {
-			on := On[map[string]string]{ID: r.ID, Settings: r.Settings, Results: results(r)}
 			view.Instructions = step.byHand(on)
 		}
 		s.Steps = append(s.Steps, view)
 	}
+	for _, u := range toUndo(t, r) {
+		at := stepOf(r.Teardown, u.ID)
+		if len(r.Teardown) > 0 {
+			s.Teardown = append(s.Teardown, viewOf(Step{ID: u.ID, Title: u.Title}, at))
+		}
+		if StepState(at.State) != StepDone {
+			s.Leaves = append(s.Leaves, u.leaves(on))
+		}
+	}
+	if t.stays != nil {
+		s.Stays = t.stays(on)
+	}
 	return s, nil
+}
+
+func viewOf(step Step, at schema.StorageStep) StepStatus {
+	step.Warnings = slices.Concat(at.Warnings, step.Warnings)
+	return StepStatus{
+		Step: step, State: StepState(at.State), Message: at.Message,
+		StartedAt: at.StartedAt, EndedAt: at.EndedAt, WaitUntil: at.WaitUntil, Entered: at.Entered,
+	}
 }
 
 // ready says whether a backend was set up.
@@ -272,7 +307,7 @@ func (b *Backends) on(r *ent.StorageBackend) (On[map[string]string], error) {
 		all = map[string]string{}
 	}
 	maps.Copy(all, secret)
-	return On[map[string]string]{ID: r.ID, Settings: all, Results: results(r)}, nil
+	return On[map[string]string]{ID: r.ID, Settings: all, Results: results(r), ByHand: r.ByHand}, nil
 }
 
 // Added is a backend to add.
@@ -296,11 +331,11 @@ func (b *Backends) Add(ctx context.Context, a Added) (string, error) {
 	case a.ByHand && !t.ByHand():
 		return "", fmt.Errorf("%w: nothing has to be done by hand for this type", apperr.ErrInvalid)
 	}
-	if err := t.fits(a.Settings); err != nil {
+	if err := form.Check(t.Fields, a.Settings); err != nil {
 		return "", err
 	}
 	id := nanoid.Must()
-	shown, secret := t.split(a.Settings)
+	shown, secret := form.Split(t.Fields, a.Settings)
 	sealed, err := b.seal(id, secret)
 	if err != nil {
 		return "", err
@@ -362,9 +397,9 @@ func (b *Backends) SetEnabled(ctx context.Context, id string, enabled bool) erro
 	})
 }
 
-// Remove removes a backend that holds nothing. What was made for it at the provider
-// stays there.
-func (b *Backends) Remove(ctx context.Context, id string) error {
+// ChangeKeys replaces the keys of a backend that was set up, if the new ones work. Its
+// queue may have keys too, which stay what they are.
+func (b *Backends) ChangeKeys(ctx context.Context, id string, keys map[string]string) error {
 	r, err := b.db.StorageBackend.Get(ctx, id)
 	if ent.IsNotFound(err) {
 		return notFound(id)
@@ -372,38 +407,70 @@ func (b *Backends) Remove(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
+	t, _ := b.typeOf(r.Type)
 	switch {
-	case ready(r) && r.Enabled:
-		return fmt.Errorf("%w: disable it first", apperr.ErrConflict)
-	case ready(r):
-		holds, err := b.manager.chunkStore.AnyIn(ctx, id)
-		if err != nil {
-			return fmt.Errorf("failed to look for files in the storage backend: %w", err)
-		}
-		if holds {
-			return fmt.Errorf("%w: there are still files in it", apperr.ErrConflict)
-		}
+	case t.tryKeys == nil:
+		return fmt.Errorf("%w: storage of this type has no keys", apperr.ErrConflict)
+	case !ready(r) && State(r.State) != StateDeprovisioningFailed:
+		return fmt.Errorf("%w: the keys can only be changed once it is set up", apperr.ErrConflict)
 	}
-	n, err := b.db.StorageBackend.Delete().Where(storagebackend.ID(id), storagebackend.Version(r.Version)).Exec(ctx)
+	on, err := b.on(r)
 	if err != nil {
 		return err
 	}
-	if n == 0 {
-		return errChanged
+	if on.Settings, err = form.ReplaceKeys(t.Fields, on.Settings, keys); err != nil {
+		return err
 	}
-	b.Changed()
-	if err := b.manager.queues.Unregister(ctx, queue.Owner{Kind: r.Type, ID: id}, eventsPurpose); err != nil {
-		log.Printf("storage: %v", err)
+	trying, cancel := context.WithTimeout(ctx, tryTimeout)
+	defer cancel()
+	if err := t.tryKeys(trying, on); err != nil {
+		return fmt.Errorf("%w: these keys don't work: %s", apperr.ErrInvalid, clean(err, secretsIn(t.Fields, on.Settings)))
 	}
-	if t, _ := b.typeOf(r.Type); t.removed != nil {
-		on, err := b.on(r)
-		if err == nil {
-			err = t.removed(ctx, on)
+	shown, secret := form.Split(t.Fields, on.Settings)
+	sealed, err := b.seal(id, secret)
+	if err != nil {
+		return err
+	}
+	return b.update(ctx, id, func(now *ent.StorageBackend, u *ent.StorageBackendUpdate) error {
+		if now.Secrets != r.Secrets || !maps.Equal(now.Settings, r.Settings) || !ready(now) && State(now.State) != StateDeprovisioningFailed {
+			return errChanged
 		}
-		if err != nil {
-			log.Printf("storage: could not clean up after the backend %s: %s", id, clean(err, t, on.Settings))
-		}
+		u.SetSettings(shown).SetSecrets(sealed).ClearCheckedAt() // so that it is checked right away
+		return nil
+	})
+}
+
+// uploading notes that upload URLs of a backend are about to be given out. It saves that
+// rarely, and always for longer than such a URL works.
+func (b *Backends) uploading(ctx context.Context, id string) error {
+	b.uploadsMu.Lock()
+	defer b.uploadsMu.Unlock()
+	now := b.now().UTC()
+	if until, known := b.uploadsUntil[id]; known && (until.IsZero() || until.After(now)) {
+		return nil
 	}
+	r, err := b.db.StorageBackend.Get(ctx, id)
+	if err != nil {
+		return err
+	}
+	t, _ := b.typeOf(r.Type)
+	if t.UploadsLast == 0 {
+		b.uploadsUntil[id] = time.Time{}
+		return nil
+	}
+	// One hour from now this is saved again, and until then it is long enough.
+	saved := now.Add(t.UploadsLast + uploadsMargin + time.Hour)
+	n, err := b.db.StorageBackend.Update().
+		Where(storagebackend.ID(id), storagebackend.StateIn(string(StateConnected), string(StateUnreachable)),
+			storagebackend.Or(storagebackend.UploadsUntilIsNil(), storagebackend.UploadsUntilLT(saved))).
+		SetUploadsUntil(saved).AddVersion(1).Save(ctx)
+	if err != nil {
+		return err
+	}
+	if n == 0 && (r.UploadsUntil == nil || r.UploadsUntil.Before(now.Add(t.UploadsLast))) {
+		return fmt.Errorf("storage backend %q takes no files any more", id)
+	}
+	b.uploadsUntil[id] = now.Add(time.Hour)
 	return nil
 }
 
@@ -503,7 +570,8 @@ func (b *Backends) open(ctx context.Context, r *ent.StorageBackend) {
 		return
 	}
 	i := current(t, r)
-	if !ready(r) && (i < 0 || StepState(stepOf(r, t.Steps[i].ID).State) != StepWaiting) {
+	waits := State(r.State) == StateProvisioning && i >= 0 && StepState(stepOf(r.Steps, t.Steps[i].ID).State) == StepWaiting
+	if !ready(r) && !waits {
 		return
 	}
 	on, err := b.on(r)
@@ -526,7 +594,7 @@ func (b *Backends) open(ctx context.Context, r *ent.StorageBackend) {
 		return
 	}
 	if err != nil {
-		b.say(r.ID, clean(err, t, on.Settings))
+		b.say(r.ID, clean(err, secretsIn(t.Fields, on.Settings)))
 		return
 	}
 	b.opened[r.ID] = string(with)
@@ -568,7 +636,7 @@ func (b *Backends) Check(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		b.reached(ctx, r, clean(err, t, on.Settings))
+		b.reached(ctx, r, clean(err, secretsIn(t.Fields, on.Settings)))
 	}
 }
 
@@ -584,7 +652,7 @@ func (b *Backends) reached(ctx context.Context, r *ent.StorageBackend, problem s
 	log.Printf("storage: the backend %s is %s now. %s", r.ID, strings.ToLower(string(state)), problem)
 	err := b.update(ctx, r.ID, func(now *ent.StorageBackend, u *ent.StorageBackendUpdate) error {
 		if !ready(now) {
-			return errors.New("it is being set up again")
+			return errors.New("it is being removed")
 		}
 		u.SetState(string(state)).SetProblem(problem)
 		return nil
@@ -596,12 +664,11 @@ func (b *Backends) reached(ctx context.Context, r *ent.StorageBackend, problem s
 
 // clean returns the text of an error without any of the secrets, which a provider may
 // have repeated.
-func clean(err error, t Type, settings map[string]string) string {
+func clean(err error, secret []string) string {
 	if err == nil {
 		return ""
 	}
 	text := strings.ReplaceAll(strings.ToValidUTF8(err.Error(), "?"), "\x00", "?")
-	_, secret := t.split(settings)
 	for _, value := range secret {
 		for _, spelled := range []string{value, url.QueryEscape(value), url.PathEscape(value)} {
 			text = strings.ReplaceAll(text, spelled, "•••")
@@ -616,8 +683,8 @@ func clean(err error, t Type, settings map[string]string) string {
 const maxMessage = 1000
 
 // stepOf returns how far a step is. One that isn't saved yet has not started.
-func stepOf(r *ent.StorageBackend, id string) schema.StorageStep {
-	for _, s := range r.Steps {
+func stepOf(steps []schema.StorageStep, id string) schema.StorageStep {
+	for _, s := range steps {
 		if s.ID == id {
 			return s
 		}
@@ -626,8 +693,8 @@ func stepOf(r *ent.StorageBackend, id string) schema.StorageStep {
 }
 
 // withStep returns the steps with one of them changed.
-func withStep(r *ent.StorageBackend, s schema.StorageStep) []schema.StorageStep {
-	out := slices.Clone(r.Steps)
+func withStep(steps []schema.StorageStep, s schema.StorageStep) []schema.StorageStep {
+	out := slices.Clone(steps)
 	for i := range out {
 		if out[i].ID == s.ID {
 			out[i] = s
@@ -648,5 +715,5 @@ func results(r *ent.StorageBackend) map[string]string {
 
 // current is the first step that isn't done, or -1.
 func current(t Type, r *ent.StorageBackend) int {
-	return slices.IndexFunc(t.Steps, func(s Step) bool { return StepState(stepOf(r, s.ID).State) != StepDone })
+	return slices.IndexFunc(t.Steps, func(s Step) bool { return StepState(stepOf(r.Steps, s.ID).State) != StepDone })
 }

@@ -1,5 +1,5 @@
 # The queues that the worker reads. They belong to no organization, so only
-# administrators of the native tenant hold QUEUES_READ.
+# administrators of the native tenant hold QUEUES_READ and QUEUES_MANAGE.
 
 type QueueAttribute {
   name: String!
@@ -23,9 +23,18 @@ type WorkerQueue {
   jobGroup: String
   "When it was registered first."
   createdAt: DateTime!
+  "How to ask for the keys of a queue that has its own. Empty if it uses those in the settings of the server."
+  keyFields: [FormField!]!
+  "Why the queue can't be reached. The server tries it right then, so ask for this apart from the rest."
+  problem: String
 }
 
 extend type Query {
   "Every queue that workers read, by name. Only what is registered: how full a queue is isn't part of it."
   workerQueues: [WorkerQueue!]! @requires(permission: QUEUES_READ)
+}
+
+extend type Mutation {
+  "Changes the keys of a queue that has its own. They are tried first, and it is a BAD_REQUEST if they don't work."
+  changeWorkerQueueKeys(id: ID!, keys: [FormValueInput!]!): WorkerQueue! @requires(permission: QUEUES_MANAGE)
 }

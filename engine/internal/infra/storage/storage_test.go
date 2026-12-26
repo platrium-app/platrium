@@ -65,13 +65,14 @@ func newRig(t *testing.T) *rig {
 	t.Cleanup(func() { kv.Close() })
 	r := &rig{chunkKV: &flakyKV{KVStore: kv}, dir: t.TempDir()}
 	r.chunks = fsops.NewChunkStore(r.chunkKV)
-	queues, err := queue.NewController(t.Context(), dbtest.New(t), "c1", queue.Config{Broker: "memory"}.Backends(false))
+	d := dbtest.New(t)
+	queues, err := queue.NewController(t.Context(), d, secrets.New("test"), "c1", queue.Config{Broker: "memory"}.Backends(false))
 	if err != nil {
 		t.Fatal(err)
 	}
 	r.m = storage.NewManager(r.chunks, queues)
 	r.jobs, err = worker.NewJobController(nil, queues, []worker.Group{{Name: storage.EventsGroup, Limit: 1, Jobs: []worker.Handler{
-		worker.Handle(&jobs.StorageEvents{Chunks: r.chunks, Storage: r.m}, worker.Batch(100), worker.From(r.m.ReadStorageEvent)),
+		worker.Handle(&jobs.StorageEvents{Chunks: r.chunks, FSOps: fsops.NewFSOps(d, nil, nil), Storage: r.m}, worker.Batch(100), worker.From(r.m.ReadStorageEvent)),
 	}}})
 	if err != nil {
 		t.Fatal(err)
@@ -111,7 +112,7 @@ func (r *rig) work(t *testing.T) {
 }
 
 func TestAttachedFSContract(t *testing.T) {
-	storagetest.Run(t, "attachedfs", "default", func(t *testing.T, queues storage.Queues) (storage.Backend, queue.Broker) {
+	storagetest.Run(t, "attachedfs", "default", func(t *testing.T, queues storage.Queues) (storage.Backend, queue.Queue) {
 		r := newRig(t)
 		r.open(t, queues)
 		return r.afs, nil
@@ -121,9 +122,9 @@ func TestAttachedFSContract(t *testing.T) {
 // The bucket is only a test, but shows that the contract fits storage that reports to
 // a queue.
 func TestBucketContract(t *testing.T) {
-	storagetest.Run(t, "bucket", "b1", func(t *testing.T, _ storage.Queues) (storage.Backend, queue.Broker) {
-		queues := storagetest.NewEventQueues()
-		return storagetest.NewBucket(t, "b1", queues), queues
+	storagetest.Run(t, "bucket", "b1", func(t *testing.T, _ storage.Queues) (storage.Backend, queue.Queue) {
+		b := storagetest.NewBucket(t, "b1", storagetest.NewEventQueues())
+		return b, b.Events()
 	})
 }
 
@@ -154,7 +155,7 @@ func (r *rig) presign(t *testing.T, hash string) (stagingID, sig string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	u, err := url.Parse(urls[hash])
+	u, err := url.Parse(urls[hash].URL)
 	if err != nil {
 		t.Fatal(err)
 	}

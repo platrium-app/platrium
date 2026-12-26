@@ -41,6 +41,7 @@ impl IntoResponse for Failed {
             Error::NotFound => say(StatusCode::NOT_FOUND, "there is no such file"),
             Error::Conflict => say(StatusCode::CONFLICT, "the file has a newer version"),
             Error::StorageFull => say(StatusCode::INSUFFICIENT_STORAGE, "there is not enough space left for the file"),
+            Error::Processing => say(StatusCode::SERVICE_UNAVAILABLE, "the file is still being processed, so try again in a moment"),
             Error::Refused => say(StatusCode::BAD_REQUEST, "the request was refused"),
             Error::NoLength => say(StatusCode::LENGTH_REQUIRED, "send the length of the file"),
             Error::Encoded => say(StatusCode::UNSUPPORTED_MEDIA_TYPE, "send the file as it is, without a content encoding"),

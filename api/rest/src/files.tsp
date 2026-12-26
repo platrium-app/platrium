@@ -147,11 +147,20 @@ model UploadChunksItemResult {
     receipts: Record<string>;
 }
 
+@doc("Where to send the bytes of a chunk.")
+model ChunkUpload {
+    @doc("Send the bytes here with an HTTP PUT. The URL authorizes that by itself, so send no other credentials.")
+    url: string;
+
+    @doc("Headers to send exactly like this. The upload is refused without them.")
+    headers: Record<string>;
+}
+
 model UploadSessionChunksResponse {
     @statusCode _: 200;
 
     @doc("Where to PUT each chunk that still needs uploading, keyed by hash. A chunk that already exists has no entry, and a chunk that appears in several files has just one.")
-    upload_urls: Record<string>;
+    uploads: Record<ChunkUpload>;
 
     @doc("One result per request item, in order.")
     items: UploadChunksItemResult[];
@@ -339,6 +348,9 @@ model DownloadSessionChunksRequest {
 model DownloadChunksItemResult {
     @doc("Maps each requested index (as string) to its presigned chunk download details. Indices past the end of the file are left out.")
     chunks: Record<DownloadSessionPresignedChunk>;
+
+    @doc("Requested indices whose chunk the storage hasn't confirmed yet, which is usual right after an upload. Ask for them again in a moment.")
+    processing: int32[];
 }
 
 model DownloadSessionChunksResponse {

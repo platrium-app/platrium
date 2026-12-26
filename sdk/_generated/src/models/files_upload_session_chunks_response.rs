@@ -14,17 +14,17 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Default, Debug, PartialEq, Serialize, Deserialize)]
 pub struct FilesUploadSessionChunksResponse {
     /// Where to PUT each chunk that still needs uploading, keyed by hash. A chunk that already exists has no entry, and a chunk that appears in several files has just one.
-    #[serde(rename = "upload_urls")]
-    pub upload_urls: std::collections::HashMap<String, String>,
+    #[serde(rename = "uploads")]
+    pub uploads: std::collections::HashMap<String, models::FilesChunkUpload>,
     /// One result per request item, in order.
     #[serde(rename = "items")]
     pub items: Vec<models::FilesUploadChunksItemResult>,
 }
 
 impl FilesUploadSessionChunksResponse {
-    pub fn new(upload_urls: std::collections::HashMap<String, String>, items: Vec<models::FilesUploadChunksItemResult>) -> FilesUploadSessionChunksResponse {
+    pub fn new(uploads: std::collections::HashMap<String, models::FilesChunkUpload>, items: Vec<models::FilesUploadChunksItemResult>) -> FilesUploadSessionChunksResponse {
         FilesUploadSessionChunksResponse {
-            upload_urls,
+            uploads,
             items,
         }
     }

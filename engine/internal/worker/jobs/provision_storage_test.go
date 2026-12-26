@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -46,12 +47,13 @@ func newSetup(t *testing.T) *setup {
 			return nil
 		}},
 	}
-	s.b = storage.NewBackends(s.DB, s.Storage, keys, disks.Type(), storage.Mock{Queues: s.queues, Second: time.Millisecond}.Type())
+	s.b = storage.NewBackends(s.DB, s.Storage, keys, disks.Type(),
+		storage.S3{Queues: s.queues, AppURL: "https://files.example/app", Endpoint: s.cloud.URL}.Type(), storage.Mock{Queues: s.queues, Second: time.Millisecond}.Type())
 	s.Backends = s.b
 	jobs, err := worker.NewJobController(s.DB, s.queues, []worker.Group{
 		{Name: "provisioning", Limit: 3, Jobs: []worker.Handler{worker.Handle(&ProvisionStorage{Backends: s.b})}},
 		{Name: storage.EventsGroup, Limit: 1, Jobs: []worker.Handler{
-			worker.Handle(&StorageEvents{Chunks: s.Chunks, Storage: s.Storage}, worker.Batch(eventBatch), worker.From(s.Storage.ReadStorageEvent)),
+			worker.Handle(&StorageEvents{Chunks: s.Chunks, FSOps: s.FSOps, Storage: s.Storage}, worker.Batch(eventBatch), worker.From(s.Storage.ReadStorageEvent)),
 		}},
 	})
 	if err != nil {
@@ -107,7 +109,33 @@ func (s *setup) until(t *testing.T, id, what string, ok func(storage.Status) boo
 			return got
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("it was never %s: %+v", what, got)
+			var steps []string
+			for _, at := range append(got.Steps, got.Teardown...) {
+				steps = append(steps, fmt.Sprintf("%s is %s: %s", at.ID, at.State, at.Message))
+			}
+			t.Fatalf("it was never %s, but %s. %s", what, got.State, strings.Join(steps, "\n"))
+		}
+	}
+}
+
+func (s *setup) untilGone(t *testing.T, id string) {
+	t.Helper()
+	for deadline := time.Now().Add(15 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		got, err := s.b.Get(t.Context(), id)
+		if errors.Is(err, apperr.ErrNotFound) {
+			break
+		}
+		if err != nil || time.Now().After(deadline) {
+			t.Fatalf("it is still there: %+v, %v", got, err)
+		}
+	}
+	all, err := s.queues.List(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range all {
+		if q.Owner.ID == id {
+			t.Errorf("the queue %s is still registered", q.Name())
 		}
 	}
 }
@@ -188,11 +216,15 @@ func TestAnEventThatNeverComes(t *testing.T) {
 	if err := s.b.Retry(t.Context(), id, "nonsense"); !errors.Is(err, apperr.ErrInvalid) {
 		t.Errorf("started at a step that isn't there: %v", err)
 	}
-	if err := s.b.Reconfigure(t.Context(), id, map[string]string{"bucket": "videos", "key": "", "pace": "0", "fails": "nothing"}, false); err != nil {
+	// What was made there couldn't be undone any more.
+	if err := s.b.Reconfigure(t.Context(), id, map[string]string{"bucket": "videos", "key": "", "pace": "0", "fails": "nothing"}, false); !errors.Is(err, apperr.ErrConflict) {
+		t.Errorf("the bucket was changed: %v", err)
+	}
+	if err := s.b.Reconfigure(t.Context(), id, map[string]string{"bucket": "photos", "key": "", "pace": "0", "fails": "nothing"}, false); err != nil {
 		t.Fatal(err)
 	}
 	got = s.until(t, id, "connected", in(storage.StateConnected))
-	if got.Settings["bucket"] != "videos" || len(got.SecretsSet) != 1 {
+	if got.Settings["fails"] != "nothing" || len(got.SecretsSet) != 1 {
 		t.Errorf("reconfigured to %+v", got)
 	}
 }
@@ -205,7 +237,7 @@ func TestSettingUpByHand(t *testing.T) {
 		return step(s.until(t, id, "at "+stepID, func(b storage.Status) bool { return step(b, stepID).State == storage.StepByHand }), stepID)
 	}
 	queue := at("queue")
-	if len(queue.Instructions) != 2 || len(queue.Enter) != 1 {
+	if len(queue.Instructions) != 2 || len(queue.Enter) != 3 {
 		t.Fatalf("asks for %+v", queue)
 	}
 	if raw, _ := json.Marshal(queue.Instructions); strings.Contains(string(raw), secretKey) {
@@ -217,8 +249,16 @@ func TestSettingUpByHand(t *testing.T) {
 	if err := s.b.CompleteStep(ctx, id, "notify", nil); !errors.Is(err, apperr.ErrConflict) {
 		t.Errorf("another step was completed: %v", err)
 	}
-	if err := s.b.CompleteStep(ctx, id, "queue", map[string]string{"queue_url": "https://wrong"}); err != nil {
+	other := map[string]string{"queue_url": "https://wrong", "queue_keys": "other", "queue_key": "wrong"}
+	if err := s.b.CompleteStep(ctx, id, "queue", other); !errors.Is(err, apperr.ErrInvalid) {
+		t.Errorf("keys that don't work: %v", err)
+	}
+	other["queue_key"] = secretKey
+	if err := s.b.CompleteStep(ctx, id, "queue", other); err != nil {
 		t.Fatal(err)
+	}
+	if row, err := s.DB.StorageBackend.Get(ctx, id); err != nil || strings.Contains(fmt.Sprintf("%+v", row.Steps), secretKey) {
+		t.Errorf("the key of the queue is with the steps: %v", err)
 	}
 	if got := at("notify").Instructions[0].Code; got != "https://wrong" {
 		t.Errorf("the next step doesn't know what was entered: %q", got)
@@ -234,7 +274,7 @@ func TestSettingUpByHand(t *testing.T) {
 	if got := at("queue").Entered["queue_url"]; got != "https://wrong" {
 		t.Errorf("what was entered is offered as %q", got)
 	}
-	if err := s.b.CompleteStep(ctx, id, "queue", map[string]string{"queue_url": "mock://right"}); err != nil {
+	if err := s.b.CompleteStep(ctx, id, "queue", map[string]string{"queue_url": "mock://right", "queue_keys": "same"}); err != nil {
 		t.Fatal(err)
 	}
 	at("notify")
@@ -296,7 +336,7 @@ func TestWhereNewFilesGo(t *testing.T) {
 		look()
 		hash := hashOf([]byte("new"))
 		urls, err := s.Storage.GenerateChunkUploadURLs(ctx, []string{hash})
-		if err != nil || !strings.Contains(urls[hash], "/"+id+"/") {
+		if err != nil || !strings.Contains(urls[hash].URL, "/"+id+"/") {
 			t.Errorf("new files don't go to %s: %v %v", id, urls, err)
 		}
 	}
@@ -340,9 +380,7 @@ func TestWhereNewFilesGo(t *testing.T) {
 	if err := errors.Join(s.b.SetEnabled(ctx, mock, false), s.b.Remove(ctx, mock)); err != nil {
 		t.Errorf("the mock can't be removed: %v", err)
 	}
-	if _, err := s.b.Get(ctx, mock); !errors.Is(err, apperr.ErrNotFound) {
-		t.Errorf("it is still there: %v", err)
-	}
+	s.untilGone(t, mock)
 	look()
 	if _, open := s.Storage.GetActiveBackend(mock); open {
 		t.Error("it is still open")

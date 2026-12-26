@@ -80,10 +80,17 @@ type ChunkUploadInfo struct {
 	Path string
 }
 
+// Upload is where to send the bytes of a chunk, with an HTTP PUT.
+type Upload struct {
+	URL string
+	// Headers have to be sent exactly like this, in addition to what a client sends anyway.
+	Headers map[string]string
+}
+
 // Backend represents a specific storage mechanism (AttachedFS, S3, Ceph, etc.).
 type Backend interface {
 	// GenerateChunkUploadURLs takes chunk metadata to build presigned write targets.
-	GenerateChunkUploadURLs(ctx context.Context, chunks map[string]ChunkUploadInfo) (map[string]string, error)
+	GenerateChunkUploadURLs(ctx context.Context, chunks map[string]ChunkUploadInfo) (map[string]Upload, error)
 
 	// GenerateChunkDownloadURLs builds direct-to-client presigned read targets to bypass the double download tax.
 	// They are returned by chunk hash.

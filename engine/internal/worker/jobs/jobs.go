@@ -54,7 +54,7 @@ func All(d Deps) []worker.Group {
 		}},
 		// Every storage backend has a queue of its own for this one.
 		{Name: storage.EventsGroup, Limit: 1, Jobs: []worker.Handler{
-			worker.Handle(&StorageEvents{Chunks: d.Chunks, Storage: d.Storage}, worker.Batch(eventBatch), worker.From(d.Storage.ReadStorageEvent)),
+			worker.Handle(&StorageEvents{Chunks: d.Chunks, FSOps: d.FSOps, Storage: d.Storage}, worker.Batch(eventBatch), worker.From(d.Storage.ReadStorageEvent)),
 		}},
 	}
 }

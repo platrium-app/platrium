@@ -12,6 +12,7 @@ import (
 	"platrium/internal/ee/tenants"
 	"platrium/internal/fsops"
 	graphql1 "platrium/internal/graphql"
+	"platrium/internal/infra/form"
 	"platrium/internal/infra/storage"
 	"platrium/internal/orchestrator"
 	"platrium/internal/worker"
@@ -40,6 +41,7 @@ type ResolverRoot interface {
 	Mutation() MutationResolver
 	Query() QueryResolver
 	Subscription() SubscriptionResolver
+	WorkerQueue() WorkerQueueResolver
 }
 
 type DirectiveRoot struct {
@@ -176,6 +178,7 @@ type ComplexityRoot struct {
 		OwnConfidentiality func(childComplexity int) int
 		ParentID           func(childComplexity int) int
 		Path               func(childComplexity int) int
+		Processing         func(childComplexity int) int
 		Size               func(childComplexity int) int
 		Type               func(childComplexity int) int
 		UpdatedAt          func(childComplexity int) int
@@ -214,6 +217,28 @@ type ComplexityRoot struct {
 		Path               func(childComplexity int) int
 		Type               func(childComplexity int) int
 		UpdatedAt          func(childComplexity int) int
+	}
+
+	FormChoice struct {
+		Label func(childComplexity int) int
+		Value func(childComplexity int) int
+	}
+
+	FormField struct {
+		Choices  func(childComplexity int) int
+		Example  func(childComplexity int) int
+		Help     func(childComplexity int) int
+		IsKey    func(childComplexity int) int
+		Kind     func(childComplexity int) int
+		Label    func(childComplexity int) int
+		Name     func(childComplexity int) int
+		OnlyIf   func(childComplexity int) int
+		Required func(childComplexity int) int
+	}
+
+	FormValue struct {
+		Name  func(childComplexity int) int
+		Value func(childComplexity int) int
 	}
 
 	GeneralAccess struct {
@@ -289,8 +314,10 @@ type ComplexityRoot struct {
 
 	Mutation struct {
 		AddStorageBackend          func(childComplexity int, input graphql1.AddStorageBackendInput) int
+		ChangeStorageBackendKeys   func(childComplexity int, id string, keys []*graphql1.FormValueInput) int
+		ChangeWorkerQueueKeys      func(childComplexity int, id string, keys []*graphql1.FormValueInput) int
 		CheckWorkspaceApp          func(childComplexity int, id string) int
-		CompleteStorageStep        func(childComplexity int, id string, step string, values []*graphql1.StorageValueInput) int
+		CompleteStorageStep        func(childComplexity int, id string, step string, values []*graphql1.FormValueInput) int
 		CopyFile                   func(childComplexity int, fileID string, newParentID string, newName string, versionID *string) int
 		CreateConfidentialityTag   func(childComplexity int, input graphql1.ConfidentialityTagInput) int
 		CreateFolder               func(childComplexity int, parentID string, name string) int
@@ -309,8 +336,9 @@ type ComplexityRoot struct {
 		NoteOpened                 func(childComplexity int, fileID string) int
 		OpenInWorkspaceApp         func(childComplexity int, fileID string) int
 		OrderConfidentialityTags   func(childComplexity int, ids []string) int
-		ReconfigureStorageBackend  func(childComplexity int, id string, settings []*graphql1.StorageValueInput, byHand bool) int
+		ReconfigureStorageBackend  func(childComplexity int, id string, settings []*graphql1.FormValueInput, byHand bool) int
 		RemoveStorageBackend       func(childComplexity int, id string) int
+		RemoveStorageBackendAnyway func(childComplexity int, id string) int
 		RenameFileVersion          func(childComplexity int, fileID string, versionID string, name *string) int
 		RenameItem                 func(childComplexity int, id string, newName string) int
 		RenameStorageBackend       func(childComplexity int, id string, name string) int
@@ -485,38 +513,28 @@ type ComplexityRoot struct {
 		ByHand     func(childComplexity int) int
 		CreatedAt  func(childComplexity int) int
 		ID         func(childComplexity int) int
+		Leaves     func(childComplexity int) int
 		Name       func(childComplexity int) int
 		Problem    func(childComplexity int) int
 		SecretsSet func(childComplexity int) int
 		Settings   func(childComplexity int) int
 		State      func(childComplexity int) int
+		Stays      func(childComplexity int) int
 		Steps      func(childComplexity int) int
+		Teardown   func(childComplexity int) int
 		Type       func(childComplexity int) int
 		TypeTitle  func(childComplexity int) int
 	}
 
 	StorageBackendType struct {
+		Before         func(childComplexity int) int
+		BeforeByHand   func(childComplexity int) int
 		CanSetUpByHand func(childComplexity int) int
 		Description    func(childComplexity int) int
 		Fields         func(childComplexity int) int
 		ID             func(childComplexity int) int
 		Steps          func(childComplexity int) int
 		Title          func(childComplexity int) int
-	}
-
-	StorageChoice struct {
-		Label func(childComplexity int) int
-		Value func(childComplexity int) int
-	}
-
-	StorageField struct {
-		Choices  func(childComplexity int) int
-		Example  func(childComplexity int) int
-		Help     func(childComplexity int) int
-		Kind     func(childComplexity int) int
-		Label    func(childComplexity int) int
-		Name     func(childComplexity int) int
-		Required func(childComplexity int) int
 	}
 
 	StorageInstruction struct {
@@ -550,11 +568,6 @@ type ComplexityRoot struct {
 		ByHand func(childComplexity int) int
 		Key    func(childComplexity int) int
 		Title  func(childComplexity int) int
-	}
-
-	StorageValue struct {
-		Name  func(childComplexity int) int
-		Value func(childComplexity int) int
 	}
 
 	Subscription struct {
@@ -605,9 +618,11 @@ type ComplexityRoot struct {
 		External   func(childComplexity int) int
 		ID         func(childComplexity int) int
 		JobGroup   func(childComplexity int) int
+		KeyFields  func(childComplexity int) int
 		Name       func(childComplexity int) int
 		OwnerID    func(childComplexity int) int
 		OwnerKind  func(childComplexity int) int
+		Problem    func(childComplexity int) int
 	}
 
 	WorkspaceApp struct {
@@ -669,6 +684,7 @@ type MutationResolver interface {
 	DeleteIdentityProvider(ctx context.Context, id string) (bool, error)
 	TestOidcDiscovery(ctx context.Context, issuer string) (*graphql1.OidcDiscoveryResult, error)
 	RequestJob(ctx context.Context, id string, args map[string]any) (*graphql1.BackgroundJob, error)
+	ChangeWorkerQueueKeys(ctx context.Context, id string, keys []*graphql1.FormValueInput) (*graphql1.WorkerQueue, error)
 	NoteOpened(ctx context.Context, fileID string) (bool, error)
 	ShareItem(ctx context.Context, input graphql1.ShareInput) (*graphql1.AccessGrant, error)
 	RevokeAccess(ctx context.Context, grantID string) (bool, error)
@@ -678,11 +694,13 @@ type MutationResolver interface {
 	SetDriveLimit(ctx context.Context, driveID string, kind orchestrator.DriveLimitKind, bytes *int64) (*graphql1.AdminDrive, error)
 	AddStorageBackend(ctx context.Context, input graphql1.AddStorageBackendInput) (*graphql1.StorageBackend, error)
 	RenameStorageBackend(ctx context.Context, id string, name string) (*graphql1.StorageBackend, error)
-	ReconfigureStorageBackend(ctx context.Context, id string, settings []*graphql1.StorageValueInput, byHand bool) (*graphql1.StorageBackend, error)
-	CompleteStorageStep(ctx context.Context, id string, step string, values []*graphql1.StorageValueInput) (*graphql1.StorageBackend, error)
+	ReconfigureStorageBackend(ctx context.Context, id string, settings []*graphql1.FormValueInput, byHand bool) (*graphql1.StorageBackend, error)
+	CompleteStorageStep(ctx context.Context, id string, step string, values []*graphql1.FormValueInput) (*graphql1.StorageBackend, error)
+	ChangeStorageBackendKeys(ctx context.Context, id string, keys []*graphql1.FormValueInput) (*graphql1.StorageBackend, error)
 	RetryStorageBackend(ctx context.Context, id string, fromStep *string) (*graphql1.StorageBackend, error)
 	SetStorageBackendEnabled(ctx context.Context, id string, enabled bool) (*graphql1.StorageBackend, error)
 	RemoveStorageBackend(ctx context.Context, id string) (bool, error)
+	RemoveStorageBackendAnyway(ctx context.Context, id string) (bool, error)
 	OpenInWorkspaceApp(ctx context.Context, fileID string) (*graphql1.OpenedInWorkspaceApp, error)
 	CreateWorkspaceApp(ctx context.Context, input graphql1.WorkspaceAppInput) (*graphql1.WorkspaceApp, error)
 	UpdateWorkspaceApp(ctx context.Context, id string, input graphql1.WorkspaceAppInput) (*graphql1.WorkspaceApp, error)
@@ -729,6 +747,9 @@ type QueryResolver interface {
 type SubscriptionResolver interface {
 	RootsChanged(ctx context.Context, rootIds []string) (<-chan []string, error)
 	StorageBackendsChanged(ctx context.Context) (<-chan bool, error)
+}
+type WorkerQueueResolver interface {
+	Problem(ctx context.Context, obj *graphql1.WorkerQueue) (*string, error)
 }
 
 // endregion ************************** generated!.gotpl **************************
@@ -1262,6 +1283,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.File.Path(childComplexity), true
+	case "File.processing":
+		if e.ComplexityRoot.File.Processing == nil {
+			break
+		}
+
+		return e.ComplexityRoot.File.Processing(childComplexity), true
 	case "File.size":
 		if e.ComplexityRoot.File.Size == nil {
 			break
@@ -1439,6 +1466,87 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Folder.UpdatedAt(childComplexity), true
+
+	case "FormChoice.label":
+		if e.ComplexityRoot.FormChoice.Label == nil {
+			break
+		}
+
+		return e.ComplexityRoot.FormChoice.Label(childComplexity), true
+	case "FormChoice.value":
+		if e.ComplexityRoot.FormChoice.Value == nil {
+			break
+		}
+
+		return e.ComplexityRoot.FormChoice.Value(childComplexity), true
+
+	case "FormField.choices":
+		if e.ComplexityRoot.FormField.Choices == nil {
+			break
+		}
+
+		return e.ComplexityRoot.FormField.Choices(childComplexity), true
+	case "FormField.example":
+		if e.ComplexityRoot.FormField.Example == nil {
+			break
+		}
+
+		return e.ComplexityRoot.FormField.Example(childComplexity), true
+	case "FormField.help":
+		if e.ComplexityRoot.FormField.Help == nil {
+			break
+		}
+
+		return e.ComplexityRoot.FormField.Help(childComplexity), true
+	case "FormField.isKey":
+		if e.ComplexityRoot.FormField.IsKey == nil {
+			break
+		}
+
+		return e.ComplexityRoot.FormField.IsKey(childComplexity), true
+	case "FormField.kind":
+		if e.ComplexityRoot.FormField.Kind == nil {
+			break
+		}
+
+		return e.ComplexityRoot.FormField.Kind(childComplexity), true
+	case "FormField.label":
+		if e.ComplexityRoot.FormField.Label == nil {
+			break
+		}
+
+		return e.ComplexityRoot.FormField.Label(childComplexity), true
+	case "FormField.name":
+		if e.ComplexityRoot.FormField.Name == nil {
+			break
+		}
+
+		return e.ComplexityRoot.FormField.Name(childComplexity), true
+	case "FormField.onlyIf":
+		if e.ComplexityRoot.FormField.OnlyIf == nil {
+			break
+		}
+
+		return e.ComplexityRoot.FormField.OnlyIf(childComplexity), true
+	case "FormField.required":
+		if e.ComplexityRoot.FormField.Required == nil {
+			break
+		}
+
+		return e.ComplexityRoot.FormField.Required(childComplexity), true
+
+	case "FormValue.name":
+		if e.ComplexityRoot.FormValue.Name == nil {
+			break
+		}
+
+		return e.ComplexityRoot.FormValue.Name(childComplexity), true
+	case "FormValue.value":
+		if e.ComplexityRoot.FormValue.Value == nil {
+			break
+		}
+
+		return e.ComplexityRoot.FormValue.Value(childComplexity), true
 
 	case "GeneralAccess.expiresAt":
 		if e.ComplexityRoot.GeneralAccess.ExpiresAt == nil {
@@ -1724,6 +1832,28 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.AddStorageBackend(childComplexity, args["input"].(graphql1.AddStorageBackendInput)), true
+	case "Mutation.changeStorageBackendKeys":
+		if e.ComplexityRoot.Mutation.ChangeStorageBackendKeys == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_changeStorageBackendKeys_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.ChangeStorageBackendKeys(childComplexity, args["id"].(string), args["keys"].([]*graphql1.FormValueInput)), true
+	case "Mutation.changeWorkerQueueKeys":
+		if e.ComplexityRoot.Mutation.ChangeWorkerQueueKeys == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_changeWorkerQueueKeys_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.ChangeWorkerQueueKeys(childComplexity, args["id"].(string), args["keys"].([]*graphql1.FormValueInput)), true
 	case "Mutation.checkWorkspaceApp":
 		if e.ComplexityRoot.Mutation.CheckWorkspaceApp == nil {
 			break
@@ -1745,7 +1875,7 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 			return 0, false
 		}
 
-		return e.ComplexityRoot.Mutation.CompleteStorageStep(childComplexity, args["id"].(string), args["step"].(string), args["values"].([]*graphql1.StorageValueInput)), true
+		return e.ComplexityRoot.Mutation.CompleteStorageStep(childComplexity, args["id"].(string), args["step"].(string), args["values"].([]*graphql1.FormValueInput)), true
 	case "Mutation.copyFile":
 		if e.ComplexityRoot.Mutation.CopyFile == nil {
 			break
@@ -1954,7 +2084,7 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 			return 0, false
 		}
 
-		return e.ComplexityRoot.Mutation.ReconfigureStorageBackend(childComplexity, args["id"].(string), args["settings"].([]*graphql1.StorageValueInput), args["byHand"].(bool)), true
+		return e.ComplexityRoot.Mutation.ReconfigureStorageBackend(childComplexity, args["id"].(string), args["settings"].([]*graphql1.FormValueInput), args["byHand"].(bool)), true
 	case "Mutation.removeStorageBackend":
 		if e.ComplexityRoot.Mutation.RemoveStorageBackend == nil {
 			break
@@ -1966,6 +2096,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.RemoveStorageBackend(childComplexity, args["id"].(string)), true
+	case "Mutation.removeStorageBackendAnyway":
+		if e.ComplexityRoot.Mutation.RemoveStorageBackendAnyway == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_removeStorageBackendAnyway_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.RemoveStorageBackendAnyway(childComplexity, args["id"].(string)), true
 	case "Mutation.renameFileVersion":
 		if e.ComplexityRoot.Mutation.RenameFileVersion == nil {
 			break
@@ -2920,6 +3061,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.StorageBackend.ID(childComplexity), true
+	case "StorageBackend.leaves":
+		if e.ComplexityRoot.StorageBackend.Leaves == nil {
+			break
+		}
+
+		return e.ComplexityRoot.StorageBackend.Leaves(childComplexity), true
 	case "StorageBackend.name":
 		if e.ComplexityRoot.StorageBackend.Name == nil {
 			break
@@ -2950,12 +3097,24 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.StorageBackend.State(childComplexity), true
+	case "StorageBackend.stays":
+		if e.ComplexityRoot.StorageBackend.Stays == nil {
+			break
+		}
+
+		return e.ComplexityRoot.StorageBackend.Stays(childComplexity), true
 	case "StorageBackend.steps":
 		if e.ComplexityRoot.StorageBackend.Steps == nil {
 			break
 		}
 
 		return e.ComplexityRoot.StorageBackend.Steps(childComplexity), true
+	case "StorageBackend.teardown":
+		if e.ComplexityRoot.StorageBackend.Teardown == nil {
+			break
+		}
+
+		return e.ComplexityRoot.StorageBackend.Teardown(childComplexity), true
 	case "StorageBackend.type":
 		if e.ComplexityRoot.StorageBackend.Type == nil {
 			break
@@ -2969,6 +3128,18 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.StorageBackend.TypeTitle(childComplexity), true
 
+	case "StorageBackendType.before":
+		if e.ComplexityRoot.StorageBackendType.Before == nil {
+			break
+		}
+
+		return e.ComplexityRoot.StorageBackendType.Before(childComplexity), true
+	case "StorageBackendType.beforeByHand":
+		if e.ComplexityRoot.StorageBackendType.BeforeByHand == nil {
+			break
+		}
+
+		return e.ComplexityRoot.StorageBackendType.BeforeByHand(childComplexity), true
 	case "StorageBackendType.canSetUpByHand":
 		if e.ComplexityRoot.StorageBackendType.CanSetUpByHand == nil {
 			break
@@ -3005,62 +3176,6 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.StorageBackendType.Title(childComplexity), true
-
-	case "StorageChoice.label":
-		if e.ComplexityRoot.StorageChoice.Label == nil {
-			break
-		}
-
-		return e.ComplexityRoot.StorageChoice.Label(childComplexity), true
-	case "StorageChoice.value":
-		if e.ComplexityRoot.StorageChoice.Value == nil {
-			break
-		}
-
-		return e.ComplexityRoot.StorageChoice.Value(childComplexity), true
-
-	case "StorageField.choices":
-		if e.ComplexityRoot.StorageField.Choices == nil {
-			break
-		}
-
-		return e.ComplexityRoot.StorageField.Choices(childComplexity), true
-	case "StorageField.example":
-		if e.ComplexityRoot.StorageField.Example == nil {
-			break
-		}
-
-		return e.ComplexityRoot.StorageField.Example(childComplexity), true
-	case "StorageField.help":
-		if e.ComplexityRoot.StorageField.Help == nil {
-			break
-		}
-
-		return e.ComplexityRoot.StorageField.Help(childComplexity), true
-	case "StorageField.kind":
-		if e.ComplexityRoot.StorageField.Kind == nil {
-			break
-		}
-
-		return e.ComplexityRoot.StorageField.Kind(childComplexity), true
-	case "StorageField.label":
-		if e.ComplexityRoot.StorageField.Label == nil {
-			break
-		}
-
-		return e.ComplexityRoot.StorageField.Label(childComplexity), true
-	case "StorageField.name":
-		if e.ComplexityRoot.StorageField.Name == nil {
-			break
-		}
-
-		return e.ComplexityRoot.StorageField.Name(childComplexity), true
-	case "StorageField.required":
-		if e.ComplexityRoot.StorageField.Required == nil {
-			break
-		}
-
-		return e.ComplexityRoot.StorageField.Required(childComplexity), true
 
 	case "StorageInstruction.code":
 		if e.ComplexityRoot.StorageInstruction.Code == nil {
@@ -3191,19 +3306,6 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.StorageStepInfo.Title(childComplexity), true
-
-	case "StorageValue.name":
-		if e.ComplexityRoot.StorageValue.Name == nil {
-			break
-		}
-
-		return e.ComplexityRoot.StorageValue.Name(childComplexity), true
-	case "StorageValue.value":
-		if e.ComplexityRoot.StorageValue.Value == nil {
-			break
-		}
-
-		return e.ComplexityRoot.StorageValue.Value(childComplexity), true
 
 	case "Subscription.rootsChanged":
 		if e.ComplexityRoot.Subscription.RootsChanged == nil {
@@ -3390,6 +3492,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.WorkerQueue.JobGroup(childComplexity), true
+	case "WorkerQueue.keyFields":
+		if e.ComplexityRoot.WorkerQueue.KeyFields == nil {
+			break
+		}
+
+		return e.ComplexityRoot.WorkerQueue.KeyFields(childComplexity), true
 	case "WorkerQueue.name":
 		if e.ComplexityRoot.WorkerQueue.Name == nil {
 			break
@@ -3408,6 +3516,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.WorkerQueue.OwnerKind(childComplexity), true
+	case "WorkerQueue.problem":
+		if e.ComplexityRoot.WorkerQueue.Problem == nil {
+			break
+		}
+
+		return e.ComplexityRoot.WorkerQueue.Problem(childComplexity), true
 
 	case "WorkspaceApp.enabled":
 		if e.ComplexityRoot.WorkspaceApp.Enabled == nil {
@@ -3479,13 +3593,13 @@ func (e *executableSchema) Exec(ctx context.Context) graphql.ResponseHandler {
 		ec.unmarshalInputCreateIdentityProviderInput,
 		ec.unmarshalInputCreateLocalUserInput,
 		ec.unmarshalInputCreateTenantInput,
+		ec.unmarshalInputFormValueInput,
 		ec.unmarshalInputGeneralAccessInput,
 		ec.unmarshalInputOidcConfigInput,
 		ec.unmarshalInputProviderConfigInput,
 		ec.unmarshalInputSearchFilter,
 		ec.unmarshalInputShareInput,
 		ec.unmarshalInputStorageSettingsInput,
-		ec.unmarshalInputStorageValueInput,
 		ec.unmarshalInputUpdateIdentityProviderInput,
 		ec.unmarshalInputUpdateOidcConfigInput,
 		ec.unmarshalInputUpdateUserInput,
@@ -3740,6 +3854,48 @@ extend type Mutation {
   setSharedDriveCreators(groupIds: [ID!]!): [DirectorySubject!]! @requires(permission: POLICIES_MANAGE)
 }
 `, BuiltIn: false},
+	{Name: "../../../../api/graphql/core/forms.graphql", Input: `# What an administrator fills in. The server describes it, so that a client can ask for
+# it without knowing what it is for.
+
+enum FormFieldKind {
+  TEXT
+  "A value that nobody gets to see again."
+  SECRET
+  "One of the choices."
+  CHOICE
+}
+
+type FormChoice {
+  value: String!
+  label: String!
+}
+
+type FormField {
+  name: String!
+  label: String!
+  help: String!
+  kind: FormFieldKind!
+  required: Boolean!
+  "What a value looks like."
+  example: String
+  "Empty unless it is a CHOICE. The first one is chosen at the start."
+  choices: [FormChoice!]!
+  "Which value another field must have for this one to be asked for. Then it is left out otherwise."
+  onlyIf: FormValue
+  "Whether it is part of the keys, which can be changed later."
+  isKey: Boolean!
+}
+
+type FormValue {
+  name: String!
+  value: String!
+}
+
+input FormValueInput {
+  name: String!
+  value: String!
+}
+`, BuiltIn: false},
 	{Name: "../../../../api/graphql/core/fsops.graphql", Input: `scalar DateTime
 scalar Int64
 
@@ -3806,6 +3962,8 @@ type File implements DriveItem {
   mimeType: String!
   "ID of the current version. Pass it as base_version_id when uploading a new version."
   versionId: ID!
+  "Whether the storage is still taking in the current version. Until then, a download may have to wait."
+  processing: Boolean!
   "Every retained version, newest first."
   versions: [FileVersion!]!
   path: [Folder!]!
@@ -4163,6 +4321,7 @@ enum Permission {
   TENANTS_MANAGE
   JOBS_MANAGE
   QUEUES_READ
+  QUEUES_MANAGE
   STORAGE_BACKENDS_MANAGE
 }
 
@@ -4185,7 +4344,7 @@ extend type Query {
 }
 `, BuiltIn: false},
 	{Name: "../../../../api/graphql/core/queues.graphql", Input: `# The queues that the worker reads. They belong to no organization, so only
-# administrators of the native tenant hold QUEUES_READ.
+# administrators of the native tenant hold QUEUES_READ and QUEUES_MANAGE.
 
 type QueueAttribute {
   name: String!
@@ -4209,11 +4368,20 @@ type WorkerQueue {
   jobGroup: String
   "When it was registered first."
   createdAt: DateTime!
+  "How to ask for the keys of a queue that has its own. Empty if it uses those in the settings of the server."
+  keyFields: [FormField!]!
+  "Why the queue can't be reached. The server tries it right then, so ask for this apart from the rest."
+  problem: String
 }
 
 extend type Query {
   "Every queue that workers read, by name. Only what is registered: how full a queue is isn't part of it."
   workerQueues: [WorkerQueue!]! @requires(permission: QUEUES_READ)
+}
+
+extend type Mutation {
+  "Changes the keys of a queue that has its own. They are tried first, and it is a BAD_REQUEST if they don't work."
+  changeWorkerQueueKeys(id: ID!, keys: [FormValueInput!]!): WorkerQueue! @requires(permission: QUEUES_MANAGE)
 }
 `, BuiltIn: false},
 	{Name: "../../../../api/graphql/core/recent.graphql", Input: `# What the signed-in user opened or edited lately. Nobody else can see it.
@@ -4562,40 +4730,18 @@ extend type Mutation {
 	{Name: "../../../../api/graphql/core/storage_backends.graphql", Input: `# Where the bytes of files are kept. Storage backends belong to no organization, so only
 # administrators of the native tenant hold STORAGE_BACKENDS_MANAGE.
 
-enum StorageFieldKind {
-  TEXT
-  "A value that nobody gets to see again."
-  SECRET
-  "One of the choices."
-  CHOICE
-}
-
-type StorageChoice {
-  value: String!
-  label: String!
-}
-
-"A value that an administrator fills in."
-type StorageField {
-  name: String!
-  label: String!
-  help: String!
-  kind: StorageFieldKind!
-  required: Boolean!
-  "What a value looks like."
-  example: String
-  "Empty unless it is a CHOICE. The first one is chosen at the start."
-  choices: [StorageChoice!]!
-}
-
 "A kind of storage that can be added. It says itself what it needs, so clients know no type."
 type StorageBackendType {
   id: ID!
   title: String!
   description: String!
-  fields: [StorageField!]!
+  fields: [FormField!]!
   "Whether an administrator can do a part of the setup at the provider."
   canSetUpByHand: Boolean!
+  "What to do before the fields can be filled in. A name in braces in the code, such as {bucket}, stands for what is filled in there."
+  before: [StorageInstruction!]!
+  "The same for somebody who sets it up by hand."
+  beforeByHand: [StorageInstruction!]!
   "What setting one up takes, in this order."
   steps: [StorageStepInfo!]!
 }
@@ -4617,6 +4763,10 @@ enum StorageBackendState {
   UNREACHABLE
   "An administrator turned it off. It gets no new files, and those in it still open."
   DISABLED
+  "It is being removed. The teardown says how far that is."
+  DEPROVISIONING
+  "Removing it failed. It can be tried again, or removed anyway."
+  DEPROVISIONING_FAILED
 }
 
 enum StorageStepState {
@@ -4637,12 +4787,7 @@ type StorageInstruction {
   code: String
 }
 
-type StorageValue {
-  name: String!
-  value: String!
-}
-
-"A step of setting a storage backend up."
+"A step of setting a storage backend up, or of undoing that."
 type StorageStep {
   "Names the step among those of its storage backend."
   key: String!
@@ -4659,9 +4804,9 @@ type StorageStep {
   "What to do if it is BY_HAND."
   instructions: [StorageInstruction!]!
   "What to enter after that."
-  enter: [StorageField!]!
+  enter: [FormField!]!
   "What was entered the last time."
-  entered: [StorageValue!]!
+  entered: [FormValue!]!
 }
 
 type StorageBackend {
@@ -4672,27 +4817,28 @@ type StorageBackend {
   type: ID!
   typeTitle: String!
   state: StorageBackendState!
-  "Why it is UNREACHABLE."
+  "Why it is UNREACHABLE, or can't be removed."
   problem: String
   "The settings that aren't secret."
-  settings: [StorageValue!]!
+  settings: [FormValue!]!
   "The names of the secrets that are saved."
   secretsSet: [String!]!
   "Whether an administrator does what has to be done at the provider."
   byHand: Boolean!
   steps: [StorageStep!]!
+  "The steps that undo what the server made at the provider. Empty until it is being removed."
+  teardown: [StorageStep!]!
+  "What the server made at the provider and hasn't undone yet."
+  leaves: [String!]!
+  "What the server never touches, so it is still there once the storage backend is gone."
+  stays: [String!]!
   createdAt: DateTime!
-}
-
-input StorageValueInput {
-  name: String!
-  value: String!
 }
 
 input AddStorageBackendInput {
   name: String!
   type: ID!
-  settings: [StorageValueInput!]!
+  settings: [FormValueInput!]!
   byHand: Boolean!
 }
 
@@ -4708,15 +4854,19 @@ extend type Mutation {
   addStorageBackend(input: AddStorageBackendInput!): StorageBackend! @requires(permission: STORAGE_BACKENDS_MANAGE)
   renameStorageBackend(id: ID!, name: String!): StorageBackend! @requires(permission: STORAGE_BACKENDS_MANAGE)
   "Changes the settings of a storage backend that isn't set up yet, and starts from the first step. A secret that is empty stays as it is."
-  reconfigureStorageBackend(id: ID!, settings: [StorageValueInput!]!, byHand: Boolean!): StorageBackend! @requires(permission: STORAGE_BACKENDS_MANAGE)
+  reconfigureStorageBackend(id: ID!, settings: [FormValueInput!]!, byHand: Boolean!): StorageBackend! @requires(permission: STORAGE_BACKENDS_MANAGE)
   "Says that a step that is BY_HAND was done, with what it asks for."
-  completeStorageStep(id: ID!, step: String!, values: [StorageValueInput!]!): StorageBackend! @requires(permission: STORAGE_BACKENDS_MANAGE)
-  "Goes on with the setup from the step that failed or waits, or from an earlier one."
+  completeStorageStep(id: ID!, step: String!, values: [FormValueInput!]!): StorageBackend! @requires(permission: STORAGE_BACKENDS_MANAGE)
+  "Changes the keys of a storage backend that is set up. They are tried first, and it is a BAD_REQUEST if they don't work. If its queue has keys of its own, those stay."
+  changeStorageBackendKeys(id: ID!, keys: [FormValueInput!]!): StorageBackend! @requires(permission: STORAGE_BACKENDS_MANAGE)
+  "Goes on with the setup from the step that failed or waits, or from an earlier one. A removal that failed goes on where it was."
   retryStorageBackend(id: ID!, fromStep: String): StorageBackend! @requires(permission: STORAGE_BACKENDS_MANAGE)
   "Turns a storage backend off or on. It is a CONFLICT to turn off the last one that new files can go to."
   setStorageBackendEnabled(id: ID!, enabled: Boolean!): StorageBackend! @requires(permission: STORAGE_BACKENDS_MANAGE)
-  "Removes a storage backend. One that is still on or holds files is a CONFLICT. Nothing is deleted at the provider."
+  "Starts to remove a storage backend. One that is still on or holds files is a CONFLICT."
   removeStorageBackend(id: ID!): Boolean! @requires(permission: STORAGE_BACKENDS_MANAGE)
+  "Removes a storage backend after that failed. What it leaves stays at the provider."
+  removeStorageBackendAnyway(id: ID!): Boolean! @requires(permission: STORAGE_BACKENDS_MANAGE)
 }
 
 extend type Subscription {
@@ -5121,6 +5271,8 @@ func (ec *executionContext) childFields_File(ctx context.Context, field graphql.
 		return ec.fieldContext_File_mimeType(ctx, field)
 	case "versionId":
 		return ec.fieldContext_File_versionId(ctx, field)
+	case "processing":
+		return ec.fieldContext_File_processing(ctx, field)
 	case "versions":
 		return ec.fieldContext_File_versions(ctx, field)
 	case "path":
@@ -5203,6 +5355,50 @@ func (ec *executionContext) childFields_Folder(ctx context.Context, field graphq
 		return ec.fieldContext_Folder_updatedAt(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type Folder", field.Name)
+}
+
+func (ec *executionContext) childFields_FormChoice(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "value":
+		return ec.fieldContext_FormChoice_value(ctx, field)
+	case "label":
+		return ec.fieldContext_FormChoice_label(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type FormChoice", field.Name)
+}
+
+func (ec *executionContext) childFields_FormField(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "name":
+		return ec.fieldContext_FormField_name(ctx, field)
+	case "label":
+		return ec.fieldContext_FormField_label(ctx, field)
+	case "help":
+		return ec.fieldContext_FormField_help(ctx, field)
+	case "kind":
+		return ec.fieldContext_FormField_kind(ctx, field)
+	case "required":
+		return ec.fieldContext_FormField_required(ctx, field)
+	case "example":
+		return ec.fieldContext_FormField_example(ctx, field)
+	case "choices":
+		return ec.fieldContext_FormField_choices(ctx, field)
+	case "onlyIf":
+		return ec.fieldContext_FormField_onlyIf(ctx, field)
+	case "isKey":
+		return ec.fieldContext_FormField_isKey(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type FormField", field.Name)
+}
+
+func (ec *executionContext) childFields_FormValue(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "name":
+		return ec.fieldContext_FormValue_name(ctx, field)
+	case "value":
+		return ec.fieldContext_FormValue_value(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type FormValue", field.Name)
 }
 
 func (ec *executionContext) childFields_GeneralAccess(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
@@ -5555,6 +5751,12 @@ func (ec *executionContext) childFields_StorageBackend(ctx context.Context, fiel
 		return ec.fieldContext_StorageBackend_byHand(ctx, field)
 	case "steps":
 		return ec.fieldContext_StorageBackend_steps(ctx, field)
+	case "teardown":
+		return ec.fieldContext_StorageBackend_teardown(ctx, field)
+	case "leaves":
+		return ec.fieldContext_StorageBackend_leaves(ctx, field)
+	case "stays":
+		return ec.fieldContext_StorageBackend_stays(ctx, field)
 	case "createdAt":
 		return ec.fieldContext_StorageBackend_createdAt(ctx, field)
 	}
@@ -5573,40 +5775,14 @@ func (ec *executionContext) childFields_StorageBackendType(ctx context.Context, 
 		return ec.fieldContext_StorageBackendType_fields(ctx, field)
 	case "canSetUpByHand":
 		return ec.fieldContext_StorageBackendType_canSetUpByHand(ctx, field)
+	case "before":
+		return ec.fieldContext_StorageBackendType_before(ctx, field)
+	case "beforeByHand":
+		return ec.fieldContext_StorageBackendType_beforeByHand(ctx, field)
 	case "steps":
 		return ec.fieldContext_StorageBackendType_steps(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type StorageBackendType", field.Name)
-}
-
-func (ec *executionContext) childFields_StorageChoice(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-	switch field.Name {
-	case "value":
-		return ec.fieldContext_StorageChoice_value(ctx, field)
-	case "label":
-		return ec.fieldContext_StorageChoice_label(ctx, field)
-	}
-	return nil, fmt.Errorf("no field named %q was found under type StorageChoice", field.Name)
-}
-
-func (ec *executionContext) childFields_StorageField(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-	switch field.Name {
-	case "name":
-		return ec.fieldContext_StorageField_name(ctx, field)
-	case "label":
-		return ec.fieldContext_StorageField_label(ctx, field)
-	case "help":
-		return ec.fieldContext_StorageField_help(ctx, field)
-	case "kind":
-		return ec.fieldContext_StorageField_kind(ctx, field)
-	case "required":
-		return ec.fieldContext_StorageField_required(ctx, field)
-	case "example":
-		return ec.fieldContext_StorageField_example(ctx, field)
-	case "choices":
-		return ec.fieldContext_StorageField_choices(ctx, field)
-	}
-	return nil, fmt.Errorf("no field named %q was found under type StorageField", field.Name)
 }
 
 func (ec *executionContext) childFields_StorageInstruction(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
@@ -5673,16 +5849,6 @@ func (ec *executionContext) childFields_StorageStepInfo(ctx context.Context, fie
 		return ec.fieldContext_StorageStepInfo_byHand(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type StorageStepInfo", field.Name)
-}
-
-func (ec *executionContext) childFields_StorageValue(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-	switch field.Name {
-	case "name":
-		return ec.fieldContext_StorageValue_name(ctx, field)
-	case "value":
-		return ec.fieldContext_StorageValue_value(ctx, field)
-	}
-	return nil, fmt.Errorf("no field named %q was found under type StorageValue", field.Name)
 }
 
 func (ec *executionContext) childFields_Tenant(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
@@ -5777,6 +5943,10 @@ func (ec *executionContext) childFields_WorkerQueue(ctx context.Context, field g
 		return ec.fieldContext_WorkerQueue_jobGroup(ctx, field)
 	case "createdAt":
 		return ec.fieldContext_WorkerQueue_createdAt(ctx, field)
+	case "keyFields":
+		return ec.fieldContext_WorkerQueue_keyFields(ctx, field)
+	case "problem":
+		return ec.fieldContext_WorkerQueue_problem(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type WorkerQueue", field.Name)
 }
@@ -5955,6 +6125,50 @@ func (ec *executionContext) field_Mutation_addStorageBackend_args(ctx context.Co
 	return args, nil
 }
 
+func (ec *executionContext) field_Mutation_changeStorageBackendKeys_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "id",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNID2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["id"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "keys",
+		func(ctx context.Context, v any) ([]*graphql1.FormValueInput, error) {
+			return ec.unmarshalNFormValueInput2ᚕᚖplatriumᚋinternalᚋgraphqlᚐFormValueInputᚄ(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["keys"] = arg1
+	return args, nil
+}
+
+func (ec *executionContext) field_Mutation_changeWorkerQueueKeys_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "id",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNID2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["id"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "keys",
+		func(ctx context.Context, v any) ([]*graphql1.FormValueInput, error) {
+			return ec.unmarshalNFormValueInput2ᚕᚖplatriumᚋinternalᚋgraphqlᚐFormValueInputᚄ(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["keys"] = arg1
+	return args, nil
+}
+
 func (ec *executionContext) field_Mutation_checkWorkspaceApp_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
@@ -5989,8 +6203,8 @@ func (ec *executionContext) field_Mutation_completeStorageStep_args(ctx context.
 	}
 	args["step"] = arg1
 	arg2, err := graphql.ProcessArgField(ctx, rawArgs, "values",
-		func(ctx context.Context, v any) ([]*graphql1.StorageValueInput, error) {
-			return ec.unmarshalNStorageValueInput2ᚕᚖplatriumᚋinternalᚋgraphqlᚐStorageValueInputᚄ(ctx, v)
+		func(ctx context.Context, v any) ([]*graphql1.FormValueInput, error) {
+			return ec.unmarshalNFormValueInput2ᚕᚖplatriumᚋinternalᚋgraphqlᚐFormValueInputᚄ(ctx, v)
 		})
 	if err != nil {
 		return nil, err
@@ -6311,8 +6525,8 @@ func (ec *executionContext) field_Mutation_reconfigureStorageBackend_args(ctx co
 	}
 	args["id"] = arg0
 	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "settings",
-		func(ctx context.Context, v any) ([]*graphql1.StorageValueInput, error) {
-			return ec.unmarshalNStorageValueInput2ᚕᚖplatriumᚋinternalᚋgraphqlᚐStorageValueInputᚄ(ctx, v)
+		func(ctx context.Context, v any) ([]*graphql1.FormValueInput, error) {
+			return ec.unmarshalNFormValueInput2ᚕᚖplatriumᚋinternalᚋgraphqlᚐFormValueInputᚄ(ctx, v)
 		})
 	if err != nil {
 		return nil, err
@@ -6326,6 +6540,20 @@ func (ec *executionContext) field_Mutation_reconfigureStorageBackend_args(ctx co
 		return nil, err
 	}
 	args["byHand"] = arg2
+	return args, nil
+}
+
+func (ec *executionContext) field_Mutation_removeStorageBackendAnyway_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "id",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNID2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["id"] = arg0
 	return args, nil
 }
 
@@ -9382,6 +9610,29 @@ func (ec *executionContext) fieldContext_File_versionId(_ context.Context, field
 	return graphql.NewScalarFieldContext("File", field, false, false, errors.New("field of type ID does not have child fields"))
 }
 
+func (ec *executionContext) _File_processing(ctx context.Context, field graphql.CollectedField, obj *graphql1.File) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_File_processing(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Processing, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_File_processing(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("File", field, false, false, errors.New("field of type Boolean does not have child fields"))
+}
+
 func (ec *executionContext) _File_versions(ctx context.Context, field graphql.CollectedField, obj *graphql1.File) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -10174,6 +10425,323 @@ func (ec *executionContext) _Folder_updatedAt(ctx context.Context, field graphql
 }
 func (ec *executionContext) fieldContext_Folder_updatedAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("Folder", field, false, false, errors.New("field of type DateTime does not have child fields"))
+}
+
+func (ec *executionContext) _FormChoice_value(ctx context.Context, field graphql.CollectedField, obj *graphql1.FormChoice) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_FormChoice_value(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Value, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_FormChoice_value(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("FormChoice", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _FormChoice_label(ctx context.Context, field graphql.CollectedField, obj *graphql1.FormChoice) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_FormChoice_label(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Label, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_FormChoice_label(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("FormChoice", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _FormField_name(ctx context.Context, field graphql.CollectedField, obj *graphql1.FormField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_FormField_name(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Name, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_FormField_name(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("FormField", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _FormField_label(ctx context.Context, field graphql.CollectedField, obj *graphql1.FormField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_FormField_label(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Label, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_FormField_label(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("FormField", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _FormField_help(ctx context.Context, field graphql.CollectedField, obj *graphql1.FormField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_FormField_help(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Help, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_FormField_help(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("FormField", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _FormField_kind(ctx context.Context, field graphql.CollectedField, obj *graphql1.FormField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_FormField_kind(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Kind, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v form.Kind) graphql.Marshaler {
+			return ec.marshalNFormFieldKind2platriumᚋinternalᚋinfraᚋformᚐKind(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_FormField_kind(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("FormField", field, false, false, errors.New("field of type FormFieldKind does not have child fields"))
+}
+
+func (ec *executionContext) _FormField_required(ctx context.Context, field graphql.CollectedField, obj *graphql1.FormField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_FormField_required(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Required, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_FormField_required(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("FormField", field, false, false, errors.New("field of type Boolean does not have child fields"))
+}
+
+func (ec *executionContext) _FormField_example(ctx context.Context, field graphql.CollectedField, obj *graphql1.FormField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_FormField_example(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Example, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOString2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_FormField_example(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("FormField", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _FormField_choices(ctx context.Context, field graphql.CollectedField, obj *graphql1.FormField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_FormField_choices(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Choices, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*graphql1.FormChoice) graphql.Marshaler {
+			return ec.marshalNFormChoice2ᚕᚖplatriumᚋinternalᚋgraphqlᚐFormChoiceᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_FormField_choices(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "FormField",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_FormChoice(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _FormField_onlyIf(ctx context.Context, field graphql.CollectedField, obj *graphql1.FormField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_FormField_onlyIf(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.OnlyIf, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *graphql1.FormValue) graphql.Marshaler {
+			return ec.marshalOFormValue2ᚖplatriumᚋinternalᚋgraphqlᚐFormValue(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_FormField_onlyIf(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "FormField",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_FormValue(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _FormField_isKey(ctx context.Context, field graphql.CollectedField, obj *graphql1.FormField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_FormField_isKey(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.IsKey, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_FormField_isKey(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("FormField", field, false, false, errors.New("field of type Boolean does not have child fields"))
+}
+
+func (ec *executionContext) _FormValue_name(ctx context.Context, field graphql.CollectedField, obj *graphql1.FormValue) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_FormValue_name(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Name, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_FormValue_name(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("FormValue", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _FormValue_value(ctx context.Context, field graphql.CollectedField, obj *graphql1.FormValue) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_FormValue_value(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Value, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_FormValue_value(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("FormValue", field, false, false, errors.New("field of type String does not have child fields"))
 }
 
 func (ec *executionContext) _GeneralAccess_level(ctx context.Context, field graphql.CollectedField, obj *graphql1.GeneralAccess) (ret graphql.Marshaler) {
@@ -12788,6 +13356,68 @@ func (ec *executionContext) fieldContext_Mutation_requestJob(ctx context.Context
 	return fc, nil
 }
 
+func (ec *executionContext) _Mutation_changeWorkerQueueKeys(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_changeWorkerQueueKeys(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().ChangeWorkerQueueKeys(ctx, fc.Args["id"].(string), fc.Args["keys"].([]*graphql1.FormValueInput))
+		},
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				permission, err := ec.unmarshalNPermission2platriumᚋinternalᚋauthzᚐPermission(ctx, "QUEUES_MANAGE")
+				if err != nil {
+					var zeroVal *graphql1.WorkerQueue
+					return zeroVal, err
+				}
+				if ec.Directives.Requires == nil {
+					var zeroVal *graphql1.WorkerQueue
+					return zeroVal, errors.New("directive requires is not implemented")
+				}
+				return ec.Directives.Requires(ctx, nil, directive0, permission)
+			}
+
+			next = directive1
+			return next
+		},
+		func(ctx context.Context, selections ast.SelectionSet, v *graphql1.WorkerQueue) graphql.Marshaler {
+			return ec.marshalNWorkerQueue2ᚖplatriumᚋinternalᚋgraphqlᚐWorkerQueue(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_changeWorkerQueueKeys(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_WorkerQueue(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_changeWorkerQueueKeys_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Mutation_noteOpened(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -13266,7 +13896,7 @@ func (ec *executionContext) _Mutation_reconfigureStorageBackend(ctx context.Cont
 		},
 		func(ctx context.Context) (any, error) {
 			fc := graphql.GetFieldContext(ctx)
-			return ec.Resolvers.Mutation().ReconfigureStorageBackend(ctx, fc.Args["id"].(string), fc.Args["settings"].([]*graphql1.StorageValueInput), fc.Args["byHand"].(bool))
+			return ec.Resolvers.Mutation().ReconfigureStorageBackend(ctx, fc.Args["id"].(string), fc.Args["settings"].([]*graphql1.FormValueInput), fc.Args["byHand"].(bool))
 		},
 		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
 			directive0 := next
@@ -13328,7 +13958,7 @@ func (ec *executionContext) _Mutation_completeStorageStep(ctx context.Context, f
 		},
 		func(ctx context.Context) (any, error) {
 			fc := graphql.GetFieldContext(ctx)
-			return ec.Resolvers.Mutation().CompleteStorageStep(ctx, fc.Args["id"].(string), fc.Args["step"].(string), fc.Args["values"].([]*graphql1.StorageValueInput))
+			return ec.Resolvers.Mutation().CompleteStorageStep(ctx, fc.Args["id"].(string), fc.Args["step"].(string), fc.Args["values"].([]*graphql1.FormValueInput))
 		},
 		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
 			directive0 := next
@@ -13374,6 +14004,68 @@ func (ec *executionContext) fieldContext_Mutation_completeStorageStep(ctx contex
 	}()
 	ctx = graphql.WithFieldContext(ctx, fc)
 	if fc.Args, err = ec.field_Mutation_completeStorageStep_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_changeStorageBackendKeys(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_changeStorageBackendKeys(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().ChangeStorageBackendKeys(ctx, fc.Args["id"].(string), fc.Args["keys"].([]*graphql1.FormValueInput))
+		},
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				permission, err := ec.unmarshalNPermission2platriumᚋinternalᚋauthzᚐPermission(ctx, "STORAGE_BACKENDS_MANAGE")
+				if err != nil {
+					var zeroVal *graphql1.StorageBackend
+					return zeroVal, err
+				}
+				if ec.Directives.Requires == nil {
+					var zeroVal *graphql1.StorageBackend
+					return zeroVal, errors.New("directive requires is not implemented")
+				}
+				return ec.Directives.Requires(ctx, nil, directive0, permission)
+			}
+
+			next = directive1
+			return next
+		},
+		func(ctx context.Context, selections ast.SelectionSet, v *graphql1.StorageBackend) graphql.Marshaler {
+			return ec.marshalNStorageBackend2ᚖplatriumᚋinternalᚋgraphqlᚐStorageBackend(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_changeStorageBackendKeys(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_StorageBackend(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_changeStorageBackendKeys_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
 		ec.Error(ctx, err)
 		return fc, err
 	}
@@ -13560,6 +14252,68 @@ func (ec *executionContext) fieldContext_Mutation_removeStorageBackend(ctx conte
 	}()
 	ctx = graphql.WithFieldContext(ctx, fc)
 	if fc.Args, err = ec.field_Mutation_removeStorageBackend_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_removeStorageBackendAnyway(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_removeStorageBackendAnyway(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().RemoveStorageBackendAnyway(ctx, fc.Args["id"].(string))
+		},
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				permission, err := ec.unmarshalNPermission2platriumᚋinternalᚋauthzᚐPermission(ctx, "STORAGE_BACKENDS_MANAGE")
+				if err != nil {
+					var zeroVal bool
+					return zeroVal, err
+				}
+				if ec.Directives.Requires == nil {
+					var zeroVal bool
+					return zeroVal, errors.New("directive requires is not implemented")
+				}
+				return ec.Directives.Requires(ctx, nil, directive0, permission)
+			}
+
+			next = directive1
+			return next
+		},
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_removeStorageBackendAnyway(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Boolean does not have child fields")
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_removeStorageBackendAnyway_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
 		ec.Error(ctx, err)
 		return fc, err
 	}
@@ -17154,8 +17908,8 @@ func (ec *executionContext) _StorageBackend_settings(ctx context.Context, field 
 			return obj.Settings, nil
 		},
 		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v []*graphql1.StorageValue) graphql.Marshaler {
-			return ec.marshalNStorageValue2ᚕᚖplatriumᚋinternalᚋgraphqlᚐStorageValueᚄ(ctx, selections, v)
+		func(ctx context.Context, selections ast.SelectionSet, v []*graphql1.FormValue) graphql.Marshaler {
+			return ec.marshalNFormValue2ᚕᚖplatriumᚋinternalᚋgraphqlᚐFormValueᚄ(ctx, selections, v)
 		},
 		true,
 		true,
@@ -17168,7 +17922,7 @@ func (ec *executionContext) fieldContext_StorageBackend_settings(_ context.Conte
 		IsMethod:   false,
 		IsResolver: false,
 		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.childFields_StorageValue(ctx, field)
+			return ec.childFields_FormValue(ctx, field)
 		},
 	}
 	return fc, nil
@@ -17250,6 +18004,84 @@ func (ec *executionContext) fieldContext_StorageBackend_steps(_ context.Context,
 		},
 	}
 	return fc, nil
+}
+
+func (ec *executionContext) _StorageBackend_teardown(ctx context.Context, field graphql.CollectedField, obj *graphql1.StorageBackend) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_StorageBackend_teardown(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Teardown, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*graphql1.StorageStep) graphql.Marshaler {
+			return ec.marshalNStorageStep2ᚕᚖplatriumᚋinternalᚋgraphqlᚐStorageStepᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_StorageBackend_teardown(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "StorageBackend",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_StorageStep(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _StorageBackend_leaves(ctx context.Context, field graphql.CollectedField, obj *graphql1.StorageBackend) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_StorageBackend_leaves(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Leaves, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []string) graphql.Marshaler {
+			return ec.marshalNString2ᚕstringᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_StorageBackend_leaves(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("StorageBackend", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _StorageBackend_stays(ctx context.Context, field graphql.CollectedField, obj *graphql1.StorageBackend) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_StorageBackend_stays(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Stays, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []string) graphql.Marshaler {
+			return ec.marshalNString2ᚕstringᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_StorageBackend_stays(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("StorageBackend", field, false, false, errors.New("field of type String does not have child fields"))
 }
 
 func (ec *executionContext) _StorageBackend_createdAt(ctx context.Context, field graphql.CollectedField, obj *graphql1.StorageBackend) (ret graphql.Marshaler) {
@@ -17356,8 +18188,8 @@ func (ec *executionContext) _StorageBackendType_fields(ctx context.Context, fiel
 			return obj.Fields, nil
 		},
 		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v []*graphql1.StorageField) graphql.Marshaler {
-			return ec.marshalNStorageField2ᚕᚖplatriumᚋinternalᚋgraphqlᚐStorageFieldᚄ(ctx, selections, v)
+		func(ctx context.Context, selections ast.SelectionSet, v []*graphql1.FormField) graphql.Marshaler {
+			return ec.marshalNFormField2ᚕᚖplatriumᚋinternalᚋgraphqlᚐFormFieldᚄ(ctx, selections, v)
 		},
 		true,
 		true,
@@ -17370,7 +18202,7 @@ func (ec *executionContext) fieldContext_StorageBackendType_fields(_ context.Con
 		IsMethod:   false,
 		IsResolver: false,
 		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.childFields_StorageField(ctx, field)
+			return ec.childFields_FormField(ctx, field)
 		},
 	}
 	return fc, nil
@@ -17397,6 +18229,70 @@ func (ec *executionContext) _StorageBackendType_canSetUpByHand(ctx context.Conte
 }
 func (ec *executionContext) fieldContext_StorageBackendType_canSetUpByHand(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("StorageBackendType", field, false, false, errors.New("field of type Boolean does not have child fields"))
+}
+
+func (ec *executionContext) _StorageBackendType_before(ctx context.Context, field graphql.CollectedField, obj *graphql1.StorageBackendType) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_StorageBackendType_before(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Before, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*graphql1.StorageInstruction) graphql.Marshaler {
+			return ec.marshalNStorageInstruction2ᚕᚖplatriumᚋinternalᚋgraphqlᚐStorageInstructionᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_StorageBackendType_before(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "StorageBackendType",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_StorageInstruction(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _StorageBackendType_beforeByHand(ctx context.Context, field graphql.CollectedField, obj *graphql1.StorageBackendType) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_StorageBackendType_beforeByHand(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.BeforeByHand, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*graphql1.StorageInstruction) graphql.Marshaler {
+			return ec.marshalNStorageInstruction2ᚕᚖplatriumᚋinternalᚋgraphqlᚐStorageInstructionᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_StorageBackendType_beforeByHand(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "StorageBackendType",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_StorageInstruction(ctx, field)
+		},
+	}
+	return fc, nil
 }
 
 func (ec *executionContext) _StorageBackendType_steps(ctx context.Context, field graphql.CollectedField, obj *graphql1.StorageBackendType) (ret graphql.Marshaler) {
@@ -17426,222 +18322,6 @@ func (ec *executionContext) fieldContext_StorageBackendType_steps(_ context.Cont
 		IsResolver: false,
 		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 			return ec.childFields_StorageStepInfo(ctx, field)
-		},
-	}
-	return fc, nil
-}
-
-func (ec *executionContext) _StorageChoice_value(ctx context.Context, field graphql.CollectedField, obj *graphql1.StorageChoice) (ret graphql.Marshaler) {
-	return graphql.ResolveField(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_StorageChoice_value(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			return obj.Value, nil
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
-			return ec.marshalNString2string(ctx, selections, v)
-		},
-		true,
-		true,
-	)
-}
-func (ec *executionContext) fieldContext_StorageChoice_value(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	return graphql.NewScalarFieldContext("StorageChoice", field, false, false, errors.New("field of type String does not have child fields"))
-}
-
-func (ec *executionContext) _StorageChoice_label(ctx context.Context, field graphql.CollectedField, obj *graphql1.StorageChoice) (ret graphql.Marshaler) {
-	return graphql.ResolveField(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_StorageChoice_label(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			return obj.Label, nil
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
-			return ec.marshalNString2string(ctx, selections, v)
-		},
-		true,
-		true,
-	)
-}
-func (ec *executionContext) fieldContext_StorageChoice_label(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	return graphql.NewScalarFieldContext("StorageChoice", field, false, false, errors.New("field of type String does not have child fields"))
-}
-
-func (ec *executionContext) _StorageField_name(ctx context.Context, field graphql.CollectedField, obj *graphql1.StorageField) (ret graphql.Marshaler) {
-	return graphql.ResolveField(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_StorageField_name(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			return obj.Name, nil
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
-			return ec.marshalNString2string(ctx, selections, v)
-		},
-		true,
-		true,
-	)
-}
-func (ec *executionContext) fieldContext_StorageField_name(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	return graphql.NewScalarFieldContext("StorageField", field, false, false, errors.New("field of type String does not have child fields"))
-}
-
-func (ec *executionContext) _StorageField_label(ctx context.Context, field graphql.CollectedField, obj *graphql1.StorageField) (ret graphql.Marshaler) {
-	return graphql.ResolveField(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_StorageField_label(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			return obj.Label, nil
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
-			return ec.marshalNString2string(ctx, selections, v)
-		},
-		true,
-		true,
-	)
-}
-func (ec *executionContext) fieldContext_StorageField_label(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	return graphql.NewScalarFieldContext("StorageField", field, false, false, errors.New("field of type String does not have child fields"))
-}
-
-func (ec *executionContext) _StorageField_help(ctx context.Context, field graphql.CollectedField, obj *graphql1.StorageField) (ret graphql.Marshaler) {
-	return graphql.ResolveField(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_StorageField_help(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			return obj.Help, nil
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
-			return ec.marshalNString2string(ctx, selections, v)
-		},
-		true,
-		true,
-	)
-}
-func (ec *executionContext) fieldContext_StorageField_help(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	return graphql.NewScalarFieldContext("StorageField", field, false, false, errors.New("field of type String does not have child fields"))
-}
-
-func (ec *executionContext) _StorageField_kind(ctx context.Context, field graphql.CollectedField, obj *graphql1.StorageField) (ret graphql.Marshaler) {
-	return graphql.ResolveField(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_StorageField_kind(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			return obj.Kind, nil
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v storage.FieldKind) graphql.Marshaler {
-			return ec.marshalNStorageFieldKind2platriumᚋinternalᚋinfraᚋstorageᚐFieldKind(ctx, selections, v)
-		},
-		true,
-		true,
-	)
-}
-func (ec *executionContext) fieldContext_StorageField_kind(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	return graphql.NewScalarFieldContext("StorageField", field, false, false, errors.New("field of type StorageFieldKind does not have child fields"))
-}
-
-func (ec *executionContext) _StorageField_required(ctx context.Context, field graphql.CollectedField, obj *graphql1.StorageField) (ret graphql.Marshaler) {
-	return graphql.ResolveField(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_StorageField_required(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			return obj.Required, nil
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
-			return ec.marshalNBoolean2bool(ctx, selections, v)
-		},
-		true,
-		true,
-	)
-}
-func (ec *executionContext) fieldContext_StorageField_required(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	return graphql.NewScalarFieldContext("StorageField", field, false, false, errors.New("field of type Boolean does not have child fields"))
-}
-
-func (ec *executionContext) _StorageField_example(ctx context.Context, field graphql.CollectedField, obj *graphql1.StorageField) (ret graphql.Marshaler) {
-	return graphql.ResolveField(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_StorageField_example(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			return obj.Example, nil
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
-			return ec.marshalOString2ᚖstring(ctx, selections, v)
-		},
-		true,
-		false,
-	)
-}
-func (ec *executionContext) fieldContext_StorageField_example(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	return graphql.NewScalarFieldContext("StorageField", field, false, false, errors.New("field of type String does not have child fields"))
-}
-
-func (ec *executionContext) _StorageField_choices(ctx context.Context, field graphql.CollectedField, obj *graphql1.StorageField) (ret graphql.Marshaler) {
-	return graphql.ResolveField(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_StorageField_choices(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			return obj.Choices, nil
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v []*graphql1.StorageChoice) graphql.Marshaler {
-			return ec.marshalNStorageChoice2ᚕᚖplatriumᚋinternalᚋgraphqlᚐStorageChoiceᚄ(ctx, selections, v)
-		},
-		true,
-		true,
-	)
-}
-func (ec *executionContext) fieldContext_StorageField_choices(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	fc = &graphql.FieldContext{
-		Object:     "StorageField",
-		Field:      field,
-		IsMethod:   false,
-		IsResolver: false,
-		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.childFields_StorageChoice(ctx, field)
 		},
 	}
 	return fc, nil
@@ -18036,8 +18716,8 @@ func (ec *executionContext) _StorageStep_enter(ctx context.Context, field graphq
 			return obj.Enter, nil
 		},
 		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v []*graphql1.StorageField) graphql.Marshaler {
-			return ec.marshalNStorageField2ᚕᚖplatriumᚋinternalᚋgraphqlᚐStorageFieldᚄ(ctx, selections, v)
+		func(ctx context.Context, selections ast.SelectionSet, v []*graphql1.FormField) graphql.Marshaler {
+			return ec.marshalNFormField2ᚕᚖplatriumᚋinternalᚋgraphqlᚐFormFieldᚄ(ctx, selections, v)
 		},
 		true,
 		true,
@@ -18050,7 +18730,7 @@ func (ec *executionContext) fieldContext_StorageStep_enter(_ context.Context, fi
 		IsMethod:   false,
 		IsResolver: false,
 		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.childFields_StorageField(ctx, field)
+			return ec.childFields_FormField(ctx, field)
 		},
 	}
 	return fc, nil
@@ -18068,8 +18748,8 @@ func (ec *executionContext) _StorageStep_entered(ctx context.Context, field grap
 			return obj.Entered, nil
 		},
 		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v []*graphql1.StorageValue) graphql.Marshaler {
-			return ec.marshalNStorageValue2ᚕᚖplatriumᚋinternalᚋgraphqlᚐStorageValueᚄ(ctx, selections, v)
+		func(ctx context.Context, selections ast.SelectionSet, v []*graphql1.FormValue) graphql.Marshaler {
+			return ec.marshalNFormValue2ᚕᚖplatriumᚋinternalᚋgraphqlᚐFormValueᚄ(ctx, selections, v)
 		},
 		true,
 		true,
@@ -18082,7 +18762,7 @@ func (ec *executionContext) fieldContext_StorageStep_entered(_ context.Context, 
 		IsMethod:   false,
 		IsResolver: false,
 		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.childFields_StorageValue(ctx, field)
+			return ec.childFields_FormValue(ctx, field)
 		},
 	}
 	return fc, nil
@@ -18155,52 +18835,6 @@ func (ec *executionContext) _StorageStepInfo_byHand(ctx context.Context, field g
 }
 func (ec *executionContext) fieldContext_StorageStepInfo_byHand(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("StorageStepInfo", field, false, false, errors.New("field of type Boolean does not have child fields"))
-}
-
-func (ec *executionContext) _StorageValue_name(ctx context.Context, field graphql.CollectedField, obj *graphql1.StorageValue) (ret graphql.Marshaler) {
-	return graphql.ResolveField(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_StorageValue_name(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			return obj.Name, nil
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
-			return ec.marshalNString2string(ctx, selections, v)
-		},
-		true,
-		true,
-	)
-}
-func (ec *executionContext) fieldContext_StorageValue_name(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	return graphql.NewScalarFieldContext("StorageValue", field, false, false, errors.New("field of type String does not have child fields"))
-}
-
-func (ec *executionContext) _StorageValue_value(ctx context.Context, field graphql.CollectedField, obj *graphql1.StorageValue) (ret graphql.Marshaler) {
-	return graphql.ResolveField(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_StorageValue_value(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			return obj.Value, nil
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
-			return ec.marshalNString2string(ctx, selections, v)
-		},
-		true,
-		true,
-	)
-}
-func (ec *executionContext) fieldContext_StorageValue_value(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	return graphql.NewScalarFieldContext("StorageValue", field, false, false, errors.New("field of type String does not have child fields"))
 }
 
 func (ec *executionContext) _Subscription_rootsChanged(ctx context.Context, field graphql.CollectedField) (ret func(ctx context.Context) graphql.Marshaler) {
@@ -19030,6 +19664,61 @@ func (ec *executionContext) _WorkerQueue_createdAt(ctx context.Context, field gr
 }
 func (ec *executionContext) fieldContext_WorkerQueue_createdAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("WorkerQueue", field, false, false, errors.New("field of type DateTime does not have child fields"))
+}
+
+func (ec *executionContext) _WorkerQueue_keyFields(ctx context.Context, field graphql.CollectedField, obj *graphql1.WorkerQueue) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_WorkerQueue_keyFields(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.KeyFields, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*graphql1.FormField) graphql.Marshaler {
+			return ec.marshalNFormField2ᚕᚖplatriumᚋinternalᚋgraphqlᚐFormFieldᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_WorkerQueue_keyFields(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "WorkerQueue",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_FormField(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _WorkerQueue_problem(ctx context.Context, field graphql.CollectedField, obj *graphql1.WorkerQueue) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_WorkerQueue_problem(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.WorkerQueue().Problem(ctx, obj)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOString2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_WorkerQueue_problem(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("WorkerQueue", field, true, true, errors.New("field of type String does not have child fields"))
 }
 
 func (ec *executionContext) _WorkspaceApp_id(ctx context.Context, field graphql.CollectedField, obj *graphql1.WorkspaceApp) (ret graphql.Marshaler) {
@@ -20341,7 +21030,7 @@ func (ec *executionContext) unmarshalInputAddStorageBackendInput(ctx context.Con
 			it.Type = data
 		case "settings":
 			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("settings"))
-			data, err := ec.unmarshalNStorageValueInput2ᚕᚖplatriumᚋinternalᚋgraphqlᚐStorageValueInputᚄ(ctx, v)
+			data, err := ec.unmarshalNFormValueInput2ᚕᚖplatriumᚋinternalᚋgraphqlᚐFormValueInputᚄ(ctx, v)
 			if err != nil {
 				return it, err
 			}
@@ -20608,6 +21297,43 @@ func (ec *executionContext) unmarshalInputCreateTenantInput(ctx context.Context,
 				return it, err
 			}
 			it.StorageLimit = data
+		}
+	}
+	return it, nil
+}
+
+func (ec *executionContext) unmarshalInputFormValueInput(ctx context.Context, obj any) (graphql1.FormValueInput, error) {
+	var it graphql1.FormValueInput
+	if obj == nil {
+		return it, nil
+	}
+
+	asMap := map[string]any{}
+	for k, v := range obj.(map[string]any) {
+		asMap[k] = v
+	}
+
+	fieldsInOrder := [...]string{"name", "value"}
+	for _, k := range fieldsInOrder {
+		v, ok := asMap[k]
+		if !ok {
+			continue
+		}
+		switch k {
+		case "name":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("name"))
+			data, err := ec.unmarshalNString2string(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Name = data
+		case "value":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("value"))
+			data, err := ec.unmarshalNString2string(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Value = data
 		}
 	}
 	return it, nil
@@ -20960,43 +21686,6 @@ func (ec *executionContext) unmarshalInputStorageSettingsInput(ctx context.Conte
 				return it, err
 			}
 			it.CountVersions = data
-		}
-	}
-	return it, nil
-}
-
-func (ec *executionContext) unmarshalInputStorageValueInput(ctx context.Context, obj any) (graphql1.StorageValueInput, error) {
-	var it graphql1.StorageValueInput
-	if obj == nil {
-		return it, nil
-	}
-
-	asMap := map[string]any{}
-	for k, v := range obj.(map[string]any) {
-		asMap[k] = v
-	}
-
-	fieldsInOrder := [...]string{"name", "value"}
-	for _, k := range fieldsInOrder {
-		v, ok := asMap[k]
-		if !ok {
-			continue
-		}
-		switch k {
-		case "name":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("name"))
-			data, err := ec.unmarshalNString2string(ctx, v)
-			if err != nil {
-				return it, err
-			}
-			it.Name = data
-		case "value":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("value"))
-			data, err := ec.unmarshalNString2string(ctx, v)
-			if err != nil {
-				return it, err
-			}
-			it.Value = data
 		}
 	}
 	return it, nil
@@ -22180,6 +22869,11 @@ func (ec *executionContext) _File(ctx context.Context, sel ast.SelectionSet, obj
 			if out.Values[i] == graphql.Null {
 				atomic.AddUint32(&out.Invalids, 1)
 			}
+		case "processing":
+			out.Values[i] = ec._File_processing(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
 		case "versions":
 			field := field
 
@@ -22565,6 +23259,170 @@ func (ec *executionContext) _Folder(ctx context.Context, sel ast.SelectionSet, o
 			out.Values[i] = ec._Folder_updatedAt(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				atomic.AddUint32(&out.Invalids, 1)
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferLabelToView), math.MaxInt32)))
+
+	ec.ProcessDeferredGroup(graphql.DeferredGroup{
+		Defers:   deferLabelToView,
+		Path:     graphql.GetPath(ctx),
+		FieldSet: deferredFieldSet,
+		Context:  ctx,
+	})
+
+	return out
+}
+
+var formChoiceImplementors = []string{"FormChoice"}
+
+func (ec *executionContext) _FormChoice(ctx context.Context, sel ast.SelectionSet, obj *graphql1.FormChoice) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, formChoiceImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferredFieldSet := graphql.NewFieldSet(nil)
+	deferLabelToView := make(map[string]*graphql.FieldSetView)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("FormChoice")
+		case "value":
+			out.Values[i] = ec._FormChoice_value(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "label":
+			out.Values[i] = ec._FormChoice_label(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferLabelToView), math.MaxInt32)))
+
+	ec.ProcessDeferredGroup(graphql.DeferredGroup{
+		Defers:   deferLabelToView,
+		Path:     graphql.GetPath(ctx),
+		FieldSet: deferredFieldSet,
+		Context:  ctx,
+	})
+
+	return out
+}
+
+var formFieldImplementors = []string{"FormField"}
+
+func (ec *executionContext) _FormField(ctx context.Context, sel ast.SelectionSet, obj *graphql1.FormField) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, formFieldImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferredFieldSet := graphql.NewFieldSet(nil)
+	deferLabelToView := make(map[string]*graphql.FieldSetView)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("FormField")
+		case "name":
+			out.Values[i] = ec._FormField_name(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "label":
+			out.Values[i] = ec._FormField_label(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "help":
+			out.Values[i] = ec._FormField_help(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "kind":
+			out.Values[i] = ec._FormField_kind(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "required":
+			out.Values[i] = ec._FormField_required(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "example":
+			out.Values[i] = ec._FormField_example(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "choices":
+			out.Values[i] = ec._FormField_choices(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "onlyIf":
+			out.Values[i] = ec._FormField_onlyIf(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "isKey":
+			out.Values[i] = ec._FormField_isKey(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferLabelToView), math.MaxInt32)))
+
+	ec.ProcessDeferredGroup(graphql.DeferredGroup{
+		Defers:   deferLabelToView,
+		Path:     graphql.GetPath(ctx),
+		FieldSet: deferredFieldSet,
+		Context:  ctx,
+	})
+
+	return out
+}
+
+var formValueImplementors = []string{"FormValue"}
+
+func (ec *executionContext) _FormValue(ctx context.Context, sel ast.SelectionSet, obj *graphql1.FormValue) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, formValueImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferredFieldSet := graphql.NewFieldSet(nil)
+	deferLabelToView := make(map[string]*graphql.FieldSetView)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("FormValue")
+		case "name":
+			out.Values[i] = ec._FormValue_name(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "value":
+			out.Values[i] = ec._FormValue_value(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
 			}
 		default:
 			panic("unknown field " + strconv.Quote(field.Name))
@@ -23327,6 +24185,13 @@ func (ec *executionContext) _Mutation(ctx context.Context, sel ast.SelectionSet)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
+		case "changeWorkerQueueKeys":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_changeWorkerQueueKeys(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
 		case "noteOpened":
 			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
 				return ec._Mutation_noteOpened(ctx, field)
@@ -23404,6 +24269,13 @@ func (ec *executionContext) _Mutation(ctx context.Context, sel ast.SelectionSet)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
+		case "changeStorageBackendKeys":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_changeStorageBackendKeys(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
 		case "retryStorageBackend":
 			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
 				return ec._Mutation_retryStorageBackend(ctx, field)
@@ -23421,6 +24293,13 @@ func (ec *executionContext) _Mutation(ctx context.Context, sel ast.SelectionSet)
 		case "removeStorageBackend":
 			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
 				return ec._Mutation_removeStorageBackend(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "removeStorageBackendAnyway":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_removeStorageBackendAnyway(ctx, field)
 			})
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
@@ -25136,6 +26015,21 @@ func (ec *executionContext) _StorageBackend(ctx context.Context, sel ast.Selecti
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
+		case "teardown":
+			out.Values[i] = ec._StorageBackend_teardown(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "leaves":
+			out.Values[i] = ec._StorageBackend_leaves(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "stays":
+			out.Values[i] = ec._StorageBackend_stays(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
 		case "createdAt":
 			out.Values[i] = ec._StorageBackend_createdAt(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
@@ -25199,119 +26093,18 @@ func (ec *executionContext) _StorageBackendType(ctx context.Context, sel ast.Sel
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
+		case "before":
+			out.Values[i] = ec._StorageBackendType_before(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "beforeByHand":
+			out.Values[i] = ec._StorageBackendType_beforeByHand(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
 		case "steps":
 			out.Values[i] = ec._StorageBackendType_steps(ctx, field, obj)
-			if out.Values[i] == graphql.Null {
-				out.Invalids++
-			}
-		default:
-			panic("unknown field " + strconv.Quote(field.Name))
-		}
-	}
-	out.Dispatch(ctx)
-	if out.Invalids > 0 {
-		return graphql.Null
-	}
-
-	atomic.AddInt32(&ec.Deferred, int32(min(len(deferLabelToView), math.MaxInt32)))
-
-	ec.ProcessDeferredGroup(graphql.DeferredGroup{
-		Defers:   deferLabelToView,
-		Path:     graphql.GetPath(ctx),
-		FieldSet: deferredFieldSet,
-		Context:  ctx,
-	})
-
-	return out
-}
-
-var storageChoiceImplementors = []string{"StorageChoice"}
-
-func (ec *executionContext) _StorageChoice(ctx context.Context, sel ast.SelectionSet, obj *graphql1.StorageChoice) graphql.Marshaler {
-	fields := graphql.CollectFields(ec.OperationContext, sel, storageChoiceImplementors)
-
-	out := graphql.NewFieldSet(fields)
-	deferredFieldSet := graphql.NewFieldSet(nil)
-	deferLabelToView := make(map[string]*graphql.FieldSetView)
-	for i, field := range fields {
-		switch field.Name {
-		case "__typename":
-			out.Values[i] = graphql.MarshalString("StorageChoice")
-		case "value":
-			out.Values[i] = ec._StorageChoice_value(ctx, field, obj)
-			if out.Values[i] == graphql.Null {
-				out.Invalids++
-			}
-		case "label":
-			out.Values[i] = ec._StorageChoice_label(ctx, field, obj)
-			if out.Values[i] == graphql.Null {
-				out.Invalids++
-			}
-		default:
-			panic("unknown field " + strconv.Quote(field.Name))
-		}
-	}
-	out.Dispatch(ctx)
-	if out.Invalids > 0 {
-		return graphql.Null
-	}
-
-	atomic.AddInt32(&ec.Deferred, int32(min(len(deferLabelToView), math.MaxInt32)))
-
-	ec.ProcessDeferredGroup(graphql.DeferredGroup{
-		Defers:   deferLabelToView,
-		Path:     graphql.GetPath(ctx),
-		FieldSet: deferredFieldSet,
-		Context:  ctx,
-	})
-
-	return out
-}
-
-var storageFieldImplementors = []string{"StorageField"}
-
-func (ec *executionContext) _StorageField(ctx context.Context, sel ast.SelectionSet, obj *graphql1.StorageField) graphql.Marshaler {
-	fields := graphql.CollectFields(ec.OperationContext, sel, storageFieldImplementors)
-
-	out := graphql.NewFieldSet(fields)
-	deferredFieldSet := graphql.NewFieldSet(nil)
-	deferLabelToView := make(map[string]*graphql.FieldSetView)
-	for i, field := range fields {
-		switch field.Name {
-		case "__typename":
-			out.Values[i] = graphql.MarshalString("StorageField")
-		case "name":
-			out.Values[i] = ec._StorageField_name(ctx, field, obj)
-			if out.Values[i] == graphql.Null {
-				out.Invalids++
-			}
-		case "label":
-			out.Values[i] = ec._StorageField_label(ctx, field, obj)
-			if out.Values[i] == graphql.Null {
-				out.Invalids++
-			}
-		case "help":
-			out.Values[i] = ec._StorageField_help(ctx, field, obj)
-			if out.Values[i] == graphql.Null {
-				out.Invalids++
-			}
-		case "kind":
-			out.Values[i] = ec._StorageField_kind(ctx, field, obj)
-			if out.Values[i] == graphql.Null {
-				out.Invalids++
-			}
-		case "required":
-			out.Values[i] = ec._StorageField_required(ctx, field, obj)
-			if out.Values[i] == graphql.Null {
-				out.Invalids++
-			}
-		case "example":
-			out.Values[i] = ec._StorageField_example(ctx, field, obj)
-			if out.Values[i] == graphql.RequiredNull {
-				out.Invalids++
-			}
-		case "choices":
-			out.Values[i] = ec._StorageField_choices(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
@@ -25549,49 +26342,6 @@ func (ec *executionContext) _StorageStepInfo(ctx context.Context, sel ast.Select
 			}
 		case "byHand":
 			out.Values[i] = ec._StorageStepInfo_byHand(ctx, field, obj)
-			if out.Values[i] == graphql.Null {
-				out.Invalids++
-			}
-		default:
-			panic("unknown field " + strconv.Quote(field.Name))
-		}
-	}
-	out.Dispatch(ctx)
-	if out.Invalids > 0 {
-		return graphql.Null
-	}
-
-	atomic.AddInt32(&ec.Deferred, int32(min(len(deferLabelToView), math.MaxInt32)))
-
-	ec.ProcessDeferredGroup(graphql.DeferredGroup{
-		Defers:   deferLabelToView,
-		Path:     graphql.GetPath(ctx),
-		FieldSet: deferredFieldSet,
-		Context:  ctx,
-	})
-
-	return out
-}
-
-var storageValueImplementors = []string{"StorageValue"}
-
-func (ec *executionContext) _StorageValue(ctx context.Context, sel ast.SelectionSet, obj *graphql1.StorageValue) graphql.Marshaler {
-	fields := graphql.CollectFields(ec.OperationContext, sel, storageValueImplementors)
-
-	out := graphql.NewFieldSet(fields)
-	deferredFieldSet := graphql.NewFieldSet(nil)
-	deferLabelToView := make(map[string]*graphql.FieldSetView)
-	for i, field := range fields {
-		switch field.Name {
-		case "__typename":
-			out.Values[i] = graphql.MarshalString("StorageValue")
-		case "name":
-			out.Values[i] = ec._StorageValue_name(ctx, field, obj)
-			if out.Values[i] == graphql.Null {
-				out.Invalids++
-			}
-		case "value":
-			out.Values[i] = ec._StorageValue_value(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
@@ -25923,48 +26673,91 @@ func (ec *executionContext) _WorkerQueue(ctx context.Context, sel ast.SelectionS
 		case "id":
 			out.Values[i] = ec._WorkerQueue_id(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
 			}
 		case "name":
 			out.Values[i] = ec._WorkerQueue_name(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
 			}
 		case "ownerKind":
 			out.Values[i] = ec._WorkerQueue_ownerKind(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
 			}
 		case "ownerId":
 			out.Values[i] = ec._WorkerQueue_ownerId(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
 			}
 		case "backend":
 			out.Values[i] = ec._WorkerQueue_backend(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
 			}
 		case "external":
 			out.Values[i] = ec._WorkerQueue_external(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
 			}
 		case "attributes":
 			out.Values[i] = ec._WorkerQueue_attributes(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
 			}
 		case "jobGroup":
 			out.Values[i] = ec._WorkerQueue_jobGroup(ctx, field, obj)
 			if out.Values[i] == graphql.RequiredNull {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
 			}
 		case "createdAt":
 			out.Values[i] = ec._WorkerQueue_createdAt(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
 			}
+		case "keyFields":
+			out.Values[i] = ec._WorkerQueue_keyFields(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
+		case "problem":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._WorkerQueue_problem(ctx, field, obj)
+				if res == graphql.RequiredNull {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			if field.IsDeferred() {
+				deferredFieldSet.AddField(field)
+				fieldIndex := len(deferredFieldSet.Values) - 1
+				deferredFieldSet.Concurrently(fieldIndex, func(ctx context.Context) graphql.Marshaler {
+					return innerFunc(ctx, deferredFieldSet)
+				})
+
+				for _, deferrable := range field.Deferrables {
+					view, ok := deferLabelToView[deferrable.Label]
+					if !ok {
+						view = deferredFieldSet.NewView()
+						deferLabelToView[deferrable.Label] = view
+					}
+					view.AddIndices(fieldIndex)
+				}
+
+				// don't run the out.Concurrently() call below
+				out.Values[i] = graphql.Null
+				continue
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
 		default:
 			panic("unknown field " + strconv.Quote(field.Name))
 		}
@@ -26977,6 +27770,133 @@ func (ec *executionContext) marshalNFolder2ᚖplatriumᚋinternalᚋgraphqlᚐFo
 	return ec._Folder(ctx, sel, v)
 }
 
+func (ec *executionContext) marshalNFormChoice2ᚕᚖplatriumᚋinternalᚋgraphqlᚐFormChoiceᚄ(ctx context.Context, sel ast.SelectionSet, v []*graphql1.FormChoice) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNFormChoice2ᚖplatriumᚋinternalᚋgraphqlᚐFormChoice(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNFormChoice2ᚖplatriumᚋinternalᚋgraphqlᚐFormChoice(ctx context.Context, sel ast.SelectionSet, v *graphql1.FormChoice) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._FormChoice(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNFormField2ᚕᚖplatriumᚋinternalᚋgraphqlᚐFormFieldᚄ(ctx context.Context, sel ast.SelectionSet, v []*graphql1.FormField) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNFormField2ᚖplatriumᚋinternalᚋgraphqlᚐFormField(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNFormField2ᚖplatriumᚋinternalᚋgraphqlᚐFormField(ctx context.Context, sel ast.SelectionSet, v *graphql1.FormField) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._FormField(ctx, sel, v)
+}
+
+func (ec *executionContext) unmarshalNFormFieldKind2platriumᚋinternalᚋinfraᚋformᚐKind(ctx context.Context, v any) (form.Kind, error) {
+	tmp, err := graphql.UnmarshalString(v)
+	res := unmarshalNFormFieldKind2platriumᚋinternalᚋinfraᚋformᚐKind[tmp]
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNFormFieldKind2platriumᚋinternalᚋinfraᚋformᚐKind(ctx context.Context, sel ast.SelectionSet, v form.Kind) graphql.Marshaler {
+	_ = sel
+	res := graphql.MarshalString(marshalNFormFieldKind2platriumᚋinternalᚋinfraᚋformᚐKind[v])
+	if res == graphql.Null {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+	}
+	return res
+}
+
+var (
+	unmarshalNFormFieldKind2platriumᚋinternalᚋinfraᚋformᚐKind = map[string]form.Kind{
+		"TEXT":   form.Text,
+		"SECRET": form.Secret,
+		"CHOICE": form.OneOf,
+	}
+	marshalNFormFieldKind2platriumᚋinternalᚋinfraᚋformᚐKind = map[form.Kind]string{
+		form.Text:   "TEXT",
+		form.Secret: "SECRET",
+		form.OneOf:  "CHOICE",
+	}
+)
+
+func (ec *executionContext) marshalNFormValue2ᚕᚖplatriumᚋinternalᚋgraphqlᚐFormValueᚄ(ctx context.Context, sel ast.SelectionSet, v []*graphql1.FormValue) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNFormValue2ᚖplatriumᚋinternalᚋgraphqlᚐFormValue(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNFormValue2ᚖplatriumᚋinternalᚋgraphqlᚐFormValue(ctx context.Context, sel ast.SelectionSet, v *graphql1.FormValue) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._FormValue(ctx, sel, v)
+}
+
+func (ec *executionContext) unmarshalNFormValueInput2ᚕᚖplatriumᚋinternalᚋgraphqlᚐFormValueInputᚄ(ctx context.Context, v any) ([]*graphql1.FormValueInput, error) {
+	vSlice := graphql.CoerceList(v)
+	var err error
+	res := make([]*graphql1.FormValueInput, len(vSlice))
+	for i := range vSlice {
+		ctx := graphql.WithPathContext(ctx, graphql.NewPathWithIndex(i))
+		res[i], err = ec.unmarshalNFormValueInput2ᚖplatriumᚋinternalᚋgraphqlᚐFormValueInput(ctx, vSlice[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return res, nil
+}
+
+func (ec *executionContext) unmarshalNFormValueInput2ᚖplatriumᚋinternalᚋgraphqlᚐFormValueInput(ctx context.Context, v any) (*graphql1.FormValueInput, error) {
+	res, err := ec.unmarshalInputFormValueInput(ctx, v)
+	return &res, graphql.ErrorOnPath(ctx, err)
+}
+
 func (ec *executionContext) marshalNGeneralAccess2ᚖplatriumᚋinternalᚋgraphqlᚐGeneralAccess(ctx context.Context, sel ast.SelectionSet, v *graphql1.GeneralAccess) graphql.Marshaler {
 	if v == nil {
 		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
@@ -27390,6 +28310,7 @@ var (
 		"TENANTS_MANAGE":          authz.PermTenantsManage,
 		"JOBS_MANAGE":             authz.PermJobsManage,
 		"QUEUES_READ":             authz.PermQueuesRead,
+		"QUEUES_MANAGE":           authz.PermQueuesManage,
 		"STORAGE_BACKENDS_MANAGE": authz.PermStorageBackendsManage,
 	}
 	marshalNPermission2platriumᚋinternalᚋauthzᚐPermission = map[authz.Permission]string{
@@ -27407,6 +28328,7 @@ var (
 		authz.PermTenantsManage:         "TENANTS_MANAGE",
 		authz.PermJobsManage:            "JOBS_MANAGE",
 		authz.PermQueuesRead:            "QUEUES_READ",
+		authz.PermQueuesManage:          "QUEUES_MANAGE",
 		authz.PermStorageBackendsManage: "STORAGE_BACKENDS_MANAGE",
 	}
 )
@@ -27762,18 +28684,22 @@ func (ec *executionContext) marshalNStorageBackendState2platriumᚋinternalᚋin
 
 var (
 	unmarshalNStorageBackendState2platriumᚋinternalᚋinfraᚋstorageᚐState = map[string]storage.State{
-		"PROVISIONING":        storage.StateProvisioning,
-		"PROVISIONING_FAILED": storage.StateProvisioningFailed,
-		"CONNECTED":           storage.StateConnected,
-		"UNREACHABLE":         storage.StateUnreachable,
-		"DISABLED":            storage.StateDisabled,
+		"PROVISIONING":          storage.StateProvisioning,
+		"PROVISIONING_FAILED":   storage.StateProvisioningFailed,
+		"CONNECTED":             storage.StateConnected,
+		"UNREACHABLE":           storage.StateUnreachable,
+		"DISABLED":              storage.StateDisabled,
+		"DEPROVISIONING":        storage.StateDeprovisioning,
+		"DEPROVISIONING_FAILED": storage.StateDeprovisioningFailed,
 	}
 	marshalNStorageBackendState2platriumᚋinternalᚋinfraᚋstorageᚐState = map[storage.State]string{
-		storage.StateProvisioning:       "PROVISIONING",
-		storage.StateProvisioningFailed: "PROVISIONING_FAILED",
-		storage.StateConnected:          "CONNECTED",
-		storage.StateUnreachable:        "UNREACHABLE",
-		storage.StateDisabled:           "DISABLED",
+		storage.StateProvisioning:         "PROVISIONING",
+		storage.StateProvisioningFailed:   "PROVISIONING_FAILED",
+		storage.StateConnected:            "CONNECTED",
+		storage.StateUnreachable:          "UNREACHABLE",
+		storage.StateDisabled:             "DISABLED",
+		storage.StateDeprovisioning:       "DEPROVISIONING",
+		storage.StateDeprovisioningFailed: "DEPROVISIONING_FAILED",
 	}
 )
 
@@ -27802,88 +28728,6 @@ func (ec *executionContext) marshalNStorageBackendType2ᚖplatriumᚋinternalᚋ
 	}
 	return ec._StorageBackendType(ctx, sel, v)
 }
-
-func (ec *executionContext) marshalNStorageChoice2ᚕᚖplatriumᚋinternalᚋgraphqlᚐStorageChoiceᚄ(ctx context.Context, sel ast.SelectionSet, v []*graphql1.StorageChoice) graphql.Marshaler {
-	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
-		fc := graphql.GetFieldContext(ctx)
-		fc.Result = &v[i]
-		return ec.marshalNStorageChoice2ᚖplatriumᚋinternalᚋgraphqlᚐStorageChoice(ctx, sel, v[i])
-	})
-
-	for _, e := range ret {
-		if e == graphql.Null {
-			return graphql.Null
-		}
-	}
-
-	return ret
-}
-
-func (ec *executionContext) marshalNStorageChoice2ᚖplatriumᚋinternalᚋgraphqlᚐStorageChoice(ctx context.Context, sel ast.SelectionSet, v *graphql1.StorageChoice) graphql.Marshaler {
-	if v == nil {
-		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
-			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
-		}
-		return graphql.Null
-	}
-	return ec._StorageChoice(ctx, sel, v)
-}
-
-func (ec *executionContext) marshalNStorageField2ᚕᚖplatriumᚋinternalᚋgraphqlᚐStorageFieldᚄ(ctx context.Context, sel ast.SelectionSet, v []*graphql1.StorageField) graphql.Marshaler {
-	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
-		fc := graphql.GetFieldContext(ctx)
-		fc.Result = &v[i]
-		return ec.marshalNStorageField2ᚖplatriumᚋinternalᚋgraphqlᚐStorageField(ctx, sel, v[i])
-	})
-
-	for _, e := range ret {
-		if e == graphql.Null {
-			return graphql.Null
-		}
-	}
-
-	return ret
-}
-
-func (ec *executionContext) marshalNStorageField2ᚖplatriumᚋinternalᚋgraphqlᚐStorageField(ctx context.Context, sel ast.SelectionSet, v *graphql1.StorageField) graphql.Marshaler {
-	if v == nil {
-		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
-			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
-		}
-		return graphql.Null
-	}
-	return ec._StorageField(ctx, sel, v)
-}
-
-func (ec *executionContext) unmarshalNStorageFieldKind2platriumᚋinternalᚋinfraᚋstorageᚐFieldKind(ctx context.Context, v any) (storage.FieldKind, error) {
-	tmp, err := graphql.UnmarshalString(v)
-	res := unmarshalNStorageFieldKind2platriumᚋinternalᚋinfraᚋstorageᚐFieldKind[tmp]
-	return res, graphql.ErrorOnPath(ctx, err)
-}
-
-func (ec *executionContext) marshalNStorageFieldKind2platriumᚋinternalᚋinfraᚋstorageᚐFieldKind(ctx context.Context, sel ast.SelectionSet, v storage.FieldKind) graphql.Marshaler {
-	_ = sel
-	res := graphql.MarshalString(marshalNStorageFieldKind2platriumᚋinternalᚋinfraᚋstorageᚐFieldKind[v])
-	if res == graphql.Null {
-		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
-			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
-		}
-	}
-	return res
-}
-
-var (
-	unmarshalNStorageFieldKind2platriumᚋinternalᚋinfraᚋstorageᚐFieldKind = map[string]storage.FieldKind{
-		"TEXT":   storage.FieldText,
-		"SECRET": storage.FieldSecret,
-		"CHOICE": storage.FieldChoice,
-	}
-	marshalNStorageFieldKind2platriumᚋinternalᚋinfraᚋstorageᚐFieldKind = map[storage.FieldKind]string{
-		storage.FieldText:   "TEXT",
-		storage.FieldSecret: "SECRET",
-		storage.FieldChoice: "CHOICE",
-	}
-)
 
 func (ec *executionContext) marshalNStorageInstruction2ᚕᚖplatriumᚋinternalᚋgraphqlᚐStorageInstructionᚄ(ctx context.Context, sel ast.SelectionSet, v []*graphql1.StorageInstruction) graphql.Marshaler {
 	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
@@ -28013,51 +28857,6 @@ var (
 		storage.StepFailed:  "FAILED",
 	}
 )
-
-func (ec *executionContext) marshalNStorageValue2ᚕᚖplatriumᚋinternalᚋgraphqlᚐStorageValueᚄ(ctx context.Context, sel ast.SelectionSet, v []*graphql1.StorageValue) graphql.Marshaler {
-	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
-		fc := graphql.GetFieldContext(ctx)
-		fc.Result = &v[i]
-		return ec.marshalNStorageValue2ᚖplatriumᚋinternalᚋgraphqlᚐStorageValue(ctx, sel, v[i])
-	})
-
-	for _, e := range ret {
-		if e == graphql.Null {
-			return graphql.Null
-		}
-	}
-
-	return ret
-}
-
-func (ec *executionContext) marshalNStorageValue2ᚖplatriumᚋinternalᚋgraphqlᚐStorageValue(ctx context.Context, sel ast.SelectionSet, v *graphql1.StorageValue) graphql.Marshaler {
-	if v == nil {
-		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
-			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
-		}
-		return graphql.Null
-	}
-	return ec._StorageValue(ctx, sel, v)
-}
-
-func (ec *executionContext) unmarshalNStorageValueInput2ᚕᚖplatriumᚋinternalᚋgraphqlᚐStorageValueInputᚄ(ctx context.Context, v any) ([]*graphql1.StorageValueInput, error) {
-	vSlice := graphql.CoerceList(v)
-	var err error
-	res := make([]*graphql1.StorageValueInput, len(vSlice))
-	for i := range vSlice {
-		ctx := graphql.WithPathContext(ctx, graphql.NewPathWithIndex(i))
-		res[i], err = ec.unmarshalNStorageValueInput2ᚖplatriumᚋinternalᚋgraphqlᚐStorageValueInput(ctx, vSlice[i])
-		if err != nil {
-			return nil, err
-		}
-	}
-	return res, nil
-}
-
-func (ec *executionContext) unmarshalNStorageValueInput2ᚖplatriumᚋinternalᚋgraphqlᚐStorageValueInput(ctx context.Context, v any) (*graphql1.StorageValueInput, error) {
-	res, err := ec.unmarshalInputStorageValueInput(ctx, v)
-	return &res, graphql.ErrorOnPath(ctx, err)
-}
 
 func (ec *executionContext) unmarshalNString2string(ctx context.Context, v any) (string, error) {
 	res, err := graphql.UnmarshalString(v)
@@ -28588,6 +29387,13 @@ func (ec *executionContext) marshalOFileWorkspaceApp2ᚖplatriumᚋinternalᚋgr
 		return graphql.Null
 	}
 	return ec._FileWorkspaceApp(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalOFormValue2ᚖplatriumᚋinternalᚋgraphqlᚐFormValue(ctx context.Context, sel ast.SelectionSet, v *graphql1.FormValue) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return ec._FormValue(ctx, sel, v)
 }
 
 func (ec *executionContext) unmarshalOID2ᚖstring(ctx context.Context, v any) (*string, error) {

@@ -25,6 +25,9 @@ func (e *env) addBucket(t *testing.T, id string) *storagetest.Bucket {
 	if err := e.Storage.StartBackend(t.Context(), "bucket", id, b); err != nil {
 		t.Fatal(err)
 	}
+	if err := e.queues.Register(t.Context(), b.EventQueue()); err != nil {
+		t.Fatal(err)
+	}
 	return b
 }
 
@@ -38,9 +41,12 @@ func putChunk(t *testing.T, b storage.Backend, id string, data []byte) fsops.Chu
 	if err != nil {
 		t.Fatal(err)
 	}
-	req, err := http.NewRequestWithContext(t.Context(), http.MethodPut, urls[c.Hash], bytes.NewReader(data))
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPut, urls[c.Hash].URL, bytes.NewReader(data))
 	if err != nil {
 		t.Fatal(err)
+	}
+	for name, value := range urls[c.Hash].Headers {
+		req.Header.Set(name, value)
 	}
 	res, err := http.DefaultClient.Do(req)
 	if err != nil {
@@ -72,7 +78,7 @@ func (e *env) waitRecorded(t *testing.T, c fsops.ChunkCopy) {
 	}
 }
 
-// This is what adding an S3 bucket will do. Its event queue has another driver than
+// This is what adding a bucket does. Its event queue has another driver than
 // our own queues, and messages in another format, and the worker is running already.
 func TestABucketAddedWhileTheWorkerRuns(t *testing.T) {
 	e := newEnv(t)
@@ -115,8 +121,7 @@ func TestABucketAddedWhileTheWorkerRuns(t *testing.T) {
 	if e.recorded(t, late) {
 		t.Error("the worker still reads the events")
 	}
-	disk, _ := e.Storage.GetActiveBackend("disk")
-	report := storage.EventQueue("attachedfs", "disk", disk.UploadEvents())
+	report := storage.EventQueue("attachedfs", "disk")
 	onDisk := fsops.ChunkCopy{Hash: hashOf([]byte("still")), WriteID: "w", BackendID: "disk"}
 	path := storage.GetShardedPath(storage.ObjectTypeChunk, storage.ChunkName(onDisk))
 	if err := e.queues.PublishAndWait(t.Context(), report, []byte(`{"path":"`+path+`"}`)); err != nil || !e.recorded(t, onDisk) {

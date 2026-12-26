@@ -1,40 +1,18 @@
 # Where the bytes of files are kept. Storage backends belong to no organization, so only
 # administrators of the native tenant hold STORAGE_BACKENDS_MANAGE.
 
-enum StorageFieldKind {
-  TEXT
-  "A value that nobody gets to see again."
-  SECRET
-  "One of the choices."
-  CHOICE
-}
-
-type StorageChoice {
-  value: String!
-  label: String!
-}
-
-"A value that an administrator fills in."
-type StorageField {
-  name: String!
-  label: String!
-  help: String!
-  kind: StorageFieldKind!
-  required: Boolean!
-  "What a value looks like."
-  example: String
-  "Empty unless it is a CHOICE. The first one is chosen at the start."
-  choices: [StorageChoice!]!
-}
-
 "A kind of storage that can be added. It says itself what it needs, so clients know no type."
 type StorageBackendType {
   id: ID!
   title: String!
   description: String!
-  fields: [StorageField!]!
+  fields: [FormField!]!
   "Whether an administrator can do a part of the setup at the provider."
   canSetUpByHand: Boolean!
+  "What to do before the fields can be filled in. A name in braces in the code, such as {bucket}, stands for what is filled in there."
+  before: [StorageInstruction!]!
+  "The same for somebody who sets it up by hand."
+  beforeByHand: [StorageInstruction!]!
   "What setting one up takes, in this order."
   steps: [StorageStepInfo!]!
 }
@@ -56,6 +34,10 @@ enum StorageBackendState {
   UNREACHABLE
   "An administrator turned it off. It gets no new files, and those in it still open."
   DISABLED
+  "It is being removed. The teardown says how far that is."
+  DEPROVISIONING
+  "Removing it failed. It can be tried again, or removed anyway."
+  DEPROVISIONING_FAILED
 }
 
 enum StorageStepState {
@@ -76,12 +58,7 @@ type StorageInstruction {
   code: String
 }
 
-type StorageValue {
-  name: String!
-  value: String!
-}
-
-"A step of setting a storage backend up."
+"A step of setting a storage backend up, or of undoing that."
 type StorageStep {
   "Names the step among those of its storage backend."
   key: String!
@@ -98,9 +75,9 @@ type StorageStep {
   "What to do if it is BY_HAND."
   instructions: [StorageInstruction!]!
   "What to enter after that."
-  enter: [StorageField!]!
+  enter: [FormField!]!
   "What was entered the last time."
-  entered: [StorageValue!]!
+  entered: [FormValue!]!
 }
 
 type StorageBackend {
@@ -111,27 +88,28 @@ type StorageBackend {
   type: ID!
   typeTitle: String!
   state: StorageBackendState!
-  "Why it is UNREACHABLE."
+  "Why it is UNREACHABLE, or can't be removed."
   problem: String
   "The settings that aren't secret."
-  settings: [StorageValue!]!
+  settings: [FormValue!]!
   "The names of the secrets that are saved."
   secretsSet: [String!]!
   "Whether an administrator does what has to be done at the provider."
   byHand: Boolean!
   steps: [StorageStep!]!
+  "The steps that undo what the server made at the provider. Empty until it is being removed."
+  teardown: [StorageStep!]!
+  "What the server made at the provider and hasn't undone yet."
+  leaves: [String!]!
+  "What the server never touches, so it is still there once the storage backend is gone."
+  stays: [String!]!
   createdAt: DateTime!
-}
-
-input StorageValueInput {
-  name: String!
-  value: String!
 }
 
 input AddStorageBackendInput {
   name: String!
   type: ID!
-  settings: [StorageValueInput!]!
+  settings: [FormValueInput!]!
   byHand: Boolean!
 }
 
@@ -147,15 +125,19 @@ extend type Mutation {
   addStorageBackend(input: AddStorageBackendInput!): StorageBackend! @requires(permission: STORAGE_BACKENDS_MANAGE)
   renameStorageBackend(id: ID!, name: String!): StorageBackend! @requires(permission: STORAGE_BACKENDS_MANAGE)
   "Changes the settings of a storage backend that isn't set up yet, and starts from the first step. A secret that is empty stays as it is."
-  reconfigureStorageBackend(id: ID!, settings: [StorageValueInput!]!, byHand: Boolean!): StorageBackend! @requires(permission: STORAGE_BACKENDS_MANAGE)
+  reconfigureStorageBackend(id: ID!, settings: [FormValueInput!]!, byHand: Boolean!): StorageBackend! @requires(permission: STORAGE_BACKENDS_MANAGE)
   "Says that a step that is BY_HAND was done, with what it asks for."
-  completeStorageStep(id: ID!, step: String!, values: [StorageValueInput!]!): StorageBackend! @requires(permission: STORAGE_BACKENDS_MANAGE)
-  "Goes on with the setup from the step that failed or waits, or from an earlier one."
+  completeStorageStep(id: ID!, step: String!, values: [FormValueInput!]!): StorageBackend! @requires(permission: STORAGE_BACKENDS_MANAGE)
+  "Changes the keys of a storage backend that is set up. They are tried first, and it is a BAD_REQUEST if they don't work. If its queue has keys of its own, those stay."
+  changeStorageBackendKeys(id: ID!, keys: [FormValueInput!]!): StorageBackend! @requires(permission: STORAGE_BACKENDS_MANAGE)
+  "Goes on with the setup from the step that failed or waits, or from an earlier one. A removal that failed goes on where it was."
   retryStorageBackend(id: ID!, fromStep: String): StorageBackend! @requires(permission: STORAGE_BACKENDS_MANAGE)
   "Turns a storage backend off or on. It is a CONFLICT to turn off the last one that new files can go to."
   setStorageBackendEnabled(id: ID!, enabled: Boolean!): StorageBackend! @requires(permission: STORAGE_BACKENDS_MANAGE)
-  "Removes a storage backend. One that is still on or holds files is a CONFLICT. Nothing is deleted at the provider."
+  "Starts to remove a storage backend. One that is still on or holds files is a CONFLICT."
   removeStorageBackend(id: ID!): Boolean! @requires(permission: STORAGE_BACKENDS_MANAGE)
+  "Removes a storage backend after that failed. What it leaves stays at the provider."
+  removeStorageBackendAnyway(id: ID!): Boolean! @requires(permission: STORAGE_BACKENDS_MANAGE)
 }
 
 extend type Subscription {

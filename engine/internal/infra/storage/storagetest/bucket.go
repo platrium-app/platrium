@@ -54,9 +54,10 @@ func (readOnly) PublishAndWait(context.Context, []byte) error     { return errRe
 // Bucket is storage that clients reach without the engine. It reports what arrived
 // in a queue, in a format of its own.
 type Bucket struct {
-	id     string
-	url    string
-	events queue.Queue
+	id       string
+	url      string
+	events   queue.Queue // as the server sees it, and as the bucket does
+	arrivals queue.Queue
 
 	mu      sync.Mutex
 	objects map[string][]byte
@@ -70,9 +71,22 @@ func NewBucket(t *testing.T, id string, queues EventQueues) *Bucket {
 	srv := httptest.NewServer(b)
 	t.Cleanup(srv.Close)
 	b.url = srv.URL + "/"
-	b.events = queues.queues.Queue(b.UploadEvents().Attributes["url"])
+	b.events = queues.Queue(b.queueURL())
+	b.arrivals = queues.queues.Queue(b.queueURL())
 	return b
 }
+
+func (b *Bucket) queueURL() string { return "https://queues.test/" + b.id }
+
+// EventQueue is what the setup of such a bucket registers.
+func (b *Bucket) EventQueue() queue.Registration {
+	r := storage.EventQueue("bucket", b.id)
+	r.External, r.Driver, r.Attributes = true, "bucket", queue.Attributes{"url": b.queueURL()}
+	return r
+}
+
+// Events is the queue itself.
+func (b *Bucket) Events() queue.Queue { return b.events }
 
 // bucketEvent has the same shape as those of S3.
 type bucketEvent struct {
@@ -90,7 +104,7 @@ type bucketRecord struct {
 
 // UploadEvents implements storage.Backend.
 func (b *Bucket) UploadEvents() storage.UploadEvents {
-	return storage.UploadEvents{Driver: "bucket", Attributes: queue.Attributes{"url": "https://queues.test/" + b.id}, Parse: func(message []byte) ([]string, error) {
+	return storage.UploadEvents{Elsewhere: true, Parse: func(message []byte) ([]string, error) {
 		var e bucketEvent
 		if err := json.Unmarshal(message, &e); err != nil {
 			return nil, err
@@ -121,7 +135,7 @@ func (b *Bucket) Report(keys ...string) error {
 }
 
 // Send puts any message in the queue.
-func (b *Bucket) Send(message []byte) error { return b.events.Publish(context.Background(), message) }
+func (b *Bucket) Send(message []byte) error { return b.arrivals.Publish(context.Background(), message) }
 
 func (b *Bucket) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	key := strings.TrimPrefix(r.URL.Path, "/")
@@ -138,7 +152,7 @@ func (b *Bucket) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	data, err := io.ReadAll(r.Body)
 	sum := sha256.Sum256(data)
-	if err != nil || hex.EncodeToString(sum[:]) != r.URL.Query().Get("sha256") {
+	if err != nil || hex.EncodeToString(sum[:]) != r.Header.Get("X-Hash") {
 		http.Error(w, "the bytes don't match", http.StatusBadRequest)
 		return
 	}
@@ -151,10 +165,10 @@ func (b *Bucket) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 // GenerateChunkUploadURLs implements storage.Backend.
-func (b *Bucket) GenerateChunkUploadURLs(_ context.Context, chunks map[string]storage.ChunkUploadInfo) (map[string]string, error) {
-	out := make(map[string]string, len(chunks))
+func (b *Bucket) GenerateChunkUploadURLs(_ context.Context, chunks map[string]storage.ChunkUploadInfo) (map[string]storage.Upload, error) {
+	out := make(map[string]storage.Upload, len(chunks))
 	for hash, info := range chunks {
-		out[hash] = b.url + info.Path + "?sha256=" + hash
+		out[hash] = storage.Upload{URL: b.url + info.Path, Headers: map[string]string{"x-hash": hash}}
 	}
 	return out, nil
 }

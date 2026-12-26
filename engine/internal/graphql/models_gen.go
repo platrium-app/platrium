@@ -8,6 +8,8 @@ import (
 	"io"
 	"platrium/internal/authz"
 	"platrium/internal/fsops"
+	"platrium/internal/infra/form"
+	"platrium/internal/infra/queue"
 	"platrium/internal/infra/storage"
 	"platrium/internal/orchestrator"
 	"platrium/internal/worker"
@@ -66,10 +68,10 @@ type AccessLevelOption struct {
 }
 
 type AddStorageBackendInput struct {
-	Name     string               `json:"name"`
-	Type     string               `json:"type"`
-	Settings []*StorageValueInput `json:"settings"`
-	ByHand   bool                 `json:"byHand"`
+	Name     string            `json:"name"`
+	Type     string            `json:"type"`
+	Settings []*FormValueInput `json:"settings"`
+	ByHand   bool              `json:"byHand"`
 }
 
 // A drive as an administrator sees it, who can't necessarily open it.
@@ -232,6 +234,8 @@ type File struct {
 	MimeType string        `json:"mimeType"`
 	// ID of the current version. Pass it as base_version_id when uploading a new version.
 	VersionID string `json:"versionId"`
+	// Whether the storage is still taking in the current version. Until then, a download may have to wait.
+	Processing bool `json:"processing"`
 	// Every retained version, newest first.
 	Versions       []*FileVersion `json:"versions"`
 	Path           []*Folder      `json:"path"`
@@ -359,6 +363,37 @@ func (this Folder) GetConfidentiality() *ConfidentialityTag { return this.Confid
 func (this Folder) GetOwnConfidentiality() *ConfidentialityTag { return this.OwnConfidentiality }
 func (this Folder) GetCreatedAt() time.Time                    { return this.CreatedAt }
 func (this Folder) GetUpdatedAt() time.Time                    { return this.UpdatedAt }
+
+type FormChoice struct {
+	Value string `json:"value"`
+	Label string `json:"label"`
+}
+
+type FormField struct {
+	Name     string    `json:"name"`
+	Label    string    `json:"label"`
+	Help     string    `json:"help"`
+	Kind     form.Kind `json:"kind"`
+	Required bool      `json:"required"`
+	// What a value looks like.
+	Example *string `json:"example,omitempty"`
+	// Empty unless it is a CHOICE. The first one is chosen at the start.
+	Choices []*FormChoice `json:"choices"`
+	// Which value another field must have for this one to be asked for. Then it is left out otherwise.
+	OnlyIf *FormValue `json:"onlyIf,omitempty"`
+	// Whether it is part of the keys, which can be changed later.
+	IsKey bool `json:"isKey"`
+}
+
+type FormValue struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
+}
+
+type FormValueInput struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
+}
 
 // Who else can open an item beyond the people and groups added by name.
 type GeneralAccess struct {
@@ -634,46 +669,38 @@ type StorageBackend struct {
 	Type      string        `json:"type"`
 	TypeTitle string        `json:"typeTitle"`
 	State     storage.State `json:"state"`
-	// Why it is UNREACHABLE.
+	// Why it is UNREACHABLE, or can't be removed.
 	Problem *string `json:"problem,omitempty"`
 	// The settings that aren't secret.
-	Settings []*StorageValue `json:"settings"`
+	Settings []*FormValue `json:"settings"`
 	// The names of the secrets that are saved.
 	SecretsSet []string `json:"secretsSet"`
 	// Whether an administrator does what has to be done at the provider.
-	ByHand    bool           `json:"byHand"`
-	Steps     []*StorageStep `json:"steps"`
-	CreatedAt time.Time      `json:"createdAt"`
+	ByHand bool           `json:"byHand"`
+	Steps  []*StorageStep `json:"steps"`
+	// The steps that undo what the server made at the provider. Empty until it is being removed.
+	Teardown []*StorageStep `json:"teardown"`
+	// What the server made at the provider and hasn't undone yet.
+	Leaves []string `json:"leaves"`
+	// What the server never touches, so it is still there once the storage backend is gone.
+	Stays     []string  `json:"stays"`
+	CreatedAt time.Time `json:"createdAt"`
 }
 
 // A kind of storage that can be added. It says itself what it needs, so clients know no type.
 type StorageBackendType struct {
-	ID          string          `json:"id"`
-	Title       string          `json:"title"`
-	Description string          `json:"description"`
-	Fields      []*StorageField `json:"fields"`
+	ID          string       `json:"id"`
+	Title       string       `json:"title"`
+	Description string       `json:"description"`
+	Fields      []*FormField `json:"fields"`
 	// Whether an administrator can do a part of the setup at the provider.
 	CanSetUpByHand bool `json:"canSetUpByHand"`
+	// What to do before the fields can be filled in. A name in braces in the code, such as {bucket}, stands for what is filled in there.
+	Before []*StorageInstruction `json:"before"`
+	// The same for somebody who sets it up by hand.
+	BeforeByHand []*StorageInstruction `json:"beforeByHand"`
 	// What setting one up takes, in this order.
 	Steps []*StorageStepInfo `json:"steps"`
-}
-
-type StorageChoice struct {
-	Value string `json:"value"`
-	Label string `json:"label"`
-}
-
-// A value that an administrator fills in.
-type StorageField struct {
-	Name     string            `json:"name"`
-	Label    string            `json:"label"`
-	Help     string            `json:"help"`
-	Kind     storage.FieldKind `json:"kind"`
-	Required bool              `json:"required"`
-	// What a value looks like.
-	Example *string `json:"example,omitempty"`
-	// Empty unless it is a CHOICE. The first one is chosen at the start.
-	Choices []*StorageChoice `json:"choices"`
 }
 
 // Something to do at the provider.
@@ -705,7 +732,7 @@ type StorageSettingsInput struct {
 	CountVersions    bool   `json:"countVersions"`
 }
 
-// A step of setting a storage backend up.
+// A step of setting a storage backend up, or of undoing that.
 type StorageStep struct {
 	// Names the step among those of its storage backend.
 	Key   string            `json:"key"`
@@ -722,9 +749,9 @@ type StorageStep struct {
 	// What to do if it is BY_HAND.
 	Instructions []*StorageInstruction `json:"instructions"`
 	// What to enter after that.
-	Enter []*StorageField `json:"enter"`
+	Enter []*FormField `json:"enter"`
 	// What was entered the last time.
-	Entered []*StorageValue `json:"entered"`
+	Entered []*FormValue `json:"entered"`
 }
 
 type StorageStepInfo struct {
@@ -732,16 +759,6 @@ type StorageStepInfo struct {
 	Title string `json:"title"`
 	// Whether it is done at the provider when somebody sets the storage up by hand.
 	ByHand bool `json:"byHand"`
-}
-
-type StorageValue struct {
-	Name  string `json:"name"`
-	Value string `json:"value"`
-}
-
-type StorageValueInput struct {
-	Name  string `json:"name"`
-	Value string `json:"value"`
 }
 
 type Subscription struct {
@@ -817,6 +834,11 @@ type WorkerQueue struct {
 	JobGroup *string `json:"jobGroup,omitempty"`
 	// When it was registered first.
 	CreatedAt time.Time `json:"createdAt"`
+	// How to ask for the keys of a queue that has its own. Empty if it uses those in the settings of the server.
+	KeyFields []*FormField `json:"keyFields"`
+	// Why the queue can't be reached. The server tries it right then, so ask for this apart from the rest.
+	Problem    *string          `json:"problem,omitempty"`
+	Registered queue.Registered `json:"-"`
 }
 
 type WorkspaceApp struct {

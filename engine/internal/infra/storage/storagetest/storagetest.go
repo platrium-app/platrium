@@ -35,6 +35,17 @@ func NewQueues() Queues { return Queues{queue.NewMemory()} }
 // Register implements storage.Queues.
 func (Queues) Register(context.Context, queue.Registration) error { return nil }
 
+// Find implements storage.Queues.
+func (Queues) Find(context.Context, queue.Owner, string) (queue.Registered, bool, error) {
+	return queue.Registered{}, false, nil
+}
+
+// Check implements storage.Queues.
+func (Queues) Check(context.Context, queue.Registration) error { return nil }
+
+// Delete implements storage.Queues.
+func (Queues) Delete(context.Context, queue.Owner, string) error { return nil }
+
 // Unregister implements storage.Queues.
 func (Queues) Unregister(context.Context, queue.Owner, string) error { return nil }
 
@@ -50,20 +61,14 @@ func (q Queues) PublishAndWait(ctx context.Context, r queue.Registration, body [
 
 // Run tests a kind of backend. open returns a new and empty one, whose ID is
 // backendID and whose URLs can be reached. One that reports what arrives itself does
-// that in queues. For any other, open returns what has the queue of the storage.
-func Run(t *testing.T, backendType, backendID string, open func(t *testing.T, queues storage.Queues) (storage.Backend, queue.Broker)) {
+// that in queues. For any other, open returns the queue that the storage reports to.
+func Run(t *testing.T, backendType, backendID string, open func(t *testing.T, queues storage.Queues) (storage.Backend, queue.Queue)) {
 	start := func(t *testing.T) *rig {
 		own := NewQueues()
 		b, theirs := open(t, own)
 		r := &rig{id: backendID, b: b, events: b.UploadEvents()}
-		q := storage.EventQueue(backendType, backendID, r.events)
-		if !q.External {
-			r.queue = own.memory.Queue(q.Name())
-			return r
-		}
-		var err error
-		if r.queue, err = theirs.External(q.Attributes); err != nil {
-			t.Fatal(err)
+		if r.queue = theirs; !r.events.Elsewhere {
+			r.queue = own.memory.Queue(storage.EventQueue(backendType, backendID).Name())
 		}
 		return r
 	}
@@ -71,8 +76,8 @@ func Run(t *testing.T, backendType, backendID string, open func(t *testing.T, qu
 	t.Run("a chunk arrives, is read and is deleted", func(t *testing.T) {
 		r := start(t)
 		data := randomBytes(t, 100_000)
-		c, url := r.presign(t, data)
-		put := r.put(url, data)
+		c, to := r.presign(t, data)
+		put := r.put(to, data)
 		r.arrival(t, c).done(nil)
 		if code := <-put; code/100 != 2 {
 			t.Fatalf("the upload was answered with %d", code)
@@ -109,8 +114,8 @@ func Run(t *testing.T, backendType, backendID string, open func(t *testing.T, qu
 		data := randomBytes(t, 1000)
 		var copies []fsops.ChunkCopy
 		for range 2 {
-			c, url := r.presign(t, data)
-			put := r.put(url, data)
+			c, to := r.presign(t, data)
+			put := r.put(to, data)
 			r.arrival(t, c).done(nil)
 			<-put
 			copies = append(copies, c)
@@ -129,8 +134,8 @@ func Run(t *testing.T, backendType, backendID string, open func(t *testing.T, qu
 	t.Run("wrong bytes are refused", func(t *testing.T) {
 		r := start(t)
 		data := randomBytes(t, 1000)
-		c, url := r.presign(t, data)
-		if code := <-r.put(url, randomBytes(t, 1000)); code/100 == 2 {
+		c, to := r.presign(t, data)
+		if code := <-r.put(to, randomBytes(t, 1000)); code/100 == 2 {
 			t.Errorf("the upload was answered with %d", code)
 		}
 		if _, ok := r.size(t, c); ok {
@@ -145,10 +150,10 @@ func Run(t *testing.T, backendType, backendID string, open func(t *testing.T, qu
 	t.Run("an arrival is reported until it is recorded", func(t *testing.T) {
 		r := start(t)
 		data := randomBytes(t, 1000)
-		c, url := r.presign(t, data)
-		put := r.put(url, data)
+		c, to := r.presign(t, data)
+		put := r.put(to, data)
 		r.arrival(t, c).done(errors.New("it could not be recorded"))
-		if r.events.Driver == "" {
+		if !r.events.Elsewhere {
 			// Nothing else would report it, so the client has to wait.
 			select {
 			case code := <-put:
@@ -201,7 +206,7 @@ func (r *rig) next(t *testing.T, wait time.Duration) *arrival {
 	}}
 }
 
-func (r *rig) presign(t *testing.T, data []byte) (fsops.ChunkCopy, string) {
+func (r *rig) presign(t *testing.T, data []byte) (fsops.ChunkCopy, storage.Upload) {
 	t.Helper()
 	sum := sha256.Sum256(data)
 	c := fsops.ChunkCopy{Hash: hex.EncodeToString(sum[:]), WriteID: nanoid.Must(), BackendID: r.id}
@@ -216,13 +221,16 @@ func (r *rig) presign(t *testing.T, data []byte) (fsops.ChunkCopy, string) {
 
 // put uploads in the background, because a backend may answer only once the arrival
 // is done. It returns the status, or 0 if there was no answer.
-func (r *rig) put(url string, data []byte) <-chan int {
+func (r *rig) put(to storage.Upload, data []byte) <-chan int {
 	answered := make(chan int, 1)
 	go func() {
-		req, err := http.NewRequest(http.MethodPut, url, bytes.NewReader(data))
+		req, err := http.NewRequest(http.MethodPut, to.URL, bytes.NewReader(data))
 		if err != nil {
 			answered <- 0
 			return
+		}
+		for name, value := range to.Headers {
+			req.Header.Set(name, value)
 		}
 		res, err := http.DefaultClient.Do(req)
 		if err != nil {

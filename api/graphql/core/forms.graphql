@@ -1,0 +1,41 @@
+# What an administrator fills in. The server describes it, so that a client can ask for
+# it without knowing what it is for.
+
+enum FormFieldKind {
+  TEXT
+  "A value that nobody gets to see again."
+  SECRET
+  "One of the choices."
+  CHOICE
+}
+
+type FormChoice {
+  value: String!
+  label: String!
+}
+
+type FormField {
+  name: String!
+  label: String!
+  help: String!
+  kind: FormFieldKind!
+  required: Boolean!
+  "What a value looks like."
+  example: String
+  "Empty unless it is a CHOICE. The first one is chosen at the start."
+  choices: [FormChoice!]!
+  "Which value another field must have for this one to be asked for. Then it is left out otherwise."
+  onlyIf: FormValue
+  "Whether it is part of the keys, which can be changed later."
+  isKey: Boolean!
+}
+
+type FormValue {
+  name: String!
+  value: String!
+}
+
+input FormValueInput {
+  name: String!
+  value: String!
+}

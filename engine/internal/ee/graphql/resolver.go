@@ -23,6 +23,7 @@ func NewSchema(r *Resolver) graphql.ExecutableSchema {
 
 func (r *Resolver) File() FileResolver                 { return r.Core.File() }
 func (r *Resolver) Folder() FolderResolver             { return r.Core.Folder() }
+func (r *Resolver) WorkerQueue() WorkerQueueResolver   { return r.Core.WorkerQueue() }
 func (r *Resolver) Subscription() SubscriptionResolver { return r.Core.Subscription() }
 func (r *Resolver) Query() QueryResolver               { return &queryResolver{r.Core.Query(), r} }
 func (r *Resolver) Mutation() MutationResolver         { return &mutationResolver{r.Core.Mutation(), r} }

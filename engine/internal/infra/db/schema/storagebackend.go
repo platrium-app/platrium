@@ -27,7 +27,7 @@ func (StorageBackend) Fields() []ent.Field {
 		// returned by an API, never logged.
 		field.Text("secrets").Optional().Sensitive(),
 		field.String("state").MaxLen(32).NotEmpty(),
-		// Why the backend is unreachable.
+		// Why the backend is unreachable, or can't be removed.
 		field.Text("problem").Optional(),
 		// Turned off by an administrator: it gets no new files, and those in it still open.
 		field.Bool("enabled").Default(true),
@@ -36,6 +36,8 @@ func (StorageBackend) Fields() []ent.Field {
 		// An administrator does what has to be done at the provider.
 		field.Bool("by_hand").Default(false),
 		field.JSON("steps", []StorageStep{}).Optional(),
+		// The steps that undo the setup, once the backend is being removed.
+		field.JSON("teardown", []StorageStep{}).Optional(),
 		// The test objects that storage reported.
 		field.JSON("arrived", []string{}).Optional(),
 		// The run that is working on the steps, and when it counts as crashed.
@@ -44,12 +46,15 @@ func (StorageBackend) Fields() []ent.Field {
 
 		// Counts the changes, so that two that happen at once don't undo each other.
 		field.Int("version").Default(0),
+		// Until when something may still arrive in the storage that no server knows about,
+		// because a client was given an upload URL. Empty if there never was one.
+		field.Time("uploads_until").Optional().Nillable().SchemaType(timestampType),
 		// When a worker or engine last looked whether the backend can be reached.
 		field.Time("checked_at").Optional().Nillable().SchemaType(timestampType),
 	}
 }
 
-// StorageStep is how far one step of setting a backend up is.
+// StorageStep is how far one step of setting a backend up, or of undoing that, is.
 type StorageStep struct {
 	ID    string `json:"id"`
 	State string `json:"state"`
@@ -60,7 +65,10 @@ type StorageStep struct {
 	// WaitUntil is when a step that waits has failed, and Otherwise what it says then.
 	WaitUntil *time.Time `json:"wait_until,omitempty"`
 	Otherwise string     `json:"otherwise,omitempty"`
-	// Attempt counts how often the step was started since the settings changed.
+	// Warnings is what the step found that isn't right, but didn't stop it.
+	Warnings []string `json:"warnings,omitempty"`
+	// Attempt counts how often a worker started the step. If it never did, there is nothing
+	// to undo.
 	Attempt int `json:"attempt,omitempty"`
 	// Results is what later steps need to know, and Entered what an administrator typed.
 	// Neither is ever secret.

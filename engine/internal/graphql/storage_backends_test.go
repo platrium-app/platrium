@@ -18,19 +18,31 @@ type cloudSettings struct {
 	Key    string `json:"key" label:"Key" help:"h" kind:"secret"`
 }
 
+// cloud is a kind of storage that does nothing.
+type cloud struct{}
+
+func (cloud) About() storage.About { return storage.About{Name: "cloud", Title: "Cloud"} }
+
+func (cloud) Setup() []storage.StepOf[cloudSettings] {
+	return []storage.StepOf[cloudSettings]{{
+		Step: storage.Step{ID: "check", Title: "Check"},
+		Do:   func(context.Context, *storage.Work[cloudSettings]) error { return nil },
+	}}
+}
+
+func (cloud) Teardown() storage.Teardown[cloudSettings] {
+	return storage.NothingToUndo[cloudSettings]()
+}
+
+func (cloud) Open(context.Context, storage.On[cloudSettings]) (storage.Backend, error) {
+	return nil, nil
+}
+func (cloud) Check(context.Context, storage.On[cloudSettings]) error { return nil }
+
 func TestStorageBackends(t *testing.T) {
 	h := newHarness(t)
 	ctx := t.Context()
-	cloud := storage.Describe(storage.Description[cloudSettings]{
-		Name: "cloud", Title: "Cloud",
-		Steps: []storage.StepOf[cloudSettings]{{
-			Step: storage.Step{ID: "check", Title: "Check"},
-			Do:   func(context.Context, *storage.Work[cloudSettings]) error { return nil },
-		}},
-		Open:  func(context.Context, storage.On[cloudSettings]) (storage.Backend, error) { return nil, nil },
-		Check: func(context.Context, storage.On[cloudSettings]) error { return nil },
-	})
-	h.r.Backends = storage.NewBackends(h.db, storage.NewManager(nil, storagetest.NewQueues()), secrets.New("k"), cloud)
+	h.r.Backends = storage.NewBackends(h.db, storage.NewManager(nil, storagetest.NewQueues()), secrets.New("k"), storage.Describe[cloudSettings](cloud{}))
 	h.r.Backends.Changed = func() { h.r.Broker.Publish(notifications.StorageChanged{}) }
 	do := h.adminClient(t)
 	if err := h.db.User.UpdateOneID(h.admin).SetRole("SUPER_ADMIN").Exec(ctx); err != nil {

@@ -18,6 +18,8 @@ import (
 	"platrium/internal/fsops"
 	"platrium/internal/fstransfer"
 	"platrium/internal/fstransfer/transfertest"
+	"platrium/internal/infra/awscloud"
+	"platrium/internal/infra/awscloud/awstest"
 	"platrium/internal/infra/db"
 	"platrium/internal/infra/db/dbtest"
 	"platrium/internal/infra/db/ent"
@@ -70,6 +72,7 @@ type env struct {
 	backend *hookedBackend
 	queues  *queue.Controller
 	events  storagetest.EventQueues
+	cloud   *awstest.Cloud
 	jobs    *worker.JobController // has no jobs that run at set times
 	tr      *fstransfer.Transfers
 	user    authz.Principal
@@ -90,11 +93,13 @@ func newEnv(t *testing.T) *env {
 	chunkKV := &hookedKV{KVStore: kv}
 	e := &env{kv: kv, chunkKV: chunkKV, disk: t.TempDir(), Deps: Deps{DB: d, Manifests: fsops.NewManifestStore(kv), Chunks: fsops.NewChunkStore(chunkKV)}}
 	e.FSOps = fsops.NewFSOps(d, e.Manifests, az)
+	e.FSOps.ChunkStore = e.Chunks
 	e.tr = fstransfer.New(d, e.Manifests, az, e.FSOps)
-	e.events = storagetest.NewEventQueues()
+	e.events, e.cloud = storagetest.NewEventQueues(), awstest.New(t, "files")
 	backends := queue.Config{Broker: "memory"}.Backends(false)
 	backends.Drivers["bucket"] = e.events
-	queues, err := queue.NewController(ctx, d, "c1", backends)
+	backends.Drivers[queue.SQS] = queue.SQSDriver{Account: awscloud.Account{Endpoint: e.cloud.URL}}
+	queues, err := queue.NewController(ctx, d, secrets.New("test"), "c1", backends)
 	if err != nil {
 		t.Fatal(err)
 	}

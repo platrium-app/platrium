@@ -26,6 +26,8 @@ type Manager struct {
 	Look func(context.Context) error
 	// TestArrived is told about the test objects that a backend reported.
 	TestArrived func(ctx context.Context, backendID, path string) error
+	// Uploading is told before upload URLs of a backend are given out. It may be nil.
+	Uploading func(ctx context.Context, backendID string) error
 }
 
 // NewManager returns a Manager without backends. What arrives in one is reported in a
@@ -78,7 +80,11 @@ func (m *Manager) uploadBackend(ctx context.Context) (Backend, error) {
 	if id == nil || *id == "" {
 		return nil, errors.New("there is no storage for new files")
 	}
-	return m.backend(ctx, *id)
+	b, err := m.backend(ctx, *id)
+	if err == nil && m.Uploading != nil {
+		err = m.Uploading(ctx, *id)
+	}
+	return b, err
 }
 
 // GetActiveBackend retrieves an active StorageBackend instance by its unique backend ID.
@@ -88,9 +94,9 @@ func (m *Manager) GetActiveBackend(backendId string) (Backend, bool) {
 }
 
 // GenerateChunkUploadURLs routes a set of missing chunk hashes to the backend for new files and returns presigned write targets.
-func (m *Manager) GenerateChunkUploadURLs(ctx context.Context, chunkHashes []string) (map[string]string, error) {
+func (m *Manager) GenerateChunkUploadURLs(ctx context.Context, chunkHashes []string) (map[string]Upload, error) {
 	if len(chunkHashes) == 0 {
-		return make(map[string]string), nil
+		return make(map[string]Upload), nil
 	}
 
 	chosenBackend, err := m.uploadBackend(ctx)

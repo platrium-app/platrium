@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"platrium/internal/fsops"
+	"platrium/internal/infra/form"
 )
 
 // Mock is storage that doesn't exist. It is set up like a bucket of a cloud provider, and
@@ -29,10 +30,17 @@ func DevelopmentTypes(queues Queues) []Type {
 }
 
 type mockSettings struct {
-	Bucket string `json:"bucket" label:"Bucket" help:"Any name will do." example:"my-files"`
-	Key    string `json:"key" label:"Access key" help:"Anything but a real key. It is stored like one: nobody sees it again." kind:"secret"`
+	Bucket string `json:"bucket" label:"Bucket" help:"Any name will do." example:"my-files" role:"place"`
+	Key    string `json:"key" label:"Access key" help:"Anything but a real key. It is stored like one: nobody sees it again. The word wrong doesn't work when you change it later." kind:"secret" role:"key"`
 	Pace   string `json:"pace" label:"Speed" help:"How long each step takes." kind:"choice" choices:"2=Two seconds,8=Eight seconds,0=No time at all"`
-	Fails  string `json:"fails" label:"What goes wrong" help:"Shows how a problem looks." kind:"choice" choices:"nothing=Nothing,check=The settings are wrong,queue_once=Creating the queue fails the first time,event=The test event never arrives,later=The storage can't be reached a minute later"`
+	Fails  string `json:"fails" label:"What goes wrong" help:"Shows how a problem looks." kind:"choice" choices:"nothing=Nothing,check=The settings are wrong,queue_once=Creating the queue fails the first time,event=The test event never arrives,later=The storage can't be reached a minute later,warn=Nothing but there is a warning,removing=Removing it fails"`
+}
+
+// mockQueue is what somebody enters who made the queue themselves.
+type mockQueue struct {
+	URL  string `json:"queue_url" label:"Queue URL" help:"The address of the queue you created. Here it has to start with mock://." example:"mock://queues/my-files-events"`
+	Keys string `json:"queue_keys" label:"Keys for the queue" help:"Real storage asks for this too." kind:"choice" choices:"same=Use the same keys as for the bucket,other=Use another key"`
+	Key  string `json:"queue_key" label:"Access key of the queue" help:"Anything but the word wrong will do." kind:"secret" if:"queue_keys=other"`
 }
 
 type mockEvent struct {
@@ -41,70 +49,126 @@ type mockEvent struct {
 
 const mockType = "mock"
 
+var (
+	_ Driver[mockSettings]   = Mock{}
+	_ KeyTrier[mockSettings] = Mock{}
+)
+
 // Type describes the mock.
-func (m Mock) Type() Type {
-	return Describe(Description[mockSettings]{
+func (m Mock) Type() Type { return Describe[mockSettings](m) }
+
+// About implements Driver.
+func (Mock) About() About {
+	return About{
 		Name: mockType, Title: "Mock storage", StoresNothing: true,
 		Description: "Pretends to be a bucket of a cloud provider, to try out how storage is added. It stores nothing, and only development builds have it.",
-		Open:        func(context.Context, On[mockSettings]) (Backend, error) { return mockBackend{}, nil },
-		Check: func(_ context.Context, on On[mockSettings]) error {
-			if on.Settings.Fails == "later" {
-				return errors.New("The bucket doesn't answer.")
-			}
-			return nil
+	}
+}
+
+// Open implements Driver.
+func (Mock) Open(context.Context, On[mockSettings]) (Backend, error) { return mockBackend{}, nil }
+
+// Check implements Driver.
+func (Mock) Check(_ context.Context, on On[mockSettings]) error {
+	if on.Settings.Fails == "later" {
+		return errors.New("The bucket doesn't answer.")
+	}
+	return nil
+}
+
+// TryKeys implements KeyTrier.
+func (Mock) TryKeys(_ context.Context, on On[mockSettings]) error {
+	if on.Settings.Key == "wrong" {
+		return errors.New("The access key doesn't open the bucket " + on.Settings.Bucket + ".")
+	}
+	return nil
+}
+
+// Setup implements Driver.
+func (m Mock) Setup() []StepOf[mockSettings] {
+	return []StepOf[mockSettings]{
+		{
+			Step: Step{ID: "check", Title: "Check the settings"},
+			Do: func(ctx context.Context, w *Work[mockSettings]) error {
+				if err := m.work(ctx, w.Settings); err != nil {
+					return err
+				}
+				if w.Settings.Fails == "check" {
+					return errors.New("The access key doesn't open the bucket " + w.Settings.Bucket + ".")
+				}
+				if w.Settings.Fails == "warn" {
+					w.Warn("Versioning is on for the bucket, so deleted files keep taking up space there.")
+				}
+				return nil
+			},
 		},
-		Steps: []StepOf[mockSettings]{
+		{
+			Step: Step{
+				ID: "queue", Title: "Create a queue for the bucket's events",
+				Warnings: []string{"Don't delete this queue. Without it, nobody can open new files."},
+				Enter:    form.Of[mockQueue](),
+			},
+			Do: func(ctx context.Context, w *Work[mockSettings]) error {
+				if err := m.work(ctx, w.Settings); err != nil {
+					return err
+				}
+				if w.Settings.Fails == "queue_once" && w.Attempt == 1 {
+					return errors.New("The provider is busy. Try again in a moment.")
+				}
+				w.Set("queue_url", "mock://queues/"+w.Settings.Bucket+"-events")
+				return nil
+			},
+			ByHand: func(on On[mockSettings]) []Instruction {
+				return []Instruction{
+					{Text: "Create a queue in the region of the bucket. It must keep messages for 14 days.", Code: on.Settings.Bucket + "-events"},
+					{Text: "Let only the bucket send messages to it, with this policy.", Code: mockPolicy(on.Settings.Bucket)},
+				}
+			},
+			Entered: func(_ context.Context, w *Work[mockSettings]) error {
+				if w.Entered["queue_key"] == "wrong" {
+					return errors.New("the queue can't be reached with these keys")
+				}
+				return nil
+			},
+		},
+		{
+			Step: Step{
+				ID: "notify", Title: "Have the bucket send its events to the queue",
+				Warnings: []string{"Other notifications of the bucket stay as they are."},
+			},
+			Do: func(ctx context.Context, w *Work[mockSettings]) error { return m.work(ctx, w.Settings) },
+			ByHand: func(on On[mockSettings]) []Instruction {
+				return []Instruction{{Text: "Open the notifications of the bucket " + on.Settings.Bucket + " and send “object created” to this queue.", Code: on.Results["queue_url"]}}
+			},
+		},
+		{Step: Step{ID: "test", Title: "Upload a test file and wait for its event"}, Do: m.test},
+	}
+}
+
+// Teardown implements Driver.
+func (m Mock) Teardown() Teardown[mockSettings] {
+	return Teardown[mockSettings]{
+		Steps: []UndoOf[mockSettings]{
 			{
-				Step: Step{ID: "check", Title: "Check the settings"},
-				Do: func(ctx context.Context, w *Work[mockSettings]) error {
-					if err := m.work(ctx, w.Settings); err != nil {
+				Undo: Undo{ID: "notify", Title: "Stop the bucket's events", Undoes: "notify"},
+				Do:   func(ctx context.Context, on On[mockSettings]) error { return m.work(ctx, on.Settings) },
+				Leaves: func(on On[mockSettings]) string {
+					return "The notification of the bucket " + on.Settings.Bucket
+				},
+			},
+			{
+				Undo: Undo{ID: "queue", Title: "Delete the queue", Undoes: "queue"},
+				Do: func(ctx context.Context, on On[mockSettings]) error {
+					if err := m.work(ctx, on.Settings); err != nil || on.Settings.Fails != "removing" {
 						return err
 					}
-					if w.Settings.Fails == "check" {
-						return errors.New("The access key doesn't open the bucket " + w.Settings.Bucket + ".")
-					}
-					return nil
+					return errors.New("The provider doesn't answer.")
 				},
+				Leaves: func(on On[mockSettings]) string { return "The queue " + on.Results["queue_url"] },
 			},
-			{
-				Step: Step{
-					ID: "queue", Title: "Create a queue for the bucket's events",
-					Warnings: []string{"Don't delete this queue. Without it, nobody can open new files."},
-					Enter: []Field{{
-						Name: "queue_url", Label: "Queue URL", Help: "The address of the queue you created. Here it has to start with mock://.",
-						Kind: FieldText, Required: true, Example: "mock://queues/my-files-events",
-					}},
-				},
-				Do: func(ctx context.Context, w *Work[mockSettings]) error {
-					if err := m.work(ctx, w.Settings); err != nil {
-						return err
-					}
-					if w.Settings.Fails == "queue_once" && w.Attempt == 1 {
-						return errors.New("The provider is busy. Try again in a moment.")
-					}
-					w.Set("queue_url", "mock://queues/"+w.Settings.Bucket+"-events")
-					return nil
-				},
-				ByHand: func(on On[mockSettings]) []Instruction {
-					return []Instruction{
-						{Text: "Create a queue in the region of the bucket. It must keep messages for 14 days.", Code: on.Settings.Bucket + "-events"},
-						{Text: "Let only the bucket send messages to it, with this policy.", Code: mockPolicy(on.Settings.Bucket)},
-					}
-				},
-			},
-			{
-				Step: Step{
-					ID: "notify", Title: "Have the bucket send its events to the queue",
-					Warnings: []string{"Other notifications of the bucket stay as they are."},
-				},
-				Do: func(ctx context.Context, w *Work[mockSettings]) error { return m.work(ctx, w.Settings) },
-				ByHand: func(on On[mockSettings]) []Instruction {
-					return []Instruction{{Text: "Open the notifications of the bucket " + on.Settings.Bucket + " and send “object created” to this queue.", Code: on.Results["queue_url"]}}
-				},
-			},
-			{Step: Step{ID: "test", Title: "Upload a test file and wait for its event"}, Do: m.test},
 		},
-	})
+		Stays: func(on On[mockSettings]) []string { return []string{"The bucket " + on.Settings.Bucket} },
+	}
 }
 
 // work takes as long as an administrator asked.
@@ -140,7 +204,7 @@ func (m Mock) test(ctx context.Context, w *Work[mockSettings]) error {
 		if err != nil {
 			return err
 		}
-		queue := EventQueue(mockType, w.ID, mockBackend{}.UploadEvents())
+		queue := EventQueue(mockType, w.ID)
 		time.AfterFunc(3*m.Second, func() {
 			if err := m.Queues.Publish(context.WithoutCancel(ctx), queue, message); err != nil {
 				log.Printf("storage: the mock could not send its event: %v", err)
@@ -173,7 +237,7 @@ func (mockBackend) UploadEvents() UploadEvents {
 	}}
 }
 
-func (mockBackend) GenerateChunkUploadURLs(context.Context, map[string]ChunkUploadInfo) (map[string]string, error) {
+func (mockBackend) GenerateChunkUploadURLs(context.Context, map[string]ChunkUploadInfo) (map[string]Upload, error) {
 	return nil, errMock
 }
 

@@ -6,6 +6,8 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+
+	"platrium/internal/infra/form"
 )
 
 type sample struct {
@@ -14,60 +16,53 @@ type sample struct {
 	Pick string `json:"pick" label:"Pick" help:"h" kind:"choice" choices:"a=First,b=Second"`
 }
 
-func sampleType[S any](steps ...StepOf[S]) Description[S] {
-	return Description[S]{
-		Name: "sample", Title: "Sample", Steps: steps,
-		Open:  func(context.Context, On[S]) (Backend, error) { return nil, nil },
-		Check: func(context.Context, On[S]) error { return nil },
-	}
+// sampleDriver is a Driver whose parts a test can take away.
+type sampleDriver[S any] struct {
+	name     string
+	steps    []StepOf[S]
+	teardown []UndoOf[S]
 }
 
-func TestSettingsDescribeThemselves(t *testing.T) {
-	got := Describe(sampleType[sample]()).Fields
-	if len(got) != 3 || !got[0].Required || got[0].Kind != FieldText || got[1].Required || got[1].Kind != FieldSecret ||
-		got[2].Kind != FieldChoice || len(got[2].Choices) != 2 || got[2].Choices[1] != (Choice{"b", "Second"}) {
-		t.Errorf("described as %+v", got)
-	}
+func (d sampleDriver[S]) About() About                                 { return About{Name: d.name, Title: "Sample"} }
+func (d sampleDriver[S]) Setup() []StepOf[S]                           { return d.steps }
+func (d sampleDriver[S]) Teardown() Teardown[S]                        { return Teardown[S]{Steps: d.teardown} }
+func (d sampleDriver[S]) Open(context.Context, On[S]) (Backend, error) { return nil, nil }
+func (d sampleDriver[S]) Check(context.Context, On[S]) error           { return nil }
+
+func describeSample[S any](steps ...StepOf[S]) Type {
+	return Describe[S](sampleDriver[S]{name: "sample", steps: steps})
 }
 
 // Such a type would only fail once an administrator uses it.
 func TestDescriptionsThatMakeNoSense(t *testing.T) {
 	do := func(context.Context, *Work[sample]) error { return nil }
-	step := func(id string, enter ...Field) StepOf[sample] {
+	step := func(id string, enter ...form.Field) StepOf[sample] {
 		return StepOf[sample]{Step: Step{ID: id, Title: "t", Enter: enter}, Do: do}
 	}
-	byHand := step("a", Field{Name: "x", Kind: FieldSecret})
+	byHand := step("a", form.Field{Name: "x", Kind: form.Secret})
 	byHand.ByHand = func(On[sample]) []Instruction { return nil }
-	badName := sampleType[sample]()
-	badName.Name = "Not-A-Name"
-	closed := sampleType[sample]()
-	closed.Open = nil
+	undo := func(id, undoes string) UndoOf[sample] {
+		return UndoOf[sample]{
+			Undo: Undo{ID: id, Title: "t", Undoes: undoes}, Do: func(context.Context, On[sample]) error { return nil },
+			Leaves: func(On[sample]) string { return "" },
+		}
+	}
+	unsaid := undo("a", "a")
+	unsaid.Leaves = nil
 	for what, describe := range map[string]func(){
-		"no help": func() {
-			Describe(sampleType[struct {
-				A string `json:"a" label:"A"`
-			}]())
+		"two alike":           func() { describeSample(step("a"), step("a")) },
+		"entered by nobody":   func() { describeSample(step("a", form.Field{Name: "x"})) },
+		"a secret for nobody": func() { describeSample(byHand) },
+		"a bad name":          func() { Describe[sample](sampleDriver[sample]{name: "Not-A-Name"}) },
+		"undoes nothing":      func() { Describe[sample](sampleDriver[sample]{name: "a", teardown: []UndoOf[sample]{undo("a", "a")}}) },
+		"doesn't say what stays": func() {
+			Describe[sample](sampleDriver[sample]{name: "a", steps: []StepOf[sample]{step("a")}, teardown: []UndoOf[sample]{unsaid}})
 		},
-		"no string": func() {
-			Describe(sampleType[struct {
-				A int `json:"a" label:"A" help:"h"`
-			}]())
+		"keys that nobody tries": func() {
+			describeSample[struct {
+				A string `json:"a" label:"A" help:"h" role:"key"`
+			}]()
 		},
-		"no choices": func() {
-			Describe(sampleType[struct {
-				A string `json:"a" label:"A" help:"h" kind:"choice"`
-			}]())
-		},
-		"unknown kind": func() {
-			Describe(sampleType[struct {
-				A string `json:"a" label:"A" help:"h" kind:"color"`
-			}]())
-		},
-		"two alike":          func() { Describe(sampleType(step("a"), step("a"))) },
-		"entered by nobody":  func() { Describe(sampleType(step("a", Field{Name: "x"}))) },
-		"a secret result":    func() { Describe(sampleType(byHand)) },
-		"a bad name":         func() { Describe(badName) },
-		"nothing to open it": func() { Describe(closed) },
 	} {
 		func() {
 			defer func() {
@@ -82,13 +77,13 @@ func TestDescriptionsThatMakeNoSense(t *testing.T) {
 
 // Providers repeat what they were asked in their errors.
 func TestErrorsLoseTheirSecrets(t *testing.T) {
-	typ := Describe(sampleType[sample]())
+	fields := form.Of[sample]()
 	settings := map[string]string{"name": "photos", "key": "a/b+c", "pick": "a"}
-	got := clean(errors.New("GET /photos?key="+url.QueryEscape("a/b+c")+": a/b+c is wrong\x00"), typ, settings)
+	got := clean(errors.New("GET /photos?key="+url.QueryEscape("a/b+c")+": a/b+c is wrong\x00"), secretsIn(fields, settings))
 	if strings.Contains(got, "a/b+c") || strings.Contains(got, "a%2Fb%2Bc") || !strings.Contains(got, "photos") || strings.Contains(got, "\x00") {
 		t.Errorf("shown as %q", got)
 	}
-	if long := clean(errors.New(strings.Repeat("ä", 5000)), typ, settings); len([]rune(long)) > maxMessage+1 {
+	if long := clean(errors.New(strings.Repeat("ä", 5000)), secretsIn(fields, settings)); len([]rune(long)) > maxMessage+1 {
 		t.Errorf("%d letters", len([]rune(long)))
 	}
 }

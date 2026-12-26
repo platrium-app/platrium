@@ -3,58 +3,71 @@ package storage
 import (
 	"context"
 	"fmt"
-	"reflect"
 	"regexp"
 	"slices"
 	"strings"
 	"time"
-	"unicode/utf8"
 
-	"platrium/internal/apperr"
+	"platrium/internal/infra/form"
 )
 
 // Type is a kind of storage, such as an attached disk. It describes itself: what an
-// administrator has to fill in, and which steps set a backend up. Nothing else in the
-// server or the web app knows a type, so a new one needs no change there.
+// administrator has to fill in, and which steps set a backend up and undo that. Nothing
+// else in the server or the web app knows a type, so a new one needs no change there.
 //
 // Describe makes one.
 type Type struct {
+	About
+	Fields []form.Field
+	Steps  []Step
+	undo   []Undo
+
+	do      []func(context.Context, *Work[map[string]string]) error
+	entered []func(context.Context, *Work[map[string]string]) error
+	open    func(context.Context, On[map[string]string]) (Backend, error)
+	check   func(context.Context, On[map[string]string]) error
+	tryKeys func(context.Context, On[map[string]string]) error
+	stays   func(On[map[string]string]) []string
+}
+
+// About is what a type says about itself.
+type About struct {
 	// Name is stored, and is the first part of the name of the event queue.
 	Name, Title, Description string
 	// StoresNothing says that new files can't go to a backend of this type.
 	StoresNothing bool
-	Fields        []Field
-	Steps         []Step
-
-	fits  func(values map[string]string) error
-	do    []func(context.Context, *Work[map[string]string]) error
-	open  func(context.Context, On[map[string]string]) (Backend, error)
-	check func(context.Context, On[map[string]string]) error
-	// removed may be nil.
-	removed func(context.Context, On[map[string]string]) error
+	// UploadsLast is how long something may still arrive that nobody but the storage
+	// knows about: the time that an upload URL works. It is 0 if the server receives
+	// uploads itself.
+	UploadsLast time.Duration
+	// Before is what to do before the settings can be filled in, and BeforeByHand the
+	// same for somebody who does the setup by hand. A setting in braces in the Code, such
+	// as {bucket}, stands for what is filled in there.
+	Before, BeforeByHand []Instruction
 }
 
-// Description is a Type whose settings are an S: a struct of strings. Each field has
-// tags that say how to ask for it:
-//
-//	Key string `json:"key" label:"Access key" help:"Where to find it." kind:"secret"`
-//
-// kind is text if there is none, or secret or choice. A choice has choices:"a=The
-// first,b=Another", of which the first is chosen at the start. example shows what a
-// value looks like. A field is required unless its json tag has omitempty.
-type Description[S any] struct {
-	Name, Title, Description string
-	StoresNothing            bool
-	Steps                    []StepOf[S]
+// Driver is a kind of storage whose settings are an S, which form.Of describes. That it
+// is an interface makes sure that no type forgets a part of it.
+type Driver[S any] interface {
+	About() About
+	// Setup returns the steps that make a backend ready.
+	Setup() []StepOf[S]
+	// Teardown says how to undo what Setup made. A type that leaves nothing behind
+	// returns NothingToUndo.
+	Teardown() Teardown[S]
 	// Open returns a backend that was set up. It is called again whenever its settings
 	// change.
-	Open func(context.Context, On[S]) (Backend, error)
-	// Check returns why a backend can't be reached right now. It is called every
-	// minute or so.
-	Check func(context.Context, On[S]) error
-	// Removed cleans up after a backend that was removed. It is nil if there is nothing
-	// to do.
-	Removed func(context.Context, On[S]) error
+	Open(context.Context, On[S]) (Backend, error)
+	// Check returns why a backend can't be reached right now. It is called every minute
+	// or so.
+	Check(context.Context, On[S]) error
+}
+
+// KeyTrier is a Driver whose settings have keys, which can be replaced later.
+type KeyTrier[S any] interface {
+	// TryKeys returns why a backend that was set up wouldn't work with these settings. It
+	// does everything that the backend does.
+	TryKeys(context.Context, On[S]) error
 }
 
 // On is the backend that something is done for.
@@ -63,6 +76,7 @@ type On[S any] struct {
 	Settings S
 	// Results is what the steps so far produced, by name.
 	Results map[string]string
+	ByHand  bool
 }
 
 // Step is one thing to do before a backend can be used.
@@ -71,8 +85,9 @@ type Step struct {
 	// Warnings is what an administrator has to know from then on, such as what they
 	// must not delete.
 	Warnings []string
-	// Enter is what somebody types in who did the step by hand: results of the step.
-	Enter []Field
+	// Enter is what somebody types in who did the step by hand. It becomes results of the
+	// step, except for secrets, which only Entered gets.
+	Enter []form.Field
 
 	// byHand is nil if the step changes nothing at the provider. Such a step, a check
 	// for example, always runs.
@@ -92,24 +107,66 @@ type StepOf[S any] struct {
 	// ByHand says how to do the same at the provider. The secrets in the settings are
 	// left out. It is nil if the step changes nothing there.
 	ByHand func(On[S]) []Instruction
+	// Entered checks and uses what was typed in, which is Work.Entered. It may be nil. An
+	// error goes back to whoever typed it.
+	Entered func(context.Context, *Work[S]) error
 }
 
 // Instruction is something to do by hand. Code is there to be copied, if there is any.
 type Instruction struct{ Text, Code string }
 
+// Teardown says how to undo a setup.
+type Teardown[S any] struct {
+	Steps []UndoOf[S]
+	// Stays names what an administrator has to take care of afterwards, because we never
+	// touch it. It may be nil.
+	Stays func(On[S]) []string
+}
+
+// NothingToUndo is the Teardown of a type whose setup leaves nothing behind.
+func NothingToUndo[S any]() Teardown[S] { return Teardown[S]{} }
+
+// Undo is a step that takes back what a step of the setup made.
+type Undo struct {
+	ID, Title string
+	// Undoes is the ID of that step. If it never ran, or was done by hand, there is
+	// nothing to undo.
+	Undoes string
+
+	do     func(context.Context, On[map[string]string]) error
+	leaves func(On[map[string]string]) string
+}
+
+// UndoOf is an Undo of a type whose settings are an S.
+type UndoOf[S any] struct {
+	Undo
+	// Do does the work. It may be called any number of times, and it is fine if there is
+	// nothing left to do.
+	Do func(context.Context, On[S]) error
+	// Leaves names what stays behind if this can't be done.
+	Leaves func(On[S]) string
+}
+
 // Work is what a step works on.
 type Work[S any] struct {
 	On[S]
-	// Attempt counts from 1 since the settings changed.
+	// Attempt counts from 1.
 	Attempt int
+	// Entered is what was typed in, for StepOf.Entered.
+	Entered map[string]string
 
-	own     map[string]string
-	arrived []string
+	own      map[string]string
+	arrived  []string
+	warnings *[]string
 }
 
 // Set keeps a result for this step, should it run again, and for all later ones. It
 // must not be a secret.
 func (w *Work[S]) Set(name, value string) { w.Results[name], w.own[name] = value, value }
+
+// Warn tells the administrator about something that isn't right, but doesn't stop the
+// setup.
+func (w *Work[S]) Warn(text string) { *w.warnings = append(*w.warnings, text) }
 
 // Arrived says whether storage reported a test object, which TestPath names.
 func (w *Work[S]) Arrived(path string) bool { return slices.Contains(w.arrived, path) }
@@ -125,67 +182,38 @@ type Wait struct {
 
 func (w Wait) Error() string { return w.For }
 
-// FieldKind is how to ask for a value.
-type FieldKind string
-
-const (
-	FieldText FieldKind = "TEXT"
-	// FieldSecret is a value that nobody gets to see again.
-	FieldSecret FieldKind = "SECRET"
-	FieldChoice FieldKind = "CHOICE"
-)
-
-// Field describes a value that an administrator fills in.
-type Field struct {
-	Name, Label, Help string
-	Kind              FieldKind
-	Required          bool
-	Example           string
-	Choices           []Choice
-}
-
-// Choice is one of the values that a field can have.
-type Choice struct{ Value, Label string }
-
 var validTypeName = regexp.MustCompile(`^[a-z][a-z0-9]{0,10}$`)
 
-// maxValue is how many bytes a value may have.
-const maxValue = 4096
-
-// Describe returns the type for a description. It panics if that makes no sense, which
-// is as soon as the engine starts.
-func Describe[S any](d Description[S]) Type {
+// Describe returns the type for a driver. It panics if that makes no sense, which is as
+// soon as the engine starts.
+func Describe[S any](d Driver[S]) Type {
+	t := Type{About: d.About(), Fields: form.Of[S](), open: func(ctx context.Context, on On[map[string]string]) (Backend, error) {
+		return d.Open(ctx, typed[S](on))
+	}, check: func(ctx context.Context, on On[map[string]string]) error {
+		return d.Check(ctx, typed[S](on))
+	}}
 	bad := func(format string, args ...any) {
-		panic("storage type " + d.Name + ": " + fmt.Sprintf(format, args...))
+		panic("storage type " + t.Name + ": " + fmt.Sprintf(format, args...))
 	}
-	if !validTypeName.MatchString(d.Name) {
+	if !validTypeName.MatchString(t.Name) {
 		bad("the name must be up to 11 lowercase letters and digits, because it names queues")
 	}
-	if d.Open == nil || d.Check == nil {
-		bad("it needs Open and Check")
+	if trier, ok := d.(KeyTrier[S]); ok {
+		t.tryKeys = func(ctx context.Context, on On[map[string]string]) error { return trier.TryKeys(ctx, typed[S](on)) }
 	}
-	fields, err := describeFields(reflect.TypeFor[S]())
-	if err != nil {
-		bad("%v", err)
+	if (t.tryKeys != nil) != (len(form.Keys(t.Fields)) > 0) {
+		bad("it must be a KeyTrier if its settings have keys, and only then")
 	}
-	t := Type{
-		Name: d.Name, Title: d.Title, Description: d.Description, StoresNothing: d.StoresNothing, Fields: fields,
-		fits:  func(values map[string]string) error { return checkValues(fields, values) },
-		open:  func(ctx context.Context, on On[map[string]string]) (Backend, error) { return d.Open(ctx, typed[S](on)) },
-		check: func(ctx context.Context, on On[map[string]string]) error { return d.Check(ctx, typed[S](on)) },
-	}
-	if d.Removed != nil {
-		t.removed = func(ctx context.Context, on On[map[string]string]) error { return d.Removed(ctx, typed[S](on)) }
-	}
+
 	known := map[string]bool{}
-	for _, s := range d.Steps {
+	for _, s := range d.Setup() {
 		switch {
 		case s.ID == "" || known[s.ID] || s.Title == "" || s.Do == nil:
 			bad("every step needs an ID of its own, a title and a function, and %q doesn't", s.ID)
-		case s.ByHand == nil && s.Enter != nil:
+		case s.ByHand == nil && (s.Enter != nil || s.Entered != nil):
 			bad("nobody can enter anything in the step %q, because it isn't done by hand", s.ID)
-		case slices.ContainsFunc(s.Enter, func(f Field) bool { return f.Kind == FieldSecret }):
-			bad("the step %q asks for a secret, which only a setting can be", s.ID)
+		case s.Entered == nil && slices.ContainsFunc(s.Enter, func(f form.Field) bool { return f.Kind == form.Secret }):
+			bad("the step %q asks for a secret, and does nothing with it", s.ID)
 		}
 		known[s.ID] = true
 		step := s.Step
@@ -193,12 +221,36 @@ func Describe[S any](d Description[S]) Type {
 			step.byHand = func(on On[map[string]string]) []Instruction { return s.ByHand(typed[S](on)) }
 		}
 		t.Steps = append(t.Steps, step)
-		t.do = append(t.do, func(ctx context.Context, w *Work[map[string]string]) error {
-			// The maps are the same, so what the step sets ends up in w.
-			return s.Do(ctx, &Work[S]{On: typed[S](w.On), Attempt: w.Attempt, own: w.own, arrived: w.arrived})
-		})
+		t.do = append(t.do, work(s.Do))
+		t.entered = append(t.entered, work(s.Entered))
+	}
+
+	down := d.Teardown()
+	if down.Stays != nil {
+		t.stays = func(on On[map[string]string]) []string { return down.Stays(typed[S](on)) }
+	}
+	undone := map[string]bool{}
+	for _, u := range down.Steps {
+		if u.ID == "" || undone[u.ID] || u.Title == "" || !known[u.Undoes] || u.Do == nil || u.Leaves == nil {
+			bad("every step of the teardown needs an ID of its own, a title, a step that it undoes, and its functions, and %q doesn't", u.ID)
+		}
+		undone[u.ID] = true
+		undo := u.Undo
+		undo.do = func(ctx context.Context, on On[map[string]string]) error { return u.Do(ctx, typed[S](on)) }
+		undo.leaves = func(on On[map[string]string]) string { return u.Leaves(typed[S](on)) }
+		t.undo = append(t.undo, undo)
 	}
 	return t
+}
+
+func work[S any](do func(context.Context, *Work[S]) error) func(context.Context, *Work[map[string]string]) error {
+	if do == nil {
+		return nil
+	}
+	return func(ctx context.Context, w *Work[map[string]string]) error {
+		// The maps are the same, so what the step sets ends up in w.
+		return do(ctx, &Work[S]{On: typed[S](w.On), Attempt: w.Attempt, Entered: w.Entered, own: w.own, arrived: w.arrived, warnings: w.warnings})
+	}
 }
 
 // ByHand says whether somebody can do a part of the setup at the provider.
@@ -206,95 +258,19 @@ func (t Type) ByHand() bool {
 	return slices.ContainsFunc(t.Steps, func(s Step) bool { return s.byHand != nil })
 }
 
-// withoutSecrets returns only the values that may be shown.
-func (t Type) withoutSecrets(values map[string]string) map[string]string {
-	shown, _ := t.split(values)
-	return shown
-}
-
-// split separates the secrets from the other values.
-func (t Type) split(values map[string]string) (shown, secret map[string]string) {
-	shown, secret = map[string]string{}, map[string]string{}
-	for _, f := range t.Fields {
-		value, ok := values[f.Name]
-		switch {
-		case !ok || value == "":
-		case f.Kind == FieldSecret:
-			secret[f.Name] = value
-		default:
-			shown[f.Name] = value
-		}
-	}
-	return shown, secret
-}
-
-func describeFields(t reflect.Type) ([]Field, error) {
-	if t.Kind() != reflect.Struct {
-		return nil, fmt.Errorf("its settings are a %s and not a struct", t.Kind())
-	}
-	fields := make([]Field, t.NumField())
-	for i := range fields {
-		s := t.Field(i)
-		name, options, _ := strings.Cut(s.Tag.Get("json"), ",")
-		f := Field{
-			Name: name, Label: s.Tag.Get("label"), Help: s.Tag.Get("help"), Example: s.Tag.Get("example"),
-			Kind: FieldKind(strings.ToUpper(s.Tag.Get("kind"))), Required: !strings.Contains(options, "omitempty"),
-		}
-		if f.Kind == "" {
-			f.Kind = FieldText
-		}
-		if all := s.Tag.Get("choices"); all != "" {
-			for c := range strings.SplitSeq(all, ",") {
-				value, label, _ := strings.Cut(c, "=")
-				f.Choices = append(f.Choices, Choice{value, label})
-			}
-		}
-		switch {
-		case s.Type.Kind() != reflect.String || !s.IsExported():
-			return nil, fmt.Errorf("the setting %s must be an exported string", s.Name)
-		case name == "" || name == "-" || f.Label == "" || f.Help == "":
-			return nil, fmt.Errorf("the setting %s needs the tags json, label and help", s.Name)
-		case !slices.Contains([]FieldKind{FieldText, FieldSecret, FieldChoice}, f.Kind):
-			return nil, fmt.Errorf("the setting %s has an unknown kind", s.Name)
-		case (f.Kind == FieldChoice) != (len(f.Choices) > 0):
-			return nil, fmt.Errorf("the setting %s must have choices if it is a choice, and only then", s.Name)
-		}
-		fields[i] = f
-	}
-	return fields, nil
-}
-
-// checkValues returns apperr.ErrInvalid if somebody filled the fields in wrongly.
-func checkValues(fields []Field, values map[string]string) error {
-	known := map[string]bool{}
-	for _, f := range fields {
-		known[f.Name] = true
-		value := values[f.Name]
-		switch {
-		case value == "" && f.Required:
-			return fmt.Errorf("%w: %s is missing", apperr.ErrInvalid, f.Label)
-		case value == "":
-		case len(value) > maxValue || !utf8.ValidString(value) || strings.ContainsRune(value, 0):
-			return fmt.Errorf("%w: %s must be text of at most %d bytes", apperr.ErrInvalid, f.Label, maxValue)
-		case f.Kind == FieldChoice && !slices.ContainsFunc(f.Choices, func(c Choice) bool { return c.Value == value }):
-			return fmt.Errorf("%w: %s can't be that", apperr.ErrInvalid, f.Label)
-		}
-	}
-	for name := range values {
-		if !known[name] {
-			return fmt.Errorf("%w: there is no field %q", apperr.ErrInvalid, name)
-		}
-	}
-	return nil
-}
-
-// typed puts settings into their struct, whose fields are all strings.
+// typed puts settings into their struct.
 func typed[S any](on On[map[string]string]) On[S] {
-	out := On[S]{ID: on.ID, Results: on.Results}
-	v := reflect.ValueOf(&out.Settings).Elem()
-	for i := range v.NumField() {
-		name, _, _ := strings.Cut(v.Type().Field(i).Tag.Get("json"), ",")
-		v.Field(i).SetString(on.Settings[name])
+	return On[S]{ID: on.ID, Settings: form.Into[S](on.Settings), Results: on.Results, ByHand: on.ByHand}
+}
+
+// secretsIn returns the values that nobody may see.
+func secretsIn(fields []form.Field, values map[string]string) []string {
+	_, secret := form.Split(fields, values)
+	var out []string
+	for _, v := range secret {
+		if strings.TrimSpace(v) != "" {
+			out = append(out, v)
+		}
 	}
 	return out
 }

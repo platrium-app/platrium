@@ -29,7 +29,7 @@ type Config struct {
 
 // AttachedFSConfig is the settings of one such backend.
 type AttachedFSConfig struct {
-	MountPath string `json:"mount_path" label:"Path" help:"The mounted disk or folder, as this server sees it. It has to exist already." example:"/mnt/platrium"`
+	MountPath string `json:"mount_path" label:"Path" help:"The mounted disk or folder, as this server sees it. It has to exist already." example:"/mnt/platrium" role:"place"`
 }
 
 const WriteCacheDir = "writecache"
@@ -80,42 +80,69 @@ type Disks interface {
 	UntagDisk(storageID, folder string) error
 }
 
+var _ Driver[AttachedFSConfig] = AttachedFS{}
+
 // Type describes this kind of storage.
-func (a AttachedFS) Type() Type {
-	return Describe(Description[AttachedFSConfig]{
-		Name: AttachedFSType, Title: "Attached FS", Description: "A disk or folder that is mounted on this server.",
-		Steps: []StepOf[AttachedFSConfig]{
-			{
-				Step: Step{ID: "folder", Title: "Find the folder"},
-				Do:   func(_ context.Context, w *Work[AttachedFSConfig]) error { return findFolder(w.Settings.MountPath) },
+func (a AttachedFS) Type() Type { return Describe[AttachedFSConfig](a) }
+
+// About implements Driver.
+func (AttachedFS) About() About {
+	return About{Name: AttachedFSType, Title: "Attached FS", Description: "A disk or folder that is mounted on this server."}
+}
+
+// Setup implements Driver.
+func (a AttachedFS) Setup() []StepOf[AttachedFSConfig] {
+	return []StepOf[AttachedFSConfig]{
+		{
+			Step: Step{ID: "folder", Title: "Find the folder"},
+			Do:   func(_ context.Context, w *Work[AttachedFSConfig]) error { return findFolder(w.Settings.MountPath) },
+		},
+		{
+			Step: Step{
+				ID: "tag", Title: "Mark it as this storage",
+				Warnings: []string{"Keep the files cluster-id and storage-id in the folder. They show that the right disk is mounted."},
 			},
-			{
-				Step: Step{
-					ID: "tag", Title: "Mark it as this storage",
-					Warnings: []string{"Keep the files cluster-id and storage-id in the folder. They show that the right disk is mounted."},
-				},
-				Do: func(_ context.Context, w *Work[AttachedFSConfig]) error {
-					return a.Disks.TagDisk(w.ID, w.Settings.MountPath)
-				},
-			},
-			{
-				Step: Step{ID: "test", Title: "Write and read a test file"},
-				Do:   func(_ context.Context, w *Work[AttachedFSConfig]) error { return tryFolder(w.Settings.MountPath) },
+			Do: func(_ context.Context, w *Work[AttachedFSConfig]) error {
+				return a.Disks.TagDisk(w.ID, w.Settings.MountPath)
 			},
 		},
-		Open: func(_ context.Context, on On[AttachedFSConfig]) (Backend, error) {
-			if err := a.Disks.CheckDisk(on.ID, on.Settings.MountPath); err != nil {
-				return nil, err
-			}
-			return a.Backend(on.ID, on.Settings), nil
+		{
+			Step: Step{ID: "test", Title: "Write and read a test file"},
+			Do:   func(_ context.Context, w *Work[AttachedFSConfig]) error { return tryFolder(w.Settings.MountPath) },
 		},
-		Check: func(_ context.Context, on On[AttachedFSConfig]) error {
-			return a.Disks.CheckDisk(on.ID, on.Settings.MountPath)
-		},
-		Removed: func(_ context.Context, on On[AttachedFSConfig]) error {
-			return a.Disks.UntagDisk(on.ID, on.Settings.MountPath)
-		},
-	})
+	}
+}
+
+// Teardown implements Driver.
+func (a AttachedFS) Teardown() Teardown[AttachedFSConfig] {
+	return Teardown[AttachedFSConfig]{
+		Steps: []UndoOf[AttachedFSConfig]{{
+			Undo: Undo{ID: "untag", Title: "Remove the marks from the folder", Undoes: "tag"},
+			Do: func(_ context.Context, on On[AttachedFSConfig]) error {
+				if err := findFolder(on.Settings.MountPath); err != nil {
+					return err
+				}
+				return a.Disks.UntagDisk(on.ID, on.Settings.MountPath)
+			},
+			Leaves: func(on On[AttachedFSConfig]) string {
+				return "The files cluster-id and storage-id in " + on.Settings.MountPath
+			},
+		}},
+		Stays: func(on On[AttachedFSConfig]) []string { return []string{"The folder " + on.Settings.MountPath} },
+	}
+}
+
+// Open implements Driver.
+func (a AttachedFS) Open(_ context.Context, on On[AttachedFSConfig]) (Backend, error) {
+	if err := a.Disks.CheckDisk(on.ID, on.Settings.MountPath); err != nil {
+		return nil, err
+	}
+	return a.Backend(on.ID, on.Settings), nil
+}
+
+// Check implements Driver.
+func (a AttachedFS) Check(_ context.Context, on On[AttachedFSConfig]) error {
+	return a.Disks.CheckDisk(on.ID, on.Settings.MountPath)
 }
 
 func findFolder(folder string) error {
@@ -191,12 +218,12 @@ func (l *AttachedFSBackend) report(ctx context.Context, path string) error {
 	if err != nil {
 		return err
 	}
-	return l.queues.PublishAndWait(ctx, EventQueue(AttachedFSType, l.backendId, l.UploadEvents()), message)
+	return l.queues.PublishAndWait(ctx, EventQueue(AttachedFSType, l.backendId), message)
 }
 
 // GenerateChunkUploadURLs registers temporary write sessions in KV and targets the local instance route with HMAC.
-func (l *AttachedFSBackend) GenerateChunkUploadURLs(ctx context.Context, chunks map[string]ChunkUploadInfo) (map[string]string, error) {
-	urls := make(map[string]string)
+func (l *AttachedFSBackend) GenerateChunkUploadURLs(ctx context.Context, chunks map[string]ChunkUploadInfo) (map[string]Upload, error) {
+	urls := make(map[string]Upload, len(chunks))
 	for hash, info := range chunks {
 		stagingId := nanoid.Must()
 
@@ -205,7 +232,7 @@ func (l *AttachedFSBackend) GenerateChunkUploadURLs(ctx context.Context, chunks 
 		}
 
 		sig := l.SignWriteURL(stagingId)
-		urls[hash] = fmt.Sprintf("%s/api/attachedfs/%s/%s?sig=%s", l.apiBaseURL, l.backendId, stagingId, sig)
+		urls[hash] = Upload{URL: fmt.Sprintf("%s/api/attachedfs/%s/%s?sig=%s", l.apiBaseURL, l.backendId, stagingId, sig)}
 	}
 	return urls, nil
 }

@@ -9,6 +9,19 @@ import (
 	"context"
 )
 
+// ChangeWorkerQueueKeys is the resolver for the changeWorkerQueueKeys field.
+func (r *mutationResolver) ChangeWorkerQueueKeys(ctx context.Context, id string, keys []*FormValueInput) (*WorkerQueue, error) {
+	values, err := formValues(keys)
+	if err != nil {
+		return nil, err
+	}
+	q, err := r.Queues.ChangeKeys(ctx, id, values)
+	if err != nil {
+		return nil, err
+	}
+	return r.mapQueue(q), nil
+}
+
 // WorkerQueues is the resolver for the workerQueues field.
 func (r *queryResolver) WorkerQueues(ctx context.Context) ([]*WorkerQueue, error) {
 	queues, err := r.Queues.List(ctx)
@@ -17,7 +30,20 @@ func (r *queryResolver) WorkerQueues(ctx context.Context) ([]*WorkerQueue, error
 	}
 	out := make([]*WorkerQueue, len(queues))
 	for i, q := range queues {
-		out[i] = mapQueue(q)
+		out[i] = r.mapQueue(q)
 	}
 	return out, nil
 }
+
+// Problem is the resolver for the problem field.
+func (r *workerQueueResolver) Problem(ctx context.Context, obj *WorkerQueue) (*string, error) {
+	if err := r.Queues.Check(ctx, obj.Registered.Registration); err != nil {
+		return orNil(err.Error()), nil
+	}
+	return nil, nil
+}
+
+// WorkerQueue returns WorkerQueueResolver implementation.
+func (r *Resolver) WorkerQueue() WorkerQueueResolver { return &workerQueueResolver{r} }
+
+type workerQueueResolver struct{ *Resolver }

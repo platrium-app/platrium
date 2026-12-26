@@ -2,12 +2,8 @@ package graphql
 
 import (
 	"context"
-	"fmt"
-	"maps"
-	"slices"
 	"time"
 
-	"platrium/internal/apperr"
 	"platrium/internal/authz"
 	"platrium/internal/infra/storage"
 	"platrium/internal/notifications"
@@ -18,32 +14,11 @@ const storagePause = 100 * time.Millisecond
 
 func mapStorageType(t storage.Type) *StorageBackendType {
 	out := &StorageBackendType{
-		ID: t.Name, Title: t.Title, Description: t.Description, Fields: mapStorageFields(t.Fields), CanSetUpByHand: t.ByHand(),
+		ID: t.Name, Title: t.Title, Description: t.Description, Fields: mapFormFields(t.Fields), CanSetUpByHand: t.ByHand(),
+		Before: mapInstructions(t.Before), BeforeByHand: mapInstructions(t.BeforeByHand),
 	}
 	for _, s := range t.Steps {
 		out.Steps = append(out.Steps, &StorageStepInfo{Key: s.ID, Title: s.Title, ByHand: s.ByHand()})
-	}
-	return out
-}
-
-func mapStorageFields(fields []storage.Field) []*StorageField {
-	out := make([]*StorageField, len(fields))
-	for i, f := range fields {
-		out[i] = &StorageField{
-			Name: f.Name, Label: f.Label, Help: f.Help, Kind: f.Kind, Required: f.Required, Example: orNil(f.Example),
-			Choices: []*StorageChoice{},
-		}
-		for _, c := range f.Choices {
-			out[i].Choices = append(out[i].Choices, &StorageChoice{Value: c.Value, Label: c.Label})
-		}
-	}
-	return out
-}
-
-func mapStorageValues(values map[string]string) []*StorageValue {
-	out := []*StorageValue{}
-	for _, name := range slices.Sorted(maps.Keys(values)) {
-		out = append(out, &StorageValue{Name: name, Value: values[name]})
 	}
 	return out
 }
@@ -56,21 +31,31 @@ func orNil(s string) *string {
 }
 
 func mapStorageBackend(b storage.Status) *StorageBackend {
-	out := &StorageBackend{
+	return &StorageBackend{
 		ID: b.ID, Name: b.Name, Type: b.Type.Name, TypeTitle: b.Type.Title, State: b.State, Problem: orNil(b.Problem),
-		Settings: mapStorageValues(b.Settings),
-		SecretsSet: append([]string{}, b.SecretsSet...), ByHand: b.ByHand, Steps: []*StorageStep{}, CreatedAt: b.CreatedAt,
+		Settings:   mapFormValues(b.Settings),
+		SecretsSet: append([]string{}, b.SecretsSet...), ByHand: b.ByHand, CreatedAt: b.CreatedAt,
+		Steps: mapStorageSteps(b.Steps), Teardown: mapStorageSteps(b.Teardown),
+		Leaves: append([]string{}, b.Leaves...), Stays: append([]string{}, b.Stays...),
 	}
-	for _, s := range b.Steps {
-		step := &StorageStep{
+}
+
+func mapInstructions(all []storage.Instruction) []*StorageInstruction {
+	out := make([]*StorageInstruction, len(all))
+	for i, in := range all {
+		out[i] = &StorageInstruction{Text: in.Text, Code: orNil(in.Code)}
+	}
+	return out
+}
+
+func mapStorageSteps(steps []storage.StepStatus) []*StorageStep {
+	out := make([]*StorageStep, len(steps))
+	for i, s := range steps {
+		out[i] = &StorageStep{
 			Key: s.ID, Title: s.Title, State: s.State, Message: orNil(s.Message), Warnings: append([]string{}, s.Warnings...),
-			StartedAt: s.StartedAt, EndedAt: s.EndedAt, WaitsUntil: s.WaitUntil, Instructions: []*StorageInstruction{},
-			Enter: mapStorageFields(s.Enter), Entered: mapStorageValues(s.Entered),
+			StartedAt: s.StartedAt, EndedAt: s.EndedAt, WaitsUntil: s.WaitUntil, Instructions: mapInstructions(s.Instructions),
+			Enter: mapFormFields(s.Enter), Entered: mapFormValues(s.Entered),
 		}
-		for _, in := range s.Instructions {
-			step.Instructions = append(step.Instructions, &StorageInstruction{Text: in.Text, Code: orNil(in.Code)})
-		}
-		out.Steps = append(out.Steps, step)
 	}
 	return out
 }
@@ -81,17 +66,6 @@ func mapStorageBackends(all []storage.Status) []*StorageBackend {
 		out[i] = mapStorageBackend(b)
 	}
 	return out
-}
-
-func storageValues(in []*StorageValueInput) (map[string]string, error) {
-	out := make(map[string]string, len(in))
-	for _, v := range in {
-		if _, twice := out[v.Name]; twice {
-			return nil, fmt.Errorf("%w: %q is there twice", apperr.ErrInvalid, v.Name)
-		}
-		out[v.Name] = v.Value
-	}
-	return out, nil
 }
 
 // storageBackend returns a backend after something was done with it.

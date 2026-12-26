@@ -26,10 +26,10 @@ import (
 // the protocol without moving bytes.
 type fakeBackend struct{}
 
-func (fakeBackend) GenerateChunkUploadURLs(_ context.Context, chunks map[string]storage.ChunkUploadInfo) (map[string]string, error) {
-	out := make(map[string]string, len(chunks))
+func (fakeBackend) GenerateChunkUploadURLs(_ context.Context, chunks map[string]storage.ChunkUploadInfo) (map[string]storage.Upload, error) {
+	out := make(map[string]storage.Upload, len(chunks))
 	for h := range chunks {
-		out[h] = "http://fake/up/" + h
+		out[h] = storage.Upload{URL: "http://fake/up/" + h}
 	}
 	return out, nil
 }
@@ -406,8 +406,8 @@ func TestPresignDeduplicatesAcrossFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	ok := res.(restapi.UploadSessionChunks200JSONResponse)
-	if len(ok.UploadUrls) != 3 {
-		t.Errorf("one URL per distinct chunk: %v", ok.UploadUrls)
+	if len(ok.Uploads) != 3 {
+		t.Errorf("one URL per distinct chunk: %v", ok.Uploads)
 	}
 	// Receipts are per file: the shared chunk's receipt for A does not work for B.
 	if ok.Items[0].Receipts[shared] == ok.Items[1].Receipts[shared] {
