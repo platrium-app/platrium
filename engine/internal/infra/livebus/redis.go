@@ -10,7 +10,7 @@ import (
 )
 
 // redisDriver sends messages through a channel in Redis, which keeps nothing.
-type redisDriver struct{ url string }
+type redisDriver struct{ url, channel string }
 
 func (redisDriver) Shareable() bool { return true }
 
@@ -21,15 +21,13 @@ func (d redisDriver) Open(ctx context.Context) (Bus, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &redisBus{client: client, channel: "platrium:live"}, nil
+	return &redisBus{client: client, channel: d.channel}, nil
 }
 
 type redisBus struct {
 	client  redis.UniversalClient
 	channel string
 }
-
-func (b *redisBus) within(installation string) { b.channel = "platrium:" + installation + ":live" }
 
 // Publish implements Bus.
 func (b *redisBus) Publish(ctx context.Context, msg []byte) error {
@@ -47,9 +45,8 @@ func (b *redisBus) Listen(ctx context.Context, l Listener) error {
 		return fmt.Errorf("failed to listen to Redis: %w", err)
 	}
 	context.AfterFunc(ctx, func() { heard.Close() })
-	// It restores the connection by itself, and says so. If we are too slow, it drops
-	// messages without a word, which a large buffer makes unlikely.
-	events := heard.ChannelWithSubscriptions(redis.WithChannelSize(10_000))
+	// It restores the connection by itself, and then says that it is subscribed again.
+	events := heard.ChannelWithSubscriptions()
 	go func() {
 		for event := range events {
 			if ctx.Err() != nil {

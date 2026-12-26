@@ -17,6 +17,7 @@ import (
 
 	"platrium/internal/auth/protocol/oidc"
 	"platrium/internal/cluster"
+	"platrium/internal/connectors/redis"
 	"platrium/internal/fsops"
 	"platrium/internal/infra/db"
 	"platrium/internal/infra/devicepush"
@@ -48,6 +49,7 @@ type Config struct {
 	DevUIProxy string         `env:"DEV_UI_PROXY" envDefault:"http://localhost:5173" help:"Where the web app's dev server runs. Only used by development builds."`
 
 	Secrets secrets.Config
+	Redis   redisconn.Config
 	DB      db.Config
 	KV      kvstore.Config
 	Storage storage.Config
@@ -92,6 +94,13 @@ func load(environment map[string]string) (Config, error) {
 	}
 	if c.Deployment == Standalone && c.Live.Bus == "" {
 		c.Live.Bus = "memory"
+	}
+	c.Queue.RedisURL = c.Redis.URL
+	if c.Live.RedisURL == "" {
+		c.Live.RedisURL = c.Redis.URL
+	}
+	if c.Redis.URL != "" || c.Deployment == Cluster {
+		problems = append(problems, redisconn.Check("REDIS_URL", c.Redis.URL)...)
 	}
 	if c.AppURL != "" {
 		if _, err := oidc.NewEndpoints(c.AppURL); err != nil {

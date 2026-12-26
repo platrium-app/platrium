@@ -111,7 +111,7 @@ func main() {
 	}
 
 	// Notifications
-	bus, err := livebus.Open(context.Background(), cfg.Live)
+	bus, err := livebus.Open(context.Background(), cfg.Live, installation.ID)
 	if err != nil {
 		log.Fatalf("failed to open the live bus: %v", err)
 	}
