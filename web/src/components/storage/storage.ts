@@ -19,14 +19,14 @@ export function readStorage(s: DriveStorage) {
   return { files, versions, limit, counted, percent }
 }
 
-/** From here on a drive is nearly full, and then as good as full. */
-const WARN_AT = 75
-const FULL_AT = 90
+/** Up to here a drive is green, and then yellow. Above that it is red. */
+const GREEN_UP_TO = 50
+const YELLOW_UP_TO = 75
 
 export function storageColor(percent: number): string {
-  if (percent >= FULL_AT) return "text-red-500"
-  if (percent >= WARN_AT) return "text-amber-500"
-  return "text-emerald-500"
+  if (percent <= GREEN_UP_TO) return "text-emerald-500"
+  if (percent <= YELLOW_UP_TO) return "text-amber-500"
+  return "text-red-500"
 }
 
 /** "6 GB of 10 GB used (60%), and 1 GB in old versions". */
