@@ -152,9 +152,12 @@ func (a *StorageAdmin) Drives(ctx context.Context, p authz.Principal, f DriveFil
 	}
 	if after != nil {
 		match = append(match, func(s *sql.Selector) {
+			// Not ExprP, whose placeholders Postgres doesn't know.
+			compare := func(op string) *sql.Predicate {
+				return sql.P(func(b *sql.Builder) { b.WriteString(held(s) + " " + op + " ").Arg(after.Used) })
+			}
 			s.Where(sql.Or(
-				sql.ExprP(held(s)+" < ?", after.Used),
-				sql.And(sql.ExprP(held(s)+" = ?", after.Used), sql.GT(s.C(drive.FieldID), after.ID)),
+				compare("<"), sql.And(compare("="), sql.GT(s.C(drive.FieldID), after.ID)),
 			))
 		})
 	}
