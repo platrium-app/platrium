@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useEffect, useRef, useState } from "react"
 import type { NetTransferEvent } from "platrium-sdk"
+import { errorMessage } from "@/lib/errors"
 import { loadSdk } from "@/lib/sdk"
 import { FileTransferStack } from "@/components/custom/FileTransferStack"
 
@@ -11,6 +12,9 @@ interface UploadContextType {
   clearCompleted: () => void
   transfers: NetTransferEvent[]
 }
+
+/** Names the uploads of this tab. */
+let nextTransfer = 1
 
 const UploadContext = createContext<UploadContextType | null>(null)
 
@@ -29,6 +33,8 @@ export function UploadProvider({ children }: { children: React.ReactNode }) {
   const targetFolderIdRef = useRef<string | null>(null)
 
   const [transfers, setTransfers] = useState<NetTransferEvent[]>([])
+  // A transfer completes even if some of its files failed, so why they did is kept here.
+  const [failures, setFailures] = useState<Record<string, string>>({})
 
   // Follows the SDK's transfer events, from the first upload on.
   const unsubscribeRef = useRef<(() => void) | null>(null)
@@ -110,14 +116,17 @@ export function UploadProvider({ children }: { children: React.ReactNode }) {
       try {
         const { client, UploadBatch } = await loadUploads()
         const batch = new UploadBatch()
+        const transferId = `upload-${nextTransfer++}`
         for (const file of files) {
           batch.addFile(file.webkitRelativePath || file.name, file)
         }
-        const result = await client.files().uploadBatch(folderId, batch, {})
-        for (const outcome of result.outcomes) {
-          if (outcome.status === "failed") {
-            console.error(`Failed to upload ${outcome.path}: ${outcome.message}`)
-          }
+        const result = await client.files().uploadBatch(folderId, batch, { transferId })
+        const failed = result.outcomes.filter((o) => o.status === "failed")
+        failed.forEach((o) => console.error(`Failed to upload ${o.path}: ${o.message}`))
+        if (failed.length > 0) {
+          const why = errorMessage(failed[0].message)
+          const text = files.length === 1 ? why : `${failed.length} of ${result.outcomes.length} failed. ${why}`
+          setFailures((prev) => ({ ...prev, [transferId]: text }))
         }
       } catch (err) {
         console.error("Upload failed:", err)
@@ -128,9 +137,14 @@ export function UploadProvider({ children }: { children: React.ReactNode }) {
     input.value = ""
   }
 
+  const shown = transfers.map((t): NetTransferEvent => {
+    const message = failures[t.transferId]
+    return message && t.status.type === "Completed" ? { ...t, status: { type: "Error", message } } : t
+  })
+
   return (
 
-    <UploadContext.Provider value={{ triggerUpload, triggerFolderUpload, cancelTransfer, clearCompleted, transfers }}>
+    <UploadContext.Provider value={{ triggerUpload, triggerFolderUpload, cancelTransfer, clearCompleted, transfers: shown }}>
       {children}
 
       {/* Hidden inputs for the native OS pickers: files, and a whole folder */}

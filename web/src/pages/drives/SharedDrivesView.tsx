@@ -5,6 +5,7 @@ import { BookUser, FolderRoot, Plus } from "lucide-react"
 
 import { PlaceholderView } from "@/components/custom/PlaceholderView"
 import { NamePromptModal } from "@/components/modals/NamePromptModal"
+import { StorageRing } from "@/components/storage/StorageRing"
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
 import { useSetBreadcrumbs } from "@/contexts/BreadcrumbContext"
@@ -76,7 +77,8 @@ export default function SharedDrivesView() {
                 onClick={() => navigate(`/folder/${d.id}`)}
               >
                 <FolderRoot className="size-5 text-muted-foreground" />
-                <span className="truncate">{d.name}</span>
+                <span className="min-w-0 flex-1 truncate text-left">{d.name}</span>
+                {d.driveMetadata && <StorageRing storage={d.driveMetadata} />}
               </Button>
             </li>
           ))}

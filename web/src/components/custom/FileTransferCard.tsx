@@ -95,7 +95,7 @@ export function FileTransferCard({
           {statusType === "Cancelled" && <span className="truncate">Cancelled</span>}
           {statusType === "Error" && (
             <span className="text-destructive font-medium truncate" title={errorMessage}>
-              Upload failed
+              {errorMessage || "Upload failed"}
             </span>
           )}
         </div>

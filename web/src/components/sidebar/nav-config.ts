@@ -5,6 +5,7 @@ import {
   AppWindow,
   BookUser,
   Clock,
+  HardDrive,
   Home,
   KeyRound,
   Layers,
@@ -118,6 +119,13 @@ export const ADMIN_NAV: NavGroup[] = withEdition([
   {
     label: "Files",
     items: [
+      {
+        id: "admin-storage",
+        label: "Storage",
+        icon: HardDrive,
+        path: `${ADMIN_PATH_PREFIX}/storage`,
+        requires: "STORAGE_MANAGE",
+      },
       {
         id: "admin-confidentiality",
         label: "Confidentiality",

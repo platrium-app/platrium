@@ -7,6 +7,10 @@ export const GET_DRIVES = graphql(`
       name
       driveMetadata {
         driveType
+        storageUsed
+        versionsUsed
+        storageQuota
+        countsVersions
       }
     }
   }

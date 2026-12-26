@@ -18,8 +18,9 @@ import {
   CircleAlertIcon,
 } from "lucide-react"
 import { FilesystemTree } from "@/components/custom/FilesystemTreeView"
+import { StorageRing } from "@/components/storage/StorageRing"
 import { Spinner } from "@/components/ui/spinner"
-import { useDrives } from "@/pages/drives/useDrives"
+import { useDrives, useStorageUpdates } from "@/pages/drives/useDrives"
 import { NavSection } from "./NavSection"
 import { MAIN_NAV, SHARED_DRIVES_ENTRY } from "./nav-config"
 
@@ -29,6 +30,7 @@ export type FolderNode = {
   name: string
   hasChildren: boolean
   icon?: React.ElementType
+  detail?: React.ReactNode
   isLoading?: boolean
 }
 
@@ -54,12 +56,13 @@ type FolderContentsResult = {
   } | null
 }
 
-const toNode = (drive: { id: string; name: string }): FolderNode => ({
+const toNode = (drive: ReturnType<typeof useDrives>["drives"][number]): FolderNode => ({
   id: drive.id,
   parentId: null,
   name: drive.name,
   hasChildren: true,
   icon: FolderRoot,
+  detail: drive.driveMetadata && <StorageRing storage={drive.driveMetadata} />,
 })
 
 /** The everyday sidebar: navigation, and the drives tree. */
@@ -70,6 +73,7 @@ export function MainSidebarPanel() {
   const [expandedSharedDrives, setExpandedSharedDrives] = React.useState(true)
 
   const drives = useDrives()
+  useStorageUpdates()
   const { loading, error } = drives
   const privateDrives = drives.privateDrives.map(toNode)
   const sharedDrives = drives.sharedDrives.map(toNode)

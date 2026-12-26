@@ -18,7 +18,10 @@ export interface Change {
   relist: boolean
 }
 
-/** What changed, or "anything" if that can't be told. */
+/**
+ * What changed, or "anything" if that can't be told. It is empty when a drive changed and
+ * none of its items did, as after the trash was purged: only what the drive holds is new.
+ */
 export type Changes = Change[] | "anything"
 
 type Listener = (changes: Changes) => void
@@ -92,7 +95,7 @@ export class LiveUpdates {
         this.due = new Set()
         try {
           const changes = due === "all" ? await this.readAll() : await this.readRoots([...due])
-          if (!this.stopped && (changes === "anything" || changes.length > 0)) this.listeners.forEach((l) => l(changes))
+          if (!this.stopped) this.listeners.forEach((l) => l(changes))
         } catch {
           this.again()
           return
