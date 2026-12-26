@@ -22,7 +22,7 @@ func TestCreateDriveCreatesRootFolder(t *testing.T) {
 	if !root.IsFolder() || root.ParentID != nil || root.Name != "My Drive" {
 		t.Fatalf("unexpected root: %+v", root)
 	}
-	if w.drive.StorageUsed != 0 || w.drive.StorageQuota != 0 || w.drive.Type != fsops.DriveTypePrivate {
+	if w.drive.Storage != (fsops.DriveStorage{}) || w.drive.Type != fsops.DriveTypePrivate {
 		t.Fatalf("unexpected drive: %+v", w.drive)
 	}
 

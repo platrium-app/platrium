@@ -166,30 +166,27 @@ func MapPublicTenantAuthConfig(cfg *identity.PublicTenantAuthConfig) *TenantAuth
 
 // mapDrive maps a drive to the folder that represents its root.
 func mapDrive(d *fsops.Drive) *Folder {
-	driveType := DriveTypePrivate
-	if d.Type == fsops.DriveTypeShared {
-		driveType = DriveTypeShared
-	}
-	var quota *int64
-	if d.StorageQuota > 0 {
-		q := d.StorageQuota
-		quota = &q
-	}
 	return &Folder{
-		ID:   d.ID,
-		Name: d.Name,
-		Type: DriveItemTypeFolder,
-		DriveMetadata: &DriveMetadata{
-			DriveType:    driveType,
-			StorageUsed:  d.StorageUsed,
-			StorageQuota: quota,
-		},
+		ID:             d.ID,
+		Name:           d.Name,
+		Type:           DriveItemTypeFolder,
+		DriveMetadata:  mapDriveMetadata(d.Type, d.Storage),
 		MyCapabilities: d.Caps.Verbs(),
 		CreatedAt:      d.CreatedAt,
 		UpdatedAt:      d.CreatedAt,
 
 		Confidentiality:    mapTag(d.Labels.Tag),
 		OwnConfidentiality: mapTag(d.Labels.Own),
+	}
+}
+
+func mapDriveMetadata(t fsops.DriveType, s fsops.DriveStorage) *DriveMetadata {
+	driveType := DriveTypePrivate
+	if t == fsops.DriveTypeShared {
+		driveType = DriveTypeShared
+	}
+	return &DriveMetadata{
+		DriveType: driveType, StorageUsed: s.Used, VersionsUsed: s.Versions, StorageQuota: s.Limit, CountsVersions: s.CountsVersions,
 	}
 }
 

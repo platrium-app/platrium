@@ -8,6 +8,7 @@ import (
 	"io"
 	"platrium/internal/authz"
 	"platrium/internal/fsops"
+	"platrium/internal/orchestrator"
 	"platrium/internal/worker"
 	"strconv"
 	"time"
@@ -61,6 +62,28 @@ type AccessLevelOption struct {
 	// The roles this level may carry; empty when it takes none (RESTRICTED).
 	Roles          []string `json:"roles"`
 	SupportsExpiry bool     `json:"supportsExpiry"`
+}
+
+// A drive as an administrator sees it, who can't necessarily open it.
+type AdminDrive struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	// Whose private drive it is. Null for a shared drive.
+	Owner     *DirectorySubject           `json:"owner,omitempty"`
+	Metadata  *DriveMetadata              `json:"metadata"`
+	LimitKind orchestrator.DriveLimitKind `json:"limitKind"`
+}
+
+type AdminDriveConnection struct {
+	Edges    []*AdminDriveEdge `json:"edges"`
+	PageInfo *PageInfo         `json:"pageInfo"`
+	// How many drives match the filters, across all pages.
+	TotalCount int `json:"totalCount"`
+}
+
+type AdminDriveEdge struct {
+	Cursor string      `json:"cursor"`
+	Node   *AdminDrive `json:"node"`
 }
 
 type AdminUser struct {
@@ -179,9 +202,15 @@ type DriveItemEdge struct {
 }
 
 type DriveMetadata struct {
-	DriveType    DriveType `json:"driveType"`
-	StorageUsed  int64     `json:"storageUsed"`
-	StorageQuota *int64    `json:"storageQuota,omitempty"`
+	DriveType DriveType `json:"driveType"`
+	// The bytes in the current versions of all files, with those in the trash.
+	StorageUsed int64 `json:"storageUsed"`
+	// The bytes in older versions of files.
+	VersionsUsed int64 `json:"versionsUsed"`
+	// The most it may hold, in bytes. Null if it is unlimited.
+	StorageQuota *int64 `json:"storageQuota,omitempty"`
+	// Whether older versions count toward the quota.
+	CountsVersions bool `json:"countsVersions"`
 }
 
 type File struct {
@@ -585,6 +614,28 @@ type SharedItemConnection struct {
 type SharedItemEdge struct {
 	Cursor string      `json:"cursor"`
 	Node   *SharedItem `json:"node"`
+}
+
+// The limits that an organization sets for its drives, and what all of them hold together.
+type StorageSettings struct {
+	// What each private drive may hold, in bytes, unless it has a limit of its own. Null means unlimited.
+	PrivateDriveQuota *int64 `json:"privateDriveQuota,omitempty"`
+	// The same for shared drives.
+	SharedDriveQuota *int64 `json:"sharedDriveQuota,omitempty"`
+	// Whether older versions of files count toward the limits of drives.
+	CountVersions bool `json:"countVersions"`
+	// The bytes in all drives, older versions included.
+	TotalUsed int64 `json:"totalUsed"`
+	// The most that all drives may hold together. The organization can't change it. Null means unlimited.
+	TotalQuota *int64 `json:"totalQuota,omitempty"`
+}
+
+type StorageSettingsInput struct {
+	// Null means unlimited.
+	PrivateDriveQuota *int64 `json:"privateDriveQuota,omitempty"`
+	// Null means unlimited.
+	SharedDriveQuota *int64 `json:"sharedDriveQuota,omitempty"`
+	CountVersions    bool   `json:"countVersions"`
 }
 
 type Subscription struct {

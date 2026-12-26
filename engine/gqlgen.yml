@@ -49,6 +49,12 @@ models:
       SUCCEEDED: { value: platrium/internal/worker.JobSucceeded }
       FAILED: { value: platrium/internal/worker.JobFailed }
       CRASHED: { value: platrium/internal/worker.JobCrashed }
+  DriveLimitKind:
+    model: platrium/internal/orchestrator.DriveLimitKind
+    enum_values:
+      DEFAULT: { value: platrium/internal/orchestrator.LimitDefault }
+      CUSTOM: { value: platrium/internal/orchestrator.LimitCustom }
+      UNLIMITED: { value: platrium/internal/orchestrator.LimitNone }
   Permission:
     model: platrium/internal/authz.Permission
     enum_values:
@@ -61,6 +67,7 @@ models:
       POLICIES_MANAGE: { value: platrium/internal/authz.PermPoliciesManage }
       TAGS_MANAGE: { value: platrium/internal/authz.PermTagsManage }
       WORKSPACE_MANAGE: { value: platrium/internal/authz.PermWorkspaceManage }
+      STORAGE_MANAGE: { value: platrium/internal/authz.PermStorageManage }
       IDP_MANAGE: { value: platrium/internal/authz.PermIdpManage }
       TENANTS_MANAGE: { value: platrium/internal/authz.PermTenantsManage }
       JOBS_MANAGE: { value: platrium/internal/authz.PermJobsManage }

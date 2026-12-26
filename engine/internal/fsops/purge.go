@@ -40,7 +40,7 @@ func (f *FSOps) DeleteForever(ctx context.Context, p authz.Principal, itemIDs []
 	if err != nil {
 		return nil, err
 	}
-	return f.updateByDrive(ctx, p, itemIDs,
+	failures, err := f.updateByDrive(ctx, p, itemIDs,
 		func(id string) error { return denyUnlessTrashed(caps[id], authz.CapDelete) },
 		func(item *ent.DriveItem) error {
 			if item.TrashedAt == nil || item.DeleteInitiatedAt != nil {
@@ -49,6 +49,10 @@ func (f *FSOps) DeleteForever(ctx context.Context, p authz.Principal, itemIDs []
 			return nil
 		},
 		func(upd *ent.DriveItemUpdate) { upd.SetDeleteInitiatedAt(time.Now().UTC()) })
+	if err == nil && len(failures) < len(itemIDs) && f.DeletedForever != nil {
+		f.DeletedForever(ctx)
+	}
+	return failures, err
 }
 
 // PurgeTrash deletes the rows of every item that was deleted for good or has been
@@ -86,6 +90,7 @@ func (f *FSOps) PurgeTrash(ctx context.Context) (int, error) {
 				continue
 			}
 			purged++
+			f.db.Announce(ctx, row.DriveID) // more storage is free
 		}
 		if len(rows) < purgeBatch {
 			return purged, errors.Join(failed...)
@@ -188,7 +193,7 @@ func (f *FSOps) purgeRows(ctx context.Context, driveID string, match ...predicat
 	return nil
 }
 
-// purgeVersions deletes versions and records what their data was.
+// purgeVersions deletes versions of files in one drive, and records what their data was.
 func purgeVersions(ctx context.Context, tx *ent.Tx, versions []*ent.FileVersion) error {
 	if len(versions) == 0 {
 		return nil
@@ -203,6 +208,9 @@ func purgeVersions(ctx context.Context, tx *ent.Tx, versions []*ent.FileVersion)
 			SetChunkCount(v.ChunkCount).
 			SetManifest(v.Manifest).
 			SetNillableManifestID(v.ManifestID)
+	}
+	if err := freeStorage(ctx, tx, versions); err != nil {
+		return err
 	}
 	if err := tx.PurgedVersion.CreateBulk(records...).Exec(ctx); err != nil {
 		return fmt.Errorf("failed to record purged versions: %w", err)

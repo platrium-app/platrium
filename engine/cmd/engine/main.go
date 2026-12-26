@@ -172,6 +172,13 @@ func main() {
 		}
 	}
 
+	fsOps.DeletedForever = func(ctx context.Context) {
+		// If this is lost, it is purged within the hour.
+		if err := jobController.Request(ctx, jobs.PurgeExpiredTrashArgs{}); err != nil {
+			log.Printf("failed to request the purge of the trash: %v", err)
+		}
+	}
+
 	storageManager.RegisterBackendType(storageType, storage.AttachedFSBackendFactory(attachedfsStore, queues, cfg.AppURL, keys))
 	mount, err := json.Marshal(storage.AttachedFSConfig{MountPath: storagePath})
 	if err != nil {
@@ -258,22 +265,23 @@ func main() {
 
 	// Setup GraphQL
 	gqlResolver := &graphql.Resolver{
-		FSOps:       fsOps,
-		Authz:       authorizer,
-		Actors:      actors,
-		DriveOrch:   orchestrator.NewDriveOrchestrator(database, fsOps, authorizer, userStore, policyStore),
-		Broker:      broker,
-		SignedIn:    session.SignedIn(sessionManager, tokenStore),
-		TenantStore: tenantStore,
-		UserStore:   userStore,
-		GroupStore:  groupStore,
-		IdpStore:    idpStore,
-		UserAdmin:   orchestrator.NewUserAdmin(database, userStore, idpStore, localUserStore),
-		Jobs:        jobController,
-		Queues:      queues,
-		Workspace:   workspace.New(cfg.Workspace, database, fsOps, restAPI.FileTokens),
-		Searcher:    search.New(database, fsOps, authorizer),
-		IdpAdmin:    orchestrator.NewIdpAdmin(userStore, idpStore, oidcStore, oidcClient, oidcEndpoints),
+		FSOps:        fsOps,
+		Authz:        authorizer,
+		Actors:       actors,
+		DriveOrch:    orchestrator.NewDriveOrchestrator(database, fsOps, authorizer, userStore, policyStore),
+		Broker:       broker,
+		SignedIn:     session.SignedIn(sessionManager, tokenStore),
+		TenantStore:  tenantStore,
+		UserStore:    userStore,
+		GroupStore:   groupStore,
+		IdpStore:     idpStore,
+		UserAdmin:    orchestrator.NewUserAdmin(database, userStore, idpStore, localUserStore),
+		StorageAdmin: orchestrator.NewStorageAdmin(database, fsOps, userStore),
+		Jobs:         jobController,
+		Queues:       queues,
+		Workspace:    workspace.New(cfg.Workspace, database, fsOps, restAPI.FileTokens),
+		Searcher:     search.New(database, fsOps, authorizer),
+		IdpAdmin:     orchestrator.NewIdpAdmin(userStore, idpStore, oidcStore, oidcClient, oidcEndpoints),
 	}
 	graphqlSrv := newGraphQLServer(tokenStore, graphQLSchema(gqlResolver))
 

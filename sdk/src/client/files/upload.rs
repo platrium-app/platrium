@@ -89,6 +89,8 @@ pub enum FailureKind {
     Forbidden,
     /// The file changed since the version it was based on.
     Conflict,
+    /// The drive, or the whole organization, has not enough space left.
+    StorageFull,
     Invalid,
     /// The file could not be read, or opened, on this device.
     Io,
@@ -104,6 +106,7 @@ impl From<models::FilesEntryErrorCode> for FailureKind {
             models::FilesEntryErrorCode::NotFound => Self::NotFound,
             models::FilesEntryErrorCode::Forbidden => Self::Forbidden,
             models::FilesEntryErrorCode::Conflict => Self::Conflict,
+            models::FilesEntryErrorCode::StorageFull => Self::StorageFull,
             models::FilesEntryErrorCode::Invalid => Self::Invalid,
             models::FilesEntryErrorCode::Internal => Self::Internal,
         }
@@ -952,6 +955,7 @@ pub(crate) fn single(result: BatchUploadResult) -> Result<UploadResult, Platrium
             let msg = o.message.unwrap_or_default();
             Err(match o.failure {
                 Some(FailureKind::Conflict) => PlatriumError::Conflict(msg),
+                Some(FailureKind::StorageFull) => PlatriumError::StorageFull(msg),
                 Some(FailureKind::Forbidden) => PlatriumError::Forbidden(msg),
                 Some(FailureKind::NotFound) => PlatriumError::NotFound(msg),
                 Some(FailureKind::Invalid) => PlatriumError::BadRequest(msg),

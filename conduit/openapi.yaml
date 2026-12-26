@@ -168,6 +168,8 @@ paths:
                 type: integer
                 format: int32
               description: Seconds to wait.
+        '507':
+          description: There is not enough space left for the file.
     head:
       tags:
       - Files
@@ -473,6 +475,8 @@ paths:
               description: The file's lock. Empty if it has none.
         '411':
           description: No `Content-Length`.
+        '413':
+          description: There is not enough space left for the file.
         '415':
           description: The body has a content encoding.
         '500':

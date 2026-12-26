@@ -3,6 +3,7 @@ package fstransfer
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"time"
 
@@ -251,6 +252,7 @@ func (f *Transfers) PlanUploads(ctx context.Context, params PlanParams) ([]*Plan
 	maxLevel := 0
 	planned := map[string]*dest{} // folders of this plan by ref
 	var explicit []int            // new versions of named files
+	driveOf := map[int]string{}   // the drive of each planned file, by index
 	for _, i := range works {
 		e, pe := entries[i], out[i]
 		var d *dest
@@ -290,10 +292,30 @@ func (f *Transfers) PlanUploads(ctx context.Context, params PlanParams) ([]*Plan
 			maxLevel = max(maxLevel, level)
 			continue
 		}
+		driveOf[i] = d.driveID
 		pe.Claims = &UploadClaims{Action: ActionCreate, FileID: pe.ID, VersionID: nanoid.Must(), ParentID: d.id, Name: e.Name}
 	}
-	if err := f.explicitFiles(ctx, p, entries, explicit, out); err != nil {
+	sizes := map[int]int64{} // the current sizes of files that get a new version, by index
+	if err := f.explicitFiles(ctx, p, entries, explicit, out, driveOf, sizes); err != nil {
 		return nil, err
+	}
+
+	// What there is no room for fails now, before anything of it is sent.
+	if len(driveOf) > 0 {
+		st, err := f.files.Storage(ctx, f.db.Client, p.TenantID, slices.Collect(maps.Values(driveOf))...)
+		if err != nil {
+			return nil, err
+		}
+		for _, i := range slices.Sorted(maps.Keys(driveOf)) {
+			if current, ok := sizes[i]; ok {
+				err = st.AddVersion(driveOf[i], current, entries[i].Size)
+			} else {
+				err = st.AddFile(driveOf[i], entries[i].Size)
+			}
+			if err != nil {
+				out[i].Err, out[i].Claims = err, nil
+			}
+		}
 	}
 
 	// Create the new folders: one bulk insert per level, all in one transaction.
@@ -342,8 +364,8 @@ func (f *Transfers) PlanUploads(ctx context.Context, params PlanParams) ([]*Plan
 }
 
 // explicitFiles resolves entries that name an existing file to version: it must
-// exist, and the entry takes the file's current name.
-func (f *Transfers) explicitFiles(ctx context.Context, p authz.Principal, entries []PlanEntry, idx []int, out []*PlannedEntry) error {
+// exist, and the entry takes the file's current name. It adds their drives and sizes.
+func (f *Transfers) explicitFiles(ctx context.Context, p authz.Principal, entries []PlanEntry, idx []int, out []*PlannedEntry, driveOf map[int]string, sizes map[int]int64) error {
 	if len(idx) == 0 {
 		return nil
 	}
@@ -381,6 +403,10 @@ func (f *Transfers) explicitFiles(ctx context.Context, p authz.Principal, entrie
 			continue
 		}
 		pe.Name = row.Name
+		driveOf[i], sizes[i] = row.DriveID, 0
+		if row.Size != nil {
+			sizes[i] = *row.Size
+		}
 		pe.Claims = &UploadClaims{
 			Action: ActionNewVersion, FileID: row.ID, VersionID: nanoid.Must(),
 			BaseVersionID: e.BaseVersionID, Force: e.Force, LockID: e.LockID,

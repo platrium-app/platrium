@@ -106,11 +106,12 @@ func (e FilesDownloadEntryKind) Valid() bool {
 
 // Defines values for FilesEntryErrorCode.
 const (
-	Conflict  FilesEntryErrorCode = "conflict"
-	Forbidden FilesEntryErrorCode = "forbidden"
-	Internal  FilesEntryErrorCode = "internal"
-	Invalid   FilesEntryErrorCode = "invalid"
-	NotFound  FilesEntryErrorCode = "not_found"
+	Conflict    FilesEntryErrorCode = "conflict"
+	Forbidden   FilesEntryErrorCode = "forbidden"
+	Internal    FilesEntryErrorCode = "internal"
+	Invalid     FilesEntryErrorCode = "invalid"
+	NotFound    FilesEntryErrorCode = "not_found"
+	StorageFull FilesEntryErrorCode = "storage_full"
 )
 
 // Valid indicates whether the value is a known member of the FilesEntryErrorCode enum.
@@ -125,6 +126,8 @@ func (e FilesEntryErrorCode) Valid() bool {
 	case Invalid:
 		return true
 	case NotFound:
+		return true
+	case StorageFull:
 		return true
 	default:
 		return false

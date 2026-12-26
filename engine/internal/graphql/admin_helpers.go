@@ -64,23 +64,36 @@ func mapUserFields(fs []orchestrator.UserField) []UserField {
 	return out
 }
 
-// The cursor is opaque to clients: the position of the last user returned.
 func encodeUserCursor(u *orchestrator.ManagedUser) string {
-	b, _ := json.Marshal(identity.UserCursor{DisplayName: u.DisplayName, ID: u.ID})
+	return encodeCursor(identity.UserCursor{DisplayName: u.DisplayName, ID: u.ID})
+}
+
+// encodeCursor makes the position of the last row that was returned opaque to clients.
+func encodeCursor(position any) string {
+	b, _ := json.Marshal(position)
 	return base64.RawURLEncoding.EncodeToString(b)
 }
 
-func decodeUserCursor(s *string) (*identity.UserCursor, error) {
+// decodeCursor returns nil for no cursor.
+func decodeCursor[T any](s *string) (*T, error) {
 	if s == nil || *s == "" {
 		return nil, nil
 	}
 	b, err := base64.RawURLEncoding.DecodeString(*s)
-	var c identity.UserCursor
+	var position T
 	if err == nil {
-		err = json.Unmarshal(b, &c)
+		err = json.Unmarshal(b, &position)
 	}
-	if err != nil || c.ID == "" {
+	if err != nil {
 		return nil, fmt.Errorf("%w: invalid cursor", authz.ErrInvalid)
 	}
-	return &c, nil
+	return &position, nil
+}
+
+// adminPage is how many rows an administrator's list returns at once.
+func adminPage(first *int) int {
+	if first == nil || *first <= 0 {
+		return defaultAdminPage
+	}
+	return min(*first, maxAdminPage)
 }

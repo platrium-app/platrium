@@ -17,4 +17,7 @@ var (
 	ErrInvalid = errors.New("invalid")
 	// ErrConflict means a uniqueness rule rejected the write.
 	ErrConflict = errors.New("conflict")
+	// ErrStorageFull means that a drive, or all drives of an organization together, can't
+	// hold what was to be added.
+	ErrStorageFull = errors.New("storage full")
 )

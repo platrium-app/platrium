@@ -36,9 +36,14 @@ func (Drive) Fields() []ent.Field {
 		// unique within the tenant, which makes shared-drive names unique
 		// case-insensitively on every backend (UNIQUE ignores NULLs).
 		field.String("shared_name_key").MaxLen(nameLen).Optional().Nillable(),
+		// The bytes in the current versions of all files, with those in the trash, and in
+		// their older versions. Each version counts in full, whatever it shares with others.
 		field.Int64("storage_used").Default(0),
-		// NULL means unlimited.
+		field.Int64("versions_used").Default(0),
+		// The drive's own limit. Without one it has the tenant's for drives of its type,
+		// unless it is unlimited.
 		field.Int64("storage_quota").Optional().Nillable(),
+		field.Bool("storage_unlimited").Default(false),
 		// Goes up by one in every transaction that changes something in the drive
 		// (see db.ChangeDrive). Readers of the change feed ask for what is newer than
 		// the number they know.
@@ -74,7 +79,8 @@ func (Drive) Annotations() []schema.Annotation {
 		entsql.Annotation{Checks: map[string]string{
 			"drive_owner_matches_type":   "type = 'PRIVATE' AND owner_id IS NOT NULL AND shared_name_key IS NULL OR type = 'SHARED' AND owner_id IS NULL AND shared_name_key IS NOT NULL",
 			"drive_storage_used_nonneg":  "storage_used >= 0",
-			"drive_storage_quota_nonneg": "storage_quota IS NULL OR storage_quota >= 0",
+			"drive_versions_used_nonneg": "versions_used >= 0",
+			"drive_storage_quota":        "storage_quota IS NULL OR storage_quota > 0 AND NOT storage_unlimited",
 		}},
 	}
 }

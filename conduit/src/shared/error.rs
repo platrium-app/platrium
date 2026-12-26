@@ -10,6 +10,8 @@ pub enum Error {
     NotFound,
     /// The file has another version than the one that the request is about.
     Conflict,
+    /// The drive or the organization has not enough space left.
+    StorageFull,
     /// The engine refused the request.
     Refused,
     /// A body whose length the client didn't say.
@@ -28,6 +30,7 @@ impl From<PlatriumError> for Error {
             PlatriumError::Unauthorized(_) => Self::Unauthorized,
             PlatriumError::NotFound(_) | PlatriumError::Forbidden(_) => Self::NotFound,
             PlatriumError::Conflict(_) => Self::Conflict,
+            PlatriumError::StorageFull(_) => Self::StorageFull,
             PlatriumError::BadRequest(_) => Self::Refused,
             PlatriumError::ApiError(_) | PlatriumError::InternalError(_) => {
                 eprintln!("error: {e}");

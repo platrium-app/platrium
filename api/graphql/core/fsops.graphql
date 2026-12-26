@@ -78,8 +78,14 @@ type File implements DriveItem {
 
 type DriveMetadata {
   driveType: DriveType!
+  "The bytes in the current versions of all files, with those in the trash."
   storageUsed: Int64!
+  "The bytes in older versions of files."
+  versionsUsed: Int64!
+  "The most it may hold, in bytes. Null if it is unlimited."
   storageQuota: Int64
+  "Whether older versions count toward the quota."
+  countsVersions: Boolean!
 }
 
 type Folder implements DriveItem {

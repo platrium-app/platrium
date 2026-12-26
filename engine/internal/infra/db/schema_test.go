@@ -75,7 +75,7 @@ func TestSchemaDefaults(t *testing.T) {
 	d := newTestDB(t)
 	f := seed(t, d, "acme")
 
-	if f.tenant.ID == "" || f.user.Role != "MEMBER" || f.drive.StorageUsed != 0 || f.drive.StorageQuota != nil {
+	if f.tenant.ID == "" || f.user.Role != "MEMBER" || f.drive.StorageUsed != 0 || f.drive.VersionsUsed != 0 || f.drive.StorageQuota != nil || f.drive.StorageUnlimited {
 		t.Fatalf("unexpected defaults: %+v %+v %+v", f.tenant, f.user, f.drive)
 	}
 	if f.root.CreatedAt.Location().String() != "UTC" {

@@ -21,6 +21,8 @@ pub enum FilesEntryErrorCode {
     Forbidden,
     #[serde(rename = "conflict")]
     Conflict,
+    #[serde(rename = "storage_full")]
+    StorageFull,
     #[serde(rename = "invalid")]
     Invalid,
     #[serde(rename = "internal")]
@@ -34,6 +36,7 @@ impl std::fmt::Display for FilesEntryErrorCode {
             Self::NotFound => write!(f, "not_found"),
             Self::Forbidden => write!(f, "forbidden"),
             Self::Conflict => write!(f, "conflict"),
+            Self::StorageFull => write!(f, "storage_full"),
             Self::Invalid => write!(f, "invalid"),
             Self::Internal => write!(f, "internal"),
         }

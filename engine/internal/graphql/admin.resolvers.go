@@ -73,11 +73,7 @@ func (r *queryResolver) AdminUsers(ctx context.Context, first *int, after *strin
 		return nil, err
 	}
 
-	limit := defaultAdminPage
-	if first != nil && *first > 0 {
-		limit = min(*first, maxAdminPage)
-	}
-	cursor, err := decodeUserCursor(after)
+	cursor, err := decodeCursor[identity.UserCursor](after)
 	if err != nil {
 		return nil, err
 	}
@@ -92,7 +88,7 @@ func (r *queryResolver) AdminUsers(ctx context.Context, first *int, after *strin
 		f.Status = identity.UserStatus(*status)
 	}
 
-	items, hasNext, total, err := r.UserAdmin.ListUsers(ctx, p, f, cursor, limit)
+	items, hasNext, total, err := r.UserAdmin.ListUsers(ctx, p, f, cursor, adminPage(first))
 	if err != nil {
 		return nil, err
 	}
