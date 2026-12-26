@@ -3,13 +3,18 @@ package org.platrium.platrium.ui.common
 import android.icu.text.RelativeDateTimeFormatter
 import android.icu.text.RelativeDateTimeFormatter.Direction
 import android.icu.text.RelativeDateTimeFormatter.RelativeUnit
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
@@ -61,21 +66,25 @@ val DriveItem.tint: Color
 @Composable
 fun TagBadge(tag: ConfidentialityTag, modifier: Modifier = Modifier) {
     val description = stringResource(R.string.confidentiality_is, tag.name)
-    Badge(tag.name, (tag.color ?: ItemColor.GRAY).color.copy(alpha = 0.25f), modifier.semantics { contentDescription = description })
-}
-
-/** Shows that the storage is still taking in a file that was just uploaded. */
-@Composable
-fun ProcessingBadge() = Badge(stringResource(R.string.processing), MaterialTheme.colorScheme.surfaceVariant)
-
-@Composable
-private fun Badge(text: String, color: Color, modifier: Modifier = Modifier) {
-    Surface(modifier, shape = CircleShape, color = color, contentColor = MaterialTheme.colorScheme.onSurface) {
+    Surface(
+        modifier.semantics { contentDescription = description }, shape = CircleShape,
+        color = (tag.color ?: ItemColor.GRAY).color.copy(alpha = 0.25f), contentColor = MaterialTheme.colorScheme.onSurface,
+    ) {
         Text(
-            text, Modifier.widthIn(max = 140.dp).padding(horizontal = 8.dp, vertical = 1.dp),
+            tag.name, Modifier.widthIn(max = 140.dp).padding(horizontal = 8.dp, vertical = 1.dp),
             style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
     }
+}
+
+/** Says that the storage is still taking in a file that was just uploaded. */
+@Composable
+fun ProcessingText() = Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 1.5.dp)
+    Text(
+        stringResource(R.string.processing), maxLines = 1,
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 }
 
 /** "Edited 5 minutes ago". */

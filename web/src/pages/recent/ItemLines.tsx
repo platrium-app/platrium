@@ -2,7 +2,7 @@ import * as React from "react"
 import { useNavigate } from "react-router-dom"
 import { ConfidentialityBadge } from "@/components/custom/ConfidentialityBadge"
 import { ItemIcon } from "@/components/custom/ItemIcon"
-import { ProcessingBadge } from "@/components/custom/ProcessingBadge"
+import { ProcessingText } from "@/components/custom/ProcessingText"
 import { DriveOperationManager, type OperationMode } from "@/components/modals/DriveOperationManager"
 import { FilePreviewDialog } from "../folder/FilePreviewDialog"
 import { ItemContextMenu } from "../folder/ItemContextMenu"
@@ -34,9 +34,10 @@ export function ItemLines({ lines, onChanged }: { lines: ItemLine[]; onChanged: 
                 <ItemIcon type={item.type} mimeType={item.mimeType} color={item.color} className="size-6" />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm font-medium">{item.name}</span>
-                  <span className="block truncate text-xs text-muted-foreground">{note}</span>
+                  <span className="block truncate text-xs text-muted-foreground">
+                    <ProcessingText item={item}>{note}</ProcessingText>
+                  </span>
                 </span>
-                <ProcessingBadge item={item} />
                 <ConfidentialityBadge tag={item.confidentiality} />
               </button>
             </li>

@@ -10,7 +10,7 @@ import {
 } from "@/components/ui/dialog"
 import { Spinner } from "@/components/ui/spinner"
 import { ConfidentialityBadge } from "@/components/custom/ConfidentialityBadge"
-import { ProcessingBadge } from "@/components/custom/ProcessingBadge"
+import { ProcessingText } from "@/components/custom/ProcessingText"
 import { dialogLayout } from "@/components/custom/dialogLayout"
 import { readStorage } from "@/components/storage/storage"
 import { useDrives } from "@/pages/drives/useDrives"
@@ -112,7 +112,7 @@ function ItemInfo({ item }: { item: InfoItem }) {
               {file && <Row label="MIME type">{file.mimeType}</Row>}
               {file && <Row label="Size">{sizeText(Number(file.size))}</Row>}
               {file?.processing && (
-                <Row label="Status"><ProcessingBadge item={file} /></Row>
+                <Row label="Status"><ProcessingText item={file} /></Row>
               )}
               {!!where?.length && <Row label="Where">{where.join(" › ")}</Row>}
               {info.confidentiality && (

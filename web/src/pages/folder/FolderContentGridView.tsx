@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
 import { ConfidentialityBadge } from "@/components/custom/ConfidentialityBadge"
 import { ItemIcon } from "@/components/custom/ItemIcon"
-import { ProcessingBadge } from "@/components/custom/ProcessingBadge"
+import { ProcessingText } from "@/components/custom/ProcessingText"
 
 function formatDate(dateStr?: string): string {
   if (!dateStr) return ""
@@ -82,9 +82,8 @@ export function FolderContentGridView({
                     {item.name}
                   </p>
                   <p className="mt-0.5 text-[10px] text-muted-foreground">
-                    {formatDate(item.updatedAt)}
+                    <ProcessingText item={item}>{formatDate(item.updatedAt)}</ProcessingText>
                   </p>
-                  <ProcessingBadge item={item} className="mt-1 text-[10px]" />
                   <ConfidentialityBadge tag={item.confidentiality} className="mt-1 max-w-full text-[10px]" />
                 </div>
               </div>
