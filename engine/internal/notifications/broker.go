@@ -19,7 +19,7 @@ type Broker struct {
 	push *outbox // nil if nothing is pushed
 
 	mu sync.Mutex
-	// followers has who wants to know about each drive.
+	// followers has who wants to know about each drive, or StorageTopic.
 	followers map[string]map[*Follower]bool
 }
 
@@ -63,11 +63,13 @@ func (b *Broker) Publish(n Notification) {
 	if n.Live() {
 		b.live.put(n)
 	}
-	b.Push(n)
+	if p, ok := n.(Pushable); ok {
+		b.Push(p)
+	}
 }
 
 // Push is Publish for apps that aren't open only.
-func (b *Broker) Push(n Notification) {
+func (b *Broker) Push(n Pushable) {
 	if b.push != nil {
 		b.push.put(n)
 	}
@@ -92,9 +94,8 @@ func (b *Broker) hear(raw []byte) {
 	if err == nil {
 		var n Notification
 		if n, err = m.Unpack(); err == nil {
-			if d, ok := n.(*DriveChanged); ok {
-				b.wake(d.DriveID)
-			}
+			id, _ := n.Subject()
+			b.wake(id)
 			return
 		}
 	}
@@ -120,7 +121,7 @@ func (b *Broker) wake(driveID string) {
 	}
 }
 
-// Follow returns a Follower of some drives, which has to be stopped in the end. It
+// Follow returns a Follower of some drives, or of StorageTopic, which has to be stopped in the end. It
 // doesn't check who is asking.
 func (b *Broker) Follow(driveIDs []string) *Follower {
 	f := &Follower{broker: b, drives: driveIDs, waiting: map[string]bool{}, wake: make(chan struct{}, 1)}

@@ -2,7 +2,6 @@ package restapi_test
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"testing"
 	"time"
@@ -76,10 +75,10 @@ func newFilesEnv(t *testing.T) *filesEnv {
 	fs := fsops.NewFSOps(d, ms, az)
 	chunkStore := fsops.NewChunkStore(kv)
 	sm := storage.NewManager(chunkStore, storagetest.NewQueues())
-	sm.RegisterBackendType("fake", func(context.Context, string, json.RawMessage) (storage.Backend, error) { return fakeBackend{}, nil })
-	if err := sm.StartBackend(bg, "fake", storage.BackendConfig{Type: "fake"}); err != nil {
+	if err := sm.StartBackend(bg, "fake", "fake", fakeBackend{}); err != nil {
 		t.Fatal(err)
 	}
+	sm.UploadTo("fake")
 
 	users := identity.NewUserStore(d)
 	api := restapi.NewRestAPI(restapi.AuthConfig{}, secrets.New("test-secret-key"), fs, actor.NewResolver(az, users), chunkStore, sm, nil, users, nil, session.NewManager(), nil, nil)

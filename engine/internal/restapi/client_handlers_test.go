@@ -207,8 +207,8 @@ func TestDeviceFlow(t *testing.T) {
 	if status, _ := b.do("POST", test, nil); c["push"] != false || status != 404 {
 		t.Errorf("without push: %v, %d", c["push"], status)
 	}
-	var pushed []notifications.Notification
-	e.api.Push = func(n notifications.Notification) { pushed = append(pushed, n) }
+	var pushed []notifications.Pushable
+	e.api.Push = func(n notifications.Pushable) { pushed = append(pushed, n) }
 	_, list = b.do("GET", "/auth/clients", nil)
 	if list["clients"].([]any)[0].(map[string]any)["push"] != true {
 		t.Errorf("with push: %v", list)

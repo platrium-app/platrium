@@ -27,6 +27,11 @@ func (j *StorageEvents) Run(ctx context.Context, args storage.StorageEventArgs) 
 func (j *StorageEvents) RunBatch(ctx context.Context, args []storage.StorageEventArgs) error {
 	var copies []fsops.ChunkCopy
 	for _, a := range args {
+		if test, err := j.Storage.ReportTest(ctx, a); err != nil {
+			return err
+		} else if test {
+			continue
+		}
 		c, ok := storage.ParseChunkPath(a.Backend, a.Path)
 		if !ok {
 			log.Printf("storage_events: storage backend %s has an object that is no chunk: %q", a.Backend, a.Path)

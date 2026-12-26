@@ -91,7 +91,7 @@ func TestSyncRemembersDevices(t *testing.T) {
 	if count() != 0 {
 		t.Error("remembered a device though nothing is pushed")
 	}
-	e.api.Push = func(notifications.Notification) {}
+	e.api.Push = func(notifications.Pushable) {}
 	roots(e.ctx)
 	if count() != 0 {
 		t.Error("remembered a browser")

@@ -23,6 +23,7 @@ type Deps struct {
 	Manifests *fsops.ManifestStore
 	Chunks    *fsops.ChunkStore
 	Storage   *storage.Manager
+	Backends  *storage.Backends
 	Devices   *notifications.Devices
 	Push      devicepush.Sender // nil if this server doesn't push
 }
@@ -46,6 +47,10 @@ func All(d Deps) []worker.Group {
 			worker.Handle(&DeleteEndedFileLocks{FSOps: d.FSOps}, worker.Every(24*time.Hour, DeleteEndedFileLocksArgs{})),
 			worker.Handle(&ChunkGC{DB: d.DB, Manifests: d.Manifests, Chunks: d.Chunks, Storage: d.Storage}, worker.Every(24*time.Hour, ChunkGCArgs{})),
 			worker.Handle(&ThinVersions{FSOps: d.FSOps}, worker.Batch(thinBatch)),
+		}},
+		// More than one at once, because a step can take minutes.
+		{Name: "provisioning", Limit: 3, Jobs: []worker.Handler{
+			worker.Handle(&ProvisionStorage{Backends: d.Backends}),
 		}},
 		// Every storage backend has a queue of its own for this one.
 		{Name: storage.EventsGroup, Limit: 1, Jobs: []worker.Handler{

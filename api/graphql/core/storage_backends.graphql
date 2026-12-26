@@ -1,0 +1,168 @@
+# Where the bytes of files are kept. Storage backends belong to no organization, so only
+# administrators of the native tenant hold STORAGE_BACKENDS_MANAGE.
+
+enum StorageFieldKind {
+  TEXT
+  "A value that nobody gets to see again."
+  SECRET
+  "One of the choices."
+  CHOICE
+}
+
+type StorageChoice {
+  value: String!
+  label: String!
+}
+
+"A value that an administrator fills in."
+type StorageField {
+  name: String!
+  label: String!
+  help: String!
+  kind: StorageFieldKind!
+  required: Boolean!
+  "What a value looks like."
+  example: String
+  "Empty unless it is a CHOICE. The first one is chosen at the start."
+  choices: [StorageChoice!]!
+}
+
+"A kind of storage that can be added. It says itself what it needs, so clients know no type."
+type StorageBackendType {
+  id: ID!
+  title: String!
+  description: String!
+  fields: [StorageField!]!
+  "Whether an administrator can do a part of the setup at the provider."
+  canSetUpByHand: Boolean!
+  "What setting one up takes, in this order."
+  steps: [StorageStepInfo!]!
+}
+
+type StorageStepInfo {
+  id: ID!
+  title: String!
+  "Whether it is done at the provider when somebody sets the storage up by hand."
+  byHand: Boolean!
+}
+
+enum StorageBackendState {
+  "It is being set up. The steps say how far that is."
+  PROVISIONING
+  "A step failed, and says why. It can be tried again."
+  PROVISIONING_FAILED
+  CONNECTED
+  "It worked before and doesn't now."
+  UNREACHABLE
+  "An administrator turned it off. It gets no new files, and those in it still open."
+  DISABLED
+}
+
+enum StorageStepState {
+  PENDING
+  RUNNING
+  "It goes on by itself once something happened."
+  WAITING
+  "It is up to the administrator."
+  BY_HAND
+  DONE
+  FAILED
+}
+
+"Something to do at the provider."
+type StorageInstruction {
+  text: String!
+  "Something to copy."
+  code: String
+}
+
+type StorageValue {
+  name: String!
+  value: String!
+}
+
+"A step of setting a storage backend up."
+type StorageStep {
+  id: ID!
+  title: String!
+  state: StorageStepState!
+  "Why it failed, or what it waits for."
+  message: String
+  "What to know from then on, such as what must not be deleted."
+  warnings: [String!]!
+  startedAt: DateTime
+  endedAt: DateTime
+  "When a step that is WAITING has failed."
+  waitsUntil: DateTime
+  "What to do if it is BY_HAND."
+  instructions: [StorageInstruction!]!
+  "What to enter after that."
+  enter: [StorageField!]!
+  "What was entered the last time."
+  entered: [StorageValue!]!
+}
+
+type StorageBackend {
+  id: ID!
+  name: String!
+  "The kind of storage. It is none of storageBackendTypes if nobody can add one."
+  type: ID!
+  typeTitle: String!
+  state: StorageBackendState!
+  "Why it is UNREACHABLE."
+  problem: String
+  "Whether new files go here. That is true for exactly one."
+  takesNewFiles: Boolean!
+  "Whether new files could go here."
+  canStoreFiles: Boolean!
+  "The settings that aren't secret."
+  settings: [StorageValue!]!
+  "The names of the secrets that are saved."
+  secretsSet: [String!]!
+  "Whether an administrator does what has to be done at the provider."
+  byHand: Boolean!
+  steps: [StorageStep!]!
+  createdAt: DateTime!
+}
+
+input StorageValueInput {
+  name: String!
+  value: String!
+}
+
+input AddStorageBackendInput {
+  name: String!
+  type: ID!
+  settings: [StorageValueInput!]!
+  byHand: Boolean!
+}
+
+extend type Query {
+  "The kinds of storage that can be added to this server."
+  storageBackendTypes: [StorageBackendType!]! @requires(permission: STORAGE_BACKENDS_MANAGE)
+  "Every storage backend, the oldest first."
+  storageBackends: [StorageBackend!]! @requires(permission: STORAGE_BACKENDS_MANAGE)
+}
+
+extend type Mutation {
+  "Adds a storage backend and starts to set it up."
+  addStorageBackend(input: AddStorageBackendInput!): StorageBackend! @requires(permission: STORAGE_BACKENDS_MANAGE)
+  renameStorageBackend(id: ID!, name: String!): StorageBackend! @requires(permission: STORAGE_BACKENDS_MANAGE)
+  "Changes the settings of a storage backend that isn't set up yet, and starts from the first step. A secret that is empty stays as it is."
+  reconfigureStorageBackend(id: ID!, settings: [StorageValueInput!]!, byHand: Boolean!): StorageBackend! @requires(permission: STORAGE_BACKENDS_MANAGE)
+  "Says that a step that is BY_HAND was done, with what it asks for."
+  completeStorageStep(id: ID!, stepId: ID!, values: [StorageValueInput!]!): StorageBackend! @requires(permission: STORAGE_BACKENDS_MANAGE)
+  "Goes on with the setup from the step that failed or waits, or from an earlier one."
+  retryStorageBackend(id: ID!, fromStep: ID): StorageBackend! @requires(permission: STORAGE_BACKENDS_MANAGE)
+  "Turns a storage backend off or on. The one that new files go to can't be turned off."
+  setStorageBackendEnabled(id: ID!, enabled: Boolean!): StorageBackend! @requires(permission: STORAGE_BACKENDS_MANAGE)
+  "Has new files go to this storage backend, which must be CONNECTED. The others keep what they have. Returns all of them."
+  useStorageBackendForNewFiles(id: ID!): [StorageBackend!]! @requires(permission: STORAGE_BACKENDS_MANAGE)
+  "Removes a storage backend. One that still holds files is a CONFLICT. Nothing is deleted at the provider."
+  removeStorageBackend(id: ID!): Boolean! @requires(permission: STORAGE_BACKENDS_MANAGE)
+}
+
+extend type Subscription {
+  "Every storage backend: right away, and again whenever something about one changed."
+  storageBackendsChanged: [StorageBackend!]! @requires(permission: STORAGE_BACKENDS_MANAGE)
+}

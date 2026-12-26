@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"sync/atomic"
 
 	nanoid "github.com/matoous/go-nanoid/v2"
 
@@ -12,49 +13,72 @@ import (
 	"platrium/pkg/syncx"
 )
 
+// Manager has the backends that are open in this process, and says which one a chunk
+// is in or goes to. Which backends there are is up to Backends.
 type Manager struct {
-	supportedBackendTypes map[string]BackendFactory   // Maps a supported backend type string (like "s3") to its initialization logic
-	activeBackends        *syncx.Map[string, Backend] // Stores the Initialized Backends
-	chunkStore            *fsops.ChunkStore
-	queues                Queues
+	activeBackends *syncx.Map[string, Backend]
+	uploads        atomic.Pointer[string] // the ID of the backend that new files go to
+	chunkStore     *fsops.ChunkStore
+	queues         Queues
+
+	// Look opens backends that this process doesn't know yet. It is called when it
+	// meets one, and may be nil.
+	Look func(context.Context) error
+	// TestArrived is told about the test objects that a backend reported.
+	TestArrived func(ctx context.Context, backendID, path string) error
 }
 
 // NewManager returns a Manager without backends. What arrives in one is reported in a
 // queue, which is registered in queues.
 func NewManager(chunkStore *fsops.ChunkStore, queues Queues) *Manager {
-	return &Manager{
-		supportedBackendTypes: make(map[string]BackendFactory),
-		activeBackends:        syncx.NewMap[string, Backend](),
-		chunkStore:            chunkStore,
-		queues:                queues,
-	}
+	return &Manager{activeBackends: syncx.NewMap[string, Backend](), chunkStore: chunkStore, queues: queues}
 }
 
-// RegisterBackendType cleanly adds a compile-time supported storage engine to the platform.
-func (m *Manager) RegisterBackendType(typeName string, backendInitFn BackendFactory) {
-	m.supportedBackendTypes[typeName] = backendInitFn
-}
-
-// StartBackend instantiates a live running driver using a database configuration.
-func (m *Manager) StartBackend(ctx context.Context, backendId string, cfg BackendConfig) error {
-	backendInitFn, supported := m.supportedBackendTypes[cfg.Type]
-	if !supported {
-		return fmt.Errorf("Backend type %q is not supported!", cfg.Type)
-	}
-
-	// The manager runs the function pointer blindly. The driver handles its own configuration parsing.
-	backend, err := backendInitFn(ctx, backendId, cfg.Config)
-	if err != nil {
-		return fmt.Errorf("Failed to initialize backend with ID %s: %w", backendId, err)
-	}
-
+// StartBackend makes a backend usable, in place of one with the same ID.
+func (m *Manager) StartBackend(ctx context.Context, backendType, backendID string, backend Backend) error {
+	before, had := m.activeBackends.Load(backendID)
 	// Before its queue, because a worker reads that right away.
-	m.activeBackends.Store(backendId, backend)
-	if err := m.registerEvents(ctx, cfg.Type, backendId, backend.UploadEvents()); err != nil {
-		m.activeBackends.Delete(backendId)
-		return fmt.Errorf("failed to follow the uploads of storage backend %q: %w", backendId, err)
+	m.activeBackends.Store(backendID, backend)
+	if err := m.registerEvents(ctx, backendType, backendID, backend.UploadEvents()); err != nil {
+		if had {
+			m.activeBackends.Store(backendID, before)
+		} else {
+			m.activeBackends.Delete(backendID)
+		}
+		return fmt.Errorf("failed to follow the uploads of storage backend %q: %w", backendID, err)
 	}
 	return nil
+}
+
+// StopBackend forgets a backend that was removed.
+func (m *Manager) StopBackend(backendID string) { m.activeBackends.Delete(backendID) }
+
+// UploadTo says which backend new files go to. Empty is none.
+func (m *Manager) UploadTo(backendID string) { m.uploads.Store(&backendID) }
+
+// backend returns an open backend. If there is none, another process may have added it.
+func (m *Manager) backend(ctx context.Context, id string) (Backend, error) {
+	if b, ok := m.activeBackends.Load(id); ok {
+		return b, nil
+	}
+	if m.Look != nil {
+		if err := m.Look(ctx); err != nil {
+			return nil, err
+		}
+		if b, ok := m.activeBackends.Load(id); ok {
+			return b, nil
+		}
+	}
+	return nil, fmt.Errorf("storage backend %q is not active", id)
+}
+
+// uploadBackend chooses the backend for an upload. Nothing else does.
+func (m *Manager) uploadBackend(ctx context.Context) (Backend, error) {
+	id := m.uploads.Load()
+	if id == nil || *id == "" {
+		return nil, errors.New("there is no storage for new files")
+	}
+	return m.backend(ctx, *id)
 }
 
 // GetActiveBackend retrieves an active StorageBackend instance by its unique backend ID.
@@ -63,21 +87,15 @@ func (m *Manager) GetActiveBackend(backendId string) (Backend, bool) {
 	return m.activeBackends.Load(backendId)
 }
 
-// GenerateChunkUploadURLs routes a set of missing chunk hashes to an active backend and returns presigned write targets.
+// GenerateChunkUploadURLs routes a set of missing chunk hashes to the backend for new files and returns presigned write targets.
 func (m *Manager) GenerateChunkUploadURLs(ctx context.Context, chunkHashes []string) (map[string]string, error) {
 	if len(chunkHashes) == 0 {
 		return make(map[string]string), nil
 	}
 
-	// Route to the first available active storage backend instance (Future: RoundRobin/Placement/Capacity logic)
-	var chosenBackend Backend
-	m.activeBackends.Range(func(id string, backend Backend) bool {
-		chosenBackend = backend
-		return false // stop range on first active instance
-	})
-
-	if chosenBackend == nil {
-		return nil, fmt.Errorf("no active storage backends registered")
+	chosenBackend, err := m.uploadBackend(ctx)
+	if err != nil {
+		return nil, err
 	}
 
 	chunks := make(map[string]ChunkUploadInfo, len(chunkHashes))
@@ -117,9 +135,9 @@ func (m *Manager) GenerateChunkDownloadURLs(ctx context.Context, chunkHashes []s
 	// 3. Request presigned URLs from each specific backend
 	results := make(map[string]DownloadURL, len(chunkHashes))
 	for backendId, copies := range backendGroups {
-		backend, ok := m.activeBackends.Load(backendId)
-		if !ok {
-			return nil, fmt.Errorf("storage backend %q is not active", backendId)
+		backend, err := m.backend(ctx, backendId)
+		if err != nil {
+			return nil, err
 		}
 
 		urls, err := backend.GenerateChunkDownloadURLs(ctx, copies)
@@ -138,9 +156,9 @@ func (m *Manager) GenerateChunkDownloadURLs(ctx context.Context, chunkHashes []s
 func (m *Manager) DeleteChunks(ctx context.Context, copies []fsops.ChunkCopy) error {
 	var failed []error
 	for backendId, group := range byBackend(copies) {
-		backend, ok := m.activeBackends.Load(backendId)
-		if !ok {
-			failed = append(failed, fmt.Errorf("storage backend %q is not active", backendId))
+		backend, err := m.backend(ctx, backendId)
+		if err != nil {
+			failed = append(failed, err)
 			continue
 		}
 		if err := backend.DeleteChunks(ctx, group); err != nil {
@@ -155,9 +173,9 @@ func (m *Manager) DeleteChunks(ctx context.Context, copies []fsops.ChunkCopy) er
 func (m *Manager) ChunkSizes(ctx context.Context, copies []fsops.ChunkCopy) (map[fsops.ChunkCopy]int64, error) {
 	out := make(map[fsops.ChunkCopy]int64, len(copies))
 	for backendId, group := range byBackend(copies) {
-		backend, ok := m.activeBackends.Load(backendId)
-		if !ok {
-			return nil, fmt.Errorf("storage backend %q is not active", backendId)
+		backend, err := m.backend(ctx, backendId)
+		if err != nil {
+			return nil, err
 		}
 		sizes, err := backend.ChunkSizes(ctx, group)
 		if err != nil {

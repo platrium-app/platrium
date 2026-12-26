@@ -184,6 +184,27 @@ func (r *ChunkStore) ListChunks(ctx context.Context, cursor string, limit int) (
 	return chunks, next, nil
 }
 
+// AnyIn says whether a storage backend still has chunks. It may have to go through all
+// there are.
+func (r *ChunkStore) AnyIn(ctx context.Context, backendID string) (bool, error) {
+	const page = 1000
+	for cursor := ""; ; {
+		chunks, next, err := r.ListChunks(ctx, cursor, page)
+		if err != nil {
+			return false, err
+		}
+		for _, meta := range chunks {
+			if meta.StorageBackend == backendID {
+				return true, nil
+			}
+		}
+		if next == "" {
+			return false, nil
+		}
+		cursor = next
+	}
+}
+
 // ReferenceExistingChunks looks chunks up for somebody about to use them, and
 // records that those that are VALIDATED were used today. Chunks that aren't known
 // are left out, and nothing is written about them: that happens when storage

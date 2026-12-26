@@ -9,6 +9,7 @@ import (
 	"platrium/internal/fsops"
 	"platrium/internal/identity"
 	"platrium/internal/infra/queue"
+	"platrium/internal/infra/storage"
 	"platrium/internal/notifications"
 	"platrium/internal/orchestrator"
 	"platrium/internal/search"
@@ -39,6 +40,7 @@ type Resolver struct {
 	StorageAdmin *orchestrator.StorageAdmin
 	Jobs         *worker.JobController
 	Queues       *queue.Controller
+	Backends     *storage.Backends
 	Workspace    *workspace.Workspace
 	Searcher     *search.Search
 }

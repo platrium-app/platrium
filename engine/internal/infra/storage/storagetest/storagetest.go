@@ -35,6 +35,14 @@ func NewQueues() Queues { return Queues{queue.NewMemory()} }
 // Register implements storage.Queues.
 func (Queues) Register(context.Context, queue.Registration) error { return nil }
 
+// Unregister implements storage.Queues.
+func (Queues) Unregister(context.Context, queue.Owner, string) error { return nil }
+
+// Publish implements storage.Queues.
+func (q Queues) Publish(ctx context.Context, r queue.Registration, body []byte) error {
+	return q.memory.Queue(r.Name()).Publish(ctx, body)
+}
+
 // PublishAndWait implements storage.Queues.
 func (q Queues) PublishAndWait(ctx context.Context, r queue.Registration, body []byte) error {
 	return q.memory.Queue(r.Name()).PublishAndWait(ctx, body)

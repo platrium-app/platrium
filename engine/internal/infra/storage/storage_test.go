@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"io"
 	"io/fs"
@@ -91,13 +90,12 @@ func newRig(t *testing.T) *rig {
 // open starts the attached disk, which reports what arrives in queues.
 func (r *rig) open(t *testing.T, queues storage.Queues) {
 	t.Helper()
-	r.m.RegisterBackendType("attachedfs", storage.AttachedFSBackendFactory(storage.NewAttachedFSStore(r.kv), queues, r.url, secrets.New("test-secret-key")))
-	cfg, _ := json.Marshal(storage.AttachedFSConfig{MountPath: r.dir})
-	if err := r.m.StartBackend(t.Context(), "default", storage.BackendConfig{Type: "attachedfs", Config: cfg}); err != nil {
+	disks := storage.AttachedFS{Store: storage.NewAttachedFSStore(r.kv), Queues: queues, AppURL: r.url, Keys: secrets.New("test-secret-key")}
+	r.afs = disks.Backend("default", storage.AttachedFSConfig{MountPath: r.dir})
+	if err := r.m.StartBackend(t.Context(), storage.AttachedFSType, "default", r.afs); err != nil {
 		t.Fatal(err)
 	}
-	b, _ := r.m.GetActiveBackend("default")
-	r.afs = b.(*storage.AttachedFSBackend)
+	r.m.UploadTo("default")
 }
 
 // work starts a worker that records what arrives, until the test ends.
@@ -136,8 +134,7 @@ func (silent) UploadEvents() storage.UploadEvents { return storage.UploadEvents{
 // Otherwise its chunks would be stored but never usable, and nobody would know why.
 func TestABackendMustSayWhatArrives(t *testing.T) {
 	m := storage.NewManager(nil, storagetest.NewQueues())
-	m.RegisterBackendType("silent", func(context.Context, string, json.RawMessage) (storage.Backend, error) { return silent{}, nil })
-	if err := m.StartBackend(t.Context(), "b", storage.BackendConfig{Type: "silent"}); err == nil {
+	if err := m.StartBackend(t.Context(), "silent", "b", silent{}); err == nil {
 		t.Error("it was started")
 	}
 	if _, active := m.GetActiveBackend("b"); active {

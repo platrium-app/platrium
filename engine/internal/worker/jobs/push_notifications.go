@@ -60,7 +60,7 @@ func (j *PushNotifications) RunBatch(ctx context.Context, all []notifications.Me
 
 // push sends one notification to everyone it is for. It only returns errors of the
 // database, after which it runs again.
-func (j *PushNotifications) push(ctx context.Context, n notifications.Notification) error {
+func (j *PushNotifications) push(ctx context.Context, n notifications.Pushable) error {
 	recipients, err := n.Recipients(ctx, j.Devices)
 	if err != nil {
 		return err
@@ -97,7 +97,7 @@ func (j *PushNotifications) push(ctx context.Context, n notifications.Notificati
 }
 
 // reach sends a notification to one device, and says whether anything there took it.
-func (j *PushNotifications) reach(ctx context.Context, n notifications.Notification, r notifications.Recipient) (ok bool, err error) {
+func (j *PushNotifications) reach(ctx context.Context, n notifications.Pushable, r notifications.Recipient) (ok bool, err error) {
 	var failed []error
 	for _, to := range r.Targets {
 		p := n.Push(r, to.Target)

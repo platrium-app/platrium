@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"fmt"
 	"maps"
 	"os"
@@ -105,16 +104,12 @@ func newEnv(t *testing.T) *env {
 	if e.jobs, err = worker.NewJobController(d, queues, untimed); err != nil {
 		t.Fatal(err)
 	}
-	attachedFS := storage.AttachedFSBackendFactory(storage.NewAttachedFSStore(kv), queues, "http://localhost:3000", secrets.New("k"))
-	e.Storage.RegisterBackendType("attachedfs", func(ctx context.Context, id string, cfg json.RawMessage) (storage.Backend, error) {
-		b, err := attachedFS(ctx, id, cfg)
-		e.backend = &hookedBackend{Backend: b}
-		return e.backend, err
-	})
-	cfg, _ := json.Marshal(storage.AttachedFSConfig{MountPath: e.disk})
-	if err := e.Storage.StartBackend(ctx, "disk", storage.BackendConfig{Type: "attachedfs", Config: cfg}); err != nil {
+	disks := storage.AttachedFS{Store: storage.NewAttachedFSStore(kv), Queues: queues, AppURL: "http://localhost:3000", Keys: secrets.New("k")}
+	e.backend = &hookedBackend{Backend: disks.Backend("disk", storage.AttachedFSConfig{MountPath: e.disk})}
+	if err := e.Storage.StartBackend(ctx, storage.AttachedFSType, "disk", e.backend); err != nil {
 		t.Fatal(err)
 	}
+	e.Storage.UploadTo("disk")
 
 	var tenantID, userID string
 	err = d.WithTx(ctx, func(tx *ent.Tx) error {

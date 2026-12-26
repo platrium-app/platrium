@@ -2,10 +2,11 @@ package storage
 
 import (
 	"context"
-	"encoding/json"
 	"path"
 	"regexp"
 	"time"
+
+	nanoid "github.com/matoous/go-nanoid/v2"
 
 	"platrium/internal/fsops"
 )
@@ -15,6 +16,8 @@ type ObjectType string
 
 const (
 	ObjectTypeChunk ObjectType = "chunk"
+	// ObjectTypeTest is what a backend is tried out with while it is set up.
+	ObjectTypeTest ObjectType = "test"
 	// Future Object Type could have a combined category for Video Thumbnail, Profile Picture, etc.
 	// that are stored as full files without CAS chunks.
 )
@@ -55,6 +58,12 @@ func ParseChunkPath(backendID, p string) (c fsops.ChunkCopy, ok bool) {
 	return fsops.ChunkCopy{Hash: hash, WriteID: writeID, BackendID: backendID}, true
 }
 
+// TestPath is where a new test object goes. Storage has to report it like any other.
+func TestPath() string { return path.Join(string(ObjectTypeTest), nanoid.Must()) }
+
+// isTestPath says whether TestPath made this path.
+func isTestPath(p string) bool { return path.Dir(p) == string(ObjectTypeTest) }
+
 // DownloadURL is a presigned read target and the moment it stops working. A
 // client may keep and reuse the URL until then, which is what lets it read many
 // small ranges of a chunk without asking the server each time.
@@ -69,14 +78,6 @@ type ChunkUploadInfo struct {
 	WriteID string
 	// Path is where the object must end up.
 	Path string
-}
-
-// BackendFactory is a factory function that enables registering a new backend type with StorageManager.
-type BackendFactory func(ctx context.Context, backendId string, config json.RawMessage) (Backend, error)
-
-type BackendConfig struct {
-	Type   string          `json:"type"`   // "s3", "attached_fs"
-	Config json.RawMessage `json:"config"` // Custom backend properties
 }
 
 // Backend represents a specific storage mechanism (AttachedFS, S3, Ceph, etc.).

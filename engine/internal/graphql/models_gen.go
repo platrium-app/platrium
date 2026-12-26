@@ -8,6 +8,7 @@ import (
 	"io"
 	"platrium/internal/authz"
 	"platrium/internal/fsops"
+	"platrium/internal/infra/storage"
 	"platrium/internal/orchestrator"
 	"platrium/internal/worker"
 	"strconv"
@@ -62,6 +63,13 @@ type AccessLevelOption struct {
 	// The roles this level may carry; empty when it takes none (RESTRICTED).
 	Roles          []string `json:"roles"`
 	SupportsExpiry bool     `json:"supportsExpiry"`
+}
+
+type AddStorageBackendInput struct {
+	Name     string               `json:"name"`
+	Type     string               `json:"type"`
+	Settings []*StorageValueInput `json:"settings"`
+	ByHand   bool                 `json:"byHand"`
 }
 
 // A drive as an administrator sees it, who can't necessarily open it.
@@ -618,6 +626,66 @@ type SharedItemEdge struct {
 	Node   *SharedItem `json:"node"`
 }
 
+type StorageBackend struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	// The kind of storage. It is none of storageBackendTypes if nobody can add one.
+	Type      string        `json:"type"`
+	TypeTitle string        `json:"typeTitle"`
+	State     storage.State `json:"state"`
+	// Why it is UNREACHABLE.
+	Problem *string `json:"problem,omitempty"`
+	// Whether new files go here. That is true for exactly one.
+	TakesNewFiles bool `json:"takesNewFiles"`
+	// Whether new files could go here.
+	CanStoreFiles bool `json:"canStoreFiles"`
+	// The settings that aren't secret.
+	Settings []*StorageValue `json:"settings"`
+	// The names of the secrets that are saved.
+	SecretsSet []string `json:"secretsSet"`
+	// Whether an administrator does what has to be done at the provider.
+	ByHand    bool           `json:"byHand"`
+	Steps     []*StorageStep `json:"steps"`
+	CreatedAt time.Time      `json:"createdAt"`
+}
+
+// A kind of storage that can be added. It says itself what it needs, so clients know no type.
+type StorageBackendType struct {
+	ID          string          `json:"id"`
+	Title       string          `json:"title"`
+	Description string          `json:"description"`
+	Fields      []*StorageField `json:"fields"`
+	// Whether an administrator can do a part of the setup at the provider.
+	CanSetUpByHand bool `json:"canSetUpByHand"`
+	// What setting one up takes, in this order.
+	Steps []*StorageStepInfo `json:"steps"`
+}
+
+type StorageChoice struct {
+	Value string `json:"value"`
+	Label string `json:"label"`
+}
+
+// A value that an administrator fills in.
+type StorageField struct {
+	Name     string            `json:"name"`
+	Label    string            `json:"label"`
+	Help     string            `json:"help"`
+	Kind     storage.FieldKind `json:"kind"`
+	Required bool              `json:"required"`
+	// What a value looks like.
+	Example *string `json:"example,omitempty"`
+	// Empty unless it is a CHOICE. The first one is chosen at the start.
+	Choices []*StorageChoice `json:"choices"`
+}
+
+// Something to do at the provider.
+type StorageInstruction struct {
+	Text string `json:"text"`
+	// Something to copy.
+	Code *string `json:"code,omitempty"`
+}
+
 // The limits that an organization sets for its drives, and what all of them hold together.
 type StorageSettings struct {
 	// What each private drive may hold, in bytes, unless it has a limit of its own. Null means unlimited.
@@ -638,6 +706,44 @@ type StorageSettingsInput struct {
 	// Null means unlimited.
 	SharedDriveQuota *int64 `json:"sharedDriveQuota,omitempty"`
 	CountVersions    bool   `json:"countVersions"`
+}
+
+// A step of setting a storage backend up.
+type StorageStep struct {
+	ID    string            `json:"id"`
+	Title string            `json:"title"`
+	State storage.StepState `json:"state"`
+	// Why it failed, or what it waits for.
+	Message *string `json:"message,omitempty"`
+	// What to know from then on, such as what must not be deleted.
+	Warnings  []string   `json:"warnings"`
+	StartedAt *time.Time `json:"startedAt,omitempty"`
+	EndedAt   *time.Time `json:"endedAt,omitempty"`
+	// When a step that is WAITING has failed.
+	WaitsUntil *time.Time `json:"waitsUntil,omitempty"`
+	// What to do if it is BY_HAND.
+	Instructions []*StorageInstruction `json:"instructions"`
+	// What to enter after that.
+	Enter []*StorageField `json:"enter"`
+	// What was entered the last time.
+	Entered []*StorageValue `json:"entered"`
+}
+
+type StorageStepInfo struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
+	// Whether it is done at the provider when somebody sets the storage up by hand.
+	ByHand bool `json:"byHand"`
+}
+
+type StorageValue struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
+}
+
+type StorageValueInput struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
 }
 
 type Subscription struct {

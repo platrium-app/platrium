@@ -24,6 +24,11 @@ type Notification interface {
 	Subject() (id string, version int64)
 	// Live says whether open apps are told over the live bus.
 	Live() bool
+}
+
+// Pushable is a Notification that also reaches apps that aren't open.
+type Pushable interface {
+	Notification
 	// Recipients lists the devices that a push has to reach now.
 	Recipients(ctx context.Context, d *Devices) ([]Recipient, error)
 	// Push is what one of their targets is sent, or nil for nothing.
@@ -34,8 +39,9 @@ type Notification interface {
 
 // types makes an empty notification of every type, to read one into.
 var types = map[Type]func() Notification{
-	TypeDriveChanged: func() Notification { return &DriveChanged{} },
-	TypeTest:         func() Notification { return &Test{} },
+	TypeDriveChanged:   func() Notification { return &DriveChanged{} },
+	TypeStorageChanged: func() Notification { return &StorageChanged{} },
+	TypeTest:           func() Notification { return &Test{} },
 }
 
 // Message is a notification on its way. It is also what the job push_notifications is
@@ -47,10 +53,22 @@ type Message struct {
 
 func (Message) JobName() string { return "push_notifications" }
 
-// Check returns why there is no such notification.
+// Check returns why no such notification can be pushed.
 func (m Message) Check() error {
-	_, err := m.Unpack()
+	_, err := m.pushable()
 	return err
+}
+
+func (m Message) pushable() (Pushable, error) {
+	n, err := m.Unpack()
+	if err != nil {
+		return nil, err
+	}
+	p, ok := n.(Pushable)
+	if !ok {
+		return nil, fmt.Errorf("a notification of type %q is never pushed", m.Type)
+	}
+	return p, nil
 }
 
 // Pack makes a notification ready to be sent.
@@ -73,11 +91,11 @@ func (m Message) Unpack() (Notification, error) {
 }
 
 // Latest reads messages and leaves out those that a later one replaces.
-func Latest(messages []Message) ([]Notification, error) {
-	var out []Notification
+func Latest(messages []Message) ([]Pushable, error) {
+	var out []Pushable
 	at := map[subject]int{}
 	for _, m := range messages {
-		n, err := m.Unpack()
+		n, err := m.pushable()
 		if err != nil {
 			return nil, err
 		}

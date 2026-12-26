@@ -24,7 +24,7 @@ import (
 
 // AttachedFSConfig holds the unique database parameters per isolated volume layout.
 type AttachedFSConfig struct {
-	MountPath string `json:"mount_path"` // e.g., "/mnt/nvme-drive-0" or "./data"
+	MountPath string `json:"mount_path" label:"Folder" help:"Where the disk is mounted, as the engine sees it." example:"/mnt/platrium"`
 }
 
 const WriteCacheDir = "writecache"
@@ -40,7 +40,7 @@ const (
 // about it yet. The same upload can be sent again.
 var ErrNotRecorded = errors.New("the chunk could not be recorded")
 
-// AttachedFSType is what this type of backend is registered as.
+// AttachedFSType is the name of this type of backend.
 const AttachedFSType = "attachedfs"
 
 // AttachedFSBackend implements StorageBackend for any OS-attached file system.
@@ -56,30 +56,40 @@ type AttachedFSBackend struct {
 // Ensure the driver perfectly satisfies the core storage data contract
 var _ Backend = (*AttachedFSBackend)(nil)
 
-// AttachedFSBackendFactory handles the initial closure generation.
-// appURL is the public address of the engine, which serves these chunks itself. The
-// type has to be registered as AttachedFSType.
-func AttachedFSBackendFactory(store AttachedFSStore, queues Queues, appURL string, keys *secrets.Keyring) BackendFactory {
-	signingSecret := keys.SigningSecret()
+// AttachedFS is storage on a disk that the operating system has mounted.
+type AttachedFS struct {
+	Store  AttachedFSStore
+	Queues Queues
+	// AppURL is the public address of the engine, which serves these chunks itself.
+	AppURL string
+	Keys   *secrets.Keyring
+	// Claim checks that a folder is the disk of a backend, and not an empty folder where
+	// the disk isn't mounted.
+	Claim func(ctx context.Context, backendID, folder string) error
+}
 
-	return func(ctx context.Context, backendId string, rawConfig json.RawMessage) (Backend, error) {
-		var instanceCfg AttachedFSConfig
-		if err := json.Unmarshal(rawConfig, &instanceCfg); err != nil {
-			return nil, fmt.Errorf("failed to parse AFS instance config: %w", err)
-		}
+// Type describes this kind of storage. An installation starts with one, which needs no
+// steps.
+func (a AttachedFS) Type() Type {
+	return Describe(Description[AttachedFSConfig]{
+		Name: AttachedFSType, Title: "Attached disk", Description: "A disk or folder of this server.", BuiltIn: true,
+		Open: func(ctx context.Context, on On[AttachedFSConfig]) (Backend, error) {
+			if err := a.Claim(ctx, on.ID, on.Settings.MountPath); err != nil {
+				return nil, err
+			}
+			return a.Backend(on.ID, on.Settings), nil
+		},
+		Check: func(ctx context.Context, on On[AttachedFSConfig]) error {
+			return a.Claim(ctx, on.ID, on.Settings.MountPath)
+		},
+	})
+}
 
-		if instanceCfg.MountPath == "" {
-			return nil, fmt.Errorf("mount_path is required for independent AFS instances")
-		}
-
-		return &AttachedFSBackend{
-			store:      store,
-			queues:     queues,
-			backendId:  backendId,
-			mountPath:  instanceCfg.MountPath,
-			apiBaseURL: appURL,
-			hmacSecret: signingSecret,
-		}, nil
+// Backend returns the storage in one folder.
+func (a AttachedFS) Backend(id string, c AttachedFSConfig) *AttachedFSBackend {
+	return &AttachedFSBackend{
+		store: a.Store, queues: a.Queues, backendId: id, mountPath: c.MountPath,
+		apiBaseURL: a.AppURL, hmacSecret: a.Keys.SigningSecret(),
 	}
 }
 

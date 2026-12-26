@@ -2,8 +2,6 @@ package jobs
 
 import (
 	"bytes"
-	"context"
-	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -24,8 +22,7 @@ import (
 func (e *env) addBucket(t *testing.T, id string) *storagetest.Bucket {
 	t.Helper()
 	b := storagetest.NewBucket(t, id, e.events)
-	e.Storage.RegisterBackendType("bucket", func(context.Context, string, json.RawMessage) (storage.Backend, error) { return b, nil })
-	if err := e.Storage.StartBackend(t.Context(), id, storage.BackendConfig{Type: "bucket"}); err != nil {
+	if err := e.Storage.StartBackend(t.Context(), "bucket", id, b); err != nil {
 		t.Fatal(err)
 	}
 	return b

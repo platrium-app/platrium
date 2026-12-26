@@ -60,12 +60,11 @@ import (
 	"github.com/vektah/gqlparser/v2/ast"
 )
 
-// The one storage backend: an attached disk.
-const (
-	storageID   = "default"
-	storageType = storage.AttachedFSType
-	storagePath = "./data"
-)
+// firstStorage is where an installation keeps its files until an administrator adds
+// something else. Its ID is in the record of every chunk that was ever stored there.
+var firstStorage = storage.First{
+	ID: "default", Name: "Attached disk", Type: storage.AttachedFSType, Settings: map[string]string{"mount_path": "./data"},
+}
 
 // @title           Platrium Core API
 // @version         1.0.0
@@ -111,9 +110,6 @@ func main() {
 	if err != nil {
 		log.Fatalf("this engine can't join the installation: %v", err)
 	}
-	if err := installation.ClaimDisk(context.Background(), storageID, storagePath); err != nil {
-		log.Fatalf("the storage can't be used: %v", err)
-	}
 
 	queues, err := queue.NewController(context.Background(), database, installation.ID, cfg.Queue.Backends(cfg.Deployment == config.Cluster))
 	if err != nil {
@@ -133,11 +129,13 @@ func main() {
 	// Initialize Chunk Store
 	chunkStore := fsops.NewChunkStore(kvStore)
 
-	// Setup Attached FS
-	attachedfsStore := storage.NewAttachedFSStore(kvStore)
-
-	// Setup Storage Manager
+	// Setup Storage
 	storageManager := storage.NewManager(chunkStore, queues)
+	attachedFS := storage.AttachedFS{
+		Store: storage.NewAttachedFSStore(kvStore), Queues: queues, AppURL: cfg.AppURL, Keys: keys, Claim: installation.ClaimDisk,
+	}
+	storageBackends := storage.NewBackends(database, storageManager, keys,
+		append([]storage.Type{attachedFS.Type()}, storage.DevelopmentTypes(queues)...)...)
 	manifests := fsops.NewManifestStore(kvStore)
 	authorizer := sqlauthz.New(database)
 	fsOps := fsops.NewFSOps(database, manifests, authorizer)
@@ -146,7 +144,7 @@ func main() {
 
 	// Background jobs
 	jobController, err := worker.NewJobController(database, queues, jobs.All(jobs.Deps{
-		DB: database, FSOps: fsOps, Manifests: manifests, Chunks: chunkStore, Storage: storageManager,
+		DB: database, FSOps: fsOps, Manifests: manifests, Chunks: chunkStore, Storage: storageManager, Backends: storageBackends,
 		Devices: notifications.NewDevices(database, nil), Push: pusher,
 	}))
 	if err != nil {
@@ -179,13 +177,13 @@ func main() {
 		}
 	}
 
-	storageManager.RegisterBackendType(storageType, storage.AttachedFSBackendFactory(attachedfsStore, queues, cfg.AppURL, keys))
-	mount, err := json.Marshal(storage.AttachedFSConfig{MountPath: storagePath})
-	if err != nil {
-		log.Fatalf("failed to configure the storage: %v", err)
+	storageBackends.Changed = func() { broker.Publish(notifications.StorageChanged{}) }
+	storageBackends.Request = func(ctx context.Context, args storage.ProvisionArgs) error { return jobController.Request(ctx, args) }
+	if err := storageBackends.Ensure(context.Background(), firstStorage); err != nil {
+		log.Fatalf("failed to set up the storage: %v", err)
 	}
-	if err := storageManager.StartBackend(context.Background(), storageID, storage.BackendConfig{Type: storageType, Config: mount}); err != nil {
-		log.Fatalf("failed to start the storage: %v", err)
+	if err := storageBackends.Start(context.Background(), broker.Follow([]string{notifications.StorageTopic}).Changed()); err != nil {
+		log.Fatalf("failed to open the storage: %v", err)
 	}
 
 	// Setup Identity Domain
@@ -208,7 +206,7 @@ func main() {
 	// Onboarding, which creates the first administrator
 	setupService := setup.NewService(installation, tenantOrchestrator, setup.System{
 		DeploymentType: string(cfg.Deployment), Database: cfg.DB.DriverName(),
-		KeyValueStore: cfg.KV.Driver(), FileStorage: storageType,
+		KeyValueStore: cfg.KV.Driver(), FileStorage: firstStorage.Type,
 	})
 	if cfg.Setup.TestAccount {
 		if err := setupService.CompleteWithTestAccount(context.Background()); err != nil {
@@ -279,6 +277,7 @@ func main() {
 		StorageAdmin: orchestrator.NewStorageAdmin(database, fsOps, userStore),
 		Jobs:         jobController,
 		Queues:       queues,
+		Backends:     storageBackends,
 		Workspace:    workspace.New(cfg.Workspace, database, fsOps, restAPI.FileTokens),
 		Searcher:     search.New(database, fsOps, authorizer),
 		IdpAdmin:     orchestrator.NewIdpAdmin(userStore, idpStore, oidcStore, oidcClient, oidcEndpoints),

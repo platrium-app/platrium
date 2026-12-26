@@ -34,6 +34,8 @@ const (
 	PermTenantsManage Permission = "tenants.manage" // cluster: configure tenants (native tenant only)
 	PermJobsManage    Permission = "jobs.manage"    // cluster: see the background jobs and run one now (native tenant only)
 	PermQueuesRead    Permission = "queues.read"    // cluster: see the queues of the worker (native tenant only)
+
+	PermStorageBackendsManage Permission = "storage_backends.manage" // cluster: choose where files are kept (native tenant only)
 )
 
 // PermissionScope says what a permission reaches.
@@ -68,6 +70,7 @@ var permissionRegistry = []permissionDef{
 	{PermTenantsManage, ScopeCluster},
 	{PermJobsManage, ScopeCluster},
 	{PermQueuesRead, ScopeCluster},
+	{PermStorageBackendsManage, ScopeCluster},
 }
 
 // Scope returns a permission's scope; ok is false for an unknown permission.
@@ -140,7 +143,7 @@ var builtinTenantRoles = func() map[string]PermissionSet {
 	return map[string]PermissionSet{
 		TenantRoleMember:     NewPermissionSet(),
 		TenantRoleAdmin:      NewPermissionSet(admin...),
-		TenantRoleSuperAdmin: NewPermissionSet(append(slices.Clone(admin), PermRolesAssign, PermIdpManage, PermTenantsManage, PermJobsManage, PermQueuesRead)...),
+		TenantRoleSuperAdmin: NewPermissionSet(append(slices.Clone(admin), PermRolesAssign, PermIdpManage, PermTenantsManage, PermJobsManage, PermQueuesRead, PermStorageBackendsManage)...),
 	}
 }()
 
