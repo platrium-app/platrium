@@ -175,6 +175,17 @@ func (q *memoryQueue) Done(_ context.Context, msgs []Message) error {
 	return nil
 }
 
+func (q *memoryQueue) Check(context.Context) error { return nil }
+
+func (q *memoryQueue) Delete(context.Context) error {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	for len(q.order) > 0 {
+		q.end(q.order[0], ErrDropped)
+	}
+	return nil
+}
+
 // end removes a message and tells whoever waits for it.
 func (q *memoryQueue) end(item *memoryItem, err error) {
 	heap.Remove(&q.order, item.at)

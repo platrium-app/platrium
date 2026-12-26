@@ -15,6 +15,7 @@ import (
 	"platrium/internal/infra/db"
 	"platrium/internal/infra/db/dbtest"
 	"platrium/internal/infra/driver"
+	"platrium/internal/secrets"
 )
 
 // testDriver has queues that must be created before anything else, as those of a
@@ -83,7 +84,7 @@ func (q testQueue) Publish(ctx context.Context, body []byte) error {
 
 func newController(t *testing.T, d *db.DB, b Backends) *Controller {
 	t.Helper()
-	c, err := NewController(t.Context(), d, "c1", b)
+	c, err := NewController(t.Context(), d, secrets.New("test"), "c1", b)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -237,17 +238,17 @@ func TestControllerRefuses(t *testing.T) {
 	c := newController(t, d, b)
 	with := func(r Registration, change func(*Registration)) Registration { change(&r); return r }
 	for want, r := range map[string]Registration{
-		`"job_a b_requests" can't be the name`: requests("a b"),
-		`"job__requests" can't be the name`:    requests(""),
-		"48 in all":                            requests(strings.Repeat("a", 40)),
-		`"Job_x_requests"`:                     with(requests("x"), func(r *Registration) { r.Owner.Kind = "Job" }),
-		`"job_x_"`:                             with(requests("x"), func(r *Registration) { r.Purpose = "" }),
-		"can't be shared":                      events("alone", "y"),
-		"unknown queue driver":                 events("other", "y"),
-		"can't be chosen":                      with(requests("x"), func(r *Registration) { r.Driver = "alone" }),
-		"attributes can't be chosen":           with(requests("x"), func(r *Registration) { r.Attributes = Attributes{"url": "y"} }),
-		"EVENTS_REGION":                        events("broken", "y"),
-		"it needs a url":                       with(events("own", "y"), func(r *Registration) { r.Attributes = Attributes{"arn": "y"} }),
+		`"job_a b_requests" can't be the name`:        requests("a b"),
+		`"job__requests" can't be the name`:           requests(""),
+		"48 in all":                                   requests(strings.Repeat("a", 40)),
+		`"Job_x_requests"`:                            with(requests("x"), func(r *Registration) { r.Owner.Kind = "Job" }),
+		`"job_x_"`:                                    with(requests("x"), func(r *Registration) { r.Purpose = "" }),
+		"can't be shared":                             events("alone", "y"),
+		"unknown queue driver":                        events("other", "y"),
+		"keys can't be chosen":                        with(requests("x"), func(r *Registration) { r.Driver = "alone" }),
+		"driver, attributes and keys can't be chosen": with(requests("x"), func(r *Registration) { r.Attributes = Attributes{"url": "y"} }),
+		"EVENTS_REGION":                               events("broken", "y"),
+		"it needs a url":                              with(events("own", "y"), func(r *Registration) { r.Attributes = Attributes{"arn": "y"} }),
 	} {
 		if err := c.Register(t.Context(), r); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("got %v, want %q", err, want)
@@ -269,7 +270,7 @@ func TestControllerRefuses(t *testing.T) {
 	}
 
 	b.Own = "alone"
-	if _, err := NewController(t.Context(), d, "c1", b); err == nil {
+	if _, err := NewController(t.Context(), d, secrets.New("test"), "c1", b); err == nil {
 		t.Error("a cluster can't work with queues that aren't shared")
 	}
 }
@@ -334,7 +335,7 @@ func TestAQueueHasOneOwner(t *testing.T) {
 // Together with the name of the installation, that is what a queue service allows.
 func TestNamesFit(t *testing.T) {
 	id := nanoid.Must()
-	c, err := NewController(t.Context(), dbtest.New(t), id, Config{Broker: "memory"}.Backends(false))
+	c, err := NewController(t.Context(), dbtest.New(t), secrets.New("test"), id, Config{Broker: "memory"}.Backends(false))
 	if err != nil {
 		t.Fatal(err)
 	}

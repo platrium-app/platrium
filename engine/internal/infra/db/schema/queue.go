@@ -27,9 +27,12 @@ func (Queue) Fields() []ent.Field {
 		// Whether somebody else made it, and this server only reads it.
 		field.Bool("external").Default(false),
 		// What the driver has to know about the queue, such as its URL. Each driver has
-		// its own. There are never credentials here: administrators see these, and those
-		// are settings.
+		// its own. Administrators see these.
 		field.JSON("attributes", map[string]string{}).Optional(),
+		// The keys of a queue that doesn't use those in the settings of the driver, as one
+		// JSON object that is sealed with secrets.Keyring (enc:v1:...) and bound to the name
+		// and the driver. Never the plaintext, never returned by an API, never logged.
+		field.Text("secrets").Optional().Sensitive(),
 		// The Job Group whose jobs handle the messages. Empty if none does.
 		field.String("job_group").MaxLen(idLen).Default(""),
 		field.Time("created_at").Default(utcNow).Immutable().SchemaType(timestampType),

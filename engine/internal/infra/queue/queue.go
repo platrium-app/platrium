@@ -11,7 +11,9 @@ import (
 	"strings"
 	"time"
 
+	"platrium/internal/infra/awscloud"
 	"platrium/internal/infra/driver"
+	"platrium/internal/infra/form"
 )
 
 // MaxBody is how many bytes a message may have, whatever the driver allows. What
@@ -22,12 +24,18 @@ const MaxBody = 256 << 10
 // because working on it failed too often.
 var ErrDropped = errors.New("queue: the message was given up on")
 
+// ErrGone is returned by Receive for a queue of ours that somebody deleted. Opening it
+// again makes it again.
+var ErrGone = errors.New("queue: somebody deleted the queue")
+
 // Message is something a Queue handed out.
 type Message struct {
 	ID   string
 	Body []byte
 	// Attempt says how often the message was handed out, counting this time.
 	Attempt int
+
+	receipt string // what SQS wants to have back
 }
 
 // Broker has any number of queues. It is what a driver opens.
@@ -44,10 +52,20 @@ type Broker interface {
 	External(a Attributes) (Queue, error)
 }
 
-// Attributes is what a driver has to know about one queue, such as its URL, its
-// region and the account it is in. Administrators see them, so credentials are
-// settings of the driver instead.
+// Attributes is what a driver has to know about one queue, such as its URL and its
+// region. Administrators see them, so keys are apart from them, in Registration.Keys.
 type Attributes map[string]string
+
+// Keyed is a driver whose queues can be somewhere else than its settings say, each with
+// keys of its own. It is comparable: one that is equal has the same connection.
+type Keyed interface {
+	driver.Driver[Broker]
+	// KeyFields says how to ask for keys.
+	KeyFields() []form.Field
+	// For returns the driver for a queue with these attributes. Without keys it uses those
+	// in the settings.
+	For(a Attributes, keys map[string]string) driver.Driver[Broker]
+}
 
 // Queue is one queue of a Broker. queuetest checks what is said here.
 type Queue interface {
@@ -70,15 +88,26 @@ type Queue interface {
 	Hide(ctx context.Context, msgs []Message, d time.Duration) error
 	// Done removes messages for good.
 	Done(ctx context.Context, msgs []Message) error
+	// Check returns why the queue can't be used right now.
+	Check(ctx context.Context) error
+	// Delete removes a queue of ours with everything in it. It is fine if there is none.
+	Delete(ctx context.Context) error
 }
 
 // Config chooses where the queues of this server are kept.
 type Config struct {
-	Broker string `env:"QUEUE_BACKEND" help:"Where work for the background worker waits: memory. Defaults to memory with a standalone deployment."`
+	Broker string `env:"QUEUE_BACKEND" help:"Where work for the background worker waits: memory, or sqs (Amazon SQS). Defaults to memory with a standalone deployment."`
+
+	SQSRegion    string `env:"QUEUE_SQS_REGION" help:"With QUEUE_BACKEND=sqs: the AWS region of the queues, such as eu-central-1."`
+	SQSAccessKey string `env:"QUEUE_SQS_ACCESS_KEY" help:"With QUEUE_BACKEND=sqs: the access key ID. Leave both keys out to use the AWS role of this server."`
+	SQSSecretKey string `env:"QUEUE_SQS_SECRET_KEY" help:"With QUEUE_BACKEND=sqs: the secret access key."`
 }
 
 var drivers = driver.Registry[Config, Broker]{
 	"memory": func(Config) driver.Driver[Broker] { return memoryDriver{} },
+	SQS: func(c Config) driver.Driver[Broker] {
+		return SQSDriver{Account: awscloud.Account{Region: c.SQSRegion, Keys: awscloud.Keys{ID: c.SQSAccessKey, Secret: c.SQSSecretKey}}}
+	},
 }
 
 // Drivers returns every driver by name.

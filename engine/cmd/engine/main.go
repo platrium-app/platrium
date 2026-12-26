@@ -105,7 +105,7 @@ func main() {
 		log.Fatalf("this engine can't join the installation: %v", err)
 	}
 
-	queues, err := queue.NewController(context.Background(), database, installation.ID, cfg.Queue.Backends(cfg.Deployment == config.Cluster))
+	queues, err := queue.NewController(context.Background(), database, keys, installation.ID, cfg.Queue.Backends(cfg.Deployment == config.Cluster))
 	if err != nil {
 		log.Fatalf("failed to open the queues: %v", err)
 	}

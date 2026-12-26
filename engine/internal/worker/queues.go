@@ -6,6 +6,7 @@ import (
 	"log"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"platrium/internal/apperr"
@@ -61,6 +62,8 @@ type follower struct {
 type reading struct {
 	as   queue.Registration
 	stop context.CancelFunc
+	// gone is set once somebody deleted the queue.
+	gone *atomic.Bool
 }
 
 // look starts and stops readers, so that they match what is registered.
@@ -82,6 +85,9 @@ func (f *follower) look(ctx context.Context) error {
 			log.Printf("worker: the queue %s was removed or changed", r.as.Name())
 			r.stop()
 			delete(f.reading, id)
+		} else if r.gone.Load() {
+			log.Printf("worker: somebody deleted the queue %s, so it is made again", r.as.Name())
+			delete(f.reading, id) // opening it does that
 		}
 	}
 
@@ -123,8 +129,9 @@ func (f *follower) read(ctx context.Context, r queue.Registered) error {
 		return err
 	}
 	receiving, stop := context.WithCancel(ctx)
-	f.reading[r.ID] = reading{r.Registration, stop}
-	rd := reader{Worker: f.w, from: r.Registration, queue: q, batch: g.batch(), room: make(chan struct{}, g.Limit)}
+	gone := new(atomic.Bool)
+	f.reading[r.ID] = reading{r.Registration, stop, gone}
+	rd := reader{Worker: f.w, gone: gone, from: r.Registration, queue: q, batch: g.batch(), room: make(chan struct{}, g.Limit)}
 	if !own {
 		rd.reads = &listed{*g.reads(), g}
 	}
@@ -135,6 +142,7 @@ func (f *follower) read(ctx context.Context, r queue.Registered) error {
 // reader works on the messages of one queue.
 type reader struct {
 	*Worker
+	gone  *atomic.Bool
 	from  queue.Registration
 	queue queue.Queue
 	batch int
@@ -167,6 +175,10 @@ func (r reader) read(ctx, receiving context.Context) {
 		if err != nil {
 			<-r.room
 			if receiving.Err() != nil {
+				return
+			}
+			if errors.Is(err, queue.ErrGone) {
+				r.gone.Store(true)
 				return
 			}
 			log.Printf("worker: could not read the queue %s, trying again soon: %v", r.from.Name(), err)

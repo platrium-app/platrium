@@ -199,6 +199,23 @@ func Run(t *testing.T, open func(t *testing.T) queue.Broker) {
 		}
 	})
 
+	t.Run("checking and deleting", func(t *testing.T) {
+		q := created(t)
+		if err := q.Check(t.Context()); err != nil {
+			t.Errorf("checking: %v", err)
+		}
+		publish(t, q, "a")
+		for range 2 { // the second time there is none
+			if err := q.Delete(t.Context()); err != nil {
+				t.Errorf("deleting: %v", err)
+			}
+		}
+		if _, err := q.Create(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		empty(t, q)
+	})
+
 	t.Run("the largest message and unusual text", func(t *testing.T) {
 		q := created(t)
 		for _, body := range []string{strings.Repeat("x", queue.MaxBody), "{\"a\":\"<&> é 漢字 🎉\"}\n\t\"\\"} {

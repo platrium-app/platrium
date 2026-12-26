@@ -16,6 +16,7 @@ import (
 	"platrium/internal/infra/db/dbtest"
 	"platrium/internal/infra/driver"
 	"platrium/internal/infra/queue"
+	"platrium/internal/secrets"
 )
 
 type noteArgs struct {
@@ -72,7 +73,7 @@ func backends(e external) queue.Backends {
 
 func newQueues(t *testing.T, d *db.DB, e external) *queue.Controller {
 	t.Helper()
-	c, err := queue.NewController(t.Context(), d, "c1", backends(e))
+	c, err := queue.NewController(t.Context(), d, secrets.New("test"), "c1", backends(e))
 	if err != nil {
 		t.Fatal(err)
 	}

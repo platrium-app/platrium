@@ -2,6 +2,7 @@ package queue
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -16,6 +17,8 @@ import (
 	"platrium/internal/infra/db/ent"
 	entqueue "platrium/internal/infra/db/ent/queue"
 	"platrium/internal/infra/driver"
+	"platrium/internal/infra/form"
+	"platrium/internal/secrets"
 )
 
 // Names are made of these. A queue service allows about 80 characters, and the name
@@ -50,15 +53,27 @@ type Registration struct {
 	// Purpose is what the queue is for, such as "storage_events". An owner has one
 	// queue for each.
 	Purpose string
-	// External says that somebody else made the queue, such as the events of a bucket,
-	// so this server only reads it. It needs a Driver and Attributes. A queue of ours
-	// gets both from the Controller.
+	// External says that somebody else made the queue, so this server only reads it. It
+	// needs a Driver and Attributes.
+	//
+	// A queue of ours gets both from the Controller, unless it has to be somewhere else
+	// than the rest, such as next to the bucket whose events go there. Then it names a
+	// Driver that is Keyed, and with Attributes says where.
 	External   bool
 	Driver     string
 	Attributes Attributes
+	// Keys opens a queue that isn't in our own account. Nil means the settings of the
+	// driver. They are only needed to register the queue, and nobody gets them back.
+	Keys map[string]string
 	// JobGroup is the group whose jobs handle the messages, or empty if none does.
 	JobGroup string
+
+	// sealed is Keys as it is in the database.
+	sealed string
 }
+
+// OwnKeys says whether a registered queue has keys of its own.
+func (r Registration) OwnKeys() bool { return r.sealed != "" }
 
 // Name is what the queue is called. Nobody can choose another one, and the
 // Controller refuses one that somebody else has.
@@ -67,7 +82,8 @@ func (r Registration) Name() string { return r.Owner.Kind + "_" + r.Owner.ID + "
 // Equal says whether two registrations are the same in everything.
 func (r Registration) Equal(other Registration) bool {
 	return r.Owner == other.Owner && r.Purpose == other.Purpose && r.External == other.External &&
-		r.Driver == other.Driver && r.JobGroup == other.JobGroup && maps.Equal(r.Attributes, other.Attributes)
+		r.Driver == other.Driver && r.JobGroup == other.JobGroup && maps.Equal(r.Attributes, other.Attributes) &&
+		maps.Equal(r.Keys, other.Keys) && r.sealed == other.sealed
 }
 
 // Registered is a queue that exists. Its Driver is always set.
@@ -84,11 +100,13 @@ type Registered struct {
 // so it is no way to tell every engine something.
 type Controller struct {
 	db       *db.DB
+	keys     *secrets.Keyring
 	prefix   string
 	backends Backends
-	brokers  map[string]*lazyBroker
 
 	mu sync.Mutex
+	// brokers has one for each driver, and for each account that queues have.
+	brokers map[driver.Driver[Broker]]*lazyBroker
 	// known has the queues of ours that this process registered, by name, without what
 	// the driver says about them.
 	known map[string]Registration
@@ -122,18 +140,15 @@ func (l *lazyBroker) open(ctx context.Context) (Broker, error) {
 
 // NewController returns the controller of an installation. It opens the driver for
 // our own queues, and forgets those that ended with an earlier process.
-func NewController(ctx context.Context, d *db.DB, clusterID string, b Backends) (*Controller, error) {
+func NewController(ctx context.Context, d *db.DB, keys *secrets.Keyring, clusterID string, b Backends) (*Controller, error) {
 	c := &Controller{
-		db: d, prefix: "platrium-" + clusterID + "-", backends: b, brokers: map[string]*lazyBroker{},
+		db: d, keys: keys, prefix: "platrium-" + clusterID + "-", backends: b, brokers: map[driver.Driver[Broker]]*lazyBroker{},
 		known: map[string]Registration{}, changed: make(chan struct{}),
-	}
-	for name, drv := range b.Drivers {
-		c.brokers[name] = &lazyBroker{driver: drv}
 	}
 	if err := c.usable(b.Own); err != nil {
 		return nil, err
 	}
-	if _, err := c.broker(ctx, b.Own); err != nil {
+	if _, err := c.broker(ctx, Registration{Driver: b.Own}); err != nil {
 		return nil, err
 	}
 	// They held nothing any more, and whoever still needs one registers it again.
@@ -160,16 +175,60 @@ func (c *Controller) usable(name string) error {
 	return nil
 }
 
-func (c *Controller) broker(ctx context.Context, name string) (Broker, error) {
-	l := c.brokers[name]
-	if l == nil {
-		return nil, fmt.Errorf("unknown queue driver: %q", name)
+// broker returns the one that a queue is in.
+func (c *Controller) broker(ctx context.Context, r Registration) (Broker, error) {
+	drv, ok := c.backends.Drivers[r.Driver]
+	if !ok {
+		return nil, fmt.Errorf("unknown queue driver: %q", r.Driver)
 	}
+	if keyed, ok := drv.(Keyed); ok {
+		keys, err := c.openKeys(r)
+		if err != nil {
+			return nil, err
+		}
+		drv = keyed.For(r.Attributes, keys)
+	}
+	c.mu.Lock()
+	l := c.brokers[drv]
+	if l == nil {
+		l = &lazyBroker{driver: drv}
+		c.brokers[drv] = l
+	}
+	c.mu.Unlock()
 	b, err := l.open(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("failed to open the %s queues: %w", name, err)
+		return nil, fmt.Errorf("failed to open the %s queues: %w", r.Driver, err)
 	}
 	return b, nil
+}
+
+// boundTo is what the sealed keys of a queue are bound to.
+func (r Registration) boundTo() string { return "queue " + r.Driver + " " + r.Name() }
+
+func (c *Controller) openKeys(r Registration) (map[string]string, error) {
+	if r.sealed == "" {
+		return r.Keys, nil
+	}
+	var keys map[string]string
+	plain, err := c.keys.Open(r.sealed, r.boundTo())
+	if err == nil {
+		err = json.Unmarshal([]byte(plain), &keys)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("the keys of the queue %s can't be read", r.Name())
+	}
+	return keys, nil
+}
+
+func (c *Controller) sealKeys(r Registration) (string, error) {
+	if len(r.Keys) == 0 {
+		return "", nil
+	}
+	raw, err := json.Marshal(r.Keys)
+	if err != nil {
+		return "", err
+	}
+	return c.keys.Seal(string(raw), r.boundTo())
 }
 
 // Register makes sure that a queue exists, and that workers read it. It may be
@@ -193,7 +252,7 @@ func (c *Controller) Register(ctx context.Context, r Registration) error {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if !r.External {
+	if c.routine(asked) {
 		c.known[r.Name()] = asked
 	}
 	if changed {
@@ -202,28 +261,44 @@ func (c *Controller) Register(ctx context.Context, r Registration) error {
 	return nil
 }
 
+// routine says whether a queue is one of those that whoever needs it registers over and
+// over: in our own account, without anything special.
+func (c *Controller) routine(r Registration) bool {
+	return !r.External && r.Driver == c.backends.Own && r.Attributes == nil && r.Keys == nil
+}
+
 // complete checks a registration and fills in our own driver.
 func (c *Controller) complete(r Registration) (Registration, error) {
 	if !validKind.MatchString(r.Owner.Kind) || !validID.MatchString(r.Owner.ID) || !validPurpose.MatchString(r.Purpose) || len(r.Name()) > maxName {
 		return r, fmt.Errorf("%q can't be the name of a queue: the owner and the purpose may only have letters, digits and underscores, %d in all", r.Name(), maxName)
 	}
-	if !r.External {
-		if r.Driver != "" && r.Driver != c.backends.Own || r.Attributes != nil {
-			return r, fmt.Errorf("the queue %s is ours, so its driver and attributes can't be chosen", r.Name())
-		}
+	if r.Driver == "" && !r.External && r.Attributes == nil && r.Keys == nil {
 		r.Driver = c.backends.Own
+	}
+	keyed, ok := c.backends.Drivers[r.Driver].(Keyed)
+	if !ok && (r.Keys != nil || !r.External && !c.routine(r)) {
+		return r, fmt.Errorf("the queue %s is ours, so its driver, attributes and keys can't be chosen", r.Name())
+	}
+	if r.Keys != nil {
+		if err := form.Check(keyed.KeyFields(), r.Keys); err != nil {
+			return r, err
+		}
 	}
 	return r, c.usable(r.Driver)
 }
 
 // save writes the row of a queue, and says whether that changed anything.
 func (c *Controller) save(ctx context.Context, r Registration) (changed bool, err error) {
+	sealed, err := c.sealKeys(r)
+	if err != nil {
+		return false, err
+	}
 	for range 5 {
 		row, err := c.db.Queue.Query().Where(entqueue.Name(r.Name()), entqueue.Driver(r.Driver)).Only(ctx)
 		if ent.IsNotFound(err) {
 			err = c.db.Queue.Create().SetName(r.Name()).SetDriver(r.Driver).
 				SetOwnerKind(r.Owner.Kind).SetOwnerID(r.Owner.ID).SetPurpose(r.Purpose).
-				SetExternal(r.External).SetAttributes(r.Attributes).SetJobGroup(r.JobGroup).Exec(ctx)
+				SetExternal(r.External).SetAttributes(r.Attributes).SetSecrets(sealed).SetJobGroup(r.JobGroup).Exec(ctx)
 			if !ent.IsConstraintError(err) {
 				return true, err
 			}
@@ -236,10 +311,15 @@ func (c *Controller) save(ctx context.Context, r Registration) (changed bool, er
 		if have.Owner != r.Owner || have.Purpose != r.Purpose {
 			return false, fmt.Errorf("%w: it is the %s queue of %s", apperr.ErrConflict, have.Purpose, have.Owner)
 		}
+		// Sealed again, the same keys are another text. If they can't be read, they are
+		// replaced.
+		if keys, err := c.openKeys(have); err == nil {
+			have.Keys, have.sealed = keys, ""
+		}
 		if have.Equal(r) {
 			return false, nil
 		}
-		err = c.db.Queue.UpdateOne(row).SetExternal(r.External).SetAttributes(r.Attributes).SetJobGroup(r.JobGroup).Exec(ctx)
+		err = c.db.Queue.UpdateOne(row).SetExternal(r.External).SetAttributes(r.Attributes).SetSecrets(sealed).SetJobGroup(r.JobGroup).Exec(ctx)
 		if !ent.IsNotFound(err) {
 			return true, err
 		}
@@ -289,7 +369,7 @@ func (c *Controller) PublishAndWait(ctx context.Context, r Registration, body []
 
 func (c *Controller) prepare(ctx context.Context, r Registration, body []byte) (Queue, error) {
 	switch {
-	case r.External:
+	case r.External || r.Driver != "" && r.Driver != c.backends.Own || r.Attributes != nil:
 		return nil, fmt.Errorf("the queue %s isn't ours to publish to", r.Name())
 	case len(body) == 0 || len(body) > MaxBody:
 		return nil, fmt.Errorf("a message for the queue %s has %d bytes, and must have 1 to %d", r.Name(), len(body), MaxBody)
@@ -308,7 +388,7 @@ func (c *Controller) prepare(ctx context.Context, r Registration, body []byte) (
 			return nil, err
 		}
 	}
-	b, err := c.broker(ctx, r.Driver)
+	b, err := c.broker(ctx, r)
 	if err != nil {
 		return nil, err
 	}
@@ -332,6 +412,7 @@ func registered(row *ent.Queue) Registered {
 	return Registered{ID: row.ID, CreatedAt: row.CreatedAt, Registration: Registration{
 		Owner: Owner{Kind: row.OwnerKind, ID: row.OwnerID}, Purpose: row.Purpose,
 		External: row.External, Driver: row.Driver, Attributes: row.Attributes, JobGroup: row.JobGroup,
+		sealed: row.Secrets,
 	}}
 }
 
@@ -342,25 +423,138 @@ func (c *Controller) Open(ctx context.Context, r Registration) (Queue, error) {
 	return q, err
 }
 
+// find returns a queue without contacting it.
+func (c *Controller) find(ctx context.Context, r Registration) (Queue, error) {
+	b, err := c.broker(ctx, r)
+	if err != nil {
+		return nil, err
+	}
+	if !r.External {
+		return b.Queue(c.prefix + r.Name()), nil
+	}
+	q, err := b.External(r.Attributes)
+	if err != nil {
+		return nil, fmt.Errorf("the queue can't be used: %w", err)
+	}
+	return q, nil
+}
+
 // open also returns the attributes to register.
 func (c *Controller) open(ctx context.Context, r Registration) (Queue, Attributes, error) {
-	b, err := c.broker(ctx, r.Driver)
-	if err != nil {
-		return nil, nil, err
+	q, err := c.find(ctx, r)
+	if err != nil || r.External {
+		return q, r.Attributes, err
 	}
-	if r.External {
-		q, err := b.External(r.Attributes)
-		if err != nil {
-			return nil, nil, fmt.Errorf("the queue %s can't be used: %w", r.Name(), err)
-		}
-		return q, r.Attributes, nil
-	}
-	q := b.Queue(c.prefix + r.Name())
 	attributes, err := q.Create(ctx)
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to create the queue %s%s: %w", c.prefix, r.Name(), err)
 	}
 	return q, attributes, nil
+}
+
+// checkTimeout bounds looking whether a queue can be reached.
+const checkTimeout = 15 * time.Second
+
+// Check returns why a registered queue can't be used right now.
+func (c *Controller) Check(ctx context.Context, r Registration) error {
+	ctx, cancel := context.WithTimeout(ctx, checkTimeout)
+	defer cancel()
+	q, err := c.find(ctx, r)
+	if err != nil {
+		return err
+	}
+	return q.Check(ctx)
+}
+
+// KeyFields says how to ask for the keys of a queue that has its own. For any other it
+// returns nothing.
+func (c *Controller) KeyFields(r Registration) []form.Field {
+	if keyed, ok := c.backends.Drivers[r.Driver].(Keyed); ok && r.OwnKeys() {
+		return keyed.KeyFields()
+	}
+	return nil
+}
+
+// ChangeKeys replaces the keys of a queue that has its own, if the new ones work.
+func (c *Controller) ChangeKeys(ctx context.Context, id string, keys map[string]string) (Registered, error) {
+	row, err := c.db.Queue.Get(ctx, id)
+	if ent.IsNotFound(err) {
+		return Registered{}, fmt.Errorf("%w: queue %q", apperr.ErrNotFound, id)
+	}
+	if err != nil {
+		return Registered{}, err
+	}
+	r := registered(row)
+	if c.KeyFields(r.Registration) == nil {
+		return r, fmt.Errorf("%w: this queue has no keys of its own, but uses those in the settings of the server", apperr.ErrConflict)
+	}
+	r.Keys, r.sealed = keys, ""
+	if _, err := c.complete(r.Registration); err != nil {
+		return r, err
+	}
+	if err := c.Check(ctx, r.Registration); err != nil {
+		return r, fmt.Errorf("%w: the queue can't be reached with these keys: %w", apperr.ErrInvalid, err)
+	}
+	if r.sealed, err = c.sealKeys(r.Registration); err != nil {
+		return r, err
+	}
+	r.Keys = nil
+	if err := c.db.Queue.UpdateOneID(id).SetSecrets(r.sealed).Exec(ctx); err != nil {
+		if ent.IsNotFound(err) {
+			err = fmt.Errorf("%w: queue %q", apperr.ErrNotFound, id)
+		}
+		return r, err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.wake()
+	return r, nil
+}
+
+// Find returns the queue that an owner has for a purpose. ok is false if none is
+// registered.
+func (c *Controller) Find(ctx context.Context, owner Owner, purpose string) (r Registered, ok bool, err error) {
+	row, err := c.db.Queue.Query().
+		Where(entqueue.OwnerKind(owner.Kind), entqueue.OwnerID(owner.ID), entqueue.Purpose(purpose)).
+		Order(entqueue.ByCreatedAt()).First(ctx)
+	if ent.IsNotFound(err) {
+		return Registered{}, false, nil
+	}
+	if err != nil {
+		return Registered{}, false, fmt.Errorf("failed to look for the queue of %s: %w", owner, err)
+	}
+	return registered(row), true, nil
+}
+
+// Delete unregisters a queue, and removes it with everything in it if it is ours. If
+// that fails, it stays registered, but nobody reads it any more.
+func (c *Controller) Delete(ctx context.Context, owner Owner, purpose string) error {
+	for {
+		r, ok, err := c.Find(ctx, owner, purpose)
+		if err != nil || !ok {
+			return err
+		}
+		if !r.External {
+			// First of all, because a worker makes a queue again that is gone and that it
+			// should read.
+			if err := c.db.Queue.UpdateOneID(r.ID).SetJobGroup("").Exec(ctx); err != nil && !ent.IsNotFound(err) {
+				return err
+			}
+			c.mu.Lock()
+			c.wake()
+			c.mu.Unlock()
+			q, err := c.find(ctx, r.Registration)
+			if err == nil {
+				err = q.Delete(ctx)
+			}
+			if err != nil {
+				return fmt.Errorf("the queue %s can't be deleted: %w", r.Name(), err)
+			}
+		}
+		if err := c.Unregister(ctx, owner, purpose); err != nil {
+			return err
+		}
+	}
 }
 
 // Own is the driver of our own queues.
