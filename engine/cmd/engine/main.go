@@ -6,36 +6,28 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"net"
 	"net/http"
 	"os"
 	"os/signal"
 	"slices"
-	"strings"
 	"sync"
 	"syscall"
 	"time"
 
 	"platrium/internal/api"
+	"platrium/internal/app"
 	"platrium/internal/auth"
 	"platrium/internal/auth/actor"
 	"platrium/internal/auth/protocol/local"
 	"platrium/internal/auth/protocol/oidc"
 	"platrium/internal/auth/session"
 	"platrium/internal/auth/token"
-	"platrium/internal/authz/sqlauthz"
-	"platrium/internal/cluster"
 	"platrium/internal/config"
-	"platrium/internal/connectors/redis"
-	"platrium/internal/fsops"
 	"platrium/internal/fstransfer"
 	"platrium/internal/graphql"
 	"platrium/internal/identity"
-	"platrium/internal/infra/db"
-	"platrium/internal/infra/devicepush"
-	"platrium/internal/infra/kvstore"
-	"platrium/internal/infra/livebus"
-	"platrium/internal/infra/queue"
 	"platrium/internal/infra/storage"
 	"platrium/internal/notifications"
 	"platrium/internal/orchestrator"
@@ -45,7 +37,6 @@ import (
 	"platrium/internal/secrets"
 	"platrium/internal/setup"
 	"platrium/internal/worker"
-	"platrium/internal/worker/jobs"
 	"platrium/internal/workspace"
 	"platrium/ui"
 
@@ -58,7 +49,6 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/go-chi/cors"
-	"github.com/redis/go-redis/v9"
 	"github.com/vektah/gqlparser/v2/ast"
 )
 
@@ -68,142 +58,38 @@ import (
 // @host            localhost:3000
 // @BasePath        /
 func main() {
-	if slices.Contains(os.Args[1:], "--help") {
-		fmt.Print(config.Usage())
-		return
-	}
-	cfg, err := config.Load()
+	cfg := app.Settings()
+	a, err := app.Start(context.Background(), cfg)
 	if err != nil {
-		var problems config.Problems
-		if !errors.As(err, &problems) {
-			log.Fatalf("failed to read the settings: %v", err)
-		}
-		fmt.Fprintf(os.Stderr, "platrium can't start:\n  %s\n\nRun it with --help to see every setting.\n", strings.Join(problems, "\n  "))
-		os.Exit(1)
+		log.Fatal(err)
 	}
-	keys := secrets.New(cfg.Secrets.Key)
-
-	kvStore, err := kvstore.Open(context.Background(), cfg.KV)
-	if err != nil {
-		log.Fatalf("failed to initialize KV store: %v", err)
-	}
-	defer kvStore.Close()
-	log.Println("kv store initialized successfully")
-
-	database, err := db.Open(context.Background(), cfg.DB)
-	if err != nil {
-		log.Fatalf("failed to initialize database: %v", err)
-	}
-	defer database.Close()
-	log.Println("database initialized successfully")
-
-	// Apart from missing tables, nothing is written before this engine is known
-	// to be in the right place.
-	installation, err := cluster.Join(context.Background(), database, kvStore, cluster.Settings{
-		DeploymentType: string(cfg.Deployment),
-		KeyFingerprint: keys.Fingerprint(),
-	})
-	if err != nil {
-		log.Fatalf("this engine can't join the installation: %v", err)
-	}
-
-	queues, err := queue.NewController(context.Background(), database, keys, installation.ID, cfg.Queue.Backends(cfg.Deployment == config.Cluster))
-	if err != nil {
-		log.Fatalf("failed to open the queues: %v", err)
-	}
-
-	// Notifications
-	bus, err := livebus.Open(context.Background(), cfg.Live, installation.ID)
-	if err != nil {
-		log.Fatalf("failed to open the live bus: %v", err)
-	}
-	pusher, err := devicepush.Open(context.Background(), cfg.Push)
-	if err != nil {
-		log.Fatalf("failed to set up push notifications: %v", err)
-	}
-
-	// Initialize Chunk Store
-	chunkStore := fsops.NewChunkStore(kvStore)
-
-	// Setup Storage
-	storageManager := storage.NewManager(chunkStore, queues)
-	attachedFS := storage.AttachedFS{
-		Store: storage.NewAttachedFSStore(kvStore), Queues: queues, AppURL: cfg.AppURL, Keys: keys, Disks: installation,
-	}
-	storageBackends := storage.NewBackends(database, storageManager, keys,
-		attachedFS.Type(), storage.S3{Queues: queues, AppURL: cfg.AppURL}.Type())
-	manifests := fsops.NewManifestStore(kvStore)
-	authorizer := sqlauthz.New(database)
-	fsOps := fsops.NewFSOps(database, manifests, authorizer)
-	fsOps.ChunkStore = chunkStore
-	fsOps.TrashRetention = cfg.Trash.Retention()
-	fsOps.FeedEpoch = installation.FeedEpoch
-
-	// Background jobs
-	jobController, err := worker.NewJobController(database, queues, jobs.All(jobs.Deps{
-		DB: database, FSOps: fsOps, Manifests: manifests, Chunks: chunkStore, Storage: storageManager, Backends: storageBackends,
-		Devices: notifications.NewDevices(database, nil), Push: pusher,
-	}))
-	if err != nil {
-		log.Fatalf("failed to set up the background jobs: %v", err)
-	}
-
-	var requestPush func(context.Context, notifications.Message) error
-	if pusher != nil {
-		requestPush = func(ctx context.Context, m notifications.Message) error { return jobController.Request(ctx, m) }
-	}
-	broker := notifications.NewBroker(bus, requestPush)
-	if err := broker.Start(context.Background()); err != nil {
-		log.Fatalf("failed to listen to the live bus: %v", err)
-	}
-	database.DriveChanged = func(driveID string, generation int64) {
-		broker.Publish(&notifications.DriveChanged{DriveID: driveID, Generation: generation})
-	}
-
-	fsOps.VersionAdded = func(ctx context.Context, fileID string) {
-		// If this is lost, the next save of the file asks again.
-		if err := jobController.Request(ctx, jobs.ThinVersionsArgs{FileID: fileID}); err != nil {
-			log.Printf("failed to request the thinning of versions: %v", err)
-		}
-	}
-
-	fsOps.DeletedForever = func(ctx context.Context) {
-		// If this is lost, it is purged within the hour.
-		if err := jobController.Request(ctx, jobs.PurgeExpiredTrashArgs{}); err != nil {
-			log.Printf("failed to request the purge of the trash: %v", err)
-		}
-	}
-
-	storageBackends.Changed = func() { broker.Publish(notifications.StorageChanged{}) }
-	storageBackends.Request = func(ctx context.Context, args storage.ProvisionArgs) error { return jobController.Request(ctx, args) }
-	if err := storageBackends.EnsureFirst(context.Background(), cfg.Storage); err != nil {
-		log.Fatalf("failed to set up the storage: %v", err)
-	}
-	if err := storageBackends.Start(context.Background(), broker.Follow([]string{notifications.StorageTopic}).Changed()); err != nil {
-		log.Fatalf("failed to open the storage: %v", err)
-	}
+	defer a.Close()
 
 	// Setup Identity Domain
-	tenantStore := identity.NewTenantStore(database)
-	groupStore := identity.NewGroupStore(database)
-	policyStore := identity.NewPolicyStore(database)
-	userStore := identity.NewUserStore(database)
-	deviceStore := identity.NewEntDeviceStore(database)
+	tenantStore := identity.NewTenantStore(a.DB)
+	groupStore := identity.NewGroupStore(a.DB)
+	policyStore := identity.NewPolicyStore(a.DB)
+	userStore := identity.NewUserStore(a.DB)
+	deviceStore := identity.NewEntDeviceStore(a.DB)
 
 	// Setup Auth Domain
-	idpStore := auth.NewIdpStore(database)
-	tokenStore := token.NewStore(database, deviceStore, token.DefaultIdleTimeout)
-	codeStore := token.NewCodeStore(kvStore)
+	idpStore := auth.NewIdpStore(a.DB)
+	tokenStore := token.NewStore(a.DB, deviceStore, token.DefaultIdleTimeout)
+	codeStore := token.NewCodeStore(a.KV)
 
 	// Setup Cross-Domain Orchestrators
-	userOrchestrator := orchestrator.NewUserOrchestrator(userStore, fsOps)
-	localUserStore := local.NewLocalUserStore(database, userOrchestrator)
+	userOrchestrator := orchestrator.NewUserOrchestrator(userStore, a.FSOps)
+	localUserStore := local.NewLocalUserStore(a.DB, userOrchestrator)
 	tenantOrchestrator := orchestrator.NewTenantOrchestrator(tenantStore, idpStore, localUserStore)
 
 	// Onboarding, which creates the first administrator
-	setupService := setup.NewService(installation, tenantOrchestrator, setup.System{
+	firstStorage := storage.AttachedFSType
+	if cfg.Deployment == config.Cluster {
+		firstStorage = ""
+	}
+	setupService := setup.NewService(a.Installation, tenantOrchestrator, setup.System{
 		DeploymentType: string(cfg.Deployment), Database: cfg.DB.DriverName(),
-		KeyValueStore: cfg.KV.Driver(), FileStorage: storage.AttachedFSType,
+		KeyValueStore: cfg.KV.Driver(), FileStorage: firstStorage,
 	})
 	if cfg.Setup.TestAccount {
 		if err := setupService.CompleteWithTestAccount(context.Background()); err != nil {
@@ -218,26 +104,22 @@ func main() {
 
 	// Web sign-ins and the limits for them
 	sessionManager := session.NewManager()
-	var redisClient redis.UniversalClient
-	if cfg.Redis.URL != "" {
-		if redisClient, err = redisconn.Open(context.Background(), cfg.Redis.URL); err != nil {
-			log.Fatal(err)
-		}
-		sessionManager.Store = session.NewRedisStore(redisClient, installation.ID)
+	if a.Redis != nil {
+		sessionManager.Store = session.NewRedisStore(a.Redis, a.Installation.ID)
 	}
-	limits := ratelimit.New(redisClient, installation.ID)
+	limits := ratelimit.New(a.Redis, a.Installation.ID)
 
 	// Setup HTTP Routers
-	attachedFsHandler := api.NewAttachedFSHandler(storageManager) // we should give it storageManager isntead.
+	attachedFsHandler := api.NewAttachedFSHandler(a.Storage)
 
-	actors := actor.NewResolver(authorizer, userStore)
-	restAPI := restapi.NewRestAPI(cfg.Auth, keys, fsOps, actors, chunkStore, storageManager, idpStore, userStore, localUserStore, sessionManager, tokenStore, codeStore)
-	restAPI.Transfers = fstransfer.New(database, manifests, authorizer, fsOps)
-	restAPI.FileTokens = token.NewFileStore(database)
+	actors := actor.NewResolver(a.Authz, userStore)
+	restAPI := restapi.NewRestAPI(cfg.Auth, a.Keys, a.FSOps, actors, a.Chunks, a.Storage, idpStore, userStore, localUserStore, sessionManager, tokenStore, codeStore)
+	restAPI.Transfers = fstransfer.New(a.DB, a.Manifests, a.Authz, a.FSOps)
+	restAPI.FileTokens = token.NewFileStore(a.DB)
 	restAPI.Setup = setupService
-	restAPI.Devices = notifications.NewDevices(database, broker.Push)
-	if pusher != nil {
-		restAPI.Push = broker.Push
+	restAPI.Devices = notifications.NewDevices(a.DB, a.Broker.Push)
+	if a.Pushes {
+		restAPI.Push = a.Broker.Push
 	}
 
 	// OpenID Connect sign-in
@@ -245,9 +127,9 @@ func main() {
 	if err != nil {
 		log.Fatalf("failed to read OIDC endpoint settings: %v", err)
 	}
-	authManager := auth.NewManager(database, idpStore, userStore, userOrchestrator, sessionManager)
-	oidcStore := oidc.NewStore(database, idpStore, keys)
-	oidcClient := oidc.NewClient(oidcEndpoints, keys.Sealer(secrets.PurposeAuthFlow))
+	authManager := auth.NewManager(a.DB, idpStore, userStore, userOrchestrator, sessionManager)
+	oidcStore := oidc.NewStore(a.DB, idpStore, a.Keys)
+	oidcClient := oidc.NewClient(oidcEndpoints, a.Keys.Sealer(secrets.PurposeAuthFlow))
 	oidcHandler := oidc.NewHandler(idpStore, oidcStore, oidcClient, authManager)
 	restAPI.OIDC = oidcHandler
 
@@ -268,26 +150,26 @@ func main() {
 
 	// Setup GraphQL
 	gqlResolver := &graphql.Resolver{
-		FSOps:        fsOps,
-		Authz:        authorizer,
+		FSOps:        a.FSOps,
+		Authz:        a.Authz,
 		Actors:       actors,
-		DriveOrch:    orchestrator.NewDriveOrchestrator(database, fsOps, authorizer, userStore, policyStore),
-		Broker:       broker,
+		DriveOrch:    orchestrator.NewDriveOrchestrator(a.DB, a.FSOps, a.Authz, userStore, policyStore),
+		Broker:       a.Broker,
 		SignedIn:     session.SignedIn(sessionManager, tokenStore),
 		TenantStore:  tenantStore,
 		UserStore:    userStore,
 		GroupStore:   groupStore,
 		IdpStore:     idpStore,
-		UserAdmin:    orchestrator.NewUserAdmin(database, userStore, idpStore, localUserStore),
-		StorageAdmin: orchestrator.NewStorageAdmin(database, fsOps, userStore),
-		Jobs:         jobController,
-		Queues:       queues,
-		Backends:     storageBackends,
-		Workspace:    workspace.New(cfg.Workspace, database, fsOps, restAPI.FileTokens),
-		Searcher:     search.New(database, fsOps, authorizer),
+		UserAdmin:    orchestrator.NewUserAdmin(a.DB, userStore, idpStore, localUserStore),
+		StorageAdmin: orchestrator.NewStorageAdmin(a.DB, a.FSOps, userStore),
+		Jobs:         a.Jobs,
+		Queues:       a.Queues,
+		Backends:     a.Backends,
+		Workspace:    workspace.New(cfg.Workspace, a.DB, a.FSOps, restAPI.FileTokens),
+		Searcher:     search.New(a.DB, a.FSOps, a.Authz),
 		IdpAdmin:     orchestrator.NewIdpAdmin(userStore, idpStore, oidcStore, oidcClient, oidcEndpoints),
 	}
-	graphqlSrv := newGraphQLServer(tokenStore, addEdition(gqlResolver, database, tenantOrchestrator))
+	graphqlSrv := newGraphQLServer(tokenStore, addEdition(gqlResolver, a.DB, tenantOrchestrator))
 
 	graphqlSrv.SetErrorPresenter(graphql.ErrorPresenter)
 
@@ -313,7 +195,7 @@ func main() {
 	router.Handle("/playground", playground.Handler("GraphQL playground", "/graphql"))
 
 	router.Route("/api", func(r chi.Router) {
-		r.Use(setupService.Gate("/api/setup", "/api/health"))
+		r.Use(setupService.Gate("/api/setup", "/api/health", "/api/health/ready"))
 		r.Use(onlyPath("/api/setup", setup.RequireJSON))
 		r.Use(restAPI.AcceptFileTokens("/api"))
 		r.Use(sessionManager.LoadAndSave)
@@ -327,6 +209,7 @@ func main() {
 		r.Use(onlyPath("/api/auth/login", limits.ByIP("login", 60, time.Minute)))
 
 		r.Get("/health", HealthHandler)
+		r.Get("/health/ready", readyHandler(a))
 		r.Mount("/attachedfs", attachedFsHandler.Routes())
 		r.Get("/auth/oidc/{idpId}/callback", oidcHandler.Callback)
 
@@ -346,25 +229,39 @@ func main() {
 	defer stop()
 
 	// A standalone engine has the worker in it. In a cluster it is separate.
-	var working sync.WaitGroup
+	working, stopWorking := context.WithCancel(context.Background())
+	var worked sync.WaitGroup
 	if cfg.Deployment == config.Standalone {
-		working.Go(func() { worker.New(jobController).Run(ctx) })
+		worked.Go(func() { worker.New(a.Jobs).Run(working) })
 	}
 
 	server := &http.Server{Handler: router}
+	answered := make(chan struct{})
 	go func() {
+		defer close(answered)
 		<-ctx.Done()
 		stop() // a second Ctrl+C doesn't wait
 		log.Println("stopping")
-		server.Close()
+		finishing, cancel := context.WithTimeout(context.Background(), finishTimeout)
+		defer cancel()
+		if err := server.Shutdown(finishing); err != nil {
+			log.Printf("some requests were cut off: %v", err)
+			server.Close()
+		}
 	}()
 	log.Printf("Server listening on %s", address)
 	if err := server.Serve(listener); !errors.Is(err, http.ErrServerClosed) {
 		log.Fatalf("Server failed: %v", err)
 	}
-	// The jobs write how far they came, so the stores close after them.
-	working.Wait()
+	// An upload may wait for a job, so the jobs stop after the requests. They write how
+	// far they came, so the stores close last.
+	<-answered
+	stopWorking()
+	worked.Wait()
 }
+
+// finishTimeout is how long requests may go on once the engine was told to stop.
+const finishTimeout = 30 * time.Second
 
 // HealthHandler godoc
 // @Summary      Health Check
@@ -374,6 +271,24 @@ func main() {
 // @Router       /health [get]
 func HealthHandler(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(map[string]string{"message": "Platrium Engine is running"})
+}
+
+// readyHandler says whether this engine can do its work, for load balancers: it answers
+// 503 while a store can't be reached. HealthHandler only says that the process is alive,
+// since starting it again wouldn't help then.
+func readyHandler(a *app.App) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		problems := a.Unreachable(r.Context())
+		for name, err := range problems {
+			log.Printf("health: %s: %v", name, err) // it may name hosts, so it stays here
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-store")
+		if len(problems) > 0 {
+			w.WriteHeader(http.StatusServiceUnavailable)
+		}
+		json.NewEncoder(w).Encode(map[string]any{"ready": len(problems) == 0, "unreachable": slices.Sorted(maps.Keys(problems))})
+	}
 }
 
 // onlyPath applies a middleware to a single path and leaves the rest of the

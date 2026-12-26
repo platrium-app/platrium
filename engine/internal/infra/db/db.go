@@ -149,6 +149,9 @@ func (d *DB) migrate(ctx context.Context) error {
 	}))
 }
 
+// Ping asks the database for an answer.
+func (d *DB) Ping(ctx context.Context) error { return d.sqlDB.PingContext(ctx) }
+
 // Close releases the connection pool.
 func (d *DB) Close() error {
 	return d.Client.Close()

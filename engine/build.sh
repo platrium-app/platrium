@@ -63,5 +63,5 @@ else
   echo "  Build Time: ${BUILD_TIME}"
 
   mkdir -p bin
-  go build ${TAG_FLAG} -ldflags "${LDFLAGS}" -o bin/engine ./cmd/engine
+  go build ${TAG_FLAG} -ldflags "${LDFLAGS}" -o bin/ ./cmd/engine ./cmd/worker
 fi

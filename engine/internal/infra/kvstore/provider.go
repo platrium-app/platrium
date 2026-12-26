@@ -2,6 +2,7 @@ package kvstore
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -37,4 +38,14 @@ func Open(ctx context.Context, c Config) (KVStore, error) {
 		return nil, fmt.Errorf("unknown kv backend: %q", c.Backend)
 	}
 	return build(c).Open(ctx)
+}
+
+// Ping asks a store for an answer.
+func Ping(ctx context.Context, s KVStore) error {
+	return s.ReadTx(ctx, func(tx Tx) error {
+		if _, err := tx.Get(Key{Namespace: NSInstanceConfig, ID: "ping"}); !errors.Is(err, ErrNotFound) {
+			return err
+		}
+		return nil
+	})
 }

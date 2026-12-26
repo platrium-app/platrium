@@ -48,13 +48,15 @@ const REVIEW = 2
 
 const LABELS: Record<string, string> = {
   standalone: "Standalone (one engine)",
-  cluster: "Cluster (many engines)",
+  cluster: "Cluster (many servers)",
   postgres: "PostgreSQL",
   mysql: "MySQL",
   mariadb: "MariaDB",
   sqlite: "SQLite",
   badger: "Badger (built in)",
+  dynamodb: "Amazon DynamoDB",
   attachedfs: "This server's disk",
+  "": "You add it after you sign in",
 }
 const label = (value: string) => LABELS[value] ?? value
 
@@ -107,7 +109,9 @@ export default function SetupView() {
         body: JSON.stringify({ organization_name: organization, display_name: name, email, password }),
       })
       if (res.ok) {
-        goToSignIn()
+        // Signing in leads back there.
+        if (system?.file_storage === "") window.location.replace("/admin/storage-backends?add")
+        else goToSignIn()
         return
       }
       if (res.status === 409) {

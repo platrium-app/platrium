@@ -74,16 +74,23 @@ func TestClusterNeedsPartsThatCanBeShared(t *testing.T) {
 		env  map[string]string
 		want string
 	}{
-		"badger":  {map[string]string{"KV_BACKEND": "badger", "DB_DRIVER": "postgres"}, "KV_BACKEND=badger can't be shared"},
-		"no kv":   {map[string]string{"DB_DRIVER": "postgres"}, "KV_BACKEND is not set, and a cluster needs one"},
-		"sqlite":  {nil, "DB_DRIVER=sqlite can't be shared between processes, which a cluster needs. Use mariadb, mysql or postgres."},
-		"storage": {map[string]string{"DB_DRIVER": "postgres"}, "attached disk"},
+		"badger":   {map[string]string{"KV_BACKEND": "badger", "DB_DRIVER": "postgres"}, "KV_BACKEND=badger can't be shared"},
+		"no kv":    {map[string]string{"DB_DRIVER": "postgres"}, "KV_BACKEND is not set, and a cluster needs one"},
+		"sqlite":   {nil, "DB_DRIVER=sqlite can't be shared between processes, which a cluster needs. Use mariadb, mysql or postgres."},
+		"no redis": {map[string]string{"DB_DRIVER": "postgres", "QUEUE_BACKEND": "redis", "LIVE_BUS": "redis"}, "REDIS_URL is not set"},
 	} {
 		c.env = valid(c.env)
 		c.env["PLATRIUM_DEPLOYMENT_TYPE"] = "cluster"
 		if _, err := load(c.env); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: want %q, got %v", name, c.want, err)
 		}
+	}
+	c, err := load(valid(map[string]string{
+		"PLATRIUM_DEPLOYMENT_TYPE": "cluster", "DB_DRIVER": "postgres", "KV_BACKEND": "dynamodb", "KV_DYNAMODB_TABLE": "platrium",
+		"KV_DYNAMODB_REGION": "eu-central-1", "QUEUE_BACKEND": "redis", "LIVE_BUS": "redis", "REDIS_URL": "redis://localhost",
+	}))
+	if err != nil || c.Queue.RedisURL == "" || c.Live.RedisURL == "" {
+		t.Errorf("a cluster that has everything: %v", err)
 	}
 	if _, err := load(valid(map[string]string{"PLATRIUM_DEPLOYMENT_TYPE": "swarm"})); err == nil || !strings.Contains(err.Error(), "Use standalone or cluster") {
 		t.Errorf("got %v", err)

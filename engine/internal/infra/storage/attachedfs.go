@@ -26,7 +26,7 @@ import (
 
 // Config says where an installation keeps its files at the start.
 type Config struct {
-	AttachedPath string `env:"STORAGE_ATTACHEDFS_PATH" envDefault:"./data" help:"The folder that a new installation keeps its files in. Only the first start uses it. After that, storage is managed in the admin console."`
+	AttachedPath string `env:"STORAGE_ATTACHEDFS_PATH" envDefault:"./data" help:"The folder that a new standalone installation keeps its files in. Only the first start uses it. After that, storage is managed in the admin console."`
 }
 
 // AttachedFSConfig is the settings of one such backend.
@@ -72,6 +72,8 @@ type AttachedFS struct {
 	AppURL string
 	Keys   *secrets.Keyring
 	Disks  Disks
+	// Clustered says that there are more servers than this one.
+	Clustered bool
 }
 
 // Disks notes on every disk whose it is, so that an empty folder where a disk isn't
@@ -88,8 +90,12 @@ var _ Driver[AttachedFSConfig] = AttachedFS{}
 func (a AttachedFS) Type() Type { return Describe[AttachedFSConfig](a) }
 
 // About implements Driver.
-func (AttachedFS) About() About {
-	return About{Name: AttachedFSType, Title: "Attached FS", Description: "A disk or folder that is mounted on this server."}
+func (a AttachedFS) About() About {
+	where := "on this server"
+	if a.Clustered {
+		where = "at the same path on every engine and worker, such as a network drive"
+	}
+	return About{Name: AttachedFSType, Title: "Attached FS", Description: "A disk or folder that is mounted " + where + "."}
 }
 
 // Setup implements Driver.

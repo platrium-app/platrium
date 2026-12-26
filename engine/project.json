@@ -107,7 +107,8 @@
         "{projectRoot}/build.sh"
       ],
       "outputs": [
-        "{projectRoot}/bin/engine"
+        "{projectRoot}/bin/engine",
+        "{projectRoot}/bin/worker"
       ]
     },
     "serve": {

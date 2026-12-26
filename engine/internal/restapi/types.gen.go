@@ -801,7 +801,7 @@ type SetupSystem struct {
 	// DeploymentType standalone or cluster.
 	DeploymentType string `json:"deployment_type"`
 
-	// FileStorage The kind of file storage, such as attachedfs.
+	// FileStorage The kind of file storage it starts with, such as attachedfs. Empty if an administrator has to add some.
 	FileStorage string `json:"file_storage"`
 
 	// KeyValueStore The kind of key-value store, such as badger.
