@@ -171,11 +171,17 @@ nx build web -c ce
 
 ## How we check it
 
-For every pull request, the "Community edition" check:
+The **Community Edition** check runs for every pull request. It fails in two cases.
 
-1. lists the packages that the community engine is made of, and fails if one is from `internal/ee/`;
-2. deletes every `ee/` folder;
-3. builds and tests the engine and builds the web app from what is left.
+**A file is named like enterprise code, but isn't in a place for it.** The [Enterprise Edition License](https://github.com/platrium-app/platrium/blob/main/LICENSE-ENTERPRISE) goes by names: it applies to everything in a folder called `ee`, and to files called `ee*`, `*_ee.*`, `*-ee.*` or `*.ee.*`. A community file with such a name would come under the wrong license. `.github/enterprise-files.sh` finds these names in the whole repository, in upper and lower case, and knows where enterprise code belongs. To add a new place for enterprise code, add it there.
+
+**Community code needs enterprise code.** The check deletes every file that the script lists. From what is left it builds and tests the engine, and builds the SDK, Conduit, the command line app and the web app. An import of something that was deleted fails.
+
+You can run the first part yourself:
+
+```bash
+.github/enterprise-files.sh
+```
 
 The enterprise edition is built and tested next to it.
 
