@@ -60,7 +60,7 @@ func (e external) External(a queue.Attributes) (queue.Queue, error) {
 // events is a queue of somebody else, which a job reads.
 func events(id, url, group string) queue.Registration {
 	return queue.Registration{
-		Owner: queue.Owner{Kind: "bucket", ID: id}, Purpose: "events", JobGroup: group,
+		Owner: queue.Owner{Kind: "bucket", ID: id}, JobGroup: group,
 		External: true, Driver: "external", Attributes: queue.Attributes{"url": url},
 	}
 }
@@ -303,7 +303,7 @@ func TestWorkersFollowTheTable(t *testing.T) {
 	}
 	publish("https://later", "kept")
 
-	if err := other.Unregister(t.Context(), r.Owner, r.Purpose); err != nil {
+	if err := other.Unregister(t.Context(), r.Owner); err != nil {
 		t.Fatal(err)
 	}
 	time.Sleep(200 * time.Millisecond) // ten looks
@@ -345,7 +345,7 @@ func TestUnregisterLetsABatchFinish(t *testing.T) {
 		t.Fatal(err)
 	}
 	<-started
-	if err := queues.Unregister(t.Context(), queue.Owner{Kind: "bucket", ID: "b"}, "events"); err != nil {
+	if err := queues.Unregister(t.Context(), queue.Owner{Kind: "bucket", ID: "b"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := <-ended; err != nil {
@@ -410,7 +410,7 @@ func TestOurOwnMessagesAreNotSkipped(t *testing.T) {
 	startNotes(t, queues, d, 1, func(context.Context, []string) error { return nil }, fromLines)
 	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
 	defer cancel()
-	r := queue.Registration{Owner: queue.Owner{Kind: "disk", ID: "d"}, Purpose: "events", JobGroup: "notes"}
+	r := queue.Registration{Owner: queue.Owner{Kind: "disk", ID: "d"}, JobGroup: "notes"}
 	if err := queues.PublishAndWait(ctx, r, []byte("nonsense")); err == nil {
 		t.Error("it counts as handled")
 	}

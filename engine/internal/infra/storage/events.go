@@ -12,8 +12,6 @@ import (
 // EventsGroup is the Job Group that reads what backends report.
 const EventsGroup = "storage_events"
 
-const eventsPurpose = "storage_events"
-
 // StorageEventArgs says that something was stored in a backend. The job records it
 // if it is a chunk, which is what makes that usable. It is in the jobs package.
 type StorageEventArgs struct {
@@ -39,17 +37,17 @@ type UploadEvents struct {
 // Queues is where backends have their queues. It is a queue.Controller.
 type Queues interface {
 	Register(ctx context.Context, r queue.Registration) error
-	Find(ctx context.Context, owner queue.Owner, purpose string) (r queue.Registered, ok bool, err error)
+	Find(ctx context.Context, owner queue.Owner) (r queue.Registered, ok bool, err error)
 	Check(ctx context.Context, r queue.Registration) error
-	Delete(ctx context.Context, owner queue.Owner, purpose string) error
-	Unregister(ctx context.Context, owner queue.Owner, purpose string) error
+	Delete(ctx context.Context, owner queue.Owner) error
+	Unregister(ctx context.Context, owner queue.Owner) error
 	Publish(ctx context.Context, r queue.Registration, body []byte) error
 	PublishAndWait(ctx context.Context, r queue.Registration, body []byte) error
 }
 
 // EventQueue is the queue with the events of a backend that publishes them itself.
 func EventQueue(backendType, backendID string) queue.Registration {
-	return queue.Registration{Owner: queue.Owner{Kind: backendType, ID: backendID}, Purpose: eventsPurpose, JobGroup: EventsGroup}
+	return queue.Registration{Owner: queue.Owner{Kind: backendType, ID: backendID}, JobGroup: EventsGroup}
 }
 
 // ReportTest passes on that a test object arrived. It says false if the path is no such

@@ -34,8 +34,6 @@ type Type struct {
 type About struct {
 	// Name is stored, and is the first part of the name of the event queue.
 	Name, Title, Description string
-	// StoresNothing says that new files can't go to a backend of this type.
-	StoresNothing bool
 	// UploadsLast is how long something may still arrive that nobody but the storage
 	// knows about: the time that an upload URL works. It is 0 if the server receives
 	// uploads itself.

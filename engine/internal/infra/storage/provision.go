@@ -279,7 +279,7 @@ func (b *Backends) undo(ctx context.Context, t Type, known bool, r *ent.StorageB
 // forget removes a backend from the table, if it still is as expected.
 func (b *Backends) forget(ctx context.Context, r *ent.StorageBackend, still ...predicate.StorageBackend) error {
 	// First, so that it isn't left behind if this fails half way.
-	if err := b.manager.queues.Unregister(ctx, queue.Owner{Kind: r.Type, ID: r.ID}, eventsPurpose); err != nil {
+	if err := b.manager.queues.Unregister(ctx, queue.Owner{Kind: r.Type, ID: r.ID}); err != nil {
 		return err
 	}
 	n, err := b.db.StorageBackend.Delete().Where(append(still, storagebackend.ID(r.ID))...).Exec(ctx)

@@ -1,5 +1,3 @@
-//go:build !embed_ui
-
 package jobs
 
 import (
@@ -233,7 +231,7 @@ func TestABucketSetUpByHand(t *testing.T) {
 	}
 	for _, q := range list {
 		if q.Owner.ID == id {
-			now, _, err := s.queues.Find(ctx, q.Owner, q.Purpose)
+			now, _, err := s.queues.Find(ctx, q.Owner)
 			if err != nil || s.queues.Check(ctx, now.Registration) != nil {
 				t.Errorf("opening the storage again put back the old keys of the queue: %v", err)
 			}
@@ -302,7 +300,7 @@ func TestRemovingAnyway(t *testing.T) {
 	if len(got.Leaves) != 1 || !strings.Contains(got.Leaves[0], "queue") {
 		t.Errorf("leaves %q", got.Leaves)
 	}
-	for _, do := range []error{s.b.Remove(ctx, id), s.b.Reconfigure(ctx, id, mockValues("nothing"), false)} {
+	for _, do := range []error{s.b.Remove(ctx, id), s.b.Reconfigure(ctx, id, fakeValues("nothing"), false)} {
 		if !errors.Is(do, apperr.ErrConflict) {
 			t.Errorf("it is being removed: %v", do)
 		}

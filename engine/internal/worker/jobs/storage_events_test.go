@@ -112,7 +112,7 @@ func TestABucketAddedWhileTheWorkerRuns(t *testing.T) {
 	}
 
 	// Removed, nobody reads its events any more, but they are not lost.
-	if err := e.queues.Unregister(t.Context(), queue.Owner{Kind: "bucket", ID: "b1"}, "storage_events"); err != nil {
+	if err := e.queues.Unregister(t.Context(), queue.Owner{Kind: "bucket", ID: "b1"}); err != nil {
 		t.Fatal(err)
 	}
 	time.Sleep(50 * time.Millisecond) // the worker is told at once
@@ -184,7 +184,7 @@ func TestEveryBackendHasItsQueue(t *testing.T) {
 	for _, r := range list {
 		names = append(names, r.Name()+" in "+r.Driver+" for "+r.JobGroup)
 	}
-	want := []string{"attachedfs_disk_storage_events in memory for storage_events", "bucket_b1_storage_events in bucket for storage_events"}
+	want := []string{"attachedfs_disk in memory for storage_events", "bucket_b1 in bucket for storage_events"}
 	if !slices.Equal(names, want) {
 		t.Errorf("queues %q", names)
 	}

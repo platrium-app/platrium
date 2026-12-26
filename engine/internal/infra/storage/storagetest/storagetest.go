@@ -36,7 +36,7 @@ func NewQueues() Queues { return Queues{queue.NewMemory()} }
 func (Queues) Register(context.Context, queue.Registration) error { return nil }
 
 // Find implements storage.Queues.
-func (Queues) Find(context.Context, queue.Owner, string) (queue.Registered, bool, error) {
+func (Queues) Find(context.Context, queue.Owner) (queue.Registered, bool, error) {
 	return queue.Registered{}, false, nil
 }
 
@@ -44,10 +44,10 @@ func (Queues) Find(context.Context, queue.Owner, string) (queue.Registered, bool
 func (Queues) Check(context.Context, queue.Registration) error { return nil }
 
 // Delete implements storage.Queues.
-func (Queues) Delete(context.Context, queue.Owner, string) error { return nil }
+func (Queues) Delete(context.Context, queue.Owner) error { return nil }
 
 // Unregister implements storage.Queues.
-func (Queues) Unregister(context.Context, queue.Owner, string) error { return nil }
+func (Queues) Unregister(context.Context, queue.Owner) error { return nil }
 
 // Publish implements storage.Queues.
 func (q Queues) Publish(ctx context.Context, r queue.Registration, body []byte) error {

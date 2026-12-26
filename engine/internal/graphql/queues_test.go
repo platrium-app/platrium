@@ -38,9 +38,9 @@ func TestQueuesAreForTheNativeTenant(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, r := range []queue.Registration{
-		{Owner: queue.Owner{Kind: "job_group", ID: "a_group"}, Purpose: "runs", JobGroup: "a_group"},
-		{Owner: queue.Owner{Kind: "s3", ID: "b1"}, Purpose: "events", JobGroup: "a_group", External: true, Driver: "service", Attributes: queue.Attributes{"url": "https://queues.test/1", "region": "here"}},
-		{Owner: queue.Owner{Kind: "x", ID: "y"}, Purpose: "unread"},
+		{Owner: queue.Owner{Kind: "job_group", ID: "a_group"}, JobGroup: "a_group"},
+		{Owner: queue.Owner{Kind: "s3", ID: "b1"}, JobGroup: "a_group", External: true, Driver: "service", Attributes: queue.Attributes{"url": "https://queues.test/1", "region": "here"}},
+		{Owner: queue.Owner{Kind: "x", ID: "y"}},
 	} {
 		if err := h.r.Queues.Register(ctx, r); err != nil {
 			t.Fatal(err)
@@ -67,11 +67,11 @@ func TestQueuesAreForTheNativeTenant(t *testing.T) {
 	}
 	got := resp["workerQueues"].([]any)
 	want := []map[string]any{
-		{"name": "job_group_a_group_runs", "ownerKind": "job_group", "ownerId": "a_group", "backend": "memory", "external": false, "jobGroup": "a_group", "attributes": []any{}, "problem": nil, "keyFields": []any{}},
-		{"name": "s3_b1_events", "ownerKind": "s3", "ownerId": "b1", "backend": "service", "external": true, "jobGroup": "a_group", "problem": "it is on fire", "attributes": []any{
+		{"name": "job_group_a_group", "ownerKind": "job_group", "ownerId": "a_group", "backend": "memory", "external": false, "jobGroup": "a_group", "attributes": []any{}, "problem": nil, "keyFields": []any{}},
+		{"name": "s3_b1", "ownerKind": "s3", "ownerId": "b1", "backend": "service", "external": true, "jobGroup": "a_group", "problem": "it is on fire", "attributes": []any{
 			map[string]any{"name": "region", "value": "here"}, map[string]any{"name": "url", "value": "https://queues.test/1"},
 		}},
-		{"name": "x_y_unread", "ownerKind": "x", "ownerId": "y", "backend": "memory", "external": false, "jobGroup": nil, "attributes": []any{}},
+		{"name": "x_y", "ownerKind": "x", "ownerId": "y", "backend": "memory", "external": false, "jobGroup": nil, "attributes": []any{}},
 	}
 	if len(got) != len(want) {
 		t.Fatalf("queues: %v", got)

@@ -1,5 +1,3 @@
-//go:build !embed_ui
-
 package jobs
 
 import (
@@ -24,8 +22,7 @@ import (
 
 const secretKey = "s3cret/key+1"
 
-// setup is a server with a worker that can set up the mock storage. A second of the
-// mock takes a millisecond.
+// setup is a server with a worker that can set up storage.
 type setup struct {
 	*env
 	b    *storage.Backends
@@ -48,7 +45,7 @@ func newSetup(t *testing.T) *setup {
 		}},
 	}
 	s.b = storage.NewBackends(s.DB, s.Storage, keys, disks.Type(),
-		storage.S3{Queues: s.queues, AppURL: "https://files.example/app", Endpoint: s.cloud.URL}.Type(), storage.Mock{Queues: s.queues, Second: time.Millisecond}.Type())
+		storage.S3{Queues: s.queues, AppURL: "https://files.example/app", Endpoint: s.cloud.URL}.Type(), storage.Describe[fakeSettings](fakeStorage{s.queues}))
 	s.Backends = s.b
 	jobs, err := worker.NewJobController(s.DB, s.queues, []worker.Group{
 		{Name: "provisioning", Limit: 3, Jobs: []worker.Handler{worker.Handle(&ProvisionStorage{Backends: s.b})}},
@@ -78,13 +75,13 @@ func newSetup(t *testing.T) *setup {
 	return s
 }
 
-func mockValues(fails string) map[string]string {
-	return map[string]string{"bucket": "photos", "key": secretKey, "pace": "0", "fails": fails}
+func fakeValues(fails string) map[string]string {
+	return map[string]string{"bucket": "photos", "key": secretKey, "fails": fails}
 }
 
 func (s *setup) add(t *testing.T, fails string, byHand bool) string {
 	t.Helper()
-	id, err := s.b.Add(t.Context(), storage.Added{Name: "Mock", Type: "mock", Settings: mockValues(fails), ByHand: byHand})
+	id, err := s.b.Add(t.Context(), storage.Added{Name: "Fake", Type: "fake", Settings: fakeValues(fails), ByHand: byHand})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -217,10 +214,10 @@ func TestAnEventThatNeverComes(t *testing.T) {
 		t.Errorf("started at a step that isn't there: %v", err)
 	}
 	// What was made there couldn't be undone any more.
-	if err := s.b.Reconfigure(t.Context(), id, map[string]string{"bucket": "videos", "key": "", "pace": "0", "fails": "nothing"}, false); !errors.Is(err, apperr.ErrConflict) {
+	if err := s.b.Reconfigure(t.Context(), id, map[string]string{"bucket": "videos", "key": "", "fails": "nothing"}, false); !errors.Is(err, apperr.ErrConflict) {
 		t.Errorf("the bucket was changed: %v", err)
 	}
-	if err := s.b.Reconfigure(t.Context(), id, map[string]string{"bucket": "photos", "key": "", "pace": "0", "fails": "nothing"}, false); err != nil {
+	if err := s.b.Reconfigure(t.Context(), id, map[string]string{"bucket": "photos", "key": "", "fails": "nothing"}, false); err != nil {
 		t.Fatal(err)
 	}
 	got = s.until(t, id, "connected", in(storage.StateConnected))
@@ -237,7 +234,7 @@ func TestSettingUpByHand(t *testing.T) {
 		return step(s.until(t, id, "at "+stepID, func(b storage.Status) bool { return step(b, stepID).State == storage.StepByHand }), stepID)
 	}
 	queue := at("queue")
-	if len(queue.Instructions) != 2 || len(queue.Enter) != 3 {
+	if len(queue.Instructions) != 1 || len(queue.Enter) != 3 {
 		t.Fatalf("asks for %+v", queue)
 	}
 	if raw, _ := json.Marshal(queue.Instructions); strings.Contains(string(raw), secretKey) {
@@ -274,7 +271,7 @@ func TestSettingUpByHand(t *testing.T) {
 	if got := at("queue").Entered["queue_url"]; got != "https://wrong" {
 		t.Errorf("what was entered is offered as %q", got)
 	}
-	if err := s.b.CompleteStep(ctx, id, "queue", map[string]string{"queue_url": "mock://right", "queue_keys": "same"}); err != nil {
+	if err := s.b.CompleteStep(ctx, id, "queue", map[string]string{"queue_url": "fake://right", "queue_keys": "same"}); err != nil {
 		t.Fatal(err)
 	}
 	at("notify")
@@ -290,7 +287,7 @@ func TestTheSetupSurvivesACrash(t *testing.T) {
 	id := s.add(t, "event", false)
 	s.until(t, id, "failed", in(storage.StateProvisioningFailed))
 	old := time.Now().UTC().Add(-time.Hour)
-	err := s.DB.StorageBackend.UpdateOneID(id).SetSettings(map[string]string{"bucket": "photos", "pace": "0", "fails": "nothing"}).
+	err := s.DB.StorageBackend.UpdateOneID(id).SetSettings(map[string]string{"bucket": "photos", "fails": "nothing"}).
 		SetState(string(storage.StateProvisioning)).SetSteps(nil).SetRunID("dead").SetRunningUntil(old).SetUpdatedAt(old).
 		AddVersion(1).Exec(t.Context())
 	if err != nil {
@@ -341,8 +338,6 @@ func TestWhereNewFilesGo(t *testing.T) {
 		}
 	}
 	goTo("default")
-	mock := s.add(t, "nothing", false)
-	s.until(t, mock, "connected", in(storage.StateConnected))
 	if err := s.b.SetEnabled(ctx, "default", false); !errors.Is(err, apperr.ErrConflict) {
 		t.Errorf("the only place for new files was disabled: %v", err)
 	}
@@ -377,22 +372,13 @@ func TestWhereNewFilesGo(t *testing.T) {
 	if err := s.b.Remove(ctx, "default"); !errors.Is(err, apperr.ErrConflict) {
 		t.Errorf("files were lost: %v", err)
 	}
-	if err := errors.Join(s.b.SetEnabled(ctx, mock, false), s.b.Remove(ctx, mock)); err != nil {
-		t.Errorf("the mock can't be removed: %v", err)
-	}
-	s.untilGone(t, mock)
+	empty := s.add(t, "nothing", false)
+	s.until(t, empty, "connected", in(storage.StateConnected))
+	s.remove(t, empty)
+	s.untilGone(t, empty)
 	look()
-	if _, open := s.Storage.GetActiveBackend(mock); open {
+	if _, open := s.Storage.GetActiveBackend(empty); open {
 		t.Error("it is still open")
-	}
-	registered, err := s.queues.List(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, q := range registered {
-		if q.Owner.ID == mock {
-			t.Error("its queue is still registered")
-		}
 	}
 }
 
@@ -456,11 +442,11 @@ func TestAnUnreachableDisk(t *testing.T) {
 func TestWhatCantBeAdded(t *testing.T) {
 	s := newSetup(t)
 	for what, a := range map[string]storage.Added{
-		"a long name":       {Name: strings.Repeat("a", 101), Type: "mock", Settings: mockValues("nothing")},
+		"a long name":       {Name: strings.Repeat("a", 101), Type: "fake", Settings: fakeValues("nothing")},
 		"an unknown type":   {Name: "a", Type: "floppy"},
-		"a missing setting": {Name: "a", Type: "mock", Settings: map[string]string{"bucket": "b"}},
-		"an unknown choice": {Name: "a", Type: "mock", Settings: mockValues("everything")},
-		"an extra setting":  {Name: "a", Type: "mock", Settings: map[string]string{"bucket": "b", "key": "k", "pace": "0", "fails": "nothing", "more": "x"}},
+		"a missing setting": {Name: "a", Type: "fake", Settings: map[string]string{"bucket": "b"}},
+		"an unknown choice": {Name: "a", Type: "fake", Settings: fakeValues("everything")},
+		"an extra setting":  {Name: "a", Type: "fake", Settings: map[string]string{"bucket": "b", "key": "k", "fails": "nothing", "more": "x"}},
 	} {
 		if _, err := s.b.Add(t.Context(), a); !errors.Is(err, apperr.ErrInvalid) {
 			t.Errorf("%s: %v", what, err)

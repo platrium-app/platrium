@@ -109,7 +109,7 @@ func (b *Backends) typeOf(name string) (Type, bool) {
 	i := slices.IndexFunc(b.types, func(t Type) bool { return t.Name == name })
 	if i < 0 {
 		// Another version of the engine added it.
-		return Type{About: About{Name: name, Title: name, StoresNothing: true}}, false
+		return Type{About: About{Name: name, Title: name}}, false
 	}
 	return b.types[i], true
 }
@@ -372,8 +372,8 @@ func (b *Backends) Rename(ctx context.Context, id, name string) error {
 
 // takesFiles says whether new files can go to a backend.
 func (b *Backends) takesFiles(r *ent.StorageBackend) bool {
-	t, _ := b.typeOf(r.Type)
-	return State(r.State) == StateConnected && r.Enabled && !t.StoresNothing
+	_, known := b.typeOf(r.Type)
+	return State(r.State) == StateConnected && r.Enabled && known
 }
 
 // SetEnabled turns a backend off or on again. The last one that new files can go to stays

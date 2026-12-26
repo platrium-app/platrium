@@ -62,7 +62,7 @@ func (g Group) batch() int {
 
 // queue is where the runs of a group wait.
 func (g Group) queue() queue.Registration {
-	return queue.Registration{Owner: queue.Owner{Kind: GroupQueues, ID: g.Name}, Purpose: "runs", JobGroup: g.Name}
+	return queue.Registration{Owner: queue.Owner{Kind: GroupQueues, ID: g.Name}, JobGroup: g.Name}
 }
 
 // message asks for one run of a job.

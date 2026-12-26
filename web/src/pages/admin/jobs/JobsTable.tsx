@@ -5,12 +5,13 @@ import { intervalText, shortDateText } from "./format"
 import { StateBadge } from "./StateBadge"
 import type { JobNode } from "./types"
 
+// The last column has room for both buttons next to each other, except on a phone.
+const ROW =
+  "grid grid-cols-[minmax(0,1fr)_8rem] gap-2 border-b px-4 text-sm md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_15rem] xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_15rem]"
+
 const COL = {
-  job: "col-span-7 min-w-0 md:col-span-4",
-  group: "hidden min-w-0 xl:col-span-2 xl:block",
-  runs: "hidden min-w-0 md:col-span-2 md:block",
-  lastRun: "hidden min-w-0 md:col-span-2 md:block",
-  actions: "col-span-5 md:col-span-4 xl:col-span-2",
+  group: "hidden min-w-0 xl:block",
+  other: "hidden min-w-0 md:block",
 }
 
 /** Every job: what starts it, how its latest run went, and a button to run it now. */
@@ -25,20 +26,21 @@ export function JobsTable({
 }) {
   return (
     <div className="flex min-h-0 w-full flex-1 flex-col overflow-hidden">
-      <div className="grid grid-cols-12 gap-2 border-b px-4 py-3 text-sm font-medium text-muted-foreground select-none">
-        <div className={COL.job}>Background Jobs</div>
+      <div
+        className={`${ROW} py-3 font-medium text-muted-foreground select-none`}
+      >
+        <div>Background Jobs</div>
         <div className={COL.group}>Job Group</div>
-        <div className={COL.runs}>Runs</div>
-        <div className={COL.lastRun}>Last run</div>
-        <div className={COL.actions} />
+        <div className={COL.other}>Runs</div>
+        <div className={COL.other}>Last run</div>
       </div>
       <div className="w-full flex-1 overflow-auto">
         {jobs.map((job) => (
           <div
             key={job.id}
-            className="grid grid-cols-12 items-center gap-2 border-b px-4 py-2 text-sm text-foreground/90"
+            className={`${ROW} items-center py-2 text-foreground/90`}
           >
-            <div className={COL.job}>
+            <div className="min-w-0">
               <div className="truncate font-mono font-medium">{job.id}</div>
               <div
                 className="truncate text-xs text-muted-foreground"
@@ -55,7 +57,7 @@ export function JobsTable({
                 {job.group}
               </div>
             </div>
-            <div className={COL.runs}>
+            <div className={COL.other}>
               <div>{intervalText(job.intervalSeconds)}</div>
               <div
                 className="truncate text-xs text-muted-foreground"
@@ -64,7 +66,7 @@ export function JobsTable({
                 Next: {shortDateText(job.nextRunAt)}
               </div>
             </div>
-            <div className={COL.lastRun}>
+            <div className={COL.other}>
               <StateBadge job={job} />
               {job.startedAt != null && (
                 <div
@@ -75,7 +77,7 @@ export function JobsTable({
                 </div>
               )}
             </div>
-            <div className={`flex flex-wrap justify-end gap-2 ${COL.actions}`}>
+            <div className="flex flex-wrap items-center justify-end gap-1">
               {job.startedAt != null && (
                 <Button
                   variant="ghost"

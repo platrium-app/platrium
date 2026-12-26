@@ -179,7 +179,7 @@ func (s S3) Teardown() Teardown[S3Config] {
 			{
 				Undo: Undo{ID: "queue", Title: "Delete the queue", Undoes: "queue"},
 				Do: func(ctx context.Context, on On[S3Config]) error {
-					return s.Queues.Delete(ctx, queue.Owner{Kind: S3Type, ID: on.ID}, eventsPurpose)
+					return s.Queues.Delete(ctx, queue.Owner{Kind: S3Type, ID: on.ID})
 				},
 				Leaves: func(on On[S3Config]) string {
 					return "The queue in Amazon SQS whose name contains " + on.ID
@@ -331,7 +331,7 @@ func harmful(r types.LifecycleRule) bool {
 
 // eventQueue is the queue of a backend, without saying where it is.
 func (s S3) eventQueue(on On[S3Config]) queue.Registration {
-	return queue.Registration{Owner: queue.Owner{Kind: S3Type, ID: on.ID}, Purpose: eventsPurpose, Driver: queue.SQS, JobGroup: EventsGroup}
+	return queue.Registration{Owner: queue.Owner{Kind: S3Type, ID: on.ID}, Driver: queue.SQS, JobGroup: EventsGroup}
 }
 
 func keysOf(id, secret string) map[string]string {
@@ -348,7 +348,7 @@ func (s S3) makeQueue(ctx context.Context, w *Work[S3Config]) error {
 	if err := s.Queues.Register(ctx, r); err != nil {
 		return err
 	}
-	made, ok, err := s.Queues.Find(ctx, r.Owner, r.Purpose)
+	made, ok, err := s.Queues.Find(ctx, r.Owner)
 	if err != nil || !ok {
 		return errors.Join(errors.New("the queue was created, but isn't registered"), err)
 	}

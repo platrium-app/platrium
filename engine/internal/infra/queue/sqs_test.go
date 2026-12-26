@@ -38,7 +38,7 @@ func newAWS(t *testing.T) (*queue.Controller, *awstest.Cloud, func() *queue.Cont
 // bucketQueue is a queue of ours for the events of a bucket.
 func bucketQueue(id string) queue.Registration {
 	return queue.Registration{
-		Owner: queue.Owner{Kind: "s3", ID: id}, Purpose: "events", JobGroup: "events", Driver: queue.SQS, Keys: theirKeys,
+		Owner: queue.Owner{Kind: "s3", ID: id}, JobGroup: "events", Driver: queue.SQS, Keys: theirKeys,
 		Attributes: queue.Attributes{queue.SQSRegion: awstest.Region, queue.SQSSourceBucket: "files"},
 	}
 }
@@ -61,7 +61,7 @@ func TestAQueueForABucket(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	const name = "platrium-c1-s3_b1_events"
+	const name = "platrium-c1-s3_b1"
 	if got := cloud.Queues(); len(got) != 1 || got[0] != name {
 		t.Fatalf("queues %q", got)
 	}
@@ -128,11 +128,11 @@ func TestADeletedQueueIsMadeAgain(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	time.AfterFunc(50*time.Millisecond, func() { cloud.DeleteQueue("platrium-c1-s3_b1_events") })
+	time.AfterFunc(50*time.Millisecond, func() { cloud.DeleteQueue("platrium-c1-s3_b1") })
 	if _, err := q.Receive(t.Context(), 1, time.Minute); !errors.Is(err, queue.ErrGone) {
 		t.Fatalf("got %v", err)
 	}
-	if _, err := c.Open(t.Context(), r.Registration); err != nil || cloud.QueueAttribute("platrium-c1-s3_b1_events", "Policy") == "" {
+	if _, err := c.Open(t.Context(), r.Registration); err != nil || cloud.QueueAttribute("platrium-c1-s3_b1", "Policy") == "" {
 		t.Errorf("not made again with its policy: %v", err)
 	}
 }
@@ -175,11 +175,11 @@ func TestChangingTheKeysOfAQueue(t *testing.T) {
 		t.Errorf("checking with the new keys: %v", err)
 	}
 
-	ours := queue.Registration{Owner: queue.Owner{Kind: "job_group", ID: "g"}, Purpose: "runs"}
+	ours := queue.Registration{Owner: queue.Owner{Kind: "job_group", ID: "g"}}
 	if err := c.Register(t.Context(), ours); err != nil {
 		t.Fatal(err)
 	}
-	r, _, err := c.Find(t.Context(), ours.Owner, ours.Purpose)
+	r, _, err := c.Find(t.Context(), ours.Owner)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -195,7 +195,7 @@ func TestDeletingAQueue(t *testing.T) {
 		t.Fatal(err)
 	}
 	cloud.Deny("DeleteQueue", true)
-	if err := c.Delete(t.Context(), r.Owner, r.Purpose); err == nil {
+	if err := c.Delete(t.Context(), r.Owner); err == nil {
 		t.Error("it can't have been deleted")
 	}
 	if left := only(t, c); left.JobGroup != "" {
@@ -203,7 +203,7 @@ func TestDeletingAQueue(t *testing.T) {
 	}
 	cloud.Deny("DeleteQueue", false)
 	for range 2 {
-		if err := c.Delete(t.Context(), r.Owner, r.Purpose); err != nil {
+		if err := c.Delete(t.Context(), r.Owner); err != nil {
 			t.Error(err)
 		}
 	}
@@ -216,7 +216,7 @@ func TestDeletingAQueue(t *testing.T) {
 	if err := c.Register(t.Context(), r); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.Delete(t.Context(), r.Owner, r.Purpose); err != nil || len(cloud.Queues()) != 1 {
+	if err := c.Delete(t.Context(), r.Owner); err != nil || len(cloud.Queues()) != 1 {
 		t.Errorf("%v, left %q", err, cloud.Queues())
 	}
 }

@@ -24,9 +24,8 @@ import (
 // Names are made of these. A queue service allows about 80 characters, and the name
 // of the installation takes 31 of them.
 var (
-	validKind    = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
-	validID      = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
-	validPurpose = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
+	validKind = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
+	validID   = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 )
 
 const maxName = 48
@@ -47,12 +46,9 @@ type Owner struct{ Kind, ID string }
 
 func (o Owner) String() string { return o.Kind + " " + o.ID }
 
-// Registration describes a queue. Its owner and its purpose say which one it is.
+// Registration describes a queue. An owner has one, which its name says.
 type Registration struct {
 	Owner Owner
-	// Purpose is what the queue is for, such as "storage_events". An owner has one
-	// queue for each.
-	Purpose string
 	// External says that somebody else made the queue, so this server only reads it. It
 	// needs a Driver and Attributes.
 	//
@@ -77,11 +73,11 @@ func (r Registration) OwnKeys() bool { return r.sealed != "" }
 
 // Name is what the queue is called. Nobody can choose another one, and the
 // Controller refuses one that somebody else has.
-func (r Registration) Name() string { return r.Owner.Kind + "_" + r.Owner.ID + "_" + r.Purpose }
+func (r Registration) Name() string { return r.Owner.Kind + "_" + r.Owner.ID }
 
 // Equal says whether two registrations are the same in everything.
 func (r Registration) Equal(other Registration) bool {
-	return r.Owner == other.Owner && r.Purpose == other.Purpose && r.External == other.External &&
+	return r.Owner == other.Owner && r.External == other.External &&
 		r.Driver == other.Driver && r.JobGroup == other.JobGroup && maps.Equal(r.Attributes, other.Attributes) &&
 		maps.Equal(r.Keys, other.Keys) && r.sealed == other.sealed
 }
@@ -269,8 +265,8 @@ func (c *Controller) routine(r Registration) bool {
 
 // complete checks a registration and fills in our own driver.
 func (c *Controller) complete(r Registration) (Registration, error) {
-	if !validKind.MatchString(r.Owner.Kind) || !validID.MatchString(r.Owner.ID) || !validPurpose.MatchString(r.Purpose) || len(r.Name()) > maxName {
-		return r, fmt.Errorf("%q can't be the name of a queue: the owner and the purpose may only have letters, digits and underscores, %d in all", r.Name(), maxName)
+	if !validKind.MatchString(r.Owner.Kind) || !validID.MatchString(r.Owner.ID) || len(r.Name()) > maxName {
+		return r, fmt.Errorf("%q can't be the name of a queue: the owner may only have letters, digits and underscores, %d in all", r.Name(), maxName)
 	}
 	if r.Driver == "" && !r.External && r.Attributes == nil && r.Keys == nil {
 		r.Driver = c.backends.Own
@@ -297,7 +293,7 @@ func (c *Controller) save(ctx context.Context, r Registration) (changed bool, er
 		row, err := c.db.Queue.Query().Where(entqueue.Name(r.Name()), entqueue.Driver(r.Driver)).Only(ctx)
 		if ent.IsNotFound(err) {
 			err = c.db.Queue.Create().SetName(r.Name()).SetDriver(r.Driver).
-				SetOwnerKind(r.Owner.Kind).SetOwnerID(r.Owner.ID).SetPurpose(r.Purpose).
+				SetOwnerKind(r.Owner.Kind).SetOwnerID(r.Owner.ID).
 				SetExternal(r.External).SetAttributes(r.Attributes).SetSecrets(sealed).SetJobGroup(r.JobGroup).Exec(ctx)
 			if !ent.IsConstraintError(err) {
 				return true, err
@@ -308,8 +304,8 @@ func (c *Controller) save(ctx context.Context, r Registration) (changed bool, er
 			return false, err
 		}
 		have := registered(row).Registration
-		if have.Owner != r.Owner || have.Purpose != r.Purpose {
-			return false, fmt.Errorf("%w: it is the %s queue of %s", apperr.ErrConflict, have.Purpose, have.Owner)
+		if have.Owner != r.Owner {
+			return false, fmt.Errorf("%w: it is the queue of %s", apperr.ErrConflict, have.Owner)
 		}
 		// Sealed again, the same keys are another text. If they can't be read, they are
 		// replaced.
@@ -329,10 +325,10 @@ func (c *Controller) save(ctx context.Context, r Registration) (changed bool, er
 
 // Unregister makes workers stop reading a queue. What they are working on is
 // finished. The queue stays, with everything in it.
-func (c *Controller) Unregister(ctx context.Context, owner Owner, purpose string) error {
-	name := Registration{Owner: owner, Purpose: purpose}.Name()
+func (c *Controller) Unregister(ctx context.Context, owner Owner) error {
+	name := Registration{Owner: owner}.Name()
 	_, err := c.db.Queue.Delete().
-		Where(entqueue.Name(name), entqueue.OwnerKind(owner.Kind), entqueue.OwnerID(owner.ID), entqueue.Purpose(purpose)).Exec(ctx)
+		Where(entqueue.Name(name), entqueue.OwnerKind(owner.Kind), entqueue.OwnerID(owner.ID)).Exec(ctx)
 	if err != nil {
 		return fmt.Errorf("failed to unregister the queue %s: %w", name, err)
 	}
@@ -410,7 +406,7 @@ func (c *Controller) List(ctx context.Context) ([]Registered, error) {
 
 func registered(row *ent.Queue) Registered {
 	return Registered{ID: row.ID, CreatedAt: row.CreatedAt, Registration: Registration{
-		Owner: Owner{Kind: row.OwnerKind, ID: row.OwnerID}, Purpose: row.Purpose,
+		Owner:    Owner{Kind: row.OwnerKind, ID: row.OwnerID},
 		External: row.External, Driver: row.Driver, Attributes: row.Attributes, JobGroup: row.JobGroup,
 		sealed: row.Secrets,
 	}}
@@ -511,11 +507,11 @@ func (c *Controller) ChangeKeys(ctx context.Context, id string, keys map[string]
 	return r, nil
 }
 
-// Find returns the queue that an owner has for a purpose. ok is false if none is
+// Find returns the queue of an owner. ok is false if none is
 // registered.
-func (c *Controller) Find(ctx context.Context, owner Owner, purpose string) (r Registered, ok bool, err error) {
+func (c *Controller) Find(ctx context.Context, owner Owner) (r Registered, ok bool, err error) {
 	row, err := c.db.Queue.Query().
-		Where(entqueue.OwnerKind(owner.Kind), entqueue.OwnerID(owner.ID), entqueue.Purpose(purpose)).
+		Where(entqueue.OwnerKind(owner.Kind), entqueue.OwnerID(owner.ID)).
 		Order(entqueue.ByCreatedAt()).First(ctx)
 	if ent.IsNotFound(err) {
 		return Registered{}, false, nil
@@ -528,9 +524,9 @@ func (c *Controller) Find(ctx context.Context, owner Owner, purpose string) (r R
 
 // Delete unregisters a queue, and removes it with everything in it if it is ours. If
 // that fails, it stays registered, but nobody reads it any more.
-func (c *Controller) Delete(ctx context.Context, owner Owner, purpose string) error {
+func (c *Controller) Delete(ctx context.Context, owner Owner) error {
 	for {
-		r, ok, err := c.Find(ctx, owner, purpose)
+		r, ok, err := c.Find(ctx, owner)
 		if err != nil || !ok {
 			return err
 		}
@@ -551,7 +547,7 @@ func (c *Controller) Delete(ctx context.Context, owner Owner, purpose string) er
 				return fmt.Errorf("the queue %s can't be deleted: %w", r.Name(), err)
 			}
 		}
-		if err := c.Unregister(ctx, owner, purpose); err != nil {
+		if err := c.Unregister(ctx, owner); err != nil {
 			return err
 		}
 	}

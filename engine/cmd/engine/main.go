@@ -129,7 +129,7 @@ func main() {
 		Store: storage.NewAttachedFSStore(kvStore), Queues: queues, AppURL: cfg.AppURL, Keys: keys, Disks: installation,
 	}
 	storageBackends := storage.NewBackends(database, storageManager, keys,
-		append([]storage.Type{attachedFS.Type(), storage.S3{Queues: queues, AppURL: cfg.AppURL}.Type()}, storage.DevelopmentTypes(queues)...)...)
+		attachedFS.Type(), storage.S3{Queues: queues, AppURL: cfg.AppURL}.Type())
 	manifests := fsops.NewManifestStore(kvStore)
 	authorizer := sqlauthz.New(database)
 	fsOps := fsops.NewFSOps(database, manifests, authorizer)
