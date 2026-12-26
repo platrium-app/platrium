@@ -40,7 +40,7 @@ type StorageBackendType {
 }
 
 type StorageStepInfo {
-  id: ID!
+  key: String!
   title: String!
   "Whether it is done at the provider when somebody sets the storage up by hand."
   byHand: Boolean!
@@ -83,7 +83,8 @@ type StorageValue {
 
 "A step of setting a storage backend up."
 type StorageStep {
-  id: ID!
+  "Names the step among those of its storage backend."
+  key: String!
   title: String!
   state: StorageStepState!
   "Why it failed, or what it waits for."
@@ -151,9 +152,9 @@ extend type Mutation {
   "Changes the settings of a storage backend that isn't set up yet, and starts from the first step. A secret that is empty stays as it is."
   reconfigureStorageBackend(id: ID!, settings: [StorageValueInput!]!, byHand: Boolean!): StorageBackend! @requires(permission: STORAGE_BACKENDS_MANAGE)
   "Says that a step that is BY_HAND was done, with what it asks for."
-  completeStorageStep(id: ID!, stepId: ID!, values: [StorageValueInput!]!): StorageBackend! @requires(permission: STORAGE_BACKENDS_MANAGE)
+  completeStorageStep(id: ID!, step: String!, values: [StorageValueInput!]!): StorageBackend! @requires(permission: STORAGE_BACKENDS_MANAGE)
   "Goes on with the setup from the step that failed or waits, or from an earlier one."
-  retryStorageBackend(id: ID!, fromStep: ID): StorageBackend! @requires(permission: STORAGE_BACKENDS_MANAGE)
+  retryStorageBackend(id: ID!, fromStep: String): StorageBackend! @requires(permission: STORAGE_BACKENDS_MANAGE)
   "Turns a storage backend off or on. The one that new files go to can't be turned off."
   setStorageBackendEnabled(id: ID!, enabled: Boolean!): StorageBackend! @requires(permission: STORAGE_BACKENDS_MANAGE)
   "Has new files go to this storage backend, which must be CONNECTED. The others keep what they have. Returns all of them."
@@ -163,6 +164,6 @@ extend type Mutation {
 }
 
 extend type Subscription {
-  "Every storage backend: right away, and again whenever something about one changed."
-  storageBackendsChanged: [StorageBackend!]! @requires(permission: STORAGE_BACKENDS_MANAGE)
+  "Says whenever something about a storage backend changed, and once right away. Then storageBackends has what is new."
+  storageBackendsChanged: Boolean! @requires(permission: STORAGE_BACKENDS_MANAGE)
 }

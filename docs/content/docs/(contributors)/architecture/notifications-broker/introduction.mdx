@@ -46,6 +46,7 @@ Each type has a file in `internal/notifications`, which says everything about it
 | Type | Data | Who gets it |
 |---|---|---|
 | `DRIVE_CHANGED` | The drive, and its new [generation](../storage-engine/change-feed.mdx#one-number-per-drive) | Whoever follows the drive |
+| `STORAGE_CHANGED` | Nothing | Every engine and worker, and administrators who have the [storage backends](../storage-engine/storage-backends) open |
 | `TEST` | A device | That device. It shows a message. |
 
 To add one, implement `Notification` in a file of its own and list it in `types`:
@@ -54,6 +55,11 @@ To add one, implement `Notification` in a file of its own and list it in `types`
 |---|---|
 | `Subject` | What it is about, and how new it is. Of several about the same thing, only the newest has to arrive. |
 | `Live` | Whether open apps are told. |
+
+A type that also reaches apps that aren't open implements `Pushable`, which has these methods too:
+
+| Method | What it says |
+|---|---|
 | `Recipients` | Which devices need a push now. |
 | `Push` | What one of those devices is sent. |
 | `Pushed` | Called with the devices that a push was sent to. |

@@ -288,7 +288,7 @@ type ComplexityRoot struct {
 	Mutation struct {
 		AddStorageBackend            func(childComplexity int, input AddStorageBackendInput) int
 		CheckWorkspaceApp            func(childComplexity int, id string) int
-		CompleteStorageStep          func(childComplexity int, id string, stepID string, values []*StorageValueInput) int
+		CompleteStorageStep          func(childComplexity int, id string, step string, values []*StorageValueInput) int
 		CopyFile                     func(childComplexity int, fileID string, newParentID string, newName string, versionID *string) int
 		CreateConfidentialityTag     func(childComplexity int, input ConfidentialityTagInput) int
 		CreateFolder                 func(childComplexity int, parentID string, name string) int
@@ -533,8 +533,8 @@ type ComplexityRoot struct {
 		EndedAt      func(childComplexity int) int
 		Enter        func(childComplexity int) int
 		Entered      func(childComplexity int) int
-		ID           func(childComplexity int) int
 		Instructions func(childComplexity int) int
+		Key          func(childComplexity int) int
 		Message      func(childComplexity int) int
 		StartedAt    func(childComplexity int) int
 		State        func(childComplexity int) int
@@ -545,7 +545,7 @@ type ComplexityRoot struct {
 
 	StorageStepInfo struct {
 		ByHand func(childComplexity int) int
-		ID     func(childComplexity int) int
+		Key    func(childComplexity int) int
 		Title  func(childComplexity int) int
 	}
 
@@ -665,7 +665,7 @@ type MutationResolver interface {
 	AddStorageBackend(ctx context.Context, input AddStorageBackendInput) (*StorageBackend, error)
 	RenameStorageBackend(ctx context.Context, id string, name string) (*StorageBackend, error)
 	ReconfigureStorageBackend(ctx context.Context, id string, settings []*StorageValueInput, byHand bool) (*StorageBackend, error)
-	CompleteStorageStep(ctx context.Context, id string, stepID string, values []*StorageValueInput) (*StorageBackend, error)
+	CompleteStorageStep(ctx context.Context, id string, step string, values []*StorageValueInput) (*StorageBackend, error)
 	RetryStorageBackend(ctx context.Context, id string, fromStep *string) (*StorageBackend, error)
 	SetStorageBackendEnabled(ctx context.Context, id string, enabled bool) (*StorageBackend, error)
 	UseStorageBackendForNewFiles(ctx context.Context, id string) ([]*StorageBackend, error)
@@ -711,7 +711,7 @@ type QueryResolver interface {
 }
 type SubscriptionResolver interface {
 	RootsChanged(ctx context.Context, rootIds []string) (<-chan []string, error)
-	StorageBackendsChanged(ctx context.Context) (<-chan []*StorageBackend, error)
+	StorageBackendsChanged(ctx context.Context) (<-chan bool, error)
 }
 
 // endregion ************************** generated!.gotpl **************************
@@ -1728,7 +1728,7 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 			return 0, false
 		}
 
-		return e.ComplexityRoot.Mutation.CompleteStorageStep(childComplexity, args["id"].(string), args["stepId"].(string), args["values"].([]*StorageValueInput)), true
+		return e.ComplexityRoot.Mutation.CompleteStorageStep(childComplexity, args["id"].(string), args["step"].(string), args["values"].([]*StorageValueInput)), true
 	case "Mutation.copyFile":
 		if e.ComplexityRoot.Mutation.CopyFile == nil {
 			break
@@ -3091,18 +3091,18 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.StorageStep.Entered(childComplexity), true
-	case "StorageStep.id":
-		if e.ComplexityRoot.StorageStep.ID == nil {
-			break
-		}
-
-		return e.ComplexityRoot.StorageStep.ID(childComplexity), true
 	case "StorageStep.instructions":
 		if e.ComplexityRoot.StorageStep.Instructions == nil {
 			break
 		}
 
 		return e.ComplexityRoot.StorageStep.Instructions(childComplexity), true
+	case "StorageStep.key":
+		if e.ComplexityRoot.StorageStep.Key == nil {
+			break
+		}
+
+		return e.ComplexityRoot.StorageStep.Key(childComplexity), true
 	case "StorageStep.message":
 		if e.ComplexityRoot.StorageStep.Message == nil {
 			break
@@ -3146,12 +3146,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.StorageStepInfo.ByHand(childComplexity), true
-	case "StorageStepInfo.id":
-		if e.ComplexityRoot.StorageStepInfo.ID == nil {
+	case "StorageStepInfo.key":
+		if e.ComplexityRoot.StorageStepInfo.Key == nil {
 			break
 		}
 
-		return e.ComplexityRoot.StorageStepInfo.ID(childComplexity), true
+		return e.ComplexityRoot.StorageStepInfo.Key(childComplexity), true
 	case "StorageStepInfo.title":
 		if e.ComplexityRoot.StorageStepInfo.Title == nil {
 			break
@@ -4518,7 +4518,7 @@ type StorageBackendType {
 }
 
 type StorageStepInfo {
-  id: ID!
+  key: String!
   title: String!
   "Whether it is done at the provider when somebody sets the storage up by hand."
   byHand: Boolean!
@@ -4561,7 +4561,8 @@ type StorageValue {
 
 "A step of setting a storage backend up."
 type StorageStep {
-  id: ID!
+  "Names the step among those of its storage backend."
+  key: String!
   title: String!
   state: StorageStepState!
   "Why it failed, or what it waits for."
@@ -4629,9 +4630,9 @@ extend type Mutation {
   "Changes the settings of a storage backend that isn't set up yet, and starts from the first step. A secret that is empty stays as it is."
   reconfigureStorageBackend(id: ID!, settings: [StorageValueInput!]!, byHand: Boolean!): StorageBackend! @requires(permission: STORAGE_BACKENDS_MANAGE)
   "Says that a step that is BY_HAND was done, with what it asks for."
-  completeStorageStep(id: ID!, stepId: ID!, values: [StorageValueInput!]!): StorageBackend! @requires(permission: STORAGE_BACKENDS_MANAGE)
+  completeStorageStep(id: ID!, step: String!, values: [StorageValueInput!]!): StorageBackend! @requires(permission: STORAGE_BACKENDS_MANAGE)
   "Goes on with the setup from the step that failed or waits, or from an earlier one."
-  retryStorageBackend(id: ID!, fromStep: ID): StorageBackend! @requires(permission: STORAGE_BACKENDS_MANAGE)
+  retryStorageBackend(id: ID!, fromStep: String): StorageBackend! @requires(permission: STORAGE_BACKENDS_MANAGE)
   "Turns a storage backend off or on. The one that new files go to can't be turned off."
   setStorageBackendEnabled(id: ID!, enabled: Boolean!): StorageBackend! @requires(permission: STORAGE_BACKENDS_MANAGE)
   "Has new files go to this storage backend, which must be CONNECTED. The others keep what they have. Returns all of them."
@@ -4641,8 +4642,8 @@ extend type Mutation {
 }
 
 extend type Subscription {
-  "Every storage backend: right away, and again whenever something about one changed."
-  storageBackendsChanged: [StorageBackend!]! @requires(permission: STORAGE_BACKENDS_MANAGE)
+  "Says whenever something about a storage backend changed, and once right away. Then storageBackends has what is new."
+  storageBackendsChanged: Boolean! @requires(permission: STORAGE_BACKENDS_MANAGE)
 }
 `, BuiltIn: false},
 	{Name: "../../../api/graphql/core/tenant.graphql", Input: `type IdpProvider {
@@ -5522,8 +5523,8 @@ func (ec *executionContext) childFields_StorageSettings(ctx context.Context, fie
 
 func (ec *executionContext) childFields_StorageStep(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 	switch field.Name {
-	case "id":
-		return ec.fieldContext_StorageStep_id(ctx, field)
+	case "key":
+		return ec.fieldContext_StorageStep_key(ctx, field)
 	case "title":
 		return ec.fieldContext_StorageStep_title(ctx, field)
 	case "state":
@@ -5550,8 +5551,8 @@ func (ec *executionContext) childFields_StorageStep(ctx context.Context, field g
 
 func (ec *executionContext) childFields_StorageStepInfo(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 	switch field.Name {
-	case "id":
-		return ec.fieldContext_StorageStepInfo_id(ctx, field)
+	case "key":
+		return ec.fieldContext_StorageStepInfo_key(ctx, field)
 	case "title":
 		return ec.fieldContext_StorageStepInfo_title(ctx, field)
 	case "byHand":
@@ -5843,14 +5844,14 @@ func (ec *executionContext) field_Mutation_completeStorageStep_args(ctx context.
 		return nil, err
 	}
 	args["id"] = arg0
-	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "stepId",
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "step",
 		func(ctx context.Context, v any) (string, error) {
-			return ec.unmarshalNID2string(ctx, v)
+			return ec.unmarshalNString2string(ctx, v)
 		})
 	if err != nil {
 		return nil, err
 	}
-	args["stepId"] = arg1
+	args["step"] = arg1
 	arg2, err := graphql.ProcessArgField(ctx, rawArgs, "values",
 		func(ctx context.Context, v any) ([]*StorageValueInput, error) {
 			return ec.unmarshalNStorageValueInput2ᚕᚖplatriumᚋinternalᚋgraphqlᚐStorageValueInputᚄ(ctx, v)
@@ -6367,7 +6368,7 @@ func (ec *executionContext) field_Mutation_retryStorageBackend_args(ctx context.
 	args["id"] = arg0
 	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "fromStep",
 		func(ctx context.Context, v any) (*string, error) {
-			return ec.unmarshalOID2ᚖstring(ctx, v)
+			return ec.unmarshalOString2ᚖstring(ctx, v)
 		})
 	if err != nil {
 		return nil, err
@@ -13147,7 +13148,7 @@ func (ec *executionContext) _Mutation_completeStorageStep(ctx context.Context, f
 		},
 		func(ctx context.Context) (any, error) {
 			fc := graphql.GetFieldContext(ctx)
-			return ec.Resolvers.Mutation().CompleteStorageStep(ctx, fc.Args["id"].(string), fc.Args["stepId"].(string), fc.Args["values"].([]*StorageValueInput))
+			return ec.Resolvers.Mutation().CompleteStorageStep(ctx, fc.Args["id"].(string), fc.Args["step"].(string), fc.Args["values"].([]*StorageValueInput))
 		},
 		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
 			directive0 := next
@@ -17517,27 +17518,27 @@ func (ec *executionContext) fieldContext_StorageSettings_totalQuota(_ context.Co
 	return graphql.NewScalarFieldContext("StorageSettings", field, false, false, errors.New("field of type Int64 does not have child fields"))
 }
 
-func (ec *executionContext) _StorageStep_id(ctx context.Context, field graphql.CollectedField, obj *StorageStep) (ret graphql.Marshaler) {
+func (ec *executionContext) _StorageStep_key(ctx context.Context, field graphql.CollectedField, obj *StorageStep) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
 		ec.OperationContext,
 		field,
 		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_StorageStep_id(ctx, field)
+			return ec.fieldContext_StorageStep_key(ctx, field)
 		},
 		func(ctx context.Context) (any, error) {
-			return obj.ID, nil
+			return obj.Key, nil
 		},
 		nil,
 		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
-			return ec.marshalNID2string(ctx, selections, v)
+			return ec.marshalNString2string(ctx, selections, v)
 		},
 		true,
 		true,
 	)
 }
-func (ec *executionContext) fieldContext_StorageStep_id(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	return graphql.NewScalarFieldContext("StorageStep", field, false, false, errors.New("field of type ID does not have child fields"))
+func (ec *executionContext) fieldContext_StorageStep_key(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("StorageStep", field, false, false, errors.New("field of type String does not have child fields"))
 }
 
 func (ec *executionContext) _StorageStep_title(ctx context.Context, field graphql.CollectedField, obj *StorageStep) (ret graphql.Marshaler) {
@@ -17797,27 +17798,27 @@ func (ec *executionContext) fieldContext_StorageStep_entered(_ context.Context, 
 	return fc, nil
 }
 
-func (ec *executionContext) _StorageStepInfo_id(ctx context.Context, field graphql.CollectedField, obj *StorageStepInfo) (ret graphql.Marshaler) {
+func (ec *executionContext) _StorageStepInfo_key(ctx context.Context, field graphql.CollectedField, obj *StorageStepInfo) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
 		ec.OperationContext,
 		field,
 		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_StorageStepInfo_id(ctx, field)
+			return ec.fieldContext_StorageStepInfo_key(ctx, field)
 		},
 		func(ctx context.Context) (any, error) {
-			return obj.ID, nil
+			return obj.Key, nil
 		},
 		nil,
 		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
-			return ec.marshalNID2string(ctx, selections, v)
+			return ec.marshalNString2string(ctx, selections, v)
 		},
 		true,
 		true,
 	)
 }
-func (ec *executionContext) fieldContext_StorageStepInfo_id(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	return graphql.NewScalarFieldContext("StorageStepInfo", field, false, false, errors.New("field of type ID does not have child fields"))
+func (ec *executionContext) fieldContext_StorageStepInfo_key(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("StorageStepInfo", field, false, false, errors.New("field of type String does not have child fields"))
 }
 
 func (ec *executionContext) _StorageStepInfo_title(ctx context.Context, field graphql.CollectedField, obj *StorageStepInfo) (ret graphql.Marshaler) {
@@ -17973,11 +17974,11 @@ func (ec *executionContext) _Subscription_storageBackendsChanged(ctx context.Con
 			directive1 := func(ctx context.Context) (any, error) {
 				permission, err := ec.unmarshalNPermission2platriumᚋinternalᚋauthzᚐPermission(ctx, "STORAGE_BACKENDS_MANAGE")
 				if err != nil {
-					var zeroVal []*StorageBackend
+					var zeroVal bool
 					return zeroVal, err
 				}
 				if ec.Directives.Requires == nil {
-					var zeroVal []*StorageBackend
+					var zeroVal bool
 					return zeroVal, errors.New("directive requires is not implemented")
 				}
 				return ec.Directives.Requires(ctx, nil, directive0, permission)
@@ -17986,24 +17987,15 @@ func (ec *executionContext) _Subscription_storageBackendsChanged(ctx context.Con
 			next = directive1
 			return next
 		},
-		func(ctx context.Context, selections ast.SelectionSet, v []*StorageBackend) graphql.Marshaler {
-			return ec.marshalNStorageBackend2ᚕᚖplatriumᚋinternalᚋgraphqlᚐStorageBackendᚄ(ctx, selections, v)
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
 		},
 		true,
 		true,
 	)
 }
 func (ec *executionContext) fieldContext_Subscription_storageBackendsChanged(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	fc = &graphql.FieldContext{
-		Object:     "Subscription",
-		Field:      field,
-		IsMethod:   true,
-		IsResolver: true,
-		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.childFields_StorageBackend(ctx, field)
-		},
-	}
-	return fc, nil
+	return graphql.NewScalarFieldContext("Subscription", field, true, true, errors.New("field of type Boolean does not have child fields"))
 }
 
 func (ec *executionContext) _TenantAuthConfig_tenantId(ctx context.Context, field graphql.CollectedField, obj *TenantAuthConfig) (ret graphql.Marshaler) {
@@ -24877,8 +24869,8 @@ func (ec *executionContext) _StorageStep(ctx context.Context, sel ast.SelectionS
 		switch field.Name {
 		case "__typename":
 			out.Values[i] = graphql.MarshalString("StorageStep")
-		case "id":
-			out.Values[i] = ec._StorageStep_id(ctx, field, obj)
+		case "key":
+			out.Values[i] = ec._StorageStep_key(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
@@ -24965,8 +24957,8 @@ func (ec *executionContext) _StorageStepInfo(ctx context.Context, sel ast.Select
 		switch field.Name {
 		case "__typename":
 			out.Values[i] = graphql.MarshalString("StorageStepInfo")
-		case "id":
-			out.Values[i] = ec._StorageStepInfo_id(ctx, field, obj)
+		case "key":
+			out.Values[i] = ec._StorageStepInfo_key(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}

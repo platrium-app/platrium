@@ -36,6 +36,7 @@ const AdminConfidentialityView = lazy(() => import("./pages/admin/confidentialit
 const AdminWorkspaceView = lazy(() => import("./pages/admin/workspace/AdminWorkspaceView"))
 const AdminJobsView = lazy(() => import("./pages/admin/jobs/AdminJobsView"))
 const AdminQueuesView = lazy(() => import("./pages/admin/queues/AdminQueuesView"))
+const AdminStorageBackendsView = lazy(() => import("./pages/admin/storage-backends/AdminStorageBackendsView"))
 const AdminIdentityProvidersView = lazy(() => import("./pages/admin/idp/AdminIdentityProvidersView"))
 const FilePreviewView = lazy(() =>
   import("./pages/filepreview/FilePreviewCore").then((m) => ({ default: m.FilePreviewView }))
@@ -119,6 +120,14 @@ export function App() {
                               element={
                                 <RequirePermission permission="WORKSPACE_MANAGE">
                                   <AdminWorkspaceView />
+                                </RequirePermission>
+                              }
+                            />
+                            <Route
+                              path="storage-backends"
+                              element={
+                                <RequirePermission permission="STORAGE_BACKENDS_MANAGE">
+                                  <AdminStorageBackendsView />
                                 </RequirePermission>
                               }
                             />

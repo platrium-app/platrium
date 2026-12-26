@@ -21,7 +21,7 @@ Foreign key relationships enforce the hierarchy (e.g., all identities and storag
 
 The `cluster` table stands apart: it has one row, which describes the installation itself. It holds the cluster ID, how far the [initial setup](../../e2e-flows/initial-setup) is, the deployment type, and a fingerprint of `PLATRIUM_SECRET_KEY`.
 
-So does `scheduled_jobs`, with one row for each [background job](../platrium-worker/scheduled-jobs) that runs at set times. Its ID is the job's name. `queues` says [which queues exist](../platrium-worker/queues) and who handles their messages.
+So does `scheduled_jobs`, with one row for each [background job](../platrium-worker/scheduled-jobs) that runs at set times. Its ID is the job's name. `queues` says [which queues exist](../platrium-worker/queues) and who handles their messages. `storage_backends` says [where the bytes of files are](../storage-engine/storage-backends), and how far a backend is set up. Its secrets are sealed with `PLATRIUM_SECRET_KEY`.
 
 ### 2. Identity Domain
 

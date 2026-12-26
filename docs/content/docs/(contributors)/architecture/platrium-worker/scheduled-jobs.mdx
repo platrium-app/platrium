@@ -12,9 +12,9 @@ A scheduled job runs at fixed times, and once more whenever somebody requests it
 
 ## One Run per Planned Time
 
-Several workers may share a database, and each of them knows the whole schedule. For every planned time, one of them runs the job.
+Several workers may share a database, and each of them knows the whole schedule. For every planned time, one of them publishes the run to the queue of the job's [group](./index.mdx#job-groups), and then any worker with room does it.
 
-The `scheduled_jobs` table has one row per job. When a job is due, each worker sends one `UPDATE` that moves `planned_at` forward to the new planned time, but only if it is still earlier than that. The database lets one of them through, and that worker runs the job.
+The `scheduled_jobs` table has one row per job. When a job is due, each worker sends one `UPDATE` that moves `planned_at` forward to the new planned time, but only if it is still earlier than that. The database lets one of them through. That worker gives the run an ID and publishes it:
 
 ```mermaid
 flowchart TD
@@ -26,18 +26,23 @@ flowchart TD
     A["Worker A"]:::worker
     B["Worker B"]:::worker
     DB["scheduled_jobs"]:::store
-    Run["Worker A Runs the Job"]:::core
+    Q["Queue of the Group"]:::store
     Skip["Worker B Does Nothing"]:::source
+    Run["Any Worker With Room\n Runs the Job"]:::core
 
     A -->|"planned_at = 14:00,\n if it is earlier"| DB
     B -->|"planned_at = 14:00,\n if it is earlier"| DB
-    DB -.->|"Changed"| Run
+    DB -.->|"Changed, so\n Worker A publishes"| Q
     DB -.->|"Nothing\n changed"| Skip
+    Q -->|"Run ID"| Run
 ```
+
+**The table says what is true, and the message only that there is something to do.** A worker that gets the message starts the run only if the row still has its ID as `waiting_run_id` and the job isn't running. So a message that comes twice does nothing the second time.
 
 - **Clocks may differ a little.** The planned time is the same for everybody, whenever a worker gets to it.
 - **After downtime, a job runs once.** A worker looks at the schedule as soon as it starts. If the latest planned time was missed, the job runs right away, once, however many times were missed.
 - **A job never overlaps itself.** While it runs, its worker keeps setting `running_until` to two minutes from now. While `running_until` is in the future, nobody starts the job again. Planned times that come up meanwhile are skipped.
+- **A lost message blocks nothing.** The next planned time or the next request takes the place of a run that is still waiting.
 - **After a crash, the next planned run does the rest.** A crashed worker stops renewing `running_until`, so two minutes later the job is free again.
 - **A stop is clean.** On `Ctrl+C` or `SIGTERM` the engine asks its jobs to stop and waits for them.
 
@@ -51,11 +56,11 @@ A scheduled job is [requested](./index.mdx#starting-a-job) like any other:
 err := jobController.Request(ctx, jobs.PurgeExpiredTrashArgs{})
 ```
 
-The request is saved on the job's row, as `requested_at` and `requested_args`, so it survives a restart and reaches the workers of every engine. The worker in the same process hears of it at once. The others look every 30 seconds.
+The run is marked as waiting on the job's row, and goes through the queue of the group like a planned one.
 
-- **A request during a run waits**, and the job runs once more afterwards. The same request made again while it waits is still one run.
-- **Only one request waits at a time.** One with other args is refused until the waiting one has started.
-- **A request doesn't change the schedule.** The next planned run still happens, with the args of the schedule. If a planned run is due while a request with the same args waits, one run does for both.
+- **A request during a run waits**, and the job runs once more afterwards.
+- **Only one run waits at a time.** The same request made again is still one run. One with other args takes the place of the one that waits.
+- **A request doesn't change the schedule.** The next planned run still happens, with the args of the schedule.
 - **A request is used up when its run starts.** If that run crashes, it isn't repeated before the next planned time.
 
 ## Freeing Disk Space: `chunkgc`

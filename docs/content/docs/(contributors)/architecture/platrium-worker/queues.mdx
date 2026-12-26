@@ -31,7 +31,7 @@ flowchart TD
 
 ## The `queues` Table
 
-A row says that a queue exists and which job handles its messages. The messages themselves are never in the database.
+A row says that a queue exists and which [Job Group](./index.mdx#job-groups) handles its messages. The messages themselves are never in the database.
 
 | Column | What it says |
 |---|---|
@@ -41,10 +41,10 @@ A row says that a queue exists and which job handles its messages. The messages 
 | `driver` | The kind of queue, as in `QUEUE_BACKEND`. |
 | `external` | Whether somebody else made the queue, so that the server only reads it. |
 | `attributes` | What the driver has to know about this queue, such as its URL. |
-| `job` | The job that handles the messages. |
+| `job_group` | The Job Group that handles the messages. |
 
 - **Queues are [cluster-scoped](../identity/multi-tenancy.mdx#tenant-scoped-and-cluster-scoped)**. If a job works for one tenant, the tenant's ID is one of the args.
-- **Every job and every storage backend has a queue of its own.** Uploads to one storage backend don't wait for those to another.
+- **Every Job Group and every storage backend has a queue of its own.** Uploads to one storage backend don't wait for those to another.
 
 ### Names
 
@@ -53,7 +53,7 @@ Nobody chooses the name of a queue. A caller says who it is and what the queue i
 | Queue | Whose it is |
 |---|---|
 | `attachedfs_default_storage_events` | The attached disk `default`, for what arrived in it |
-| `job_example_requests` | The job `example`, for the requests to run it |
+| `job_group_maintenance_runs` | The Job Group `maintenance`, for the runs of its jobs |
 
 If a queue of another owner already has the name, the controller refuses the new one. So nobody can take over a queue by accident.
 
@@ -71,11 +71,11 @@ A worker looks at the table every 30 seconds, and at once when its own process r
 
 - **Removing a queue** lets running work finish. The queue itself stays, with everything in it.
 - **If the database can't be reached**, the worker goes on with the queues it knows.
-- **A queue for a job that this version doesn't have** is left alone, and the log says so once. During an update, workers of two versions may run side by side.
+- **The queue of a group that this version doesn't have** is still read, for jobs that have moved since. A message for a job that this version doesn't know goes back into the queue. During an update, workers of two versions may run side by side.
 
 ## The Queues Page
 
-Administrators see every registered queue in the admin console under **Cluster Administration → Queues**: where it is kept, which job handles it, whose it is, and since when it is registered. **More info** also shows its attributes. The page only shows queues and changes nothing.
+Administrators see every registered queue in the admin console under **Cluster Administration → Queues**: where it is kept, which Job Group handles it, whose it is, and since when it is registered. **More info** also shows its attributes. The page only shows queues and changes nothing.
 
 Queues belong to the installation, so this takes the `queues.read` [permission](../authz/permissions.mdx), which only the native tenant's super admins hold.
 
@@ -85,9 +85,9 @@ Nobody can publish to a queue that doesn't exist. The caller describes the queue
 
 ```go
 q := queue.Registration{
-	Owner:   queue.Owner{Kind: "job", ID: "example"},
-	Purpose: "requests",
-	Job:     "example",
+	Owner:    queue.Owner{Kind: "job_group", ID: "example"},
+	Purpose:  "runs",
+	JobGroup: "example",
 }
 err := queues.Publish(ctx, q, body)
 ```

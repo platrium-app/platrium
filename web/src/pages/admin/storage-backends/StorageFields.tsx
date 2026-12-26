@@ -1,0 +1,82 @@
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
+import type { FieldNode, Values } from "./types"
+
+/** Draws the fields that a type of storage describes. */
+export function StorageFields({
+  fields,
+  values,
+  onChange,
+  secretsSet = [],
+  disabled,
+}: {
+  fields: FieldNode[]
+  values: Values
+  onChange: (values: Values) => void
+  /** The secrets that the server has, which can stay empty. */
+  secretsSet?: string[]
+  disabled?: boolean
+}) {
+  return fields.map((field) => {
+    const id = `storage-${field.name}`
+    const kept = secretsSet.includes(field.name)
+    const set = (value: string) => onChange({ ...values, [field.name]: value })
+    return (
+      <div key={field.name} className="flex flex-col gap-2">
+        <Label htmlFor={id}>
+          {field.label}
+          {!field.required && (
+            <span className="font-normal text-muted-foreground">
+              (optional)
+            </span>
+          )}
+        </Label>
+        {field.kind === "CHOICE" ? (
+          <Select
+            value={values[field.name]}
+            onValueChange={(v) => v && set(v)}
+            items={Object.fromEntries(
+              field.choices.map((c) => [c.value, c.label])
+            )}
+            disabled={disabled}
+          >
+            <SelectTrigger id={id} className="w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectGroup>
+                {field.choices.map((c) => (
+                  <SelectItem key={c.value} value={c.value}>
+                    {c.label}
+                  </SelectItem>
+                ))}
+              </SelectGroup>
+            </SelectContent>
+          </Select>
+        ) : (
+          <Input
+            id={id}
+            type={field.kind === "SECRET" ? "password" : "text"}
+            autoComplete={field.kind === "SECRET" ? "new-password" : "off"}
+            value={values[field.name] ?? ""}
+            onChange={(e) => set(e.target.value)}
+            placeholder={
+              kept ? "Leave empty to keep it" : (field.example ?? undefined)
+            }
+            required={field.required && !kept}
+            disabled={disabled}
+          />
+        )}
+        <p className="text-xs text-muted-foreground">{field.help}</p>
+      </div>
+    )
+  })
+}

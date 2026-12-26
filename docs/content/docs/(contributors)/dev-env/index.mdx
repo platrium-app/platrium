@@ -47,7 +47,7 @@ To skip this in development, start a new server with `DANGEROUS_ENABLE_TESTACCOU
 Everybody knows that password. Never use this setting on a server that others can reach, and that includes a tunnel. Turning it off later does not remove the account.
 :::
 
-The database, the key-value store and the `data` folder belong together. To start over, delete all three. If only one is missing, the engine refuses to start and says which.
+The database, the key-value store and the `data` folder belong together. To start over, delete all three. If the database or the key-value store is missing, the engine refuses to start and says which. If the `data` folder is, no file can be uploaded or opened, and the log and the page [Storage Backends](../architecture/storage-engine/storage-backends) say why.
 
 ## Adding a Setting
 

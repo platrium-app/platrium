@@ -11,6 +11,7 @@
         "confidentiality",
         "recent-files",
         "search",
+        "storage-backends",
         "supported-backends"
     ]
 }

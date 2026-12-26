@@ -5,7 +5,7 @@ description: Where chunk bytes live, how presigned URLs work, and what a new bac
 
 import { Accordion, Accordions } from 'fumadocs-ui/components/accordion';
 
-Platrium separates **where bytes live** from **what they mean**. Chunks go to a *storage backend*, and the engine routes to one through the `StorageManager`. Two different kinds of store do two different jobs:
+Platrium separates **where bytes live** from **what they mean**. Chunks go to a *storage backend*, and the engine routes to one through the `StorageManager`. [Storage Backends](./storage-backends) says how they are added. Two different kinds of store do two different jobs:
 
 | Store | Holds | Examples |
 |---|---|---|
@@ -78,7 +78,7 @@ AttachedFS stores chunks as files on a disk or mount the engine can reach. It is
 
 - **Layout.** Chunks are sharded by hash prefix: `chunk/ab/cd/ef/<hash>.<writeId>`. Three levels of sharding keep any one directory small.
 - **URLs.** Presigned with an HMAC over the backend, name and expiry, served by the engine itself at `/api/attachedfs/<backend>/<hash>.<writeId>?expires=…&sig=…`. Verifying one is a hash comparison, so reads need no session.
-- **The right disk.** A file named `cluster-id` says which installation the disk belongs to. A disk that isn't mounted looks like an empty folder, so the engine refuses to start when that file is missing or has another ID. See [Initial Setup](../../e2e-flows/initial-setup).
+- **The right disk.** A file named `cluster-id` says which installation the disk belongs to. A disk that isn't mounted looks like an empty folder, so the engine doesn't open a disk whose file is missing or has another ID. The backend is then [unreachable](./storage-backends#states), and the engine keeps trying. See [Initial Setup](../../e2e-flows/initial-setup).
 - **Staging.** An upload URL carries a **staging ID**, which only this backend knows about. The bytes go to `writecache/<stagingId>.<random>` first, are checked against their hash on the way, and only then get their final name. The upload session in the key-value store says which chunk, write ID and path a staging ID is for.
 - **Range requests.** Downloads are served with Go's `http.ServeContent` over a seekable file, so any byte range is honored natively: a 64 KiB read of a chunk reads 64 KiB from disk. (`attachedfs_test.go` checks closed, open-ended and suffix ranges, clamping, and 416 past the end.)
 - **Speed.** Measured on a laptop, a whole 4 MiB chunk is served in about 1 ms and a 64 KiB range in about 0.1 ms. If a download feels slow, the cause is almost certainly not here.
@@ -89,8 +89,8 @@ Writes are streamed to disk with a signed write URL and the bytes are verified a
 
 ## Adding a Backend
 
-1. Implement `Backend` and a `BackendFactory` that parses the backend's own config.
-2. Register the type with `StorageManager.RegisterBackendType` and start an instance with `StartBackend`.
+1. Implement `Backend`.
+2. [Describe the type](./storage-backends#adding-a-type), with its settings and the steps that set it up, and give it to `storage.NewBackends` in `cmd/engine/main.go`.
 3. Run `storagetest.Run` in its tests. It checks the whole contract with real requests: uploads, ranges, deleting one copy of two, wrong bytes, and arrivals that are reported until they are recorded.
 
-The manager picks a backend for new chunks, and for reads it follows the `StorageBackend` recorded in each chunk's metadata, so a deployment can hold chunks in several places at once.
+New chunks go to the backend that [takes new files](./storage-backends#states). For reads, the manager follows the `StorageBackend` recorded in each chunk's metadata, so a deployment can hold chunks in several places at once.

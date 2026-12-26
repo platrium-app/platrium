@@ -710,7 +710,8 @@ type StorageSettingsInput struct {
 
 // A step of setting a storage backend up.
 type StorageStep struct {
-	ID    string            `json:"id"`
+	// Names the step among those of its storage backend.
+	Key   string            `json:"key"`
 	Title string            `json:"title"`
 	State storage.StepState `json:"state"`
 	// Why it failed, or what it waits for.
@@ -730,7 +731,7 @@ type StorageStep struct {
 }
 
 type StorageStepInfo struct {
-	ID    string `json:"id"`
+	Key   string `json:"key"`
 	Title string `json:"title"`
 	// Whether it is done at the provider when somebody sets the storage up by hand.
 	ByHand bool `json:"byHand"`

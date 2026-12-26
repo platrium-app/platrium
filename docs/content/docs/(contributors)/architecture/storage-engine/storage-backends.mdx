@@ -1,0 +1,118 @@
+---
+title: Storage Backends
+description: How an installation knows where its files are, and how a storage backend is added and set up.
+---
+
+The bytes of files are in one or more **storage backends**, such as an attached disk. New files go to one of them. Files that are there already stay where they are, because the record of each [chunk](./chunks) names its backend.
+
+Each backend is a row in the `storage_backends` table. A new installation starts with one, the attached disk `default`.
+
+## States
+
+| State | What it means |
+|---|---|
+| **Provisioning** | It is being set up. |
+| **Provisioning failed** | A step didn't work, and says why. It can be tried again. |
+| **Connected** | It works. |
+| **Unreachable** | It worked before and doesn't now. Once a minute, one of the servers looks whether it does again. |
+| **Disabled** | An administrator turned it off. It gets no new files, and those in it still open. |
+
+- **New files always have a place to go.** Exactly one backend takes them, which the database enforces. It can't be disabled or removed until another one takes its place.
+- **Only an empty backend can be removed.** One that ever took new files has to be disabled first, and is then searched for chunks.
+- **Every process notices changes.** A change is announced on the [live bus](../notifications-broker/live-updates.mdx), and every process also looks at the table every 30 seconds, and whenever it meets a backend it doesn't know. Nothing has to be restarted.
+
+## Adding a Backend
+
+Administrators do this in the admin console under **Cluster Administration → Storage Backends**. A wizard asks for the kind of storage and its settings, and then shows each step of the setup while it happens. The setup goes on when the window is closed, and can be opened again from the list.
+
+Many kinds of storage need something at the provider, such as a queue. There are two ways to get it:
+
+- **Set it up for me.** The server does it, with the access it was given.
+- **I'll do it myself.** The wizard shows what to do, with the parts to copy, and asks for what the server has to know. The checks and tests still run, so a mistake shows up at once.
+
+Storage backends are [cluster-scoped](../identity/multi-tenancy.mdx#tenant-scoped-and-cluster-scoped), so this takes the `storage_backends.manage` [permission](../authz/permissions.mdx), which only the native tenant's super admins hold.
+
+### How the Setup Runs
+
+The job `provision_storage` does the steps, one after the other, and saves how far it is after each one:
+
+```mermaid
+flowchart TD
+    classDef source fill:#3b82f6,stroke:#2563eb,stroke-width:2px,color:#fff,rx:6px,ry:6px;
+    classDef core fill:#10b981,stroke:#059669,stroke-width:2px,color:#fff,rx:6px,ry:6px;
+    classDef store fill:#f59e0b,stroke:#d97706,stroke-width:2px,color:#fff,rx:6px,ry:6px;
+    classDef worker fill:#8b5cf6,stroke:#7c3aed,stroke-width:2px,color:#fff,rx:6px,ry:6px;
+    classDef failed fill:#ed1a38,stroke:#b91c1c,stroke-width:2px,color:#fff,rx:6px,ry:6px;
+
+    A["Administrator"]:::source
+    P["provision_storage"]:::worker
+    S["Next Step"]:::core
+    W["Wait for Storage\n or the Administrator"]:::store
+    F["Provisioning Failed"]:::failed
+    C["Connected"]:::core
+
+    A -->|"Adds a backend"| P
+    P --> S
+    S -->|"It worked"| P
+    S -->|"It needs\n something first"| W
+    S -->|"It failed"| F
+    W -->|"It is there"| P
+    F -->|"Try again"| P
+    P -->|"All steps\n are done"| C
+```
+
+- **Waiting takes no worker.** The job ends, and is requested again when what it waits for has happened. If that takes too long, the step fails.
+- **A crash loses nothing.** The run says every 20 seconds that it is alive. A minute after it stopped doing so, another run goes on with the step it was at.
+- **One run works on a backend at a time**, whoever requests it.
+
+### Testing Uploads
+
+The server only learns what was uploaded [from the storage](./supported-backends#validation-comes-from-storage). To see that this works, a step stores a test object under `test/` and waits. Its report takes the same way as that of a chunk, through the queue of the backend and the job [`storage_events`](../platrium-worker/stream-triggered-jobs#recording-uploads-storage_events), which then has the setup go on.
+
+### Secrets
+
+Settings that are secret, such as an access key, are sealed with `PLATRIUM_SECRET_KEY` and bound to their backend. The API only says that there is one. If an error of a provider repeats a secret, it is taken out before the error is saved or shown.
+
+## Adding a Type
+
+A type of storage describes itself in Go. The job, the API and the wizard know no type by name, so nothing has to change there:
+
+```go
+storage.Describe(storage.Description[Settings]{
+	Name: "example", Title: "Example storage", Description: "…",
+	Steps: []storage.StepOf[Settings]{{
+		Step: storage.Step{ID: "queue", Title: "Create a queue", Warnings: []string{"Don't delete this queue."}},
+		Do:     createQueue,
+		ByHand: queueInstructions,
+	}},
+	Open:  open,
+	Check: check,
+})
+```
+
+The settings are a struct whose fields say how to ask for them:
+
+```go
+type Settings struct {
+	Bucket string `json:"bucket" label:"Bucket" help:"The name of the bucket." example:"my-files"`
+	Key    string `json:"key" label:"Access key" help:"Where to find it." kind:"secret"`
+	Class  string `json:"class,omitempty" label:"Class" help:"…" kind:"choice" choices:"a=First,b=Second"`
+}
+```
+
+| Part | What it does |
+|---|---|
+| `Do` | Does a step. It may be called again at any time, so it first looks whether there is still something to do. |
+| `Set` | Called in `Do`, keeps a result for later steps, such as the URL of a queue. Results are shown to administrators, so they are never secret. |
+| `Wait` | Returned by `Do`, ends the job until storage reported a test object. |
+| `ByHand` | Says how to do the step at the provider. A step without it changes nothing there, and always runs. |
+| `Enter` | Asks for what somebody who did the step by hand has to tell the server. |
+| `Warnings` | Says what an administrator has to know from then on. |
+| `Open` | Returns the [`Backend`](./supported-backends#the-backend-contract). It is called again when the settings change. |
+| `Check` | Says why the backend can't be reached right now. |
+
+A description that makes no sense, such as a setting without a help text, stops the engine as soon as it starts.
+
+### Trying the Wizard
+
+Development builds have the type **Mock storage**. It stores nothing. Its steps take as long as you like, and fail or wait on request, and its test event really goes through a queue and the worker. Releases are built with the tag `embed_ui` and don't have it.

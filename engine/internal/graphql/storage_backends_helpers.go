@@ -21,7 +21,7 @@ func mapStorageType(t storage.Type) *StorageBackendType {
 		ID: t.Name, Title: t.Title, Description: t.Description, Fields: mapStorageFields(t.Fields), CanSetUpByHand: t.ByHand(),
 	}
 	for _, s := range t.Steps {
-		out.Steps = append(out.Steps, &StorageStepInfo{ID: s.ID, Title: s.Title, ByHand: s.ByHand()})
+		out.Steps = append(out.Steps, &StorageStepInfo{Key: s.ID, Title: s.Title, ByHand: s.ByHand()})
 	}
 	return out
 }
@@ -63,7 +63,7 @@ func mapStorageBackend(b storage.Status) *StorageBackend {
 	}
 	for _, s := range b.Steps {
 		step := &StorageStep{
-			ID: s.ID, Title: s.Title, State: s.State, Message: orNil(s.Message), Warnings: append([]string{}, s.Warnings...),
+			Key: s.ID, Title: s.Title, State: s.State, Message: orNil(s.Message), Warnings: append([]string{}, s.Warnings...),
 			StartedAt: s.StartedAt, EndedAt: s.EndedAt, WaitsUntil: s.WaitUntil, Instructions: []*StorageInstruction{},
 			Enter: mapStorageFields(s.Enter), Entered: mapStorageValues(s.Entered),
 		}
@@ -111,17 +111,12 @@ func (r *Resolver) storageBackends(ctx context.Context) ([]*StorageBackend, erro
 	return mapStorageBackends(all), err
 }
 
-// followStorage sends all storage backends after every change, until ctx ends or the
-// user may not see them any more.
-func (r *Resolver) followStorage(ctx context.Context) (<-chan []*StorageBackend, error) {
+// followStorage says right away and after every change that there may be something new,
+// until ctx ends or the user may not see the storage backends any more.
+func (r *Resolver) followStorage(ctx context.Context) <-chan bool {
 	follower := r.Broker.Follow([]string{notifications.StorageTopic})
-	first, err := r.storageBackends(ctx)
-	if err != nil {
-		follower.Stop()
-		return nil, err
-	}
-	out := make(chan []*StorageBackend, 1)
-	out <- first
+	out := make(chan bool, 1)
+	out <- true
 	go func() {
 		defer close(out)
 		defer follower.Stop()
@@ -139,18 +134,14 @@ func (r *Resolver) followStorage(ctx context.Context) (<-chan []*StorageBackend,
 			if err := r.mayManageStorage(ctx); err != nil {
 				return // signed out, or no administrator any more
 			}
-			all, err := r.storageBackends(ctx)
-			if err != nil {
-				return // the client connects again
-			}
 			select {
 			case <-ctx.Done():
 				return
-			case out <- all:
+			case out <- true:
 			}
 		}
 	}()
-	return out, nil
+	return out
 }
 
 // mayManageStorage checks a connection that has been open for a while.

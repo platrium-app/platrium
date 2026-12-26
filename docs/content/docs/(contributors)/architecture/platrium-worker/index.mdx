@@ -13,6 +13,7 @@ Some work has no user waiting for it, like deleting what has been in the trash f
 | **Args** | What a job is told to do, as a small struct. They hold IDs and settings, never the content of a file or a message. |
 | **Scheduled job** | A job that runs at set times. See [Scheduled Jobs](./scheduled-jobs.mdx). |
 | **Stream-triggered job** | A job that runs whenever messages arrive in its queue. See [Stream-Triggered Jobs](./stream-triggered-jobs.mdx). |
+| **Job Group** | Jobs that share a queue, such as `maintenance`. |
 | **Job request** | Somebody asking for one run of a job, with these args. |
 | **Job controller** | The part of the server that takes job requests and knows how each job is doing. It runs nothing itself. |
 | **Queue controller** | The part of the server that owns all queues. See [Queues](./queues.mdx). |
@@ -41,8 +42,8 @@ flowchart TD
     Admin -->|"Job request"| JC
     JC -->|"Message"| Q
     Q -->|"Message"| ST
-    JC -->|"Request"| SJ
-    Time -->|"It is time"| SJ
+    Q -->|"Message"| SJ
+    Time -->|"It is time"| JC
 ```
 
 These are all the jobs:
@@ -56,7 +57,23 @@ These are all the jobs:
 | `chunkgc` | Every day | Deletes stored data that no file uses. |
 | `thin_versions` | Every saved file | Deletes old [versions](../storage-engine/versions.mdx#thinning-out) that are close to newer ones. |
 | `storage_events` | Uploads | Records the chunks that storage has received. |
+| `provision_storage` | Adding a storage backend | [Sets it up](../storage-engine/storage-backends#how-the-setup-runs). |
 | `push_notifications` | Changes in a drive | Wakes devices whose app isn't open. See [Push Notifications](../notifications-broker/push-notifications.mdx). |
+
+## Job Groups
+
+Every job is in a **Job Group**, and each group has one queue. All runs go through it, whether a set time, the engine or an administrator started them.
+
+| Job Group | Runs at once | Jobs |
+|---|---|---|
+| `notifications` | 1 | `push_notifications` |
+| `maintenance` | 3 | `purge_expired_trash`, `chunkgc`, `thin_versions`, `trim_change_feed`, `delete_ended_file_tokens`, `delete_ended_file_locks` |
+| `provisioning` | 3 | `provision_storage` |
+| `storage_events` | 1 for each storage backend | `storage_events` |
+
+- **Groups don't hold each other up.** A worker takes from each queue only what it has room for, so whatever it can't do right now goes to another worker.
+- **A long job doesn't hold up its group** where several run at once. *Delete Forever* frees space right away, also while `chunkgc` is running.
+- **A message names its job.** So a job can move to another group, and a group can get another name. What waits in the old queue is still done.
 
 ## Starting a Job
 
@@ -66,11 +83,11 @@ The job controller starts a job, whether it has a schedule or not:
 err := jobController.Request(ctx, jobs.PurgeExpiredTrashArgs{})
 ```
 
-`Request` returns once the request is stored. `RequestAndWait` returns once a crash of this process can't lose it. The request for a scheduled job is [saved in the database](./scheduled-jobs.mdx#requesting-a-job), and any other waits in the [queue](./queues.mdx) of its job.
+`Request` returns once the request is stored. `RequestAndWait` returns once a crash of this process can't lose it. The request waits in the [queue](./queues.mdx) of the job's group. A scheduled job is also [marked as waiting](./scheduled-jobs.mdx#requesting-a-job) in the database.
 
 ## The Jobs Page
 
-Administrators see every scheduled job in the admin console under **Cluster Administration → Jobs**, with its schedule and how its latest run went. **View last run** shows when that run started, how long it took, and its result or error. **Run now** starts a job. It opens a dialog with a field for each arg the job takes.
+Administrators see every scheduled job in the admin console under **Cluster Administration → Jobs**, with its group, its schedule and how its latest run went. **View last run** shows when that run started, how long it took, and its result or error. **Run now** starts a job. It opens a dialog with a field for each arg the job takes.
 
 The page knows no job by name. The API lists each job's args with their type, their help and whether they are required, all read from the args struct. When a job is requested, the server checks the args against the same struct. It refuses args that are unknown, missing or of the wrong type, and then nothing is started.
 
@@ -108,7 +125,7 @@ type ExampleArgs struct {
 Args that can be wrong in other ways have a `Check() error` method. What it refuses never reaches the job.
 
 1. Add a file to `internal/worker/jobs`, named after the job.
-2. List the job in `All` in `jobs.go`.
+2. List the job in `All` in `jobs.go`, in the group that fits.
 
 `worker.Handle` registers a job, and its options say when and how it runs:
 
@@ -120,10 +137,10 @@ worker.Handle(&StorageEvents{…}, worker.Batch(100), worker.From(d.Storage.Read
 | Option | Meaning |
 |---|---|
 | `Every` | Runs at set times, with these args. |
-| `Limit`, `Batch` | [How many at once, and how many together](./stream-triggered-jobs.mdx#batches-and-limits). `Batch` needs a `RunBatch` method, which gets several args. |
-| `From` | Reads the queues that others registered for this job, such as those of storage backends. It is given a function that turns a message into args. |
+| `Batch` | [How many requests it takes together](./stream-triggered-jobs.mdx#batches-and-limits). It needs a `RunBatch` method, which gets several args. |
+| `From` | Reads the queues that others registered for the group of this job, such as those of storage backends. It is given a function that turns a message into args. |
 
-A job without `Every` and `From` gets a [queue](./queues.mdx#names) of its own and runs for each request. A job with `From` can't be requested.
+A job without `Every` and `From` runs for each request. A job with `From` can't be requested, and is the only one in its group.
 
 A test fails if two jobs share a name, if a name isn't lowercase letters, digits and underscores, if an arg has no help or another type, or if a file has no job in `jobs.go`.
 

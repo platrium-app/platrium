@@ -10,6 +10,7 @@ import {
   KeyRound,
   Layers,
   ListChecks,
+  Server,
   ShieldAlert,
   Settings,
   Smartphone,
@@ -146,6 +147,13 @@ export const ADMIN_NAV: NavGroup[] = withEdition([
     // Only administrators of the native tenant hold these permissions.
     label: "Cluster Administration",
     items: [
+      {
+        id: "admin-storage-backends",
+        label: "Storage Backends",
+        icon: Server,
+        path: `${ADMIN_PATH_PREFIX}/storage-backends`,
+        requires: "STORAGE_BACKENDS_MANAGE",
+      },
       {
         id: "admin-jobs",
         label: "Jobs",

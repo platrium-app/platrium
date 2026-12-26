@@ -7,7 +7,6 @@ package graphql
 
 import (
 	"context"
-
 	"platrium/internal/infra/storage"
 )
 
@@ -36,12 +35,12 @@ func (r *mutationResolver) ReconfigureStorageBackend(ctx context.Context, id str
 }
 
 // CompleteStorageStep is the resolver for the completeStorageStep field.
-func (r *mutationResolver) CompleteStorageStep(ctx context.Context, id string, stepID string, values []*StorageValueInput) (*StorageBackend, error) {
+func (r *mutationResolver) CompleteStorageStep(ctx context.Context, id string, step string, values []*StorageValueInput) (*StorageBackend, error) {
 	entered, err := storageValues(values)
 	if err != nil {
 		return nil, err
 	}
-	return r.storageBackend(ctx, id, r.Backends.CompleteStep(ctx, id, stepID, entered))
+	return r.storageBackend(ctx, id, r.Backends.CompleteStep(ctx, id, step, entered))
 }
 
 // RetryStorageBackend is the resolver for the retryStorageBackend field.
@@ -87,6 +86,6 @@ func (r *queryResolver) StorageBackends(ctx context.Context) ([]*StorageBackend,
 }
 
 // StorageBackendsChanged is the resolver for the storageBackendsChanged field.
-func (r *subscriptionResolver) StorageBackendsChanged(ctx context.Context) (<-chan []*StorageBackend, error) {
-	return r.followStorage(ctx)
+func (r *subscriptionResolver) StorageBackendsChanged(ctx context.Context) (<-chan bool, error) {
+	return r.followStorage(ctx), nil
 }
