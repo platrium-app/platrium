@@ -26,6 +26,7 @@ import (
 	"platrium/internal/authz/sqlauthz"
 	"platrium/internal/cluster"
 	"platrium/internal/config"
+	"platrium/internal/connectors/redis"
 	"platrium/internal/fsops"
 	"platrium/internal/fstransfer"
 	"platrium/internal/graphql"
@@ -38,6 +39,7 @@ import (
 	"platrium/internal/infra/storage"
 	"platrium/internal/notifications"
 	"platrium/internal/orchestrator"
+	"platrium/internal/ratelimit"
 	"platrium/internal/restapi"
 	"platrium/internal/search"
 	"platrium/internal/secrets"
@@ -56,7 +58,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/go-chi/cors"
-	"github.com/go-chi/httprate"
+	"github.com/redis/go-redis/v9"
 	"github.com/vektah/gqlparser/v2/ast"
 )
 
@@ -214,8 +216,16 @@ func main() {
 		log.Printf("setup: open %s to create the first administrator", cfg.AppURL)
 	}
 
-	// Setup Session Manager
+	// Web sign-ins and the limits for them
 	sessionManager := session.NewManager()
+	var redisClient redis.UniversalClient
+	if cfg.Redis.URL != "" {
+		if redisClient, err = redisconn.Open(context.Background(), cfg.Redis.URL); err != nil {
+			log.Fatal(err)
+		}
+		sessionManager.Store = session.NewRedisStore(redisClient, installation.ID)
+	}
+	limits := ratelimit.New(redisClient, installation.ID)
 
 	// Setup HTTP Routers
 	attachedFsHandler := api.NewAttachedFSHandler(storageManager) // we should give it storageManager isntead.
@@ -310,11 +320,11 @@ func main() {
 		r.Use(session.Middleware(sessionManager))
 		r.Use(session.Bearer(tokenStore))
 		r.Use(actors.Middleware)
-		r.Use(onlyPath("/api/auth/token", httprate.LimitByIP(20, time.Minute)))
-		r.Use(onlyPath("/api/setup", httprate.LimitByIP(60, time.Minute)))
+		r.Use(onlyPath("/api/auth/token", limits.ByIP("token", 20, time.Minute)))
+		r.Use(onlyPath("/api/setup", limits.ByIP("setup", 60, time.Minute)))
 		// Each sign-in start stores a record for a few minutes, and a password
 		// login is guessable: bound both per address.
-		r.Use(onlyPath("/api/auth/login", httprate.LimitByIP(60, time.Minute)))
+		r.Use(onlyPath("/api/auth/login", limits.ByIP("login", 60, time.Minute)))
 
 		r.Get("/health", HealthHandler)
 		r.Mount("/attachedfs", attachedFsHandler.Routes())
