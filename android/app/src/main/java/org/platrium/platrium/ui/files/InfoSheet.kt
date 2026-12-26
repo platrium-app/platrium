@@ -38,6 +38,7 @@ import org.platrium.platrium.data.files.ItemDetails
 import org.platrium.platrium.data.userMessage
 import org.platrium.platrium.ui.common.formatBytes
 import org.platrium.platrium.ui.common.DriveIcon
+import org.platrium.platrium.ui.common.StorageRing
 import org.platrium.platrium.ui.common.formatDateTime
 import org.platrium.platrium.ui.common.humanize
 import org.platrium.platrium.ui.common.iconFor
@@ -98,10 +99,14 @@ private fun Rows(details: ItemDetails, sharedRole: String?) {
     item.confidentiality?.let { InfoRow(R.string.confidentiality, it.name) }
     sharedRole?.let { InfoRow(R.string.info_shared_as, humanize(it)) }
     if (drive != null) {
-        val used = formatBytes(drive.used)
+        val storage = drive.storage
+        InfoRow(R.string.info_files, formatBytes(storage.files))
+        InfoRow(R.string.info_old_versions, formatBytes(storage.versions))
         InfoRow(
-            R.string.info_storage,
-            drive.quota?.let { stringResource(R.string.storage_used_of, used, formatBytes(it)) } ?: stringResource(R.string.storage_used, used),
+            R.string.info_limit,
+            storage.limit?.let { stringResource(R.string.info_limit_used, formatBytes(it), storage.percent ?: 0) } ?: stringResource(R.string.info_unlimited),
+            note = R.string.info_versions_free.takeIf { storage.limit != null && !storage.countsVersions },
+            trailing = storage.limit?.let { { StorageRing(storage) } },
         )
     }
     InfoRow(R.string.info_created, formatDateTime(item.createdAt))
@@ -127,10 +132,12 @@ private fun Rows(details: ItemDetails, sharedRole: String?) {
 }
 
 @Composable
-private fun InfoRow(label: Int, value: String) {
+private fun InfoRow(label: Int, value: String, note: Int? = null, trailing: (@Composable () -> Unit)? = null) {
     ListItem(
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         overlineContent = { Text(stringResource(label)) },
         headlineContent = { Text(value) },
+        supportingContent = note?.let { { Text(stringResource(it)) } },
+        trailingContent = trailing,
     )
 }

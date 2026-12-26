@@ -42,7 +42,7 @@
     <!-- Files -->
     <string name="new_shared_drive">New shared drive</string>
     <string name="storage_used">%1$s used</string>
-    <string name="storage_used_of">%1$s of %2$s used</string>
+    <string name="storage_used_of">%1$s of %2$s used (%3$d%%)</string>
     <string name="folder_empty">This folder is empty</string>
     <string name="shared_empty">Nothing has been shared with you yet</string>
     <string name="locations">Locations</string>
@@ -148,7 +148,12 @@
     <string name="info_modified">Modified</string>
     <string name="info_versions">Versions</string>
     <string name="info_version_name">Current version</string>
-    <string name="info_storage">Storage</string>
+    <string name="info_files">Files, with the trash</string>
+    <string name="info_old_versions">Old versions</string>
+    <string name="info_limit">Limit</string>
+    <string name="info_limit_used">%1$s, %2$d%% used</string>
+    <string name="info_unlimited">Unlimited</string>
+    <string name="info_versions_free">Old versions don\'t count toward it.</string>
     <string name="info_you_can">You can</string>
     <string name="info_only_view">View</string>
     <string name="can_download">Download</string>

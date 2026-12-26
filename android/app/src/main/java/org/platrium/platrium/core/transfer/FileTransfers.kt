@@ -6,11 +6,13 @@ import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
+import org.platrium.platrium.data.storageFull
 import uniffi.platrium_sdk.DownloadDestination
 import uniffi.platrium_sdk.DownloadItem
 import uniffi.platrium_sdk.DownloadRequest
 import uniffi.platrium_sdk.DownloadSession
 import uniffi.platrium_sdk.DownloadSink
+import uniffi.platrium_sdk.FailureKind
 import uniffi.platrium_sdk.FileOpener
 import uniffi.platrium_sdk.NetTransferEvent
 import uniffi.platrium_sdk.PlatriumClient
@@ -70,7 +72,9 @@ class SdkFileTransfers(private val client: PlatriumClient) : FileTransfers {
         }
         return UploadAnswer(
             failures = result.outcomes.filter { it.status == UploadStatus.FAILED }
-                .map { TransferFailure(it.path, it.message ?: "Unknown error") },
+                .map {
+                    TransferFailure(it.path, if (it.failure == FailureKind.STORAGE_FULL) storageFull(it.message) else it.message ?: "Unknown error")
+                },
             createdFolders = result.folders.associate { it.path to it.folderId },
         )
     }

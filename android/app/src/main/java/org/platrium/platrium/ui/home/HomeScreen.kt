@@ -4,6 +4,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -32,6 +33,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -45,9 +47,10 @@ import org.platrium.platrium.data.files.Drive
 import org.platrium.platrium.ui.common.DriveIcon
 import org.platrium.platrium.ui.common.EmptyState
 import org.platrium.platrium.ui.common.LoadingBox
+import org.platrium.platrium.ui.common.StorageRing
 import org.platrium.platrium.ui.common.appViewModel
-import org.platrium.platrium.ui.common.formatBytes
 import org.platrium.platrium.ui.common.rememberContainer
+import org.platrium.platrium.ui.common.text
 import org.platrium.platrium.ui.files.ItemAction
 import org.platrium.platrium.ui.files.ItemActionsSheet
 import org.platrium.platrium.ui.files.ItemTile
@@ -187,16 +190,12 @@ private fun DriveRow(drive: Drive, onOpen: (String) -> Unit, onMore: () -> Unit)
             )
         },
         headlineContent = { Text(drive.name) },
-        supportingContent = drive.storageUsed?.let { used ->
-            {
-                Text(
-                    drive.storageQuota?.let { stringResource(R.string.storage_used_of, formatBytes(used), formatBytes(it)) }
-                        ?: stringResource(R.string.storage_used, formatBytes(used)),
-                )
-            }
-        },
+        supportingContent = drive.storage?.let { { Text(it.text()) } },
         trailingContent = {
-            IconButton(onClick = onMore) { Icon(Icons.Outlined.MoreVert, stringResource(R.string.more_options_for, drive.name)) }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                StorageRing(drive.storage)
+                IconButton(onClick = onMore) { Icon(Icons.Outlined.MoreVert, stringResource(R.string.more_options_for, drive.name)) }
+            }
         },
     )
 }

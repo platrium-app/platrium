@@ -2,13 +2,17 @@ package org.platrium.platrium.ui.home
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.platrium.platrium.data.files.Drive
@@ -53,6 +57,16 @@ class HomeViewModel(
             changes.remote.collect { (account, heard) ->
                 val shown = _state.value.run { drives.map { it.id } + recent.map { it.id } }
                 if (account == accountId && loading != null && heard.touch(shown)) load()
+            }
+        }
+        viewModelScope.launch {
+            // Any change can be one of how full a drive is. A big upload is many changes.
+            changes.accounts.filter { it == accountId }.collectLatest {
+                delay(1.seconds)
+                if (!_state.value.loading) unlessCancelled {
+                    val drives = files.drives(saved = false).drives
+                    _state.update { it.copy(drives = drives) }
+                }
             }
         }
     }

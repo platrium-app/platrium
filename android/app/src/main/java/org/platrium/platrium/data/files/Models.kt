@@ -1,6 +1,7 @@
 package org.platrium.platrium.data.files
 
 import java.time.Instant
+import kotlin.math.roundToInt
 import java.time.format.DateTimeParseException
 
 /** A server timestamp. One that can't be read counts as the oldest possible. */
@@ -67,8 +68,7 @@ data class DriveItem(
 data class Drive(
     val item: DriveItem,
     val isShared: Boolean,
-    val storageUsed: Long?,
-    val storageQuota: Long?,
+    val storage: DriveStorage?,
 ) {
     val id: String get() = item.id
     val name: String get() = item.name
@@ -94,7 +94,35 @@ data class ItemDetails(
     val drive: DriveUsage? = null,
 )
 
-data class DriveUsage(val isShared: Boolean, val used: Long, val quota: Long?)
+data class DriveUsage(val isShared: Boolean, val storage: DriveStorage)
+
+/** How much a drive holds, and how much it may. */
+data class DriveStorage(
+    /** The bytes in the current versions of its files, with those in the trash. */
+    val files: Long,
+    /** The bytes in the older ones. */
+    val versions: Long,
+    /** Null if it is unlimited. */
+    val limit: Long?,
+    /** Whether the older ones count toward the limit. */
+    val countsVersions: Boolean,
+) {
+    enum class Level { LOW, MEDIUM, HIGH }
+
+    /** What counts toward the limit. */
+    val counted: Long get() = files + if (countsVersions) versions else 0
+
+    /** Null without a limit. */
+    val percent: Int? get() = limit?.let { if (it > 0) (counted.toDouble() / it * 100).roundToInt() else 100 }
+
+    /** The same colors as on the web. */
+    val level: Level
+        get() = when (percent ?: 0) {
+            in 0..50 -> Level.LOW
+            in 51..75 -> Level.MEDIUM
+            else -> Level.HIGH
+        }
+}
 
 /** Something in a drive's trash. Its item only allows restoring it, and deleting it for good. */
 data class TrashedItem(val item: DriveItem, val trashedAt: String, val purgeAfter: String) {
