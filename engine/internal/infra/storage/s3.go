@@ -608,10 +608,11 @@ func newS3Backend(client *s3.Client, id, bucket string) *s3Backend {
 	})}
 }
 
-// upload returns where to send an object with this hash.
-func (b *s3Backend) upload(ctx context.Context, key string, hash []byte) (Upload, error) {
+// upload returns where to send an object with this hash and size.
+func (b *s3Backend) upload(ctx context.Context, key string, hash []byte, size int64) (Upload, error) {
 	req, err := b.presign.PresignPutObject(ctx, &s3.PutObjectInput{
 		Bucket: &b.bucket, Key: &key, ChecksumSHA256: aws.String(base64.StdEncoding.EncodeToString(hash)),
+		ContentLength: &size,
 	}, s3.WithPresignExpires(s3UploadsLast))
 	if err != nil {
 		return Upload{}, awscloud.Explain(err)
@@ -623,8 +624,8 @@ func (b *s3Backend) upload(ctx context.Context, key string, hash []byte) (Upload
 			out.Headers[name] = strings.Join(values, ",")
 		}
 	}
-	if out.Headers[checksumHeader] == "" {
-		return Upload{}, errors.New("the upload URL doesn't have the hash signed")
+	if out.Headers[checksumHeader] == "" || req.SignedHeader.Get("Content-Length") == "" {
+		return Upload{}, errors.New("the upload URL doesn't have the hash and the size signed")
 	}
 	return out, nil
 }
@@ -637,7 +638,7 @@ func (b *s3Backend) GenerateChunkUploadURLs(ctx context.Context, chunks map[stri
 		if err != nil {
 			return nil, fmt.Errorf("%q is not a hash", hash)
 		}
-		if out[hash], err = b.upload(ctx, info.Path, raw); err != nil {
+		if out[hash], err = b.upload(ctx, info.Path, raw, info.Size); err != nil {
 			return nil, err
 		}
 	}
@@ -760,11 +761,11 @@ func s3Events(bucket string) UploadEvents {
 func (b *s3Backend) putTest(ctx context.Context, p string) error {
 	content := []byte(p)
 	hash := sha256.Sum256(content)
-	up, err := b.upload(ctx, p, hash[:])
+	up, err := b.upload(ctx, p, hash[:], int64(len(content)))
 	if err != nil {
 		return err
 	}
-	status, answer, err := send(ctx, http.MethodPut, up.URL, up.Headers, append(content, '!'))
+	status, answer, err := send(ctx, http.MethodPut, up.URL, up.Headers, bytes.ToUpper(content))
 	if err != nil {
 		return err
 	}

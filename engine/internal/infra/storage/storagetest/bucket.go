@@ -6,11 +6,13 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -152,7 +154,7 @@ func (b *Bucket) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	data, err := io.ReadAll(r.Body)
 	sum := sha256.Sum256(data)
-	if err != nil || hex.EncodeToString(sum[:]) != r.Header.Get("X-Hash") {
+	if err != nil || hex.EncodeToString(sum[:]) != r.Header.Get("X-Hash") || r.URL.Query().Get("size") != strconv.Itoa(len(data)) {
 		http.Error(w, "the bytes don't match", http.StatusBadRequest)
 		return
 	}
@@ -168,7 +170,7 @@ func (b *Bucket) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func (b *Bucket) GenerateChunkUploadURLs(_ context.Context, chunks map[string]storage.ChunkUploadInfo) (map[string]storage.Upload, error) {
 	out := make(map[string]storage.Upload, len(chunks))
 	for hash, info := range chunks {
-		out[hash] = storage.Upload{URL: b.url + info.Path, Headers: map[string]string{"x-hash": hash}}
+		out[hash] = storage.Upload{URL: fmt.Sprintf("%s%s?size=%d", b.url, info.Path, info.Size), Headers: map[string]string{"x-hash": hash}}
 	}
 	return out, nil
 }

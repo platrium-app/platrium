@@ -6,6 +6,7 @@ import (
 	"platrium/internal/fsops"
 	"platrium/internal/fstransfer"
 	"platrium/internal/infra/db/ent/fileversion"
+	"platrium/internal/infra/kvstore"
 	"platrium/internal/infra/storage"
 )
 
@@ -131,5 +132,58 @@ func TestOnlyTheCurrentVersionCounts(t *testing.T) {
 	e.arrive(t, hashN(2))
 	if waiting() != 0 || e.processing(t, id) {
 		t.Error("nothing waits any more")
+	}
+}
+
+// Chunks often arrive from the end of a file to its start. What was looked at once isn't
+// looked at again.
+func TestTheSearchGoesOnWhereItStopped(t *testing.T) {
+	e := newEnv(t)
+	ctx := t.Context()
+	a, b, c, d := hashN(1), hashN(2), hashN(3), hashN(4)
+	id := e.file(t, a, b, a, c, d) // one chunk is in it twice
+	awaits := func(fileID string, hash string, index int) {
+		t.Helper()
+		v, err := e.DB.FileVersion.Query().Where(fileversion.FileID(fileID)).Only(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if hash == "" {
+			if v.WaitsFor != nil || v.WaitsForIndex != nil {
+				t.Errorf("it still waits for %v at %v", v.WaitsFor, v.WaitsForIndex)
+			}
+			return
+		}
+		if v.WaitsFor == nil || v.WaitsForIndex == nil || *v.WaitsFor != hash || *v.WaitsForIndex != index {
+			t.Errorf("it waits for %v at %v, want chunk %d", v.WaitsFor, v.WaitsForIndex, index)
+		}
+	}
+	awaits(id, d, 4)
+	e.arrive(t, d)
+	awaits(id, c, 3)
+	copied, err := e.FSOps.CopyFile(ctx, e.user, id, "", e.drive, "copy")
+	if err != nil {
+		t.Fatal(err)
+	}
+	awaits(copied.ID, c, 3)
+
+	// Nobody asks for the last chunk any more, so it isn't missed.
+	if err := e.chunkKV.WriteTx(ctx, func(tx kvstore.Tx) error {
+		return tx.Delete(kvstore.Key{Namespace: kvstore.NSChunkMetadata, ID: d})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	e.arrive(t, c)
+	awaits(id, a, 2)
+	e.arrive(t, a)
+	for _, f := range []string{id, copied.ID} {
+		awaits(f, b, 1)
+	}
+	e.arrive(t, b)
+	for _, f := range []string{id, copied.ID} {
+		awaits(f, "", 0)
+		if e.processing(t, f) {
+			t.Error("all chunks have arrived")
+		}
 	}
 }

@@ -36,7 +36,7 @@ func putChunk(t *testing.T, b storage.Backend, id string, data []byte) fsops.Chu
 	t.Helper()
 	c := fsops.ChunkCopy{Hash: hashOf(data), WriteID: nanoid.Must(), BackendID: id}
 	urls, err := b.GenerateChunkUploadURLs(t.Context(), map[string]storage.ChunkUploadInfo{
-		c.Hash: {WriteID: c.WriteID, Path: storage.GetShardedPath(storage.ObjectTypeChunk, storage.ChunkName(c))},
+		c.Hash: {WriteID: c.WriteID, Path: storage.GetShardedPath(storage.ObjectTypeChunk, storage.ChunkName(c)), Size: int64(len(data))},
 	})
 	if err != nil {
 		t.Fatal(err)

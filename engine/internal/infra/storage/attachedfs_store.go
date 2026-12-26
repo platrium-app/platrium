@@ -17,6 +17,7 @@ type UploadSession struct {
 	WriteID string `json:"write_id"`
 	// Path is where the chunk goes, relative to the mount.
 	Path string `json:"path"`
+	Size int64  `json:"size"`
 }
 
 // AttachedFSStore keeps the upload sessions of attached file systems.

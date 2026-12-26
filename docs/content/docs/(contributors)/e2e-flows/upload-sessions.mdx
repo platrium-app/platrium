@@ -186,7 +186,7 @@ The reply holds one result per file, in order: `ok` with the `file_id` and `vers
 
 A commit may come before storage has reported every chunk. The file is saved and listed anyway, and is **processing** until the last of its chunks is recorded. The apps show that on the file.
 
-- The new version keeps the hash of one chunk that it still waits for, in `waits_for`. When that chunk is recorded, the server looks for the next one that is missing. When none is, the file is ready, and its folder gets a notification.
+- The new version keeps the hash of one chunk that it still waits for, in `waits_for`, and its position in the file, in `waits_for_index`. Everything after that position has arrived. When the chunk is recorded, the server goes on from there towards the start of the file, to the next one that is missing. When none is, the file is ready, and its folder gets a notification.
 - `processing` on the file says so for the current version, so that a list needs no extra lookup.
 - The commit looks for missing chunks again after it has saved the file, since one may have been recorded in between.
 

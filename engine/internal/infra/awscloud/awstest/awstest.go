@@ -22,6 +22,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aws/aws-sdk-go-v2/aws"
+	v4 "github.com/aws/aws-sdk-go-v2/aws/signer/v4"
+
 	"platrium/internal/infra/awscloud"
 )
 
@@ -88,7 +91,8 @@ func (c *Cloud) Account() awscloud.Account {
 	return awscloud.Account{Region: Region, Keys: Keys, Endpoint: c.URL}
 }
 
-// AllowKey has another access key work, or stop working.
+// AllowKey has another access key work, or stop working. Signed URLs only work if its
+// secret is that of Keys.
 func (c *Cloud) AllowKey(id string, allowed bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -227,7 +231,7 @@ func (c *Cloud) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func presigned(r *http.Request) string {
 	names := strings.Split(r.URL.Query().Get("X-Amz-SignedHeaders"), ";")
 	for _, n := range names {
-		if n != "host" && r.Header.Get(n) == "" && !(n == "content-length" && r.ContentLength >= 0) {
+		if n != "host" && n != "content-length" && r.Header.Get(n) == "" {
 			return "the signed header " + n + " is missing"
 		}
 	}
@@ -235,6 +239,33 @@ func presigned(r *http.Request) string {
 		if n = strings.ToLower(n); strings.HasPrefix(n, "x-amz-") && !slices.Contains(names, n) {
 			return "the header " + n + " isn't signed"
 		}
+	}
+	// Signing it again with what was really sent has to give the same signature.
+	q := r.URL.Query()
+	signature := q.Get("X-Amz-Signature")
+	at, err := time.Parse("20060102T150405Z", q.Get("X-Amz-Date"))
+	if err != nil {
+		return err.Error()
+	}
+	for _, n := range []string{"Algorithm", "Credential", "Date", "SignedHeaders", "Signature"} {
+		q.Del("X-Amz-" + n)
+	}
+	again := &http.Request{Method: r.Method, Host: r.Host, Header: http.Header{}, URL: &url.URL{Scheme: "http", Host: r.Host, Path: r.URL.Path, RawPath: r.URL.RawPath, RawQuery: q.Encode()}}
+	for _, n := range names {
+		if n == "content-length" {
+			again.ContentLength = r.ContentLength
+		} else if n != "host" {
+			again.Header.Set(n, r.Header.Get(n))
+		}
+	}
+	signer := v4.NewSigner(func(o *v4.SignerOptions) { o.DisableURIPathEscaping, o.DisableHeaderHoisting = true, true })
+	id, _, _ := strings.Cut(r.URL.Query().Get("X-Amz-Credential"), "/")
+	signed, _, err := signer.PresignHTTP(r.Context(), aws.Credentials{AccessKeyID: id, SecretAccessKey: Keys.Secret}, again, "UNSIGNED-PAYLOAD", "s3", Region, at)
+	if err != nil {
+		return err.Error()
+	}
+	if u, err := url.Parse(signed); err != nil || u.Query().Get("X-Amz-Signature") != signature {
+		return "The request signature we calculated does not match the signature you provided."
 	}
 	return ""
 }

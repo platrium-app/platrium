@@ -134,7 +134,7 @@ func (e *env) upload(ctx context.Context, data []byte) error {
 	if m := known[hash]; m != nil && m.State == fsops.ChunkStateValidated {
 		return nil
 	}
-	urls, err := e.Storage.GenerateChunkUploadURLs(ctx, []string{hash})
+	urls, err := e.Storage.GenerateChunkUploadURLs(ctx, map[string]int64{hash: int64(len(data))})
 	if err != nil {
 		return err
 	}

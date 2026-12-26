@@ -19,6 +19,19 @@ import (
 // arrives, the version waits for the one that is the last by then, until there is none.
 // So a confirmed chunk leads to its files without a list of the chunks of every file.
 
+// Awaited is the chunk that a version waits for. All chunks after it are confirmed.
+type Awaited struct {
+	Hash  string
+	Index int // in the file, from 0
+}
+
+func awaitedBy(v *ent.FileVersion) *Awaited {
+	if v.WaitsFor == nil {
+		return nil
+	}
+	return &Awaited{*v.WaitsFor, *v.WaitsForIndex}
+}
+
 // chunkLookup says which chunks are confirmed, and remembers those that are.
 type chunkLookup struct {
 	store     *ChunkStore
@@ -42,10 +55,10 @@ func (l *chunkLookup) load(ctx context.Context, hashes []string) error {
 	return nil
 }
 
-// last returns the last chunk of a file that isn't confirmed, or nil. chunks returns count
-// of them from an index on.
-func (l *chunkLookup) last(ctx context.Context, total int, chunks func(first, count int) ([]string, error)) (*string, error) {
-	for end := total; end > 0; end -= MaxChunksPerCall {
+// last returns the last chunk before an index that isn't confirmed, or nil. chunks returns
+// count of them from an index on.
+func (l *chunkLookup) last(ctx context.Context, before int, chunks func(first, count int) ([]string, error)) (*Awaited, error) {
+	for end := before; end > 0; end -= MaxChunksPerCall {
 		first := max(0, end-MaxChunksPerCall)
 		hashes, err := chunks(first, end-first)
 		if err != nil {
@@ -54,9 +67,9 @@ func (l *chunkLookup) last(ctx context.Context, total int, chunks func(first, co
 		if err := l.load(ctx, hashes); err != nil {
 			return nil, err
 		}
-		for _, h := range slices.Backward(hashes) {
+		for i, h := range slices.Backward(hashes) {
 			if !l.confirmed[h] {
-				return &h, nil
+				return &Awaited{h, first + i}, nil
 			}
 		}
 	}
@@ -64,8 +77,8 @@ func (l *chunkLookup) last(ctx context.Context, total int, chunks func(first, co
 }
 
 // WaitsFor returns what Content.WaitsFor is for files with these chunks.
-func (f *FSOps) WaitsFor(ctx context.Context, files [][]string) ([]*string, error) {
-	out := make([]*string, len(files))
+func (f *FSOps) WaitsFor(ctx context.Context, files [][]string) ([]*Awaited, error) {
+	out := make([]*Awaited, len(files))
 	if f.ChunkStore == nil {
 		return out, nil
 	}
@@ -104,27 +117,28 @@ func (f *FSOps) ChunksArrived(ctx context.Context, hashes []string) error {
 			if err != nil {
 				return fmt.Errorf("version %s: %w", v.ID, err)
 			}
-			next, err := l.last(ctx, ref.Chunks(), func(first, count int) ([]string, error) {
+			was := awaitedBy(v)
+			next, err := l.last(ctx, was.Index+1, func(first, count int) ([]string, error) {
 				return f.manifests.Chunks(ctx, ref, first, count)
 			})
 			if err != nil {
 				return err
 			}
-			if next != nil && *next == *v.WaitsFor {
+			if next != nil && *next == *was {
 				continue
 			}
 			if err := f.nowWaitsFor(ctx, v, next); err != nil {
 				return err
 			}
 			if next != nil {
-				hashes = append(hashes, *next)
+				hashes = append(hashes, next.Hash)
 			}
 		}
 	}
 	return nil
 }
 
-func (f *FSOps) nowWaitsFor(ctx context.Context, v *ent.FileVersion, next *string) error {
+func (f *FSOps) nowWaitsFor(ctx context.Context, v *ent.FileVersion, next *Awaited) error {
 	item, err := f.db.DriveItem.Query().Where(driveitem.ID(v.FileID)).Select(driveitem.FieldDriveID).Only(ctx)
 	if ent.IsNotFound(err) {
 		return nil // deleted meanwhile
@@ -133,11 +147,11 @@ func (f *FSOps) nowWaitsFor(ctx context.Context, v *ent.FileVersion, next *strin
 		return err
 	}
 	return f.db.ChangeDrive(ctx, item.DriveID, func(ctx context.Context, tx *ent.Tx) error {
-		u := tx.FileVersion.Update().Where(fileversion.ID(v.ID), fileversion.WaitsFor(*v.WaitsFor))
+		u := tx.FileVersion.Update().Where(fileversion.ID(v.ID), fileversion.WaitsFor(*v.WaitsFor), fileversion.WaitsForIndex(*v.WaitsForIndex))
 		if next != nil {
-			u.SetWaitsFor(*next)
+			u.SetWaitsFor(next.Hash).SetWaitsForIndex(next.Index)
 		} else {
-			u.ClearWaitsFor()
+			u.ClearWaitsFor().ClearWaitsForIndex()
 		}
 		if n, err := u.Save(ctx); err != nil || n == 0 {
 			if err == nil {
@@ -160,11 +174,11 @@ func (f *FSOps) nowWaitsFor(ctx context.Context, v *ent.FileVersion, next *strin
 
 // CheckArrived is ChunksArrived for versions that were just saved: what they wait for may
 // have arrived while they were. Call it after the commit.
-func (f *FSOps) CheckArrived(ctx context.Context, waitsFor ...*string) {
+func (f *FSOps) CheckArrived(ctx context.Context, waitsFor ...*Awaited) {
 	var hashes []string
-	for _, h := range waitsFor {
-		if h != nil {
-			hashes = append(hashes, *h)
+	for _, a := range waitsFor {
+		if a != nil {
+			hashes = append(hashes, a.Hash)
 		}
 	}
 	// The files are saved, whether or not the caller is still there.

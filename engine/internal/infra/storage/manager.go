@@ -93,9 +93,10 @@ func (m *Manager) GetActiveBackend(backendId string) (Backend, bool) {
 	return m.activeBackends.Load(backendId)
 }
 
-// GenerateChunkUploadURLs routes a set of missing chunk hashes to the backend for new files and returns presigned write targets.
-func (m *Manager) GenerateChunkUploadURLs(ctx context.Context, chunkHashes []string) (map[string]Upload, error) {
-	if len(chunkHashes) == 0 {
+// GenerateChunkUploadURLs routes a set of missing chunks to the backend for new files and returns presigned write targets.
+// sizes has the exact number of bytes of each chunk, by hash.
+func (m *Manager) GenerateChunkUploadURLs(ctx context.Context, sizes map[string]int64) (map[string]Upload, error) {
+	if len(sizes) == 0 {
 		return make(map[string]Upload), nil
 	}
 
@@ -104,13 +105,14 @@ func (m *Manager) GenerateChunkUploadURLs(ctx context.Context, chunkHashes []str
 		return nil, err
 	}
 
-	chunks := make(map[string]ChunkUploadInfo, len(chunkHashes))
-	for _, hash := range chunkHashes {
+	chunks := make(map[string]ChunkUploadInfo, len(sizes))
+	for hash, size := range sizes {
 		// Made here and not by the backend, so that every kind of storage gets one.
 		c := fsops.ChunkCopy{Hash: hash, WriteID: nanoid.Must()}
 		chunks[hash] = ChunkUploadInfo{
 			WriteID: c.WriteID,
 			Path:    GetShardedPath(ObjectTypeChunk, ChunkName(c)),
+			Size:    size,
 		}
 	}
 

@@ -188,7 +188,7 @@ func (api *RestAPI) UploadSessionChunks(ctx context.Context, request UploadSessi
 	}
 	items := make([]item, len(request.Body.Items))
 	total := 0
-	seen := map[string]bool{}
+	sizes := map[string]int64{} // of every chunk
 	grant, limited := fileGrantFrom(ctx)
 	var unique []string
 	for i, it := range request.Body.Items {
@@ -203,9 +203,15 @@ func (api *RestAPI) UploadSessionChunks(ctx context.Context, request UploadSessi
 			return UploadSessionChunks400JSONResponse{Message: ptr("every item needs at least one hash")}, nil
 		}
 		total += len(it.Hashes)
-		for _, h := range it.Hashes {
-			if !seen[h] {
-				seen[h] = true
+		for k, h := range it.Hashes {
+			size := fsops.ChunkLen(items[i].claims.Size, items[i].eof && k == len(it.Hashes)-1)
+			if size < 1 {
+				return UploadSessionChunks400JSONResponse{Message: ptr("an empty file has no chunks")}, nil
+			}
+			if known, ok := sizes[h]; ok && known != size {
+				return UploadSessionChunks400JSONResponse{Message: ptr(fmt.Sprintf("the chunk %s can't have both %d and %d bytes", h, known, size))}, nil
+			} else if !ok {
+				sizes[h] = size
 				unique = append(unique, h)
 			}
 		}
@@ -219,10 +225,10 @@ func (api *RestAPI) UploadSessionChunks(ctx context.Context, request UploadSessi
 	if err != nil {
 		return nil, fmt.Errorf("failed to query chunk store: %w", err)
 	}
-	var missing []string
+	missing := map[string]int64{}
 	for _, h := range unique {
 		if meta, ok := existing[h]; !ok || meta.State != fsops.ChunkStateValidated {
-			missing = append(missing, h)
+			missing[h] = sizes[h]
 		}
 	}
 	urls := map[string]storage.Upload{}
@@ -230,7 +236,7 @@ func (api *RestAPI) UploadSessionChunks(ctx context.Context, request UploadSessi
 		if urls, err = api.StorageManager.GenerateChunkUploadURLs(ctx, missing); err != nil {
 			return nil, fmt.Errorf("failed to generate upload URLs: %w", err)
 		}
-		for _, h := range missing {
+		for h := range missing {
 			if _, ok := urls[h]; !ok {
 				return nil, fmt.Errorf("missing presigned URL for chunk %s", h)
 			}

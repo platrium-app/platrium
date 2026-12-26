@@ -78,6 +78,9 @@ type ChunkUploadInfo struct {
 	WriteID string
 	// Path is where the object must end up.
 	Path string
+	// Size is exactly how many bytes the chunk has. The storage must refuse any other
+	// number of them, also if they match the hash.
+	Size int64
 }
 
 // Upload is where to send the bytes of a chunk, with an HTTP PUT.

@@ -146,6 +146,23 @@ func Run(t *testing.T, backendType, backendID string, open func(t *testing.T, qu
 		}
 	})
 
+	t.Run("a wrong size is refused", func(t *testing.T) {
+		r := start(t)
+		data := randomBytes(t, 1000)
+		for _, size := range []int64{999, 1001} {
+			c, to := r.presignSized(t, data, size)
+			if code := <-r.put(to, data); code/100 == 2 {
+				t.Errorf("1000 bytes instead of %d were answered with %d", size, code)
+			}
+			if _, ok := r.size(t, c); ok {
+				t.Error("the bytes were stored")
+			}
+		}
+		if a := r.next(t, 100*time.Millisecond); a != nil {
+			t.Errorf("an arrival was reported: %q", a.paths)
+		}
+	})
+
 	// Whoever got the first report crashed.
 	t.Run("an arrival is reported until it is recorded", func(t *testing.T) {
 		r := start(t)
@@ -208,10 +225,15 @@ func (r *rig) next(t *testing.T, wait time.Duration) *arrival {
 
 func (r *rig) presign(t *testing.T, data []byte) (fsops.ChunkCopy, storage.Upload) {
 	t.Helper()
+	return r.presignSized(t, data, int64(len(data)))
+}
+
+func (r *rig) presignSized(t *testing.T, data []byte, size int64) (fsops.ChunkCopy, storage.Upload) {
+	t.Helper()
 	sum := sha256.Sum256(data)
 	c := fsops.ChunkCopy{Hash: hex.EncodeToString(sum[:]), WriteID: nanoid.Must(), BackendID: r.id}
 	urls, err := r.b.GenerateChunkUploadURLs(t.Context(), map[string]storage.ChunkUploadInfo{
-		c.Hash: {WriteID: c.WriteID, Path: storage.GetShardedPath(storage.ObjectTypeChunk, storage.ChunkName(c))},
+		c.Hash: {WriteID: c.WriteID, Path: storage.GetShardedPath(storage.ObjectTypeChunk, storage.ChunkName(c)), Size: size},
 	})
 	if err != nil {
 		t.Fatal(err)

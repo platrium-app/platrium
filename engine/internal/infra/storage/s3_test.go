@@ -42,11 +42,11 @@ func TestS3Contract(t *testing.T) {
 	})
 }
 
-// S3 only checks the hash if it is a header. It ignores it in the URL.
-func TestS3SignsTheHashAsAHeader(t *testing.T) {
+// S3 only checks the hash and the size if they are signed headers. It ignores them in the URL.
+func TestS3SignsTheHashAndTheSizeAsHeaders(t *testing.T) {
 	b := openS3(t, awstest.New(t, "files"))
 	hash := hashOf([]byte("data"))
-	ups, err := b.GenerateChunkUploadURLs(t.Context(), map[string]storage.ChunkUploadInfo{hash: {WriteID: "w", Path: "chunk/x"}})
+	ups, err := b.GenerateChunkUploadURLs(t.Context(), map[string]storage.ChunkUploadInfo{hash: {WriteID: "w", Path: "chunk/x", Size: 4}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,7 +55,8 @@ func TestS3SignsTheHashAsAHeader(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if q := u.Query(); up.Headers["x-amz-checksum-sha256"] == "" || !strings.Contains(q.Get("X-Amz-SignedHeaders"), "x-amz-checksum-sha256") || q.Has("X-Amz-Checksum-Sha256") {
+	if q := u.Query(); up.Headers["x-amz-checksum-sha256"] == "" || !strings.Contains(q.Get("X-Amz-SignedHeaders"), "x-amz-checksum-sha256") ||
+		!strings.Contains(q.Get("X-Amz-SignedHeaders"), "content-length") || q.Has("X-Amz-Checksum-Sha256") {
 		t.Errorf("signed %q with the headers %v", up.URL, up.Headers)
 	}
 	if strings.Contains(up.URL, awstest.Keys.Secret) {

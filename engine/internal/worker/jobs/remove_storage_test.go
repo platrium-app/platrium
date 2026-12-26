@@ -77,7 +77,7 @@ func TestABucketOfS3(t *testing.T) {
 		t.Fatal(err)
 	}
 	data := []byte("in the bucket")
-	ups, err := s.Storage.GenerateChunkUploadURLs(ctx, []string{hashOf(data)})
+	ups, err := s.Storage.GenerateChunkUploadURLs(ctx, map[string]int64{hashOf(data): int64(len(data))})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -223,7 +223,7 @@ func TestABucketSetUpByHand(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.cloud.AllowKey("AKIAQUEUE", false)
-	if err := s.b.ChangeKeys(ctx, id, map[string]string{"access_key": "AKIANEW", "secret_key": "y"}); err != nil {
+	if err := s.b.ChangeKeys(ctx, id, map[string]string{"access_key": "AKIANEW", "secret_key": awstest.Keys.Secret}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.b.Look(ctx); err != nil {
@@ -348,7 +348,7 @@ func TestChangingTheKeysOfStorage(t *testing.T) {
 		t.Errorf("keys that don't work were saved: %v", err)
 	}
 	s.cloud.AllowKey("AKIANEW", true)
-	if err := s.b.ChangeKeys(ctx, id, map[string]string{"access_key": "AKIANEW", "secret_key": secretKey}); err != nil {
+	if err := s.b.ChangeKeys(ctx, id, map[string]string{"access_key": "AKIANEW", "secret_key": awstest.Keys.Secret}); err != nil {
 		t.Fatal(err)
 	}
 	if got := s.get(t, id); got.Settings["access_key"] != "AKIANEW" || got.Settings["bucket"] != "files" {

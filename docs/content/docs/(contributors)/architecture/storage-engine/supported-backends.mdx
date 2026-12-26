@@ -60,7 +60,7 @@ type DownloadURL struct {
 }
 ```
 
-Each `ChunkUploadInfo` says where the object must go, which includes its [write ID](./chunks#every-upload-writes-its-own-object). The manager makes that ID, so a new backend gets it for free.
+Each `ChunkUploadInfo` says where the object must go, which includes its [write ID](./chunks#every-upload-writes-its-own-object). The manager makes that ID, so a new backend gets it for free. It also has the exact size of the chunk, which the engine works out from the size of the file. A backend only has to make sure that nothing else is stored.
 
 The engine hands clients **presigned URLs** and then stays out of the way: the bytes go straight between the client and storage.
 
@@ -83,7 +83,7 @@ AttachedFS stores chunks as files on a disk or mount the engine can reach. It is
 - **Layout.** Chunks are sharded by hash prefix: `chunk/ab/cd/ef/<hash>.<writeId>`. Three levels of sharding keep any one directory small.
 - **URLs.** Presigned with an HMAC over the backend, name and expiry, served by the engine itself at `/api/attachedfs/<backend>/<hash>.<writeId>?expires=…&sig=…`. Verifying one is a hash comparison, so reads need no session.
 - **The right disk.** The setup writes two files into the folder: `cluster-id` says which installation the disk belongs to, and `storage-id` which backend. So no folder is used twice, and an empty folder where a disk isn't mounted isn't taken for the disk. The engine checks them when it opens the disk, every minute, and before it writes a chunk. If they don't fit, the backend is [unreachable](./storage-backends#states). They go when the backend is removed.
-- **Staging.** An upload URL carries a **staging ID**, which only this backend knows about. The bytes go to `writecache/<stagingId>.<random>` first, are checked against their hash on the way, and only then get their final name. The upload session in the key-value store says which chunk, write ID and path a staging ID is for.
+- **Staging.** An upload URL carries a **staging ID**, which only this backend knows about. The bytes go to `writecache/<stagingId>.<random>` first, are checked against their hash and size on the way, and only then get their final name. The upload session in the key-value store says which chunk, size, write ID and path a staging ID is for.
 - **Range requests.** Downloads are served with Go's `http.ServeContent` over a seekable file, so any byte range is honored natively: a 64 KiB read of a chunk reads 64 KiB from disk. (`attachedfs_test.go` checks closed, open-ended and suffix ranges, clamping, and 416 past the end.)
 - **Speed.** Measured on a laptop, a whole 4 MiB chunk is served in about 1 ms and a 64 KiB range in about 0.1 ms. If a download feels slow, the cause is almost certainly not here.
 
@@ -116,7 +116,7 @@ flowchart TD
     W -->|"5. Record\n the chunk"| S
 ```
 
-- **S3 checks the hash.** The SHA-256 of a chunk is part of the signature, as the header `x-amz-checksum-sha256`. S3 refuses other bytes.
+- **S3 checks the hash and the size.** The SHA-256 of a chunk and its exact length are part of the signature, as the headers `x-amz-checksum-sha256` and `content-length`. S3 refuses anything else.
 - **Arrivals come as events only.** The bucket reports every new object to a queue in Amazon SQS. The server never lists the bucket to look for chunks. So the answer to a `PUT` is a moment ahead of the record, and a file can be [processing](../../e2e-flows/upload-sessions#files-that-are-processing) meanwhile.
 - **Upload URLs work for 12 hours.** A client asks for many at once, and may be slow. Download URLs work for 15 minutes.
 - **The web app needs CORS.** A rule in the bucket allows uploads and downloads from the address of the server (`APP_URL`).

@@ -227,7 +227,7 @@ func (l *AttachedFSBackend) GenerateChunkUploadURLs(ctx context.Context, chunks 
 	for hash, info := range chunks {
 		stagingId := nanoid.Must()
 
-		if err := l.store.SetUpload(ctx, stagingId, UploadSession{Hash: hash, WriteID: info.WriteID, Path: info.Path}); err != nil {
+		if err := l.store.SetUpload(ctx, stagingId, UploadSession{Hash: hash, WriteID: info.WriteID, Path: info.Path, Size: info.Size}); err != nil {
 			return nil, fmt.Errorf("failed to create upload session: %w", err)
 		}
 
@@ -301,8 +301,9 @@ func (l *AttachedFSBackend) CommitLocalWrite(ctx context.Context, stagingId stri
 		}
 	}()
 
-	// 4. Build the ingestion pipeline with inline cryptographic hash verification
-	pipeline := pipelines.NewEncodingPipeline(stream).EnableHashVerification(upload.Hash)
+	// 4. Build the ingestion pipeline with inline cryptographic hash verification. One byte
+	// too many is enough to know that the size is wrong.
+	pipeline := pipelines.NewEncodingPipeline(io.LimitReader(stream, upload.Size+1)).EnableHashVerification(upload.Hash)
 	validStream, err := pipeline.Build()
 	if err != nil {
 		return fmt.Errorf("failed to build pipeline: %w", err)
@@ -314,8 +315,12 @@ func (l *AttachedFSBackend) CommitLocalWrite(ctx context.Context, stagingId stri
 	}
 
 	// 5. Stream the verified payload directly to the staging file
-	if _, err := io.Copy(tmpFile, validStream); err != nil {
+	n, err := io.Copy(tmpFile, validStream)
+	if err != nil {
 		return fmt.Errorf("upload or verification failed: %w", err)
+	}
+	if n != upload.Size {
+		return fmt.Errorf("the chunk has to have %d bytes", upload.Size)
 	}
 
 	// Flush writes to hardware platters before closing handles

@@ -332,7 +332,7 @@ func TestWhereNewFilesGo(t *testing.T) {
 		t.Helper()
 		look()
 		hash := hashOf([]byte("new"))
-		urls, err := s.Storage.GenerateChunkUploadURLs(ctx, []string{hash})
+		urls, err := s.Storage.GenerateChunkUploadURLs(ctx, map[string]int64{hash: 3})
 		if err != nil || !strings.Contains(urls[hash].URL, "/"+id+"/") {
 			t.Errorf("new files don't go to %s: %v %v", id, urls, err)
 		}

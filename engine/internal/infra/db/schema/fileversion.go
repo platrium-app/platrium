@@ -40,6 +40,9 @@ func (FileVersion) Fields() []ent.Field {
 		// The last of its chunks that storage hasn't confirmed yet, by hash. NULL once all
 		// have arrived. See fsops.WaitsFor.
 		field.String("waits_for").MaxLen(64).Optional().Nillable(),
+		// Which chunk of the file that is, counted from 0. All after it have arrived, so
+		// the search for the next one starts here. NULL when waits_for is.
+		field.Int("waits_for_index").NonNegative().Optional().Nillable(),
 		// Who uploaded it. Plain column: it must survive the user.
 		field.String("created_by").MaxLen(idLen).SchemaType(idType).Optional().Nillable().Immutable(),
 	}

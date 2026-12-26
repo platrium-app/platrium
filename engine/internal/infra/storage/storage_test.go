@@ -149,9 +149,10 @@ func hashOf(data []byte) string {
 }
 
 // presign returns the staging ID and signature of a new upload.
-func (r *rig) presign(t *testing.T, hash string) (stagingID, sig string) {
+func (r *rig) presign(t *testing.T, data []byte) (stagingID, sig string) {
 	t.Helper()
-	urls, err := r.m.GenerateChunkUploadURLs(t.Context(), []string{hash})
+	hash := hashOf(data)
+	urls, err := r.m.GenerateChunkUploadURLs(t.Context(), map[string]int64{hash: int64(len(data))})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -192,8 +193,8 @@ func TestTwoUploadsOfOneChunkLeaveOneFile(t *testing.T) {
 	r.work(t)
 	data := []byte("the same bytes")
 	hash := hashOf(data)
-	idA, sigA := r.presign(t, hash)
-	idB, sigB := r.presign(t, hash)
+	idA, sigA := r.presign(t, data)
+	idB, sigB := r.presign(t, data)
 	for _, u := range [][2]string{{idA, sigA}, {idB, sigB}} {
 		if err := r.afs.CommitLocalWrite(t.Context(), u[0], u[1], bytes.NewReader(data)); err != nil {
 			t.Fatal(err)
@@ -221,7 +222,7 @@ func TestTwoUploadsOfOneChunkLeaveOneFile(t *testing.T) {
 
 func TestWrongBytesAreNotStored(t *testing.T) {
 	r := newRig(t)
-	id, sig := r.presign(t, hashOf([]byte("right")))
+	id, sig := r.presign(t, []byte("right"))
 	if err := r.afs.CommitLocalWrite(t.Context(), id, sig, bytes.NewReader([]byte("wrong"))); err == nil {
 		t.Error("bytes that don't match the hash must be refused")
 	}
@@ -239,7 +240,7 @@ func TestAnUploadIsAnsweredOnceItsChunkIsRecorded(t *testing.T) {
 	r := newRig(t)
 	data := []byte("not recorded yet")
 	hash := hashOf(data)
-	id, sig := r.presign(t, hash)
+	id, sig := r.presign(t, data)
 	answered := make(chan error, 1)
 	go func() { answered <- r.afs.CommitLocalWrite(context.Background(), id, sig, bytes.NewReader(data)) }()
 	select {
@@ -262,7 +263,7 @@ func TestAnUploadThatWasNotRecordedCanBeSentAgain(t *testing.T) {
 	r := newRig(t)
 	data := []byte("sent twice")
 	hash := hashOf(data)
-	id, sig := r.presign(t, hash)
+	id, sig := r.presign(t, data)
 	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
 	defer cancel()
 	if err := r.afs.CommitLocalWrite(ctx, id, sig, bytes.NewReader(data)); !errors.Is(err, storage.ErrNotRecorded) {
@@ -286,7 +287,7 @@ func TestUploadsWaitForTheStoreToComeBack(t *testing.T) {
 	r.work(t)
 	data := []byte("arrived during an outage")
 	hash := hashOf(data)
-	id, sig := r.presign(t, hash)
+	id, sig := r.presign(t, data)
 	r.chunkKV.down.Store(true)
 	time.AfterFunc(200*time.Millisecond, func() { r.chunkKV.down.Store(false) })
 	if err := r.afs.CommitLocalWrite(t.Context(), id, sig, bytes.NewReader(data)); err != nil {
