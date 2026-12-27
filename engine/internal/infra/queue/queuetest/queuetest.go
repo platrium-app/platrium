@@ -20,6 +20,9 @@ const (
 	patience = 20 * time.Second
 	// long is a time to hide messages for that no test outlasts.
 	long = time.Minute
+	// short is for requests that are given up. A broker may still hand the next message to
+	// one, and it has to come back while a test waits for it.
+	short = 5 * time.Second
 	// tooOften is more often than any driver may hand out a message that keeps failing.
 	tooOften = 100
 )
@@ -178,7 +181,7 @@ func Run(t *testing.T, open func(t *testing.T) queue.Broker) {
 		publish(t, q, "bad")
 		for i := 1; ; i++ {
 			ctx, cancel := context.WithTimeout(t.Context(), time.Second)
-			msgs, err := q.Receive(ctx, 1, long)
+			msgs, err := q.Receive(ctx, 1, short)
 			cancel()
 			if errors.Is(err, context.DeadlineExceeded) {
 				break
@@ -289,7 +292,7 @@ func empty(t *testing.T, q queue.Queue) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
 	defer cancel()
-	if msgs, err := q.Receive(ctx, 10, long); !errors.Is(err, context.DeadlineExceeded) {
+	if msgs, err := q.Receive(ctx, 10, short); !errors.Is(err, context.DeadlineExceeded) {
 		t.Errorf("received %d messages, %v", len(msgs), err)
 	}
 }
