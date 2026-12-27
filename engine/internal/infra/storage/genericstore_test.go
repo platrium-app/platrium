@@ -84,3 +84,22 @@ func TestAddressesOfGenericStores(t *testing.T) {
 		t.Errorf("uploads go to %v, %v", up, err)
 	}
 }
+
+// Cloudflare and others change the header Accept-Encoding, so it must not be signed.
+func TestGenericStoresBehindAProxy(t *testing.T) {
+	var signed, encoding string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		signed, encoding = r.Header.Get("Authorization"), r.Header.Get("Accept-Encoding")
+		w.WriteHeader(http.StatusForbidden)
+		io.WriteString(w, `<Error><Code>SignatureDoesNotMatch</Code></Error>`)
+	}))
+	defer srv.Close()
+	c := storage.GenericStoreConfig{Endpoint: srv.URL, Bucket: "files", Style: "path", KeyID: "a", Secret: "b"}
+	err := storage.GenericStore{}.Check(t.Context(), storage.On[storage.GenericStoreConfig]{ID: "b", Settings: c})
+	if err == nil || !strings.Contains(err.Error(), "or a proxy in front of the storage changes requests") {
+		t.Errorf("it says %v", err)
+	}
+	if !strings.Contains(signed, "SignedHeaders=") || strings.Contains(signed, "accept-encoding") || encoding != "identity" {
+		t.Errorf("signed %q and sent %q", signed, encoding)
+	}
+}

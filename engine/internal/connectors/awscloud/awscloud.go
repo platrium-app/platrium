@@ -108,6 +108,9 @@ func ExplainFrom(who string, err error) error {
 		text = who + " doesn't know this access key"
 	case code == "SignatureDoesNotMatch" || code == "InvalidSignatureException":
 		text = "the secret access key doesn't fit the access key ID"
+		if who != "AWS" {
+			text += ", or a proxy in front of " + who + " changes requests"
+		}
 	case code == "ExpiredToken" || code == "ExpiredTokenException":
 		text = "the keys have expired"
 	case code == "RequestTimeTooSkewed":

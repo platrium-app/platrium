@@ -12,6 +12,9 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	awshttp "github.com/aws/aws-sdk-go-v2/aws/transport/http"
 	"github.com/aws/aws-sdk-go-v2/credentials"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
+	"github.com/aws/smithy-go/middleware"
+	smithyhttp "github.com/aws/smithy-go/transport/http"
 
 	"platrium/internal/infra/queue"
 )
@@ -137,7 +140,31 @@ func (GenericStore) bucket(on On[GenericStoreConfig]) (*bucket, error) {
 	if config.Region == "" {
 		config.Region = "us-east-1" // what products take that have no regions
 	}
-	return newBucket("the storage", on.ID, c.Bucket, newS3Client(config, c.Style != "host"), UploadEvents{Parse: ReadReported}), nil
+	return newBucket("the storage", on.ID, c.Bucket, newS3Client(config, c.Style != "host", signLess), UploadEvents{Parse: ReadReported}), nil
+}
+
+// signLess leaves the header Accept-Encoding out of the signature. Proxies such as
+// Cloudflare change it, and then the storage would refuse the request.
+func signLess(o *s3.Options) {
+	const header, signing = "Accept-Encoding", "Signing"
+	o.APIOptions = append(o.APIOptions, func(stack *middleware.Stack) error {
+		if _, ok := stack.Finalize.Get(signing); !ok {
+			return nil
+		}
+		var value string
+		step := func(id string, do func(http.Header)) middleware.FinalizeMiddleware {
+			return middleware.FinalizeMiddlewareFunc(id, func(ctx context.Context, in middleware.FinalizeInput, next middleware.FinalizeHandler) (middleware.FinalizeOutput, middleware.Metadata, error) {
+				if r, ok := in.Request.(*smithyhttp.Request); ok {
+					do(r.Header)
+				}
+				return next.HandleFinalize(ctx, in)
+			})
+		}
+		return errors.Join(
+			stack.Finalize.Insert(step("HideAcceptEncoding", func(h http.Header) { value = h.Get(header); h.Del(header) }), signing, middleware.Before),
+			stack.Finalize.Insert(step("ShowAcceptEncoding", func(h http.Header) { h.Set(header, value) }), signing, middleware.After),
+		)
+	})
 }
 
 // Reported implements Webhook.

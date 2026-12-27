@@ -65,12 +65,12 @@ func newBucket(who, id, name string, client *s3.Client, events UploadEvents) *bu
 	})}
 }
 
-func newS3Client(c aws.Config, pathStyle bool) *s3.Client {
-	return s3.NewFromConfig(c, func(o *s3.Options) {
+func newS3Client(c aws.Config, pathStyle bool, more ...func(*s3.Options)) *s3.Client {
+	return s3.NewFromConfig(c, append(more, func(o *s3.Options) {
 		o.UsePathStyle = pathStyle
 		o.RequestChecksumCalculation = aws.RequestChecksumCalculationWhenRequired
 		o.ResponseChecksumValidation = aws.ResponseChecksumValidationWhenRequired
-	})
+	})...)
 }
 
 var validBucket = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$`)
