@@ -22,7 +22,7 @@ func try(h http.Handler, address string) int {
 var ok = http.HandlerFunc(func(http.ResponseWriter, *http.Request) {})
 
 func TestInProcess(t *testing.T) {
-	h := New(nil, "a").ByIP("login", 2, time.Hour)(ok)
+	h := New(Config{}, nil, "a").ByIP("login", 2, time.Hour)(ok)
 	for i, want := range []int{200, 200, 429} {
 		if got := try(h, "192.0.2.1"); got != want {
 			t.Errorf("request %d: %d, want %d", i, got, want)
@@ -37,7 +37,7 @@ func TestEnginesCountTogether(t *testing.T) {
 		t.Fatal(err)
 	}
 	name := rand.Text()
-	one, two := New(client, name).ByIP("login", 4, time.Hour)(ok), New(client, name).ByIP("login", 4, time.Hour)(ok)
+	one, two := New(Config{}, client, name).ByIP("login", 4, time.Hour)(ok), New(Config{}, client, name).ByIP("login", 4, time.Hour)(ok)
 	for i := range 4 {
 		if got := try([]http.Handler{one, two}[i%2], "192.0.2.1"); got != 200 {
 			t.Fatalf("request %d: %d", i, got)
@@ -51,7 +51,7 @@ func TestEnginesCountTogether(t *testing.T) {
 	if got := try(one, "192.0.2.2"); got != 200 {
 		t.Errorf("another address: %d", got)
 	}
-	if got := try(New(client, name).ByIP("token", 4, time.Hour)(ok), "192.0.2.1"); got != 200 {
+	if got := try(New(Config{}, client, name).ByIP("token", 4, time.Hour)(ok), "192.0.2.1"); got != 200 {
 		t.Errorf("another limit: %d", got)
 	}
 }

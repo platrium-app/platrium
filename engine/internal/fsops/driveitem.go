@@ -222,65 +222,79 @@ func (f *FSOps) listable(ctx context.Context, p authz.Principal, rows []*ent.Dri
 // GetFolderContents lists the direct children of a folder with cursor
 // pagination. Requires LIST on the folder; children restricted from it are
 // left out, and pages are still filled to the requested size.
-func (f *FSOps) GetFolderContents(ctx context.Context, p authz.Principal, folderId string, limit int, after string) ([]*DriveItemRecord, error) {
+func (f *FSOps) GetFolderContents(ctx context.Context, p authz.Principal, folderId string, l Listing) ([]*DriveItemRecord, error) {
 	tenantID, _, err := f.readAccess(ctx, p, folderId, authz.CapList)
 	if err != nil {
 		return nil, err
 	}
+	after, err := l.parseCursor()
+	if err != nil {
+		return nil, err
+	}
 
-	batch := max(limit, listBatch)
-	items := make([]*DriveItemRecord, 0, limit)
-	cursor := after
-	for len(items) < limit {
-		q := f.db.DriveItem.Query().
-			Where(driveitem.TenantID(tenantID), driveitem.ParentID(folderId), driveitem.TrashedAtIsNil())
-		if cursor != "" {
-			q = q.Where(driveitem.IDGT(cursor))
+	batch := max(l.Limit, listBatch)
+	items := make([]*DriveItemRecord, 0, l.Limit)
+	for _, kind := range l.kinds() {
+		if after != nil && after.Kind != "" && after.Kind != kind {
+			continue // those were on the pages before
 		}
-		rows, err := q.Order(driveitem.ByID()).Limit(batch).All(ctx)
-		if err != nil {
-			return nil, fmt.Errorf("failed to list folder contents: %w", err)
-		}
-		if len(rows) == 0 {
-			break
-		}
-
-		visible, caps, err := f.listable(ctx, p, rows)
-		if err != nil {
-			return nil, err
-		}
-		for _, r := range visible {
-			if len(items) == limit {
+		order := l.orderOf(kind)
+		for len(items) < l.Limit {
+			q := f.db.DriveItem.Query().
+				Where(driveitem.TenantID(tenantID), driveitem.ParentID(folderId), driveitem.TrashedAtIsNil())
+			if kind != "" {
+				q = q.Where(driveitem.KindEQ(driveitem.Kind(kind)))
+			}
+			if after != nil {
+				q = q.Where(order.after(*after))
+			}
+			rows, err := q.Order(order.by()...).Limit(batch).All(ctx)
+			if err != nil {
+				return nil, fmt.Errorf("failed to list folder contents: %w", err)
+			}
+			visible, caps, err := f.listable(ctx, p, rows)
+			if err != nil {
+				return nil, err
+			}
+			for _, r := range visible[:min(len(visible), l.Limit-len(items))] {
+				items = append(items, recordFromEnt(r, caps[r.ID]))
+			}
+			if len(rows) < batch {
 				break
 			}
-			items = append(items, recordFromEnt(r, caps[r.ID]))
+			last := placeOf(rows[len(rows)-1])
+			after = &last
 		}
-		cursor = rows[len(rows)-1].ID
-		if len(rows) < batch {
+		if len(items) == l.Limit {
 			break
 		}
+		after = nil // the next kind starts at its beginning
 	}
 	return items, f.label(ctx, tenantID, labelRecords(items...))
 }
 
 // GetFolderContentsTotalCount counts the children of a folder the actor may
-// see. Requires LIST on the folder. Inheriting children are counted in one
-// query; only the usually few restricted ones are checked individually.
-func (f *FSOps) GetFolderContentsTotalCount(ctx context.Context, p authz.Principal, folderId string) (int, error) {
+// see, of one kind if it is set. Requires LIST on the folder. Inheriting children are
+// counted in one query; only the usually few restricted ones are checked individually.
+func (f *FSOps) GetFolderContentsTotalCount(ctx context.Context, p authz.Principal, folderId, kind string) (int, error) {
 	tenantID, _, err := f.readAccess(ctx, p, folderId, authz.CapList)
 	if err != nil {
 		return 0, err
 	}
 
-	inheriting, err := f.db.DriveItem.Query().
-		Where(driveitem.TenantID(tenantID), driveitem.ParentID(folderId), driveitem.InheritPerms(true), driveitem.TrashedAtIsNil()).
-		Count(ctx)
+	children := func(inherit bool) *ent.DriveItemQuery {
+		q := f.db.DriveItem.Query().
+			Where(driveitem.TenantID(tenantID), driveitem.ParentID(folderId), driveitem.InheritPerms(inherit), driveitem.TrashedAtIsNil())
+		if kind != "" {
+			q = q.Where(driveitem.KindEQ(driveitem.Kind(kind)))
+		}
+		return q
+	}
+	inheriting, err := children(true).Count(ctx)
 	if err != nil {
 		return 0, err
 	}
-	restricted, err := f.db.DriveItem.Query().
-		Where(driveitem.TenantID(tenantID), driveitem.ParentID(folderId), driveitem.InheritPerms(false), driveitem.TrashedAtIsNil()).
-		All(ctx)
+	restricted, err := children(false).All(ctx)
 	if err != nil {
 		return 0, err
 	}

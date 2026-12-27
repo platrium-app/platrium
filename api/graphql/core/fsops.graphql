@@ -118,6 +118,19 @@ type DriveItemEdge {
   node: DriveItem!
 }
 
+enum ItemSortField {
+  NAME
+  UPDATED_AT
+  "Folders have no size, so they stay in the order of their names."
+  SIZE
+}
+
+"Folders always come before files."
+input ItemSort {
+  field: ItemSortField!
+  descending: Boolean! = false
+}
+
 type DriveItemConnection {
   edges: [DriveItemEdge!]!
   pageInfo: PageInfo!
@@ -146,7 +159,8 @@ type TrashedItemConnection {
 
 type Query {
   item(id: ID!): DriveItem
-  folderContents(folderId: ID!, first: Int, after: String): DriveItemConnection!
+  "What is directly in a folder, or only its folders or files. Without a sort it comes in no useful order."
+  folderContents(folderId: ID!, type: DriveItemType, sort: ItemSort, first: Int, after: String): DriveItemConnection!
   drives: [Folder!]!
   "What is in a drive's trash and the signed-in user may restore. Only what was deleted itself is listed, not what is inside it."
   trash(driveId: ID!, first: Int, after: String): TrashedItemConnection!

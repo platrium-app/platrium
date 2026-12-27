@@ -479,6 +479,12 @@ type ItemRef struct {
 	Name string  `json:"name"`
 }
 
+// Folders always come before files.
+type ItemSort struct {
+	Field      fsops.ItemSort `json:"field"`
+	Descending bool           `json:"descending"`
+}
+
 // The signed-in user, with what they may do. Clients show or hide admin features from `permissions`, never from `role`.
 type Me struct {
 	UserID   string `json:"userId"`

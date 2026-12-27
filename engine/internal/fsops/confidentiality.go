@@ -300,11 +300,11 @@ func labelFolders(folders ...*Folder) []labeled {
 	return out
 }
 
-func deref(s *string) string {
-	if s == nil {
-		return ""
+func deref[T any](v *T) (zero T) {
+	if v == nil {
+		return zero
 	}
-	return *s
+	return *v
 }
 
 // label fills in the labels of items of one tenant. It costs one small query if the tenant

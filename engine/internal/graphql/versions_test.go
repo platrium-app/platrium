@@ -16,7 +16,7 @@ func TestFileVersionsThroughGraphQL(t *testing.T) {
 	}
 
 	// The file starts at version 1, and a listing already knows it.
-	items, err := h.q().FolderContents(ctx, h.docs, nil, nil)
+	items, err := h.q().FolderContents(ctx, h.docs, nil, nil, nil, nil)
 	if err != nil || len(items.Edges) != 1 {
 		t.Fatalf("listing: %+v, %v", items, err)
 	}

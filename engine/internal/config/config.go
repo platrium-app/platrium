@@ -27,6 +27,7 @@ import (
 	"platrium/internal/infra/queue"
 	"platrium/internal/infra/storage"
 	"platrium/internal/infra/telemetry"
+	"platrium/internal/ratelimit"
 	"platrium/internal/restapi"
 	"platrium/internal/secrets"
 	"platrium/internal/setup"
@@ -62,6 +63,7 @@ type Config struct {
 	Auth    restapi.AuthConfig
 	Setup   setup.Config
 
+	RateLimit ratelimit.Config
 	Workspace workspace.Config
 	Telemetry telemetry.Config
 }
@@ -119,6 +121,7 @@ func load(environment map[string]string) (Config, error) {
 	problems = append(problems, c.Live.Check()...)
 	problems = append(problems, c.Push.Check()...)
 	problems = append(problems, c.Trash.Check()...)
+	problems = append(problems, c.RateLimit.Check()...)
 	problems = append(problems, c.Workspace.Check()...)
 	problems = append(problems, c.Telemetry.Check()...)
 	problems = append(problems, c.checkDeployment(parts(c))...)

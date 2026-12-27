@@ -415,7 +415,7 @@ type ComplexityRoot struct {
 		CanCreateSharedDrive    func(childComplexity int) int
 		ConfidentialityTags     func(childComplexity int) int
 		Drives                  func(childComplexity int) int
-		FolderContents          func(childComplexity int, folderID string, first *int, after *string) int
+		FolderContents          func(childComplexity int, folderID string, typeArg *graphql1.DriveItemType, sort *graphql1.ItemSort, first *int, after *string) int
 		GeneralAccessOptions    func(childComplexity int, itemID string) int
 		IdentityProvider        func(childComplexity int, id string) int
 		IdentityProviders       func(childComplexity int) int
@@ -728,7 +728,7 @@ type MutationResolver interface {
 }
 type QueryResolver interface {
 	Item(ctx context.Context, id string) (graphql1.DriveItem, error)
-	FolderContents(ctx context.Context, folderID string, first *int, after *string) (*graphql1.DriveItemConnection, error)
+	FolderContents(ctx context.Context, folderID string, typeArg *graphql1.DriveItemType, sort *graphql1.ItemSort, first *int, after *string) (*graphql1.DriveItemConnection, error)
 	Drives(ctx context.Context) ([]*graphql1.Folder, error)
 	Trash(ctx context.Context, driveID string, first *int, after *string) (*graphql1.TrashedItemConnection, error)
 	AdminUsers(ctx context.Context, first *int, after *string, search *string, sourceID *string, status *graphql1.UserStatus) (*graphql1.AdminUserConnection, error)
@@ -2665,7 +2665,7 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 			return 0, false
 		}
 
-		return e.ComplexityRoot.Query.FolderContents(childComplexity, args["folderId"].(string), args["first"].(*int), args["after"].(*string)), true
+		return e.ComplexityRoot.Query.FolderContents(childComplexity, args["folderId"].(string), args["type"].(*graphql1.DriveItemType), args["sort"].(*graphql1.ItemSort), args["first"].(*int), args["after"].(*string)), true
 	case "Query.generalAccessOptions":
 		if e.ComplexityRoot.Query.GeneralAccessOptions == nil {
 			break
@@ -3689,6 +3689,7 @@ func (e *executableSchema) Exec(ctx context.Context) graphql.ResponseHandler {
 		ec.unmarshalInputCreateTenantInput,
 		ec.unmarshalInputFormValueInput,
 		ec.unmarshalInputGeneralAccessInput,
+		ec.unmarshalInputItemSort,
 		ec.unmarshalInputOidcConfigInput,
 		ec.unmarshalInputProviderConfigInput,
 		ec.unmarshalInputSearchFilter,
@@ -4112,6 +4113,19 @@ type DriveItemEdge {
   node: DriveItem!
 }
 
+enum ItemSortField {
+  NAME
+  UPDATED_AT
+  "Folders have no size, so they stay in the order of their names."
+  SIZE
+}
+
+"Folders always come before files."
+input ItemSort {
+  field: ItemSortField!
+  descending: Boolean! = false
+}
+
 type DriveItemConnection {
   edges: [DriveItemEdge!]!
   pageInfo: PageInfo!
@@ -4140,7 +4154,8 @@ type TrashedItemConnection {
 
 type Query {
   item(id: ID!): DriveItem
-  folderContents(folderId: ID!, first: Int, after: String): DriveItemConnection!
+  "What is directly in a folder, or only its folders or files. Without a sort it comes in no useful order."
+  folderContents(folderId: ID!, type: DriveItemType, sort: ItemSort, first: Int, after: String): DriveItemConnection!
   drives: [Folder!]!
   "What is in a drive's trash and the signed-in user may restore. Only what was deleted itself is listed, not what is inside it."
   trash(driveId: ID!, first: Int, after: String): TrashedItemConnection!
@@ -7451,22 +7466,38 @@ func (ec *executionContext) field_Query_folderContents_args(ctx context.Context,
 		return nil, err
 	}
 	args["folderId"] = arg0
-	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "first",
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "type",
+		func(ctx context.Context, v any) (*graphql1.DriveItemType, error) {
+			return ec.unmarshalODriveItemType2ᚖplatriumᚋinternalᚋgraphqlᚐDriveItemType(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["type"] = arg1
+	arg2, err := graphql.ProcessArgField(ctx, rawArgs, "sort",
+		func(ctx context.Context, v any) (*graphql1.ItemSort, error) {
+			return ec.unmarshalOItemSort2ᚖplatriumᚋinternalᚋgraphqlᚐItemSort(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["sort"] = arg2
+	arg3, err := graphql.ProcessArgField(ctx, rawArgs, "first",
 		func(ctx context.Context, v any) (*int, error) {
 			return ec.unmarshalOInt2ᚖint(ctx, v)
 		})
 	if err != nil {
 		return nil, err
 	}
-	args["first"] = arg1
-	arg2, err := graphql.ProcessArgField(ctx, rawArgs, "after",
+	args["first"] = arg3
+	arg4, err := graphql.ProcessArgField(ctx, rawArgs, "after",
 		func(ctx context.Context, v any) (*string, error) {
 			return ec.unmarshalOString2ᚖstring(ctx, v)
 		})
 	if err != nil {
 		return nil, err
 	}
-	args["after"] = arg2
+	args["after"] = arg4
 	return args, nil
 }
 
@@ -15725,7 +15756,7 @@ func (ec *executionContext) _Query_folderContents(ctx context.Context, field gra
 		},
 		func(ctx context.Context) (any, error) {
 			fc := graphql.GetFieldContext(ctx)
-			return ec.Resolvers.Query().FolderContents(ctx, fc.Args["folderId"].(string), fc.Args["first"].(*int), fc.Args["after"].(*string))
+			return ec.Resolvers.Query().FolderContents(ctx, fc.Args["folderId"].(string), fc.Args["type"].(*graphql1.DriveItemType), fc.Args["sort"].(*graphql1.ItemSort), fc.Args["first"].(*int), fc.Args["after"].(*string))
 		},
 		nil,
 		func(ctx context.Context, selections ast.SelectionSet, v *graphql1.DriveItemConnection) graphql.Marshaler {
@@ -21911,6 +21942,47 @@ func (ec *executionContext) unmarshalInputGeneralAccessInput(ctx context.Context
 				return it, err
 			}
 			it.ExpiresAt = data
+		}
+	}
+	return it, nil
+}
+
+func (ec *executionContext) unmarshalInputItemSort(ctx context.Context, obj any) (graphql1.ItemSort, error) {
+	var it graphql1.ItemSort
+	if obj == nil {
+		return it, nil
+	}
+
+	asMap := map[string]any{}
+	for k, v := range obj.(map[string]any) {
+		asMap[k] = v
+	}
+
+	if _, present := asMap["descending"]; !present {
+		asMap["descending"] = false
+	}
+
+	fieldsInOrder := [...]string{"field", "descending"}
+	for _, k := range fieldsInOrder {
+		v, ok := asMap[k]
+		if !ok {
+			continue
+		}
+		switch k {
+		case "field":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("field"))
+			data, err := ec.unmarshalNItemSortField2platriumᚋinternalᚋfsopsᚐItemSort(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Field = data
+		case "descending":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("descending"))
+			data, err := ec.unmarshalNBoolean2bool(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Descending = data
 		}
 	}
 	return it, nil
@@ -28789,6 +28861,36 @@ func (ec *executionContext) marshalNItemFailure2ᚖplatriumᚋinternalᚋgraphql
 	return ec._ItemFailure(ctx, sel, v)
 }
 
+func (ec *executionContext) unmarshalNItemSortField2platriumᚋinternalᚋfsopsᚐItemSort(ctx context.Context, v any) (fsops.ItemSort, error) {
+	tmp, err := graphql.UnmarshalString(v)
+	res := unmarshalNItemSortField2platriumᚋinternalᚋfsopsᚐItemSort[tmp]
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNItemSortField2platriumᚋinternalᚋfsopsᚐItemSort(ctx context.Context, sel ast.SelectionSet, v fsops.ItemSort) graphql.Marshaler {
+	_ = sel
+	res := graphql.MarshalString(marshalNItemSortField2platriumᚋinternalᚋfsopsᚐItemSort[v])
+	if res == graphql.Null {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+	}
+	return res
+}
+
+var (
+	unmarshalNItemSortField2platriumᚋinternalᚋfsopsᚐItemSort = map[string]fsops.ItemSort{
+		"NAME":       fsops.SortName,
+		"UPDATED_AT": fsops.SortUpdatedAt,
+		"SIZE":       fsops.SortSize,
+	}
+	marshalNItemSortField2platriumᚋinternalᚋfsopsᚐItemSort = map[fsops.ItemSort]string{
+		fsops.SortName:      "NAME",
+		fsops.SortUpdatedAt: "UPDATED_AT",
+		fsops.SortSize:      "SIZE",
+	}
+)
+
 func (ec *executionContext) marshalNJobArg2ᚕᚖplatriumᚋinternalᚋworkerᚐArgᚄ(ctx context.Context, sel ast.SelectionSet, v []*worker.Arg) graphql.Marshaler {
 	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
 		fc := graphql.GetFieldContext(ctx)
@@ -30003,6 +30105,22 @@ func (ec *executionContext) marshalODriveItem2platriumᚋinternalᚋgraphqlᚐDr
 	return ec._DriveItem(ctx, sel, v)
 }
 
+func (ec *executionContext) unmarshalODriveItemType2ᚖplatriumᚋinternalᚋgraphqlᚐDriveItemType(ctx context.Context, v any) (*graphql1.DriveItemType, error) {
+	if v == nil {
+		return nil, nil
+	}
+	var res = new(graphql1.DriveItemType)
+	err := res.UnmarshalGQL(v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalODriveItemType2ᚖplatriumᚋinternalᚋgraphqlᚐDriveItemType(ctx context.Context, sel ast.SelectionSet, v *graphql1.DriveItemType) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return v
+}
+
 func (ec *executionContext) marshalODriveMetadata2ᚖplatriumᚋinternalᚋgraphqlᚐDriveMetadata(ctx context.Context, sel ast.SelectionSet, v *graphql1.DriveMetadata) graphql.Marshaler {
 	if v == nil {
 		return graphql.Null
@@ -30150,6 +30268,14 @@ func (ec *executionContext) marshalOItemRef2ᚖplatriumᚋinternalᚋgraphqlᚐI
 		return graphql.Null
 	}
 	return ec._ItemRef(ctx, sel, v)
+}
+
+func (ec *executionContext) unmarshalOItemSort2ᚖplatriumᚋinternalᚋgraphqlᚐItemSort(ctx context.Context, v any) (*graphql1.ItemSort, error) {
+	if v == nil {
+		return nil, nil
+	}
+	res, err := ec.unmarshalInputItemSort(ctx, v)
+	return &res, graphql.ErrorOnPath(ctx, err)
 }
 
 func (ec *executionContext) unmarshalOMap2map(ctx context.Context, v any) (map[string]any, error) {

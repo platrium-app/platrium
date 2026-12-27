@@ -31,7 +31,7 @@ func TestDefaults(t *testing.T) {
 		c.Trash.Retention() != 30*24*time.Hour || c.DevUIProxy != "http://localhost:5173" || c.Setup.TestAccount {
 		t.Errorf("wrong defaults: %+v", c)
 	}
-	c, err = load(valid(map[string]string{"PORT": "", "AUTH_NATIVE_HTTPS_REDIRECTS": "https://a.test,https://b.test", "DB_DRIVER": "PostgreSQL"}))
+	c, err = load(valid(map[string]string{"PORT": "", "TRUSTED_PROXIES": "", "AUTH_NATIVE_HTTPS_REDIRECTS": "https://a.test,https://b.test", "DB_DRIVER": "PostgreSQL"}))
 	if err != nil || c.Port != 3000 || len(c.Auth.NativeHTTPSRedirects) != 2 || c.DB.DriverName() != "postgres" {
 		t.Errorf("%+v %v", c, err)
 	}

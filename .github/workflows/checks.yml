@@ -27,6 +27,8 @@ jobs:
       apple: ${{ steps.filter.outputs.apple }}
       docs: ${{ steps.filter.outputs.docs }}
       generated: ${{ steps.filter.outputs.generated }}
+      images: ${{ steps.filter.outputs.images }}
+      chart: ${{ steps.filter.outputs.chart }}
     steps:
       - &checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -77,6 +79,20 @@ jobs:
               - "api/**"
               - "engine/**"
               - "sdk/**"
+            # The other jobs check the code. This is what only the images depend on.
+            images:
+              - *ci
+              - ".github/enterprise-files.sh"
+              - "deployment/docker/**"
+              - "deployment/compose/**"
+              - "engine/build.sh"
+              - "engine/go.mod"
+              - "web/package-lock.json"
+              - "sdk/Cargo.lock"
+              - "conduit/Cargo.lock"
+            chart:
+              - *ci
+              - "deployment/helm/**"
 
   engine:
     name: Engine (${{ matrix.database }})
@@ -389,9 +405,61 @@ jobs:
       - name: Compare with git
         run: git add -A && git diff --cached --exit-code
 
+  # Builds the images and starts them with Compose. Nothing is published.
+  images:
+    name: Images (${{ matrix.platform }})
+    needs: changes
+    if: needs.changes.outputs.images == 'true'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: amd64
+            runner: ubuntu-24.04
+          - platform: arm64
+            runner: ubuntu-24.04-arm
+    env:
+      COMPOSE_FILE: deployment/compose/compose.yaml
+      APP_URL: http://localhost:3000
+      PLATRIUM_SECRET_KEY: only-for-this-test
+      POSTGRES_PASSWORD: only-for-this-test
+    steps:
+      - *checkout
+      - run: docker compose build
+      - run: docker build -f deployment/docker/Dockerfile --target worker .
+      - name: Check that they have no enterprise code
+        run: |
+          docker create --name engine platrium/engine
+          docker cp engine:/usr/local/bin/platrium-engine "$RUNNER_TEMP/engine"
+          ! grep -aq platrium/internal/ee "$RUNNER_TEMP/engine"
+      - run: docker compose up -d
+      - name: Wait until they answer
+        run: timeout 60 sh -c 'until curl -fs localhost:3000/api/health/ready && curl -fs localhost:3100/health && curl -fs localhost:3000 | grep -q "<html"; do sleep 1; done'
+      - if: failure()
+        run: docker compose logs
+
+  chart:
+    name: Helm chart
+    needs: changes
+    if: needs.changes.outputs.chart == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      CHART: deployment/helm/platrium
+    steps:
+      - *checkout
+      - run: helm lint --strict "$CHART" -f "$CHART/ci/everything-values.yaml"
+      - run: helm template files "$CHART" --kube-version 1.30
+      - run: helm template files "$CHART" --kube-version 1.30 -f "$CHART/ci/everything-values.yaml"
+      - name: Check that it takes no secret key from the values
+        run: |
+          ! helm template files "$CHART" --kube-version 1.30 --set env.PLATRIUM_SECRET_KEY=abc
+
   result:
     name: Result
-    needs: [changes, engine, cluster, web, community, rust, android, apple, docs, generated]
+    needs: [changes, engine, cluster, web, community, rust, android, apple, docs, generated, images, chart]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5

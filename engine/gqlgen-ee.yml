@@ -28,6 +28,12 @@ models:
   Int64: { model: github.com/99designs/gqlgen/graphql.Int64 }
   File: { fields: { path: { resolver: true }, versions: { resolver: true }, workspaceApp: { resolver: true } } }
   Folder: { fields: { path: { resolver: true } } }
+  ItemSortField:
+    model: platrium/internal/fsops.ItemSort
+    enum_values:
+      NAME: { value: platrium/internal/fsops.SortName }
+      UPDATED_AT: { value: platrium/internal/fsops.SortUpdatedAt }
+      SIZE: { value: platrium/internal/fsops.SortSize }
   ItemColor:
     model: platrium/internal/fsops.Color
     enum_values:

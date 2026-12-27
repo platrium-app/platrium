@@ -108,7 +108,7 @@ func main() {
 	if a.Redis != nil {
 		sessionManager.Store = session.NewRedisStore(a.Redis, a.Installation.ID)
 	}
-	limits := ratelimit.New(a.Redis, a.Installation.ID)
+	limits := ratelimit.New(cfg.RateLimit, a.Redis, a.Installation.ID)
 
 	// Setup HTTP Routers
 	attachedFsHandler := api.NewAttachedFSHandler(a.Storage)

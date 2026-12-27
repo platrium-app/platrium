@@ -1,0 +1,23 @@
+{{- define "platrium.engine" -}}
+{{ include "platrium.settings" . }}
+  - {name: PORT, value: "3000"}
+ports:
+  - {name: http, containerPort: 3000}
+# The first start sets up the database, or waits for the engine that does.
+startupProbe:
+  httpGet: {path: /api/health, port: http}
+  periodSeconds: 3
+  failureThreshold: 100
+readinessProbe:
+  httpGet: {path: /api/health/ready, port: http}
+  timeoutSeconds: 3
+livenessProbe:
+  httpGet: {path: /api/health, port: http}
+  timeoutSeconds: 3
+# Until then, it still gets new requests.
+lifecycle: {preStop: {sleep: {seconds: 5}}}
+{{- end -}}
+{{- $engine := dict "root" $ "name" "engine" "container" (include "platrium.engine" $) -}}
+{{ include "platrium.deployment" $engine }}
+---
+{{ include "platrium.network" $engine }}

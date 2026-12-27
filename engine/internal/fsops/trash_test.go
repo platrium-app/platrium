@@ -74,7 +74,7 @@ func TestTrashAndRestoreAFolder(t *testing.T) {
 	wantErr(t, "download", err, fsops.ErrNotFound)
 	_, err = e.tr.ListForDownload(ctx, w.p, []fstransfer.DownloadSelection{{ID: docs.ID}}, "", 0)
 	wantErr(t, "bulk download", err, fsops.ErrNotFound)
-	_, err = e.fs.GetFolderContents(ctx, w.p, docs.ID, 10, "")
+	_, err = e.fs.GetFolderContents(ctx, w.p, docs.ID, fsops.Listing{Limit: 10})
 	wantErr(t, "list", err, fsops.ErrNotFound)
 	_, err = e.fs.CreateFolder(ctx, w.p, sub.ID, "x")
 	wantErr(t, "create inside", err, fsops.ErrNotFound)
@@ -88,11 +88,11 @@ func TestTrashAndRestoreAFolder(t *testing.T) {
 	wantErr(t, "trash twice", err, fsops.ErrNotFound)
 
 	// It is gone from its folder, and the count agrees with the list.
-	items, err := e.fs.GetFolderContents(ctx, w.p, w.drive.ID, 10, "")
+	items, err := e.fs.GetFolderContents(ctx, w.p, w.drive.ID, fsops.Listing{Limit: 10})
 	if err != nil || len(items) != 1 || items[0].ID != other.ID {
 		t.Fatalf("root: %+v, %v", items, err)
 	}
-	if n, err := e.fs.GetFolderContentsTotalCount(ctx, w.p, w.drive.ID); err != nil || n != 1 {
+	if n, err := e.fs.GetFolderContentsTotalCount(ctx, w.p, w.drive.ID, ""); err != nil || n != 1 {
 		t.Fatalf("count: %d, %v", n, err)
 	}
 	listing, err := e.tr.ListForDownload(ctx, w.p, []fstransfer.DownloadSelection{{ID: w.drive.ID}}, "", 0)
@@ -201,7 +201,7 @@ func TestRestoreWhenTheFolderIsInTheTrash(t *testing.T) {
 	if _, err := e.fs.RestoreItem(ctx, w.p, b.ID); err != nil {
 		t.Fatal(err)
 	}
-	if items, _ := e.fs.GetFolderContents(ctx, w.p, c.ID, 10, ""); len(items) != 0 {
+	if items, _ := e.fs.GetFolderContents(ctx, w.p, c.ID, fsops.Listing{Limit: 10}); len(items) != 0 {
 		t.Errorf("the file moved, it is not in both: %+v", items)
 	}
 }

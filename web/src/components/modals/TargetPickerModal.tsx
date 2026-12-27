@@ -8,75 +8,19 @@ import {
 } from "@/components/ui/dialog"
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
-import { useApolloClient } from "@apollo/client/react"
-import { graphql } from "@/graphql"
-import { Folder } from "lucide-react"
-import { FilesystemTree, type FileTreeNode } from "@/components/custom/FilesystemTreeView"
-import { SidebarMenu } from "@/components/ui/sidebar"
+import { FilesystemTree } from "@/components/custom/FilesystemTreeView"
 import { useDrives } from "@/pages/drives/useDrives"
-
-const GET_SUBFOLDERS_PICKER = graphql(`
-  query GetSubfoldersPicker($folderId: ID!) {
-    folderContents(folderId: $folderId, first: 100) {
-      edges {
-        node {
-          id
-          name
-          type
-        }
-      }
-    }
-  }
-`)
 
 function FolderPicker({ onSelect, selectedId }: { onSelect: (id: string) => void, selectedId: string | null }) {
   const { drives } = useDrives()
-  
-  const nodes: FileTreeNode[] = drives.map(drive => ({
-    id: drive.id,
-    name: drive.name,
-    hasChildren: true,
-    icon: Folder
-  }))
-
-  const apolloClient = useApolloClient()
-
-  const getChildren = React.useCallback(async (parentId: string) => {
-    try {
-      const result = await apolloClient.query({
-        query: GET_SUBFOLDERS_PICKER,
-        variables: { folderId: parentId },
-      })
-
-      const children: FileTreeNode[] = []
-      result.data?.folderContents?.edges?.forEach((edge) => {
-        if (edge?.node && edge.node.type === "FOLDER") {
-          children.push({
-            id: edge.node.id,
-            name: edge.node.name,
-            hasChildren: true,
-            icon: Folder
-          })
-        }
-      })
-      return children
-    } catch (err) {
-      console.error("Failed to fetch subfolders", err)
-      return []
-    }
-  }, [apolloClient])
 
   return (
-    <div className="h-48 overflow-y-auto rounded-md border bg-muted/20 p-2 mt-2">
-      <SidebarMenu>
-        <FilesystemTree
-          nodes={nodes}
-          getChildren={getChildren}
-          activeId={selectedId || undefined}
-          onSelect={onSelect}
-        />
-      </SidebarMenu>
-    </div>
+    <FilesystemTree
+      className="mt-2 h-48 overflow-y-auto rounded-md border bg-muted/20 p-2"
+      nodes={drives}
+      activeId={selectedId || undefined}
+      onSelect={onSelect}
+    />
   )
 }
 

@@ -14,9 +14,10 @@ import { FolderContentListView } from "./FolderContentListView"
 import { FolderContentGridView } from "./FolderContentGridView"
 import { SelectionArea } from "@/components/custom/SelectionArea"
 import { FilePreviewDialog } from "./FilePreviewDialog"
-import { useItemSelection, useItemSort } from "./itemListState"
+import { useItemSelection, useSortOrder } from "./itemListState"
 import { toItemNode } from "./itemNode"
-import type { DriveItemNode, ViewMode } from "./FolderViewTypes"
+import type { GetFolderContentsQuery, ItemSortField } from "@/graphql/graphql"
+import type { DriveItemNode, SortField, ViewMode } from "./FolderViewTypes"
 import { GET_DRIVES } from "../drives/driveQueries"
 import { DriveOperationManager, type OperationMode } from "@/components/modals/DriveOperationManager"
 import { useLiveUpdates } from "@/contexts/LiveUpdatesContext"
@@ -49,8 +50,18 @@ const GET_FOLDER_INFO = graphql(`
 `)
 
 const GET_FOLDER_CONTENTS = graphql(`
-  query GetFolderContents($folderId: ID!, $first: Int, $after: String) {
-    folderContents(folderId: $folderId, first: $first, after: $after) {
+  query GetFolderContents(
+    $folderId: ID!
+    $sort: ItemSort
+    $first: Int
+    $after: String
+  ) {
+    folderContents(
+      folderId: $folderId
+      sort: $sort
+      first: $first
+      after: $after
+    ) {
       totalCount
       pageInfo {
         hasNextPage
@@ -89,6 +100,17 @@ const GET_FOLDER_CONTENTS = graphql(`
   }
 `)
 
+const PAGE_SIZE = 100
+
+/** What the engine sorts by. Everything in a folder has the same owner here. */
+const SORT_FIELDS: Record<SortField, ItemSortField> = {
+  name: "NAME",
+  owner: "NAME",
+  type: "NAME",
+  updatedAt: "UPDATED_AT",
+  size: "SIZE",
+}
+
 export default function FolderRootView() {
   const { id } = useParams()
   const navigate = useNavigate()
@@ -110,31 +132,66 @@ export default function FolderRootView() {
   // Tells a shared drive's root from a private one. The sidebar has usually read it already.
   const drivesQuery = useQuery(GET_DRIVES, { skip: !user })
 
+  const { sortField, sortDirection, handleSortChange } = useSortOrder()
   const contentsQuery = useQuery(GET_FOLDER_CONTENTS, {
-    variables: { folderId: id!, first: 100 },
+    variables: {
+      folderId: id!,
+      sort: {
+        field: SORT_FIELDS[sortField],
+        descending: sortDirection === "desc",
+      },
+      first: PAGE_SIZE,
+    },
     skip: !id,
   })
+
+  // While a folder is sorted another way, it stays as it was.
+  const [shown, setShown] = React.useState<{
+    folderId?: string
+    contents: GetFolderContentsQuery["folderContents"]
+  }>()
+  const read = contentsQuery.data?.folderContents
+  if (read && read !== shown?.contents)
+    setShown({ folderId: id, contents: read })
+  const contents = shown?.folderId === id ? shown?.contents : undefined
 
   const item = infoQuery.data?.item
   const isSharedDrive = drivesQuery.data?.drives.some(
     (d) => d.id === id && d.driveMetadata?.driveType === "SHARED"
   )
 
-  // Map GraphQL nodes into DriveItemNode[]
-  const rawItems = React.useMemo<DriveItemNode[]>(() => {
-    const edges = contentsQuery.data?.folderContents?.edges || []
-    return edges.map((edge) => ({ ...toItemNode(edge.node), owner: "me" }))
-  }, [contentsQuery.data])
+  const items = React.useMemo<DriveItemNode[]>(() => {
+    // One that moved in the order while pages were read may be in two.
+    const byId = new Map(contents?.edges.map((e) => [e.node.id, e.node]))
+    return [...byId.values()].map((node) => ({
+      ...toItemNode(node),
+      owner: "me",
+    }))
+  }, [contents])
+
+  const { hasNextPage, endCursor } = contents?.pageInfo ?? {}
+  const next =
+    hasNextPage && endCursor
+      ? {
+          cursor: endCursor,
+          load: () =>
+            contentsQuery.fetchMore({
+              variables: { first: PAGE_SIZE, after: endCursor },
+            }),
+        }
+      : undefined
+
+  // Reads again as much as is there, or the list would get shorter under the user.
+  const refetchContents = () =>
+    contentsQuery.refetch({ first: Math.max(PAGE_SIZE, items.length) })
 
   useLiveUpdates((changes) => {
     const above = item?.path?.map((f) => f.id) ?? []
-    if (!id || !touchesFolder(changes, id, above, rawItems.map((i) => i.id))) return
-    // Apollo merges the new data without jumping the scroll position.
-    contentsQuery.refetch()
+    if (!id || !touchesFolder(changes, id, above, items.map((i) => i.id))) return
+    refetchContents()
     infoQuery.refetch()
   })
 
-  const { items, sortField, sortDirection, handleSortChange } = useItemSort(rawItems)
   const {
     selectedIds,
     setSelectedIds,
@@ -210,7 +267,7 @@ export default function FolderRootView() {
 
   const isLoading = 
     (infoQuery.loading && !infoQuery.data) || 
-    (contentsQuery.loading && !contentsQuery.data)
+    (contentsQuery.loading && !contents)
   const isError = infoQuery.error || contentsQuery.error
 
   if (isLoading) {
@@ -336,6 +393,7 @@ export default function FolderRootView() {
           ) : viewMode === "list" ? (
             <FolderContentListView
               items={items}
+              next={next}
               selectedIds={selectedIds}
               onSelectionChange={setSelectedIds}
               onItemClick={handleItemClick}
@@ -352,6 +410,7 @@ export default function FolderRootView() {
           ) : (
             <FolderContentGridView
               items={items}
+              next={next}
               selectedIds={selectedIds}
               onSelectionChange={setSelectedIds}
               onItemClick={handleItemClick}
@@ -378,7 +437,7 @@ export default function FolderRootView() {
         onClose={() => setOpMode(null)}
         onSuccess={() => {
           infoQuery.refetch()
-          contentsQuery.refetch()
+          refetchContents()
           clearSelection()
         }}
       />

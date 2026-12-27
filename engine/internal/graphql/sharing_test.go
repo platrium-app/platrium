@@ -245,7 +245,7 @@ func TestGeneralAccessAndAnonymousVisitors(t *testing.T) {
 	if err != nil || folder.GetName() != "docs" {
 		t.Fatalf("anonymous Item: %v %v", folder, err)
 	}
-	page, err := h.q().FolderContents(anonymous(), h.docs, nil, nil)
+	page, err := h.q().FolderContents(anonymous(), h.docs, nil, nil, nil, nil)
 	if err != nil || page.TotalCount != 1 || len(page.Edges) != 1 {
 		t.Fatalf("anonymous FolderContents: %+v %v", page, err)
 	}

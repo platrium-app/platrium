@@ -4,12 +4,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 	"testing"
+	"time"
 
 	"platrium/internal/authz"
 	"platrium/internal/fsops"
 	"platrium/internal/infra/db"
+	"platrium/internal/infra/db/ent"
 )
 
 func TestGetItemAndTenantIsolation(t *testing.T) {
@@ -26,7 +29,7 @@ func TestGetItemAndTenantIsolation(t *testing.T) {
 	if _, err := e.fs.GetItem(ctx, b.p, f.ID); !errors.Is(err, fsops.ErrNotFound) {
 		t.Fatalf("GetItem across tenants: %v", err)
 	}
-	if items, err := e.fs.GetFolderContents(ctx, b.p, a.drive.ID, 10, ""); !errors.Is(err, fsops.ErrNotFound) || len(items) != 0 {
+	if items, err := e.fs.GetFolderContents(ctx, b.p, a.drive.ID, fsops.Listing{Limit: 10}); !errors.Is(err, fsops.ErrNotFound) || len(items) != 0 {
 		t.Fatalf("listing across tenants: %d items, %v", len(items), err)
 	}
 	if _, err := e.fs.RenameItem(ctx, b.p, f.ID, "pwned"); !errors.Is(err, fsops.ErrNotFound) {
@@ -86,7 +89,7 @@ func TestFolderContentsPagination(t *testing.T) {
 		e.folder(t, w, w.drive.ID, fmt.Sprintf("f%d", i))
 	}
 
-	total, err := e.fs.GetFolderContentsTotalCount(ctx, w.p, w.drive.ID)
+	total, err := e.fs.GetFolderContentsTotalCount(ctx, w.p, w.drive.ID, "")
 	if err != nil || total != 5 {
 		t.Fatalf("total = %d, %v", total, err)
 	}
@@ -94,7 +97,7 @@ func TestFolderContentsPagination(t *testing.T) {
 	// Walking the cursor must visit every child exactly once. The ordering is
 	// the database's (binary) order, so assert completeness, not Go's string order.
 	want := map[string]bool{}
-	items, err := e.fs.GetFolderContents(ctx, w.p, w.drive.ID, 100, "")
+	items, err := e.fs.GetFolderContents(ctx, w.p, w.drive.ID, fsops.Listing{Limit: 100})
 	if err != nil || len(items) != 5 {
 		t.Fatalf("full listing: %d items, %v", len(items), err)
 	}
@@ -108,7 +111,7 @@ func TestFolderContentsPagination(t *testing.T) {
 		if pages > 10 {
 			t.Fatal("cursor does not advance")
 		}
-		page, err := e.fs.GetFolderContents(ctx, w.p, w.drive.ID, 2, after)
+		page, err := e.fs.GetFolderContents(ctx, w.p, w.drive.ID, fsops.Listing{Limit: 2, After: after})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -243,4 +246,85 @@ func TestMoveItemConcurrentCycles(t *testing.T) {
 			}
 		}
 	}
+}
+
+// Every order must visit each item once, folders first, whatever the size of the pages.
+func TestFolderContentsSorted(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t)
+	w := e.newWorld(t, "acme")
+	for _, name := range []string{"beta", "Alpha", "álpha 2", "Gamma"} {
+		e.folder(t, w, w.drive.ID, name)
+	}
+	start := time.Now().UTC().Truncate(time.Microsecond)
+	for i, name := range []string{"b.txt", "A.txt", "c.txt", "d.txt", "E.txt"} {
+		file := e.file(t, w, w.drive.ID, name)
+		// Two have the same size, and the times differ in how many digits they need.
+		at := start.Add(time.Duration(i*i) * 50 * time.Millisecond)
+		if err := e.db.ChangeDrive(ctx, w.drive.ID, func(ctx context.Context, tx *ent.Tx) error {
+			return tx.DriveItem.UpdateOneID(file).SetSize(int64(10 - i/2)).SetUpdatedAt(at).Exec(ctx)
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	folders := []string{"Alpha", "álpha 2", "beta", "Gamma"}
+	reversed := func(s []string) []string { s = slices.Clone(s); slices.Reverse(s); return s }
+	byName := []string{"A.txt", "b.txt", "c.txt", "d.txt", "E.txt"}
+	byTime := []string{"b.txt", "A.txt", "c.txt", "d.txt", "E.txt"}
+	madeFolders := []string{"beta", "Alpha", "álpha 2", "Gamma"}
+	for _, c := range []struct {
+		l    fsops.Listing
+		want []string
+	}{
+		{fsops.Listing{Sort: fsops.SortName}, slices.Concat(folders, byName)},
+		{fsops.Listing{Sort: fsops.SortName, Descending: true}, slices.Concat(reversed(folders), reversed(byName))},
+		{fsops.Listing{Sort: fsops.SortName, Kind: fsops.KindFolder}, folders},
+		{fsops.Listing{Sort: fsops.SortName, Kind: fsops.KindFile}, byName},
+		{fsops.Listing{Sort: fsops.SortUpdatedAt}, slices.Concat(madeFolders, byTime)},
+		{fsops.Listing{Sort: fsops.SortUpdatedAt, Descending: true}, slices.Concat(reversed(madeFolders), reversed(byTime))},
+	} {
+		for _, limit := range []int{1, 2, 4, 100} {
+			if got := e.pages(t, w, c.l, limit); !slices.Equal(got, c.want) {
+				t.Errorf("%+v by %d: %q, want %q", c.l, limit, got, c.want)
+			}
+		}
+	}
+
+	bySize := e.pages(t, w, fsops.Listing{Sort: fsops.SortSize}, 2)
+	if !slices.Equal(bySize[:4], folders) || bySize[4] != "E.txt" || len(bySize) != 9 {
+		t.Errorf("by size: %q", bySize)
+	}
+	if n, err := e.fs.GetFolderContentsTotalCount(ctx, w.p, w.drive.ID, fsops.KindFolder); err != nil || n != 4 {
+		t.Errorf("folders: %d, %v", n, err)
+	}
+	for _, l := range []fsops.Listing{
+		{Sort: fsops.SortName, Limit: 1, After: "nonsense"},
+		{Sort: fsops.SortSize, Limit: 1, After: fsops.Listing{Sort: fsops.SortName}.Cursor(&fsops.DriveItemRecord{ID: "x", Kind: fsops.KindFile})},
+	} {
+		if _, err := e.fs.GetFolderContents(ctx, w.p, w.drive.ID, l); !errors.Is(err, fsops.ErrInvalid) {
+			t.Errorf("cursor %q: %v", l.After, err)
+		}
+	}
+}
+
+// pages lists the names in the drive of a world, page by page.
+func (e *env) pages(t *testing.T, w world, l fsops.Listing, limit int) []string {
+	t.Helper()
+	var all []string
+	for l.Limit = limit; len(all) < 1000; {
+		items, err := e.fs.GetFolderContents(context.Background(), w.p, w.drive.ID, l)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(items) == 0 {
+			return all
+		}
+		for _, it := range items {
+			all = append(all, it.Name)
+		}
+		l.After = l.Cursor(items[len(items)-1])
+	}
+	t.Fatal("cursor does not advance")
+	return nil
 }
