@@ -71,7 +71,7 @@ export default function AdminAuditLogView() {
         <PlaceholderView
           icon={ScrollText}
           title="No audit log yet"
-          description="Platrium can send sign-ins and what administrators do to your log management or SIEM. It doesn't keep a copy."
+          description="Platrium can send sign-ins, what people do with files and what administrators do to your log management or SIEM. It doesn't keep a copy."
           action={<Button onClick={() => setEditing(true)}>Set up</Button>}
         />
       ) : (
@@ -132,8 +132,9 @@ function Status({
   return (
     <div className="flex max-w-3xl flex-col gap-4 px-1 pt-1 pb-4">
       <p className="text-sm text-muted-foreground">
-        Platrium sends sign-ins and what administrators do to this destination,
-        with IP addresses. It doesn't keep a copy.
+        Platrium sends sign-ins, what people do with files and what
+        administrators do to this destination, with IP addresses. It doesn't
+        keep a copy.
       </p>
 
       {d.failingSince != null && (

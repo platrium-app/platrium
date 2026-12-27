@@ -41,10 +41,27 @@ flowchart TD
 ## What Is Recorded
 
 - **Signing in and out**, with a password or an identity provider, also when it is refused.
+- **Files, folders and drives** that somebody creates, opens, saves, renames, moves, copies, tags, locks, puts in the trash, restores or deletes for good, and versions that somebody names, restores or deletes.
+- **Sharing**: who gets access to what, as what and until when, public links that are switched on or off, and shared drives that somebody creates.
+- **What is refused**: an item that isn't shared with somebody or that they may only read, an admin page without the permission, and a token that ended or doesn't exist.
 - **Tokens and devices** that are created or revoked, and where push notifications of a device go.
 - **What administrators change**: users, identity providers, tags, storage limits, WorkSpace apps, tenants, storage backends, queues and jobs that they start.
 - **What administrators look at** in the admin console. Looking at the same thing again within 15 minutes isn't another event.
-- **What the server does by itself**, such as creating the account of somebody who signs in for the first time. The actor is `system` then.
+- **What the server does by itself**, such as deleting what was in the trash for too long, thinning out old versions, or creating the account of somebody who signs in for the first time. The actor is `system` then.
+- **That an engine or a worker started or stopped**, with its version. The names of settings that aren't what they were at the last start are in the event, and never their values.
+
+Browsing folders and searching are not events. Neither is something that changes nothing, such as the same name again.
+
+### Files
+
+- **`file.opened` says that somebody got links to the contents.** The server can't tell a preview from a download. The same version opened again by the same person, with the same credential and from the same address, is one event in 15 minutes on each engine.
+- **`file.opened_in_app` says that a file was opened in a WorkSpace app.** What the app does after that has the person as the actor, and the [file token](./authn/file-tokens.mdx) as the credential.
+- **Several items at once are one event each.** They travel in one message.
+- **The visitor of a public link** is the actor `visitor`. The event goes to the organization of the file.
+
+### Refusals
+
+The first refusal is an event at once. If the same caller is refused the same thing again, one event a minute says how often, in `times`. So nobody can flood the log by trying again and again. An item that doesn't exist is no event. A token that nobody knows belongs to no organization, so the native tenant gets that event.
 
 The first setup of a server can't be recorded, since no organization can have a destination yet.
 
@@ -64,9 +81,11 @@ Somebody with direct access to the database, a disk or a bucket goes around Plat
 | `details` | A few more things, such as `role.old` and `role.new`. |
 | `trace_id` | The [trace](./telemetry.mdx) of the request. |
 
+The text of the log record is a sentence for people, such as `ada@platrium.org moved “Budget” from “Drafts” to “Finance”`. Everything in it is in the fields too.
+
 Each party has a type, an ID and the name it had then, because users and tokens get deleted. **Passwords, tokens, keys and the contents of files are never in an event.** If a secret changed, the event only says so.
 
-**The IP address is personal data, and it is sent.** Behind a load balancer it is only right if `TRUSTED_PROXIES` is set.
+**The IP address is personal data, and it is sent.** Behind a load balancer it is only right if `TRUSTED_PROXIES` is set. [Conduit](./conduit/index.mdx) counts as a proxy as well: it says who asked and with which program, in `X-Forwarded-For` and `X-Forwarded-User-Agent`. For a file in a WorkSpace app, that is the server of the app, since the app asks and not the browser.
 
 ### Whose Event It Is
 
@@ -78,8 +97,10 @@ The context of a request knows who is calling, so the code only says what happen
 
 | Function | For | If the queue doesn't take it |
 |---|---|---|
+| `Items`, `Change` | What a transaction does with files, folders and drives. They add the drive, and use `InTx`. | Nothing is changed |
 | `InTx` | What a transaction changes. The event is queued right before the commit. | Nothing is changed |
 | `Around` | What no transaction can undo. One event says that it starts, and one with the same ID how it ended. | It doesn't start |
+| `Opened`, `RefuseItem`, `RefuseAdmin`, `RefuseToken` | What somebody opened or was refused. They leave out what is told already. | The log of the process says so |
 | `Note` | What happened already, or has to go on, such as signing in. | The log of the process says so |
 
 So a change is never missing from the audit log. If a commit fails after the event was queued, a second event with the same ID says that it failed.

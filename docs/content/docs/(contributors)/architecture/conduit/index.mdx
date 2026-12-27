@@ -82,6 +82,8 @@ The token comes in the `Authorization` header or as `access_token` in the addres
 
 **Versions.** The `ETag` of a file is the ID of its current version. `If-None-Match` answers `304` if nothing changed, and `If-Range` continues a download only if the version is still the same. A `PUT` with `If-Match` is refused if the file has a newer version. Without it, the `PUT` replaces whatever is current, which stays in the file's [history](../storage-engine/versions.mdx).
 
+**Who asks.** Conduit adds the address of whoever asked to `X-Forwarded-For`, and says in `X-Forwarded-User-Agent` with which program. The engine believes both if the address of Conduit is in `TRUSTED_PROXIES`. The [audit log](../audit-log.mdx) uses them.
+
 **Browsers.** Files are always sent as downloads, with a sandbox policy and `nosniff`. A page that somebody uploaded never runs under Conduit's address.
 
 | Status | Meaning |

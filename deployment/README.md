@@ -33,7 +33,7 @@ Fill in `.env`, then:
 docker compose up -d --build
 ```
 
-The engine listens on port 3000 and Conduit on 3100, on this server only. Put a reverse proxy with HTTPS in front, and its address into `TRUSTED_PROXIES`.
+The engine listens on port 3000 and Conduit on 3100, on this server only. Put a reverse proxy with HTTPS in front, and its address into `TRUSTED_PROXIES`. The address of Conduit belongs there too, so that the audit log says who asked it.
 
 ## Kubernetes
 
