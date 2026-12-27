@@ -228,6 +228,7 @@ type ComplexityRoot struct {
 		Choices  func(childComplexity int) int
 		Example  func(childComplexity int) int
 		Help     func(childComplexity int) int
+		Info     func(childComplexity int) int
 		IsKey    func(childComplexity int) int
 		Kind     func(childComplexity int) int
 		Label    func(childComplexity int) int
@@ -324,6 +325,7 @@ type ComplexityRoot struct {
 		CreateIdentityProvider     func(childComplexity int, input graphql1.CreateIdentityProviderInput) int
 		CreateLocalUser            func(childComplexity int, input graphql1.CreateLocalUserInput) int
 		CreateSharedDrive          func(childComplexity int, name string) int
+		CreateStorageWebhookToken  func(childComplexity int, id string) int
 		CreateTenant               func(childComplexity int, input tenants.New) int
 		CreateWorkspaceApp         func(childComplexity int, input graphql1.WorkspaceAppInput) int
 		DeleteConfidentialityTag   func(childComplexity int, id string) int
@@ -525,6 +527,7 @@ type ComplexityRoot struct {
 		Teardown   func(childComplexity int) int
 		Type       func(childComplexity int) int
 		TypeTitle  func(childComplexity int) int
+		Webhook    func(childComplexity int) int
 	}
 
 	StorageBackendType struct {
@@ -540,6 +543,7 @@ type ComplexityRoot struct {
 
 	StorageInstruction struct {
 		Code func(childComplexity int) int
+		For  func(childComplexity int) int
 		Text func(childComplexity int) int
 	}
 
@@ -563,12 +567,19 @@ type ComplexityRoot struct {
 		Title        func(childComplexity int) int
 		WaitsUntil   func(childComplexity int) int
 		Warnings     func(childComplexity int) int
+		Webhook      func(childComplexity int) int
 	}
 
 	StorageStepInfo struct {
 		ByHand func(childComplexity int) int
 		Key    func(childComplexity int) int
 		Title  func(childComplexity int) int
+	}
+
+	StorageWebhook struct {
+		Replacing      func(childComplexity int) int
+		TokenCreatedAt func(childComplexity int) int
+		URL            func(childComplexity int) int
 	}
 
 	Subscription struct {
@@ -701,6 +712,7 @@ type MutationResolver interface {
 	ReconfigureStorageBackend(ctx context.Context, id string, settings []*graphql1.FormValueInput, byHand bool) (*graphql1.StorageBackend, error)
 	CompleteStorageStep(ctx context.Context, id string, step string, values []*graphql1.FormValueInput) (*graphql1.StorageBackend, error)
 	ChangeStorageBackendKeys(ctx context.Context, id string, keys []*graphql1.FormValueInput) (*graphql1.StorageBackend, error)
+	CreateStorageWebhookToken(ctx context.Context, id string) (string, error)
 	RetryStorageBackend(ctx context.Context, id string, fromStep *string) (*graphql1.StorageBackend, error)
 	SetStorageBackendEnabled(ctx context.Context, id string, enabled bool) (*graphql1.StorageBackend, error)
 	RemoveStorageBackend(ctx context.Context, id string) (bool, error)
@@ -1503,6 +1515,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.FormField.Help(childComplexity), true
+	case "FormField.info":
+		if e.ComplexityRoot.FormField.Info == nil {
+			break
+		}
+
+		return e.ComplexityRoot.FormField.Info(childComplexity), true
 	case "FormField.isKey":
 		if e.ComplexityRoot.FormField.IsKey == nil {
 			break
@@ -1947,6 +1965,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.CreateSharedDrive(childComplexity, args["name"].(string)), true
+	case "Mutation.createStorageWebhookToken":
+		if e.ComplexityRoot.Mutation.CreateStorageWebhookToken == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_createStorageWebhookToken_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.CreateStorageWebhookToken(childComplexity, args["id"].(string)), true
 	case "Mutation.createTenant":
 		if e.ComplexityRoot.Mutation.CreateTenant == nil {
 			break
@@ -3143,6 +3172,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.StorageBackend.TypeTitle(childComplexity), true
+	case "StorageBackend.webhook":
+		if e.ComplexityRoot.StorageBackend.Webhook == nil {
+			break
+		}
+
+		return e.ComplexityRoot.StorageBackend.Webhook(childComplexity), true
 
 	case "StorageBackendType.before":
 		if e.ComplexityRoot.StorageBackendType.Before == nil {
@@ -3199,6 +3234,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.StorageInstruction.Code(childComplexity), true
+	case "StorageInstruction.for":
+		if e.ComplexityRoot.StorageInstruction.For == nil {
+			break
+		}
+
+		return e.ComplexityRoot.StorageInstruction.For(childComplexity), true
 	case "StorageInstruction.text":
 		if e.ComplexityRoot.StorageInstruction.Text == nil {
 			break
@@ -3303,6 +3344,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.StorageStep.Warnings(childComplexity), true
+	case "StorageStep.webhook":
+		if e.ComplexityRoot.StorageStep.Webhook == nil {
+			break
+		}
+
+		return e.ComplexityRoot.StorageStep.Webhook(childComplexity), true
 
 	case "StorageStepInfo.byHand":
 		if e.ComplexityRoot.StorageStepInfo.ByHand == nil {
@@ -3322,6 +3369,25 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.StorageStepInfo.Title(childComplexity), true
+
+	case "StorageWebhook.replacing":
+		if e.ComplexityRoot.StorageWebhook.Replacing == nil {
+			break
+		}
+
+		return e.ComplexityRoot.StorageWebhook.Replacing(childComplexity), true
+	case "StorageWebhook.tokenCreatedAt":
+		if e.ComplexityRoot.StorageWebhook.TokenCreatedAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.StorageWebhook.TokenCreatedAt(childComplexity), true
+	case "StorageWebhook.url":
+		if e.ComplexityRoot.StorageWebhook.URL == nil {
+			break
+		}
+
+		return e.ComplexityRoot.StorageWebhook.URL(childComplexity), true
 
 	case "Subscription.rootsChanged":
 		if e.ComplexityRoot.Subscription.RootsChanged == nil {
@@ -3902,6 +3968,8 @@ type FormField {
   name: String!
   label: String!
   help: String!
+  "Explains more to those who ask, in several lines. It is null if there is no need."
+  info: String
   kind: FormFieldKind!
   required: Boolean!
   "What a value looks like."
@@ -4817,8 +4885,10 @@ enum StorageStepState {
 "Something to do at the provider."
 type StorageInstruction {
   text: String!
-  "Something to copy."
+  "Something to copy. Where {token} is, the token of the webhook belongs."
   code: String
+  "The product that it is for, or null if it is for all of them."
+  for: String
 }
 
 "A step of setting a storage backend up, or of undoing that."
@@ -4839,8 +4909,19 @@ type StorageStep {
   instructions: [StorageInstruction!]!
   "What to enter after that."
   enter: [FormField!]!
+  "Whether the storage gets the address and a token of the webhook in this step."
+  webhook: Boolean!
   "What was entered the last time."
   entered: [FormValue!]!
+}
+
+"Where a storage reports what arrived in it."
+type StorageWebhook {
+  url: String!
+  "When the newest token was made. It is null if there is none."
+  tokenCreatedAt: DateTime
+  "Whether the storage still uses the token from before that one, which works until it uses the new one."
+  replacing: Boolean!
 }
 
 type StorageBackend {
@@ -4859,6 +4940,8 @@ type StorageBackend {
   secretsSet: [String!]!
   "Whether an administrator does what has to be done at the provider."
   byHand: Boolean!
+  "It is null if the storage doesn't report to a webhook."
+  webhook: StorageWebhook
   steps: [StorageStep!]!
   "The steps that undo what the server made at the provider. Empty until it is being removed."
   teardown: [StorageStep!]!
@@ -4893,6 +4976,8 @@ extend type Mutation {
   completeStorageStep(id: ID!, step: String!, values: [FormValueInput!]!): StorageBackend! @requires(permission: STORAGE_BACKENDS_MANAGE)
   "Changes the keys of a storage backend that is set up. They are tried first, and it is a BAD_REQUEST if they don't work. If its queue has keys of its own, those stay."
   changeStorageBackendKeys(id: ID!, keys: [FormValueInput!]!): StorageBackend! @requires(permission: STORAGE_BACKENDS_MANAGE)
+  "Makes a token for the webhook of a storage backend. Nobody can see it again. The one that the storage uses works until it uses the new one."
+  createStorageWebhookToken(id: ID!): String! @requires(permission: STORAGE_BACKENDS_MANAGE)
   "Goes on with the setup from the step that failed or waits, or from an earlier one. A removal that failed goes on where it was."
   retryStorageBackend(id: ID!, fromStep: String): StorageBackend! @requires(permission: STORAGE_BACKENDS_MANAGE)
   "Turns a storage backend off or on. It is a CONFLICT to turn off the last one that new files can go to."
@@ -5409,6 +5494,8 @@ func (ec *executionContext) childFields_FormField(ctx context.Context, field gra
 		return ec.fieldContext_FormField_label(ctx, field)
 	case "help":
 		return ec.fieldContext_FormField_help(ctx, field)
+	case "info":
+		return ec.fieldContext_FormField_info(ctx, field)
 	case "kind":
 		return ec.fieldContext_FormField_kind(ctx, field)
 	case "required":
@@ -5783,6 +5870,8 @@ func (ec *executionContext) childFields_StorageBackend(ctx context.Context, fiel
 		return ec.fieldContext_StorageBackend_secretsSet(ctx, field)
 	case "byHand":
 		return ec.fieldContext_StorageBackend_byHand(ctx, field)
+	case "webhook":
+		return ec.fieldContext_StorageBackend_webhook(ctx, field)
 	case "steps":
 		return ec.fieldContext_StorageBackend_steps(ctx, field)
 	case "teardown":
@@ -5825,6 +5914,8 @@ func (ec *executionContext) childFields_StorageInstruction(ctx context.Context, 
 		return ec.fieldContext_StorageInstruction_text(ctx, field)
 	case "code":
 		return ec.fieldContext_StorageInstruction_code(ctx, field)
+	case "for":
+		return ec.fieldContext_StorageInstruction_for(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type StorageInstruction", field.Name)
 }
@@ -5867,6 +5958,8 @@ func (ec *executionContext) childFields_StorageStep(ctx context.Context, field g
 		return ec.fieldContext_StorageStep_instructions(ctx, field)
 	case "enter":
 		return ec.fieldContext_StorageStep_enter(ctx, field)
+	case "webhook":
+		return ec.fieldContext_StorageStep_webhook(ctx, field)
 	case "entered":
 		return ec.fieldContext_StorageStep_entered(ctx, field)
 	}
@@ -5883,6 +5976,18 @@ func (ec *executionContext) childFields_StorageStepInfo(ctx context.Context, fie
 		return ec.fieldContext_StorageStepInfo_byHand(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type StorageStepInfo", field.Name)
+}
+
+func (ec *executionContext) childFields_StorageWebhook(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "url":
+		return ec.fieldContext_StorageWebhook_url(ctx, field)
+	case "tokenCreatedAt":
+		return ec.fieldContext_StorageWebhook_tokenCreatedAt(ctx, field)
+	case "replacing":
+		return ec.fieldContext_StorageWebhook_replacing(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type StorageWebhook", field.Name)
 }
 
 func (ec *executionContext) childFields_Tenant(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
@@ -6364,6 +6469,20 @@ func (ec *executionContext) field_Mutation_createSharedDrive_args(ctx context.Co
 		return nil, err
 	}
 	args["name"] = arg0
+	return args, nil
+}
+
+func (ec *executionContext) field_Mutation_createStorageWebhookToken_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "id",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNID2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["id"] = arg0
 	return args, nil
 }
 
@@ -10602,6 +10721,29 @@ func (ec *executionContext) fieldContext_FormField_help(_ context.Context, field
 	return graphql.NewScalarFieldContext("FormField", field, false, false, errors.New("field of type String does not have child fields"))
 }
 
+func (ec *executionContext) _FormField_info(ctx context.Context, field graphql.CollectedField, obj *graphql1.FormField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_FormField_info(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Info, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOString2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_FormField_info(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("FormField", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
 func (ec *executionContext) _FormField_kind(ctx context.Context, field graphql.CollectedField, obj *graphql1.FormField) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -14188,6 +14330,68 @@ func (ec *executionContext) fieldContext_Mutation_changeStorageBackendKeys(ctx c
 	}()
 	ctx = graphql.WithFieldContext(ctx, fc)
 	if fc.Args, err = ec.field_Mutation_changeStorageBackendKeys_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_createStorageWebhookToken(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_createStorageWebhookToken(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().CreateStorageWebhookToken(ctx, fc.Args["id"].(string))
+		},
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				permission, err := ec.unmarshalNPermission2platriumᚋinternalᚋauthzᚐPermission(ctx, "STORAGE_BACKENDS_MANAGE")
+				if err != nil {
+					var zeroVal string
+					return zeroVal, err
+				}
+				if ec.Directives.Requires == nil {
+					var zeroVal string
+					return zeroVal, errors.New("directive requires is not implemented")
+				}
+				return ec.Directives.Requires(ctx, nil, directive0, permission)
+			}
+
+			next = directive1
+			return next
+		},
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_createStorageWebhookToken(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_createStorageWebhookToken_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
 		ec.Error(ctx, err)
 		return fc, err
 	}
@@ -18096,6 +18300,38 @@ func (ec *executionContext) fieldContext_StorageBackend_byHand(_ context.Context
 	return graphql.NewScalarFieldContext("StorageBackend", field, false, false, errors.New("field of type Boolean does not have child fields"))
 }
 
+func (ec *executionContext) _StorageBackend_webhook(ctx context.Context, field graphql.CollectedField, obj *graphql1.StorageBackend) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_StorageBackend_webhook(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Webhook, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *graphql1.StorageWebhook) graphql.Marshaler {
+			return ec.marshalOStorageWebhook2ᚖplatriumᚋinternalᚋgraphqlᚐStorageWebhook(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_StorageBackend_webhook(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "StorageBackend",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_StorageWebhook(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _StorageBackend_steps(ctx context.Context, field graphql.CollectedField, obj *graphql1.StorageBackend) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -18495,6 +18731,29 @@ func (ec *executionContext) fieldContext_StorageInstruction_code(_ context.Conte
 	return graphql.NewScalarFieldContext("StorageInstruction", field, false, false, errors.New("field of type String does not have child fields"))
 }
 
+func (ec *executionContext) _StorageInstruction_for(ctx context.Context, field graphql.CollectedField, obj *graphql1.StorageInstruction) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_StorageInstruction_for(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.For, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOString2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_StorageInstruction_for(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("StorageInstruction", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
 func (ec *executionContext) _StorageSettings_privateDriveQuota(ctx context.Context, field graphql.CollectedField, obj *graphql1.StorageSettings) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -18858,6 +19117,29 @@ func (ec *executionContext) fieldContext_StorageStep_enter(_ context.Context, fi
 	return fc, nil
 }
 
+func (ec *executionContext) _StorageStep_webhook(ctx context.Context, field graphql.CollectedField, obj *graphql1.StorageStep) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_StorageStep_webhook(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Webhook, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_StorageStep_webhook(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("StorageStep", field, false, false, errors.New("field of type Boolean does not have child fields"))
+}
+
 func (ec *executionContext) _StorageStep_entered(ctx context.Context, field graphql.CollectedField, obj *graphql1.StorageStep) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -18957,6 +19239,75 @@ func (ec *executionContext) _StorageStepInfo_byHand(ctx context.Context, field g
 }
 func (ec *executionContext) fieldContext_StorageStepInfo_byHand(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("StorageStepInfo", field, false, false, errors.New("field of type Boolean does not have child fields"))
+}
+
+func (ec *executionContext) _StorageWebhook_url(ctx context.Context, field graphql.CollectedField, obj *graphql1.StorageWebhook) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_StorageWebhook_url(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.URL, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_StorageWebhook_url(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("StorageWebhook", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _StorageWebhook_tokenCreatedAt(ctx context.Context, field graphql.CollectedField, obj *graphql1.StorageWebhook) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_StorageWebhook_tokenCreatedAt(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.TokenCreatedAt, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *time.Time) graphql.Marshaler {
+			return ec.marshalODateTime2ᚖtimeᚐTime(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_StorageWebhook_tokenCreatedAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("StorageWebhook", field, false, false, errors.New("field of type DateTime does not have child fields"))
+}
+
+func (ec *executionContext) _StorageWebhook_replacing(ctx context.Context, field graphql.CollectedField, obj *graphql1.StorageWebhook) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_StorageWebhook_replacing(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Replacing, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_StorageWebhook_replacing(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("StorageWebhook", field, false, false, errors.New("field of type Boolean does not have child fields"))
 }
 
 func (ec *executionContext) _Subscription_rootsChanged(ctx context.Context, field graphql.CollectedField) (ret func(ctx context.Context) graphql.Marshaler) {
@@ -23519,6 +23870,11 @@ func (ec *executionContext) _FormField(ctx context.Context, sel ast.SelectionSet
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
+		case "info":
+			out.Values[i] = ec._FormField_info(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
 		case "kind":
 			out.Values[i] = ec._FormField_kind(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
@@ -24447,6 +24803,13 @@ func (ec *executionContext) _Mutation(ctx context.Context, sel ast.SelectionSet)
 		case "changeStorageBackendKeys":
 			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
 				return ec._Mutation_changeStorageBackendKeys(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "createStorageWebhookToken":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_createStorageWebhookToken(ctx, field)
 			})
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
@@ -26185,6 +26548,11 @@ func (ec *executionContext) _StorageBackend(ctx context.Context, sel ast.Selecti
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
+		case "webhook":
+			out.Values[i] = ec._StorageBackend_webhook(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
 		case "steps":
 			out.Values[i] = ec._StorageBackend_steps(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
@@ -26323,6 +26691,11 @@ func (ec *executionContext) _StorageInstruction(ctx context.Context, sel ast.Sel
 			}
 		case "code":
 			out.Values[i] = ec._StorageInstruction_code(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "for":
+			out.Values[i] = ec._StorageInstruction_for(ctx, field, obj)
 			if out.Values[i] == graphql.RequiredNull {
 				out.Invalids++
 			}
@@ -26467,6 +26840,11 @@ func (ec *executionContext) _StorageStep(ctx context.Context, sel ast.SelectionS
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
+		case "webhook":
+			out.Values[i] = ec._StorageStep_webhook(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
 		case "entered":
 			out.Values[i] = ec._StorageStep_entered(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
@@ -26517,6 +26895,54 @@ func (ec *executionContext) _StorageStepInfo(ctx context.Context, sel ast.Select
 			}
 		case "byHand":
 			out.Values[i] = ec._StorageStepInfo_byHand(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferLabelToView), math.MaxInt32)))
+
+	ec.ProcessDeferredGroup(graphql.DeferredGroup{
+		Defers:   deferLabelToView,
+		Path:     graphql.GetPath(ctx),
+		FieldSet: deferredFieldSet,
+		Context:  ctx,
+	})
+
+	return out
+}
+
+var storageWebhookImplementors = []string{"StorageWebhook"}
+
+func (ec *executionContext) _StorageWebhook(ctx context.Context, sel ast.SelectionSet, obj *graphql1.StorageWebhook) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, storageWebhookImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferredFieldSet := graphql.NewFieldSet(nil)
+	deferLabelToView := make(map[string]*graphql.FieldSetView)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("StorageWebhook")
+		case "url":
+			out.Values[i] = ec._StorageWebhook_url(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "tokenCreatedAt":
+			out.Values[i] = ec._StorageWebhook_tokenCreatedAt(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "replacing":
+			out.Values[i] = ec._StorageWebhook_replacing(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
@@ -29826,6 +30252,13 @@ func (ec *executionContext) marshalOSearchType2ᚕplatriumᚋinternalᚋgraphql�
 	}
 
 	return ret
+}
+
+func (ec *executionContext) marshalOStorageWebhook2ᚖplatriumᚋinternalᚋgraphqlᚐStorageWebhook(ctx context.Context, sel ast.SelectionSet, v *graphql1.StorageWebhook) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return ec._StorageWebhook(ctx, sel, v)
 }
 
 func (ec *executionContext) unmarshalOString2ᚕstringᚄ(ctx context.Context, v any) ([]string, error) {

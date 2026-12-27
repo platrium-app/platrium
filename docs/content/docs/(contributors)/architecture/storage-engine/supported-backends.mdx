@@ -9,7 +9,7 @@ Platrium separates **where bytes live** from **what they mean**. Chunks go to a 
 
 | Store | Holds | Examples |
 |---|---|---|
-| **Storage backend** | Chunk bytes | AttachedFS (a mounted disk), Amazon S3 |
+| **Storage backend** | Chunk bytes | AttachedFS (a mounted disk), Amazon S3, any storage with the API of S3 |
 | **Key-value store** | [Manifests](./manifests), [chunk metadata](./chunks), small control records | Badger (embedded), Amazon DynamoDB |
 
 Most of this page is about the first one. The other is [at the end](#key-value-stores).
@@ -66,7 +66,7 @@ The engine hands clients **presigned URLs** and then stays out of the way: the b
 
 ### Why Download URLs Carry an Expiry
 
-A client reading a PDF may ask for hundreds of small ranges of one chunk. If every read needed a fresh URL, the server would be in the hot path again. With `ExpiresAt`, the client keeps the URL and reuses it until it's nearly out of time. Both backends use 15 minutes.
+A client reading a PDF may ask for hundreds of small ranges of one chunk. If every read needed a fresh URL, the server would be in the hot path again. With `ExpiresAt`, the client keeps the URL and reuses it until it's nearly out of time. All backends use 15 minutes.
 
 ### Validation Comes From Storage
 
@@ -133,10 +133,51 @@ The setup has five steps:
 
 **AWS only replaces the notifications and the CORS rules of a bucket as a whole.** So each step reads them first and keeps those of others. Ours are called `platrium-<backend ID>`, which is also how the removal finds them.
 
+## Generic Remote Storage
+
+The type `genericstore` is a bucket in any storage with an S3-compatible API, such as MinIO, SeaweedFS or Ceph. Nothing in it needs Amazon. Signing, deleting, reading sizes and the test are the same code as for [Amazon S3](#amazon-s3), in `bucket.go`. Only the way of the events is different: every such product can send them over HTTP, so they come to a **webhook** of the engine.
+
+```mermaid
+flowchart TD
+    classDef source fill:#3b82f6,stroke:#2563eb,stroke-width:2px,color:#fff,rx:6px,ry:6px;
+    classDef core fill:#10b981,stroke:#059669,stroke-width:2px,color:#fff,rx:6px,ry:6px;
+    classDef store fill:#f59e0b,stroke:#d97706,stroke-width:2px,color:#fff,rx:6px,ry:6px;
+    classDef worker fill:#8b5cf6,stroke:#7c3aed,stroke-width:2px,color:#fff,rx:6px,ry:6px;
+
+    C["Client"]:::source
+    B["Bucket"]:::store
+    E["Engine (webhook)"]:::core
+    Q["Queue of the Backend"]:::store
+    W["Worker (storage_events)"]:::worker
+    S["Chunk Store"]:::store
+
+    C -->|"1. PUT chunk"| B
+    B -->|"2. Event\n with a token"| E
+    E -->|"3. Paths of\n the chunks"| Q
+    Q --> W
+    W -->|"4. Record\n the chunk"| S
+```
+
+- **The webhook only queues.** `POST /api/storage-events/<backend ID>` checks the token, takes the paths of chunks and test objects in its bucket out of the event, and puts them into the [queue](../platrium-worker/queues) of the backend, in whichever `QUEUE_BACKEND` the server uses.
+- **It answers 200 once the queue has the event.** After any other answer the storage has to send it again, so a crash in between loses nothing.
+- **Each backend has a token of its own.** It starts with `plw_`, is shown once, and is saved as a hash. It comes in the header `Authorization: Bearer`, or at the end of the address for storage that can't send a header. Such a token is taken out of the address before the request is logged.
+- **A new token replaces the old one when it is first used.** Until then both work, so no event is refused in between.
+- **The storage has to check the hash and the size.** The test sends the wrong bytes and the wrong size first. A product that takes them can't be used.
+
+The setup has five steps:
+
+| Step | What it does |
+|---|---|
+| Address, keys and bucket | Reads the bucket, and warns about versioning, and rules that delete or archive objects. If the server has HTTPS, the storage needs it too. |
+| Queue | Creates the queue for the events. |
+| Events | An administrator adds the webhook to the storage, with instructions for each product. |
+| CORS | Asks the storage what a browser would ask. Only if it doesn't allow the web app, an administrator adds the rule. |
+| Test | Uploads an object and waits for its event. |
+
 ## Adding a Backend
 
 1. Implement `Backend`.
-2. [Write its driver](./storage-backends#adding-a-type), with its settings and the steps that set it up and take it down, and give it to `storage.NewBackends` in `cmd/engine/main.go`.
+2. [Write its driver](./storage-backends#adding-a-type), with its settings and the steps that set it up and take it down, and give it to `storage.NewBackends` in `internal/app/app.go`.
 3. Run `storagetest.Run` in its tests. It checks the whole contract with real requests: uploads, ranges, deleting one copy of two, wrong bytes, and arrivals that are reported until they are recorded.
 
 New chunks go to the backend that [takes new files](./storage-backends#states). For reads, the manager follows the `StorageBackend` recorded in each chunk's metadata, so a deployment can hold chunks in several places at once.

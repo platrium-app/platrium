@@ -51,6 +51,9 @@ type Cloud struct {
 	calls   []string
 	// Mute has buckets send no events.
 	Mute bool
+	// TakesWrongBytes has it store what doesn't fit the hash, as some products do.
+	TakesWrongBytes bool
+	hook            func(event string) *http.Request
 }
 
 type bucket struct {
@@ -98,6 +101,15 @@ func (c *Cloud) AllowKey(id string, allowed bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.keys[id] = allowed
+}
+
+// Webhook has all buckets report over HTTP, with the request that hook makes of an event. As
+// real products do, it sends an event again until the answer is 200. The names of events
+// have s3: in front, as those of MinIO do.
+func (c *Cloud) Webhook(hook func(event string) *http.Request) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.hook = hook
 }
 
 // Deny takes a permission away, such as "PUT cors" or "CreateQueue", or gives it back.
@@ -206,6 +218,10 @@ func (c *Cloud) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	target := strings.TrimPrefix(r.Header.Get("X-Amz-Target"), "AmazonSQS.")
 	isSQS := r.Header.Get("X-Amz-Target") != ""
 	signed := credential.FindStringSubmatch(r.Header.Get("Authorization"))
+	if r.Method == http.MethodOptions {
+		c.preflight(w, r)
+		return
+	}
 	if signed == nil && r.URL.Query().Get("X-Amz-Signature") != "" {
 		signed = credential.FindStringSubmatch("Credential=" + r.URL.Query().Get("X-Amz-Credential"))
 		if problem := presigned(r); problem != "" {
@@ -393,7 +409,7 @@ func (c *Cloud) object(w http.ResponseWriter, r *http.Request, bucketName string
 	switch {
 	case r.Method == http.MethodPut:
 		sum := sha256.Sum256(body)
-		if want := r.Header.Get("X-Amz-Checksum-Sha256"); want != "" && want != base64.StdEncoding.EncodeToString(sum[:]) {
+		if want := r.Header.Get("X-Amz-Checksum-Sha256"); want != "" && want != base64.StdEncoding.EncodeToString(sum[:]) && !c.TakesWrongBytes {
 			s3Error(w, http.StatusBadRequest, "BadDigest", "The SHA256 you specified did not match the calculated checksum.")
 			return
 		}
@@ -411,8 +427,51 @@ func (c *Cloud) object(w http.ResponseWriter, r *http.Request, bucketName string
 	}
 }
 
-// notify sends the event about a new object. Keys are escaped, as those of S3 are.
+// preflight answers what a browser asks first, by the CORS rules of the bucket.
+func (c *Cloud) preflight(w http.ResponseWriter, r *http.Request) {
+	name, _, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/"), "/")
+	var cors struct {
+		CORSRule []struct{ AllowedOrigin, AllowedMethod, AllowedHeader []string }
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if b := c.buckets[name]; b != nil {
+		xml.Unmarshal(b.config["cors"], &cors)
+	}
+	for _, rule := range cors.CORSRule {
+		if slices.Contains(rule.AllowedOrigin, r.Header.Get("Origin")) && slices.Contains(rule.AllowedMethod, r.Header.Get("Access-Control-Request-Method")) {
+			w.Header().Set("Access-Control-Allow-Origin", r.Header.Get("Origin"))
+			w.Header().Set("Access-Control-Allow-Methods", strings.Join(rule.AllowedMethod, ", "))
+			w.Header().Set("Access-Control-Allow-Headers", strings.Join(rule.AllowedHeader, ", "))
+			return
+		}
+	}
+	s3Error(w, http.StatusForbidden, "AccessForbidden", "CORSResponse: This CORS request is not allowed.")
+}
+
+// call sends an event until it is taken.
+func call(hook func(string) *http.Request, event string) {
+	for range 200 {
+		if res, err := http.DefaultClient.Do(hook(event)); err == nil {
+			res.Body.Close()
+			if res.StatusCode == http.StatusOK {
+				return
+			}
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// event says that an object is there. Keys are escaped, as those of S3 are.
+func event(prefix, bucket, key string) string {
+	return fmt.Sprintf(`{"Records":[{"eventName":"%sObjectCreated:Put","s3":{"bucket":{"name":%q},"object":{"key":%q}}}]}`, prefix, bucket, url.QueryEscape(key))
+}
+
+// notify sends the event about a new object.
 func (c *Cloud) notify(bucketName string, b *bucket, key string) {
+	if c.hook != nil && !c.Mute {
+		go call(c.hook, event("s3:", bucketName, key))
+	}
 	if c.Mute || b.config["notification"] == nil {
 		return
 	}
@@ -423,7 +482,7 @@ func (c *Cloud) notify(bucketName string, b *bucket, key string) {
 	for _, q := range n.QueueConfiguration {
 		for _, rule := range q.Filter.S3Key.FilterRule {
 			if found := c.queues[q.Queue[strings.LastIndex(q.Queue, ":")+1:]]; found != nil && strings.HasPrefix(key, rule.Value) {
-				found.send(fmt.Sprintf(`{"Records":[{"eventName":"ObjectCreated:Put","s3":{"bucket":{"name":%q},"object":{"key":%q}}}]}`, bucketName, url.QueryEscape(key)))
+				found.send(event("", bucketName, key))
 			}
 		}
 	}

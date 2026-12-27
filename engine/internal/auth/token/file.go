@@ -9,6 +9,7 @@ import (
 	"platrium/internal/infra/db"
 	"platrium/internal/infra/db/ent"
 	"platrium/internal/infra/db/ent/filetoken"
+	"platrium/internal/secrets"
 )
 
 // FilePrefix marks file tokens. It differs from Prefix, so whatever takes a user's tokens
@@ -46,13 +47,10 @@ func NewFileStore(d *db.DB) *FileStore {
 // Issue creates a token for a file and returns its secret. madeWith is the ID of the token the
 // user made it with, or empty for a browser. The caller has checked the user's access.
 func (s *FileStore) Issue(ctx context.Context, g FileGrant, madeWith string) (string, error) {
-	secret, err := newSecret(FilePrefix)
-	if err != nil {
-		return "", fmt.Errorf("failed to generate token: %w", err)
-	}
+	secret := secrets.NewToken(FilePrefix)
 	create := s.db.FileToken.Create().
 		SetTenantID(g.TenantID).SetUserID(g.UserID).SetFileID(g.FileID).
-		SetMayWrite(g.MayWrite).SetEndsAt(g.EndsAt).SetTokenHash(Hash(secret))
+		SetMayWrite(g.MayWrite).SetEndsAt(g.EndsAt).SetTokenHash(secrets.HashToken(secret))
 	if madeWith != "" {
 		create.SetAuthTokenID(madeWith)
 	}
@@ -68,7 +66,7 @@ func (s *FileStore) Validate(ctx context.Context, secret string) (*FileGrant, er
 	if !LooksLikeFileToken(secret) {
 		return nil, ErrInvalidToken
 	}
-	row, err := s.db.FileToken.Query().Where(filetoken.TokenHash(Hash(secret)), filetoken.EndsAtGT(s.now())).Only(ctx)
+	row, err := s.db.FileToken.Query().Where(filetoken.TokenHash(secrets.HashToken(secret)), filetoken.EndsAtGT(s.now())).Only(ctx)
 	if ent.IsNotFound(err) {
 		return nil, ErrInvalidToken
 	}

@@ -13,6 +13,7 @@ import (
 	"platrium/internal/infra/db/ent"
 	"platrium/internal/infra/db/ent/authtoken"
 	"platrium/internal/infra/db/ent/user"
+	"platrium/internal/secrets"
 )
 
 // ErrInvalidToken means the secret is unknown, expired, idle for too long, or
@@ -88,13 +89,10 @@ func (c Client) IsDevice() bool { return c.DeviceID != "" }
 
 // Issue creates a token (and its device, if requested) for a user.
 func (s *Store) Issue(ctx context.Context, req IssueReq) (*Issued, error) {
-	secret, hash, display, err := Generate()
-	if err != nil {
-		return nil, fmt.Errorf("failed to generate token: %w", err)
-	}
+	secret, hash, display := Generate()
 
 	out := &Issued{Secret: secret, ExpiresAt: req.ExpiresAt}
-	err = s.db.WithTx(ctx, func(tx *ent.Tx) error {
+	err := s.db.WithTx(ctx, func(tx *ent.Tx) error {
 		ok, err := tx.User.Query().Where(user.ID(req.UserID), user.TenantID(req.TenantID)).Exist(ctx)
 		if err != nil {
 			return fmt.Errorf("failed to look up user: %w", err)
@@ -139,7 +137,7 @@ func (s *Store) Validate(ctx context.Context, secret string) (*Principal, error)
 		return nil, ErrInvalidToken
 	}
 	row, err := s.db.AuthToken.Query().
-		Where(authtoken.TokenHash(Hash(secret))).
+		Where(authtoken.TokenHash(secrets.HashToken(secret))).
 		WithUser().
 		Only(ctx)
 	if ent.IsNotFound(err) {

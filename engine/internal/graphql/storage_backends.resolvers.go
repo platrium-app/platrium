@@ -52,6 +52,11 @@ func (r *mutationResolver) ChangeStorageBackendKeys(ctx context.Context, id stri
 	return r.storageBackend(ctx, id, r.Backends.ChangeKeys(ctx, id, values))
 }
 
+// CreateStorageWebhookToken is the resolver for the createStorageWebhookToken field.
+func (r *mutationResolver) CreateStorageWebhookToken(ctx context.Context, id string) (string, error) {
+	return r.Backends.NewWebhookToken(ctx, id)
+}
+
 // RetryStorageBackend is the resolver for the retryStorageBackend field.
 func (r *mutationResolver) RetryStorageBackend(ctx context.Context, id string, fromStep *string) (*StorageBackend, error) {
 	from := ""

@@ -29,7 +29,9 @@ type Field struct {
 	Kind              Kind
 	Required          bool
 	Example           string
-	Choices           []Choice
+	// Info explains more than Help does, for those who ask. It is empty if there is no need.
+	Info    string
+	Choices []Choice
 	// OnlyIf says which value another field must have for this one to be asked for. It
 	// is nil if it always is.
 	OnlyIf *Condition
@@ -55,7 +57,7 @@ const maxValue = 4096
 //
 // kind is text if there is none, or secret or choice. A choice has choices:"a=The
 // first,b=Another", of which the first is chosen at the start. example shows what a
-// value looks like. A field is required unless its json tag has omitempty. With
+// value looks like, and info explains more to those who ask. A field is required unless its json tag has omitempty. With
 // if:"other=a" it is only asked for while the field "other" has the value "a". role:"key"
 // or role:"place" sets Key or Place.
 //
@@ -78,6 +80,7 @@ func describe(t reflect.Type) ([]Field, error) {
 		name, options, _ := strings.Cut(s.Tag.Get("json"), ",")
 		f := Field{
 			Name: name, Label: s.Tag.Get("label"), Help: s.Tag.Get("help"), Example: s.Tag.Get("example"),
+			Info: s.Tag.Get("info"),
 			Kind: Kind(strings.ToUpper(s.Tag.Get("kind"))), Required: !strings.Contains(options, "omitempty"),
 			Key: s.Tag.Get("role") == "key", Place: s.Tag.Get("role") == "place",
 		}

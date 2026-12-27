@@ -70,6 +70,8 @@ type Backends struct {
 	keys    *secrets.Keyring
 	types   []Type
 
+	// AppURL is where storage reaches this server.
+	AppURL string
 	// Changed is called after every change, to tell all processes and open pages.
 	Changed func()
 	// Request asks a worker to go on with setting a backend up.
@@ -158,7 +160,9 @@ type Status struct {
 	SecretsSet []string
 	Enabled    bool
 	ByHand     bool
-	Steps      []StepStatus
+	// Webhook is nil if the storage doesn't report over HTTP.
+	Webhook *WebhookStatus
+	Steps   []StepStatus
 	// Teardown is how far the removal is, if it began.
 	Teardown []StepStatus
 	// Leaves names what we made and didn't undo yet, and Stays what we never touch.
@@ -172,8 +176,8 @@ type StepStatus struct {
 	State                         StepState
 	Message                       string
 	StartedAt, EndedAt, WaitUntil *time.Time
-	// Instructions is what to do by hand, if it is time for that, and Entered what was
-	// typed in the last time.
+	// Instructions is what to do by hand, if it is time for that. Those of a webhook stay,
+	// because its token can be replaced. Entered is what was typed in the last time.
 	Instructions []Instruction
 	Entered      map[string]string
 }
@@ -234,10 +238,13 @@ func (b *Backends) status(r *ent.StorageBackend) (Status, error) {
 	s.SecretsSet = slices.Sorted(maps.Keys(secret))
 	// Without the secrets, because all that comes from it is shown.
 	on := On[map[string]string]{ID: r.ID, Settings: r.Settings, Results: results(r), ByHand: r.ByHand}
+	if t.reported != nil {
+		s.Webhook = b.webhook(r)
+	}
 	for _, step := range t.Steps {
 		at := stepOf(r.Steps, step.ID)
 		view := viewOf(step, at)
-		if view.State == StepByHand && step.byHand != nil {
+		if step.byHand != nil && (view.State == StepByHand || step.Webhook && view.State == StepDone) {
 			view.Instructions = step.byHand(on)
 		}
 		s.Steps = append(s.Steps, view)

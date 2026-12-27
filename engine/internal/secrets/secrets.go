@@ -37,6 +37,20 @@ const (
 	PurposeFingerprint Purpose = "fingerprint"
 )
 
+// NewToken returns 256 random bits behind a prefix, which says what the token is for.
+func NewToken(prefix string) string {
+	b := make([]byte, 32)
+	rand.Read(b) // it never fails
+	return prefix + base64.RawURLEncoding.EncodeToString(b)
+}
+
+// HashToken returns the hex SHA-256 of a token, which is all that is stored. Tokens are
+// random enough that a fast hash without a salt will do.
+func HashToken(token string) string {
+	sum := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(sum[:])
+}
+
 // sealPrefix marks a sealed value and its format version, so the format (or
 // the key) can change later while old values stay readable.
 const sealPrefix = "enc:v1:"

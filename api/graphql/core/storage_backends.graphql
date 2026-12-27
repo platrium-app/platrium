@@ -54,8 +54,10 @@ enum StorageStepState {
 "Something to do at the provider."
 type StorageInstruction {
   text: String!
-  "Something to copy."
+  "Something to copy. Where {token} is, the token of the webhook belongs."
   code: String
+  "The product that it is for, or null if it is for all of them."
+  for: String
 }
 
 "A step of setting a storage backend up, or of undoing that."
@@ -76,8 +78,19 @@ type StorageStep {
   instructions: [StorageInstruction!]!
   "What to enter after that."
   enter: [FormField!]!
+  "Whether the storage gets the address and a token of the webhook in this step."
+  webhook: Boolean!
   "What was entered the last time."
   entered: [FormValue!]!
+}
+
+"Where a storage reports what arrived in it."
+type StorageWebhook {
+  url: String!
+  "When the newest token was made. It is null if there is none."
+  tokenCreatedAt: DateTime
+  "Whether the storage still uses the token from before that one, which works until it uses the new one."
+  replacing: Boolean!
 }
 
 type StorageBackend {
@@ -96,6 +109,8 @@ type StorageBackend {
   secretsSet: [String!]!
   "Whether an administrator does what has to be done at the provider."
   byHand: Boolean!
+  "It is null if the storage doesn't report to a webhook."
+  webhook: StorageWebhook
   steps: [StorageStep!]!
   "The steps that undo what the server made at the provider. Empty until it is being removed."
   teardown: [StorageStep!]!
@@ -130,6 +145,8 @@ extend type Mutation {
   completeStorageStep(id: ID!, step: String!, values: [FormValueInput!]!): StorageBackend! @requires(permission: STORAGE_BACKENDS_MANAGE)
   "Changes the keys of a storage backend that is set up. They are tried first, and it is a BAD_REQUEST if they don't work. If its queue has keys of its own, those stay."
   changeStorageBackendKeys(id: ID!, keys: [FormValueInput!]!): StorageBackend! @requires(permission: STORAGE_BACKENDS_MANAGE)
+  "Makes a token for the webhook of a storage backend. Nobody can see it again. The one that the storage uses works until it uses the new one."
+  createStorageWebhookToken(id: ID!): String! @requires(permission: STORAGE_BACKENDS_MANAGE)
   "Goes on with the setup from the step that failed or waits, or from an earlier one. A removal that failed goes on where it was."
   retryStorageBackend(id: ID!, fromStep: String): StorageBackend! @requires(permission: STORAGE_BACKENDS_MANAGE)
   "Turns a storage backend off or on. It is a CONFLICT to turn off the last one that new files can go to."

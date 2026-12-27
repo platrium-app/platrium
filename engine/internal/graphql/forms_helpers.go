@@ -13,7 +13,7 @@ func mapFormFields(fields []form.Field) []*FormField {
 	out := make([]*FormField, len(fields))
 	for i, f := range fields {
 		out[i] = &FormField{
-			Name: f.Name, Label: f.Label, Help: f.Help, Kind: f.Kind, Required: f.Required, Example: orNil(f.Example),
+			Name: f.Name, Label: f.Label, Help: f.Help, Info: orNil(f.Info), Kind: f.Kind, Required: f.Required, Example: orNil(f.Example),
 			Choices: []*FormChoice{}, IsKey: f.Key,
 		}
 		for _, c := range f.Choices {
