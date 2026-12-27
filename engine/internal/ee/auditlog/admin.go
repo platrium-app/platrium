@@ -104,7 +104,7 @@ func (a *Admin) view(ctx context.Context, tenantID string) (*Destination, error)
 
 func (a *Admin) possible() error {
 	if !a.Possible() {
-		return fmt.Errorf("%w: an audit log needs queues that a crash can't empty, so this server needs REDIS_URL", apperr.ErrConflict)
+		return fmt.Errorf("%w: an audit log needs queues that a crash can't empty, so this server needs QUEUE_BACKEND set to redis or sqs", apperr.ErrConflict)
 	}
 	return nil
 }

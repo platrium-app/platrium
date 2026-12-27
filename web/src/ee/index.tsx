@@ -1,5 +1,5 @@
 import { lazy } from "react"
-import { Building2 } from "lucide-react"
+import { Building2, ScrollText } from "lucide-react"
 import type { Edition } from "@/edition/types"
 import { TenantLogin } from "./login/TenantLogin"
 
@@ -14,6 +14,15 @@ const edition: Edition = {
       group: "Cluster Administration",
       requires: "TENANTS_MANAGE",
       view: lazy(() => import("./tenants/AdminTenantsView")),
+    },
+    {
+      id: "admin-audit-log",
+      label: "Audit Log",
+      icon: ScrollText,
+      path: "/admin/audit-log",
+      group: "Security",
+      requires: "AUDIT_MANAGE",
+      view: lazy(() => import("./audit/AdminAuditLogView")),
     },
   ],
   Login: TenantLogin,
