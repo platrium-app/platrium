@@ -50,8 +50,8 @@ curl -fsS "$BASE/api/health" >/dev/null || { echo "the engine never came up:"; c
 
 # The engine made its test account. Sign in as it
 # with a browser-style session, then mint an app token the way a script would.
-IDP="$(sqlite3 "$WORK/e2e.db" "select id from idp_providers where type='LOCAL' limit 1;")"
-DRIVE="$(sqlite3 "$WORK/e2e.db" "select id from drives limit 1;")"
+IDP="$(sqlite3 -cmd ".timeout 10000" "$WORK/e2e.db" "select id from idp_providers where type='LOCAL' limit 1;")"
+DRIVE="$(sqlite3 -cmd ".timeout 10000" "$WORK/e2e.db" "select id from drives limit 1;")"
 JAR="$WORK/cookies"
 curl -fsS -c "$JAR" -H 'content-type: application/json' \
   -d "{\"idp_id\":\"$IDP\",\"email\":\"testing@platrium.org\",\"password\":\"12345678\"}" \

@@ -80,12 +80,17 @@ type sqliteDriver struct{ source }
 func (sqliteDriver) Shareable() bool { return false }
 
 func (d sqliteDriver) Open(ctx context.Context) (*DB, error) {
-	if !strings.Contains(d.DSN, "foreign_keys") {
-		sep := "?"
-		if strings.Contains(d.DSN, "?") {
-			sep = "&"
+	for name, value := range map[string]string{
+		"foreign_keys": "1",
+		"busy_timeout": "5000", // ms to wait for another program that has the file, such as a backup
+	} {
+		if !strings.Contains(d.DSN, name) {
+			sep := "?"
+			if strings.Contains(d.DSN, "?") {
+				sep = "&"
+			}
+			d.DSN += sep + "_pragma=" + name + "(" + value + ")"
 		}
-		d.DSN += sep + "_pragma=foreign_keys(1)"
 	}
 	// A single connection keeps in-memory databases coherent and avoids
 	// SQLITE_BUSY under concurrent writers.
