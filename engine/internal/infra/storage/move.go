@@ -353,8 +353,12 @@ func (b *Backends) claimMove(ctx context.Context, id, run string) (*ent.StorageB
 		if !runsMove(r) || r.Move.Next.After(now) || r.RunningUntil != nil && r.RunningUntil.After(now) {
 			return nil, nil
 		}
+		// If the server stopped halfway, nobody would know whether this run is in charge, and
+		// the next one would wait until it isn't any more.
+		saving, stop := context.WithTimeout(context.WithoutCancel(ctx), saveTimeout)
 		n, err := b.db.StorageBackend.Update().Where(storagebackend.ID(id), storagebackend.Version(r.Version)).
-			SetRunID(run).SetRunningUntil(now.Add(b.lease)).AddVersion(1).Save(ctx)
+			SetRunID(run).SetRunningUntil(now.Add(b.lease)).AddVersion(1).Save(saving)
+		stop()
 		if err != nil {
 			return nil, err
 		}
