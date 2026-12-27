@@ -29,6 +29,7 @@ A **permission** is one thing a user may do to their organization or to the inst
 | `tags.manage` | `TAGS_MANAGE` | Tenant | Edit the list of [confidentiality tags](../storage-engine/confidentiality) |
 | `storage.manage` | `STORAGE_MANAGE` | Tenant | See what every drive holds and set [storage limits](../storage-engine/storage-limits) |
 | `workspace.manage` | `WORKSPACE_MANAGE` | Tenant | Choose the [WorkSpace apps](../conduit/wopi#platrium-workspace) that files open in |
+| `audit.manage` | `AUDIT_MANAGE` | Tenant | Choose where the [audit log](../audit-log.mdx) goes (Enterprise Edition) |
 | `tenants.manage` | `TENANTS_MANAGE` | **Cluster** | Add [tenants](../identity/multi-tenancy#the-tenants-page) and limit their storage (native tenant only) |
 | `jobs.manage` | `JOBS_MANAGE` | **Cluster** | See the [background jobs](../platrium-worker#the-jobs-page) and run one now (native tenant only) |
 | `queues.read` | `QUEUES_READ` | **Cluster** | See the [queues](../platrium-worker/queues#the-queues-page) of the worker (native tenant only) |
@@ -43,7 +44,7 @@ A user has one **role**, stored as a plain string on the user row. The role tabl
 |---|:---:|:---:|:---:|
 | `users.read`, `create`, `update`, `disable` | | yes | yes |
 | `shared_drives.create`, `policies.manage`, `tags.manage`, `storage.manage`, `workspace.manage` | | yes | yes |
-| `roles.assign` | | | yes |
+| `roles.assign`, `audit.manage` | | | yes |
 | `tenants.manage` (cluster) | | | native tenant only |
 | `jobs.manage` (cluster) | | | native tenant only |
 | `queues.read`, `queues.manage` (cluster) | | | native tenant only |
@@ -113,6 +114,7 @@ The directive makes the schema say what is protected. It reads the request's ide
 | `createConfidentialityTag`, `updateConfidentialityTag`, `orderConfidentialityTags`, `deleteConfidentialityTag` | `TAGS_MANAGE` |
 | `storageSettings`, `adminDrives`, `updateStorageSettings`, `setDriveLimit` | `STORAGE_MANAGE` |
 | `tenants`, `createTenant`, `updateTenant` (Enterprise Edition) | `TENANTS_MANAGE` |
+| `auditLog`, `auditLogChanged`, `saveAuditDestination`, `setAuditLogEnabled`, `testAuditLog`, `deleteAuditDestination` (Enterprise Edition) | `AUDIT_MANAGE` |
 | `workspaceReady`, `workspaceApps`, `createWorkspaceApp`, `updateWorkspaceApp`, `setWorkspaceAppEnabled`, `checkWorkspaceApp`, `deleteWorkspaceApp` | `WORKSPACE_MANAGE` |
 
 Fields every signed-in user may call, such as `me` and `canCreateSharedDrive`, carry no `@requires`. Item access is not a permission at all, it is checked per item in `fsops`.

@@ -11,6 +11,7 @@ env:
   DB_DSN: {valueFrom: {secretKeyRef: {name: database, key: dsn}}}
 envFrom: [{secretRef: {name: platrium}}, {configMapRef: {name: platrium}}]
 trustedProxies: [10.0.0.0/8, 192.168.1.5]
+outboundPrivateNetworks: [10.0.0.0/8, 192.168.1.5]
 serviceAccount: {annotations: {eks.amazonaws.com/role-arn: "arn:aws:iam::123456789012:role/platrium"}}
 volumes: [{name: keys, secret: {secretName: keys}}]
 volumeMounts: [{name: keys, mountPath: /keys, readOnly: true}]

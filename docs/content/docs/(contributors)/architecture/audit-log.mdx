@@ -1,0 +1,129 @@
+---
+title: Audit Log
+description: How the server records who did what, and how that reaches the log management of an organization.
+---
+
+An organization can have what happens in it sent to its own log management or SIEM. Platrium doesn't keep the events and has no page to read them. It only makes them and sends them on. Audit logs are part of the Enterprise Edition.
+
+```mermaid
+flowchart TD
+    classDef source fill:#3b82f6,stroke:#2563eb,stroke-width:2px,color:#fff,rx:6px,ry:6px;
+    classDef core fill:#10b981,stroke:#059669,stroke-width:2px,color:#fff,rx:6px,ry:6px;
+    classDef store fill:#f59e0b,stroke:#d97706,stroke-width:2px,color:#fff,rx:6px,ry:6px;
+    classDef worker fill:#8b5cf6,stroke:#7c3aed,stroke-width:2px,color:#fff,rx:6px,ry:6px;
+
+    C["A change, a sign-in\n or a job"]:::source
+    A["internal/audit"]:::core
+    R["Recorder"]:::core
+    Q["Queue telemetry"]:::store
+    W["Platrium Worker"]:::worker
+    X["Destination of\n organization X"]:::store
+    Y["Destination of\n organization Y"]:::store
+
+    C -->|"What happened"| A
+    A -->|"With who, from where\n and with what"| R
+    R -->|"If the organization has\n a destination that is on"| Q
+    Q --> W
+    W -->|"OTLP over HTTP"| X
+    W -->|"OTLP over HTTP"| Y
+```
+
+## Where It Is in the Code
+
+| Package | What it does |
+|---|---|
+| `internal/audit` | Actions, events, and the functions that record them. It is in both editions, and does nothing without a `Recorder`. |
+| `internal/audit/audittest` | A recorder in memory, for tests. |
+| `internal/ee/auditlog` | The recorder of the Enterprise Edition, the destinations, and the job `send_audit_events`. |
+
+[`edition_ee.go`](./build-system/editions.mdx#where-the-editions-meet) plugs the recorder in.
+
+## What Is Recorded
+
+- **Signing in and out**, with a password or an identity provider, also when it is refused.
+- **Tokens and devices** that are created or revoked, and where push notifications of a device go.
+- **What administrators change**: users, identity providers, tags, storage limits, WorkSpace apps, tenants, storage backends, queues and jobs that they start.
+- **What administrators look at** in the admin console. Looking at the same thing again within 15 minutes isn't another event.
+- **What the server does by itself**, such as creating the account of somebody who signs in for the first time. The actor is `system` then.
+
+The first setup of a server can't be recorded, since no organization can have a destination yet.
+
+Somebody with direct access to the database, a disk or a bucket goes around Platrium. Only the logs of those show that.
+
+### An Event
+
+| Field | What it says |
+|---|---|
+| `id` | Stays the same if the event is sent twice. |
+| `time` | When it happened, in UTC. |
+| `action` | What was done, from the list in `actions.go`. SIEMs have rules about these names, so they don't change. |
+| `outcome`, `reason` | `ok`, `refused`, `failed` or `started`, and why it was refused or failed. |
+| `actor`, `credential` | Who did it, and with which session, token or device. |
+| `address`, `client` | The IP address and the program that the request came from. |
+| `item` | What it was done to. |
+| `details` | A few more things, such as `role.old` and `role.new`. |
+| `trace_id` | The [trace](./telemetry.mdx) of the request. |
+
+Each party has a type, an ID and the name it had then, because users and tokens get deleted. **Passwords, tokens, keys and the contents of files are never in an event.** If a secret changed, the event only says so.
+
+**The IP address is personal data, and it is sent.** Behind a load balancer it is only right if `TRUSTED_PROXIES` is set.
+
+### Whose Event It Is
+
+An event belongs to the organization of whoever did it. Storage backends, queues and jobs belong to the installation, so changes to them go to the native tenant, whose administrators make them. If they change another tenant, that one gets the event too.
+
+## Recording Something
+
+The context of a request knows who is calling, so the code only says what happened:
+
+| Function | For | If the queue doesn't take it |
+|---|---|---|
+| `InTx` | What a transaction changes. The event is queued right before the commit. | Nothing is changed |
+| `Around` | What no transaction can undo. One event says that it starts, and one with the same ID how it ended. | It doesn't start |
+| `Note` | What happened already, or has to go on, such as signing in. | The log of the process says so |
+
+So a change is never missing from the audit log. If a commit fails after the event was queued, a second event with the same ID says that it failed.
+
+A test in `cmd/engine` goes through every mutation, route and job of the server. It does each for real and looks at the event, unless a list there says why it has none. The test also looks for the secrets that it used in all events.
+
+## The Way to the Destination
+
+**The queue has to survive a crash.** With `QUEUE_BACKEND=memory`, an audit log can't be set up, and the page says why. The destination and its sealed secrets are in the table `audit_destinations`. Events are never in the database.
+
+Events of one moment travel in one message. The job `send_audit_events` takes up to 50 messages at once, and sends the events of each organization to its destination. A message is only done once the destination took what is in it. After a crash in between, some events are sent twice.
+
+### All Organizations Share One Queue
+
+One organization can't hold up the others:
+
+- **Each has one turn.** A worker does eight batches at a time, but never sends twice at once for the same organization. So one with a lot of events only delays its own.
+- **At most four slow destinations are asked at a time.** One that takes more than two seconds to answer counts as slow. So the other batches stay free for the rest.
+- **A destination that fails waits.** After a failure, the worker tries again after 10 seconds, then 20, and so on up to 15 minutes. Until then the events go back into the queue without asking it.
+- **What waits is packed together**, so that many events are few messages.
+- **At most a million events wait for one organization.** Beyond that, its events are lost, and not the memory of everybody else.
+
+### When Events Are Lost
+
+- They couldn't be sent for 3 days.
+- More than a million wait for the organization.
+- The destination refuses them, but takes others. The worker sends a part that was refused again in halves, until it knows which events it is about.
+- The destination answers that it didn't keep them.
+
+This never happens silently. The page says how many were lost and from when to when, and the first event after a failure says it too.
+
+## Destinations
+
+A `Type` describes its fields and opens a `destination`, which has one method: `send`. The page draws its form from the fields, as it does for [storage backends](./storage-engine/storage-backends.mdx). There is one type, **OpenTelemetry**, which is OTLP over HTTP.
+
+Attributes have the names of OpenTelemetry where there are some, such as `user.id` and `client.address`. The others start with `platrium.`.
+
+Super admins of an organization type the address, and the server connects to it. It does that with `internal/safehttp`, like for identity providers and WorkSpace apps. That only connects to public IP addresses, and to those in `OUTBOUND_PRIVATE_NETWORKS`.
+
+## The Audit Log Page
+
+Super admins find it in the admin console under **Security → Audit Log**. It takes the `audit.manage` [permission](./authz/permissions.mdx).
+
+- **Saving sends a test event first.** Settings that don't work aren't saved. Turning the audit log on does the same.
+- **Secrets are never shown again.** Left empty, a secret stays as it is. With another address, it has to be typed again.
+- **Every change of the audit log is an event itself.** If the address changes, the old destination is told too.
+- **While it is off, nothing is recorded.** What happened before that is still sent.

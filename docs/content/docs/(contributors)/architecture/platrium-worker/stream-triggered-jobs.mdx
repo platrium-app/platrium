@@ -48,7 +48,7 @@ flowchart TD
 ## Batches and Limits
 
 - **`Limit`** belongs to a [Job Group](./index.mdx#job-groups). It is how many runs one worker does at once for each of its queues.
-- **`Batch`** is an option of a job, which hands it several requests together. The worker takes what is there and doesn't wait for more. While it works on one batch, the next one collects, so batches grow by themselves when there is a lot to do. A batch succeeds or fails as a whole.
+- **`Batch`** is an option of a job, which hands it several requests together. The worker takes what is there and doesn't wait for more. While it works on one batch, the next one collects, so batches grow by themselves when there is a lot to do. A batch succeeds or fails as a whole, unless the job returns a `Later`. That names the requests to try again, and how long to wait before each. The others are done.
 
 ## Recording Uploads: `storage_events`
 

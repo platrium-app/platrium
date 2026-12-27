@@ -53,14 +53,18 @@ type queryResolver struct {
 A small generator (`cmd/generators/graphql_ee.go`) makes `gqlgen` write resolvers only for fields that are defined in `api/graphql/ee/`, with the `//go:build ee` tag.
 
 ### Where the editions meet
-Two files next to `main.go` say what an edition adds to the engine. The build tag picks one of them, and only the enterprise one imports anything from `internal/ee/`:
+Two files next to `main.go` say what an edition adds. The build tag picks one of them, and only the enterprise one imports anything from `internal/ee/`:
 
 <Tabs items={['edition_ce.go', 'edition_ee.go']}>
   <Tab value="edition_ce.go">
   ```go
   //go:build !ee
 
-  func addEdition(core *graphql.Resolver, _ *db.DB, _ *orchestrator.TenantOrchestrator) gqlgraphql.ExecutableSchema {
+  type edition struct{}
+
+  func (edition) extend(*app.App) app.Extension { return app.Extension{} }
+
+  func (edition) schema(core *graphql.Resolver, _ *db.DB, _ *orchestrator.TenantOrchestrator) gqlgraphql.ExecutableSchema {
   	return graphql.NewExecutableSchema(graphql.Config{Resolvers: core, Directives: core.Directives()})
   }
   ```
@@ -69,13 +73,26 @@ Two files next to `main.go` say what an edition adds to the engine. The build ta
   ```go
   //go:build ee
 
-  func addEdition(core *graphql.Resolver, database *db.DB, setup *orchestrator.TenantOrchestrator) gqlgraphql.ExecutableSchema {
+  type edition struct{ auditLog *auditlog.Service }
+
+  func (e *edition) extend(a *app.App) app.Extension {
+  	e.auditLog = auditlog.New(a)
+  	return e.auditLog.Extension()
+  }
+
+  func (e *edition) schema(core *graphql.Resolver, database *db.DB, setup *orchestrator.TenantOrchestrator) gqlgraphql.ExecutableSchema {
   	core.FSOps.TenantLimit = tenants.Limit
-  	return eegraphql.NewSchema(&eegraphql.Resolver{Core: core, TenantAdmin: tenants.NewAdmin(database, core.UserStore, setup)})
+  	return eegraphql.NewSchema(&eegraphql.Resolver{
+  		Core: core, TenantAdmin: tenants.NewAdmin(database, core.UserStore, setup),
+  		AuditLogAdmin: auditlog.NewAdmin(e.auditLog, core.UserStore),
+  	})
   }
   ```
   </Tab>
 </Tabs>
+
+- **`extend`** returns what the edition adds to every process, as an `app.Extension`: Job Groups, a recorder for the [audit log](../audit-log.mdx), and something to do at the start. The worker has the same pair of files in `cmd/worker/`, since it runs the jobs in a cluster.
+- **`schema`** returns the GraphQL API, which only the engine has.
 
 The rest of the engine is the same in both editions and doesn't know which one it is in. That goes for the database too: both have the same tables, so `tenants.storage_limit` exists in the Community Edition, where nothing reads it.
 
