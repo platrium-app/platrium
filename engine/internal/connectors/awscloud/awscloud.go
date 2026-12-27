@@ -91,7 +91,10 @@ func Status(err error) int {
 
 // Explain returns an error of AWS in words that an administrator can use. The one it is
 // about stays inside.
-func Explain(err error) error {
+func Explain(err error) error { return ExplainFrom("AWS", err) }
+
+// ExplainFrom is Explain for a product with an API like that of AWS, which who names.
+func ExplainFrom(who string, err error) error {
 	if err == nil {
 		return nil
 	}
@@ -100,7 +103,7 @@ func Explain(err error) error {
 	text := ""
 	switch code := Code(err); {
 	case code == "InvalidAccessKeyId" || code == "InvalidClientTokenId" || code == "UnrecognizedClientException":
-		text = "AWS doesn't know this access key"
+		text = who + " doesn't know this access key"
 	case code == "SignatureDoesNotMatch" || code == "InvalidSignatureException":
 		text = "the secret access key doesn't fit the access key ID"
 	case code == "ExpiredToken" || code == "ExpiredTokenException":
@@ -108,11 +111,11 @@ func Explain(err error) error {
 	case code == "RequestTimeTooSkewed":
 		text = "the clock of this server is wrong"
 	case errors.As(err, &api) && api.ErrorMessage() != "":
-		text = "AWS says: " + api.ErrorMessage()
+		text = who + " says: " + api.ErrorMessage()
 	case Status(err) == 403:
 		text = "the keys don't have the permission for this"
 	case errors.Is(err, context.DeadlineExceeded):
-		text = "AWS didn't answer in time"
+		text = who + " didn't answer in time"
 	case errors.As(err, &signing) && noKeys(err):
 		text = "there are no keys, and this server has no AWS role"
 	default:
