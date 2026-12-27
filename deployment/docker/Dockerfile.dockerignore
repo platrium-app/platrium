@@ -1,0 +1,22 @@
+# Only what the images are built from, so that no secret or database ends up in one.
+*
+!.github/enterprise-files.sh
+!api/graphql
+!conduit
+!engine
+!sdk
+!web
+
+**/.DS_Store
+**/.env*
+**/*.db
+**/node_modules
+**/target
+engine/bin
+engine/data
+engine/internal/infra/db/ent
+engine/ui/dist
+sdk/_ffi
+# It asks for a certain toolchain and all platforms. The image has its own.
+sdk/rust-toolchain.toml
+web/dist

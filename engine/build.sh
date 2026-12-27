@@ -27,11 +27,12 @@ if [ "$SERVE_MODE" = false ]; then
   cp -r ../web/dist ui/dist
 fi
 
-VERSION=$(git describe --tags --always --dirty 2>/dev/null || echo "unknown")
+# Where there is no git, as in a Docker build, the environment can say what is built.
+VERSION="${VERSION:-$(git describe --tags --always --dirty 2>/dev/null || echo "unknown")}"
 ENVIRONMENT="${ENV:-unknown}"
 BUILD_TIME=$(date -u +'%Y-%m-%dT%H:%M:%SZ' 2>/dev/null || echo "unknown")
-BUILT_BY=$(whoami 2>/dev/null || echo "unknown")
-COMMIT_SHA=$(git rev-parse --short HEAD 2>/dev/null || echo "unknown")
+BUILT_BY="${BUILT_BY:-$(whoami 2>/dev/null || echo "unknown")}"
+COMMIT_SHA="${COMMIT_SHA:-$(git rev-parse --short HEAD 2>/dev/null || echo "unknown")}"
 GIT_BRANCH=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "unknown")
 GO_VERSION=$(go version 2>/dev/null | awk '{print $3}' || echo "unknown")
 TARGET_ARCH="$(go env GOOS 2>/dev/null || echo "unknown")"/"$(go env GOARCH 2>/dev/null || echo "unknown")"

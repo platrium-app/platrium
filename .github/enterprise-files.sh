@@ -25,7 +25,8 @@ sdk/_generated/src/models/ee_[a-z_]+\.rs$|
 web/src/ee/
 )'
 
-files=$(git -c core.quotePath=false ls-files | grep -iE "$NAMED_EE")
+# A Docker build has the files without git.
+files=$({ git -c core.quotePath=false ls-files 2>/dev/null || find . -type f | cut -c 3-; } | grep -iE "$NAMED_EE")
 if misplaced=$(grep -vE "${PLACES//$'\n'/}" <<< "$files"); then
   while read -r file; do
     echo "::error file=$file,title=Named like enterprise code::Its name puts this file under the Enterprise Edition License. If it belongs to the Community Edition, rename it. If it is enterprise code, add its place to .github/enterprise-files.sh." >&2

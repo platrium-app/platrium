@@ -1,0 +1,64 @@
+# Platrium on one server: the engine, Conduit and a Postgres database.
+#
+#   cp .env.example .env          and fill it in
+#   docker compose up -d --build
+#
+# Files and the database are in the volumes "data" and "database". Back up both, and
+# PLATRIUM_SECRET_KEY.
+
+name: platrium
+
+services:
+  engine:
+    image: platrium/engine:${PLATRIUM_VERSION:-latest}
+    build: &build
+      context: ../..
+      dockerfile: deployment/docker/Dockerfile
+      target: engine
+    restart: unless-stopped
+    # Requests that are running get 30 seconds to finish.
+    stop_grace_period: 40s
+    depends_on:
+      database:
+        condition: service_healthy
+    environment:
+      APP_URL: ${APP_URL:?is missing in .env}
+      PLATRIUM_SECRET_KEY: ${PLATRIUM_SECRET_KEY:?is missing in .env}
+      DB_DRIVER: postgres
+      DB_DSN: postgres://platrium:${POSTGRES_PASSWORD:?is missing in .env}@database:5432/platrium?sslmode=disable
+      PLATRIUM_CONDUIT_URL: ${PLATRIUM_CONDUIT_URL:-}
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
+    ports:
+      - ${LISTEN:-127.0.0.1}:3000:3000
+    volumes:
+      - data:/data
+
+  conduit:
+    image: platrium/conduit:${PLATRIUM_VERSION:-latest}
+    build:
+      <<: *build
+      target: conduit
+    restart: unless-stopped
+    stop_grace_period: 40s
+    environment:
+      ENGINE_URL: http://engine:3000
+    ports:
+      - ${LISTEN:-127.0.0.1}:3100:3100
+
+  database:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: platrium
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?is missing in .env}
+    volumes:
+      - database:/var/lib/postgresql/data
+    healthcheck:
+      # Over the network, which only answers once the database was set up.
+      test: pg_isready -h 127.0.0.1 -U platrium
+      interval: 3s
+      retries: 40
+
+volumes:
+  data:
+  database:
