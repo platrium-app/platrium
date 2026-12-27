@@ -6,7 +6,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"regexp"
+	"slices"
 	"time"
 
 	nanoid "github.com/matoous/go-nanoid/v2"
@@ -243,6 +245,9 @@ type JobStatus struct {
 	Error      *string
 	Result     *string
 }
+
+// Names returns the names of all jobs.
+func (c *JobController) Names() []string { return slices.Sorted(maps.Keys(c.jobs)) }
 
 // Jobs describes every job that runs at set times, in the order they are listed in.
 func (c *JobController) Jobs(ctx context.Context) ([]JobStatus, error) {
