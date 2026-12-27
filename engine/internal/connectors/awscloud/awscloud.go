@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"regexp"
 	"time"
 
@@ -100,6 +101,7 @@ func ExplainFrom(who string, err error) error {
 	}
 	var api smithy.APIError
 	var signing *smithy.OperationError
+	var sending *url.Error
 	text := ""
 	switch code := Code(err); {
 	case code == "InvalidAccessKeyId" || code == "InvalidClientTokenId" || code == "UnrecognizedClientException":
@@ -118,6 +120,8 @@ func ExplainFrom(who string, err error) error {
 		text = who + " didn't answer in time"
 	case errors.As(err, &signing) && noKeys(err):
 		text = "there are no keys, and this server has no AWS role"
+	case errors.As(err, &sending):
+		text = who + " can't be reached: " + sending.Err.Error()
 	default:
 		return err
 	}

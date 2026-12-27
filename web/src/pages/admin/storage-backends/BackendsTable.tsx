@@ -7,6 +7,7 @@ import {
   PlayIcon,
   Trash2,
   ListChecks,
+  WebhookIcon,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
@@ -35,7 +36,14 @@ const COL = {
 }
 
 export type BackendAction =
-  "setup" | "info" | "rename" | "keys" | "disable" | "enable" | "remove"
+  | "setup"
+  | "info"
+  | "rename"
+  | "keys"
+  | "webhook"
+  | "disable"
+  | "enable"
+  | "remove"
 
 function RowMenu({
   backend,
@@ -84,6 +92,9 @@ function RowMenu({
           // Keys that stopped working are a likely reason for the latter.
           (setUp || backend.state === "DEPROVISIONING_FAILED") &&
           item("keys", KeyRound, "Change keys")}
+        {setUp &&
+          backend.webhook &&
+          item("webhook", WebhookIcon, "Replace webhook token")}
         {backend.state === "DISABLED" && item("enable", PlayIcon, "Enable")}
         {setUp &&
           backend.state !== "DISABLED" &&

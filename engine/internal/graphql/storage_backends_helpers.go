@@ -31,19 +31,23 @@ func orNil(s string) *string {
 }
 
 func mapStorageBackend(b storage.Status) *StorageBackend {
-	return &StorageBackend{
+	out := &StorageBackend{
 		ID: b.ID, Name: b.Name, Type: b.Type.Name, TypeTitle: b.Type.Title, State: b.State, Problem: orNil(b.Problem),
 		Settings:   mapFormValues(b.Settings),
 		SecretsSet: append([]string{}, b.SecretsSet...), ByHand: b.ByHand, CreatedAt: b.CreatedAt,
 		Steps: mapStorageSteps(b.Steps), Teardown: mapStorageSteps(b.Teardown),
 		Leaves: append([]string{}, b.Leaves...), Stays: append([]string{}, b.Stays...),
 	}
+	if h := b.Webhook; h != nil {
+		out.Webhook = &StorageWebhook{URL: h.URL, TokenCreatedAt: h.TokenCreatedAt, Replacing: h.Replacing}
+	}
+	return out
 }
 
 func mapInstructions(all []storage.Instruction) []*StorageInstruction {
 	out := make([]*StorageInstruction, len(all))
 	for i, in := range all {
-		out[i] = &StorageInstruction{Text: in.Text, Code: orNil(in.Code)}
+		out[i] = &StorageInstruction{Text: in.Text, Code: orNil(in.Code), For: orNil(in.For)}
 	}
 	return out
 }
@@ -54,7 +58,7 @@ func mapStorageSteps(steps []storage.StepStatus) []*StorageStep {
 		out[i] = &StorageStep{
 			Key: s.ID, Title: s.Title, State: s.State, Message: orNil(s.Message), Warnings: append([]string{}, s.Warnings...),
 			StartedAt: s.StartedAt, EndedAt: s.EndedAt, WaitsUntil: s.WaitUntil, Instructions: mapInstructions(s.Instructions),
-			Enter: mapFormFields(s.Enter), Entered: mapFormValues(s.Entered),
+			Enter: mapFormFields(s.Enter), Webhook: s.Webhook, Entered: mapFormValues(s.Entered),
 		}
 	}
 	return out

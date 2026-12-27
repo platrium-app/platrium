@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"platrium/internal/infra/kvstore"
+	"platrium/internal/secrets"
 )
 
 // CodeTTL is how long an authorization code can be redeemed.
@@ -100,7 +101,7 @@ func (c *CodeStore) Redeem(ctx context.Context, code, verifier string) (*Grant, 
 }
 
 func codeKey(code string) kvstore.Key {
-	return kvstore.Key{Namespace: kvstore.NSAuthCode, ID: Hash(code)}
+	return kvstore.Key{Namespace: kvstore.NSAuthCode, ID: secrets.HashToken(code)}
 }
 
 // VerifyPKCE checks a verifier against an S256 challenge.

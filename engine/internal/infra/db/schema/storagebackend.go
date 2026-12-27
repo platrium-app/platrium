@@ -40,6 +40,8 @@ func (StorageBackend) Fields() []ent.Field {
 		field.JSON("teardown", []StorageStep{}).Optional(),
 		// The test objects that storage reported.
 		field.JSON("arrived", []string{}).Optional(),
+		// What a storage that reports over HTTP signs in with, the newest last.
+		field.JSON("webhook_tokens", []WebhookToken{}).Optional().Sensitive(),
 		// The run that is working on the steps, and when it counts as crashed.
 		field.String("run_id").MaxLen(idLen).Optional().Nillable().SchemaType(idType),
 		field.Time("running_until").Optional().Nillable().SchemaType(timestampType),
@@ -52,6 +54,15 @@ func (StorageBackend) Fields() []ent.Field {
 		// When a worker or engine last looked whether the backend can be reached.
 		field.Time("checked_at").Optional().Nillable().SchemaType(timestampType),
 	}
+}
+
+// WebhookToken is a token that a storage sends with what it reports. There are two while
+// one replaces another.
+type WebhookToken struct {
+	Hash      string    `json:"hash"`
+	CreatedAt time.Time `json:"created_at"`
+	// Used says that the storage has it.
+	Used bool `json:"used,omitempty"`
 }
 
 // StorageStep is how far one step of setting a backend up, or of undoing that, is.

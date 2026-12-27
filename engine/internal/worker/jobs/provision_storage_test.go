@@ -5,13 +5,19 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/go-chi/chi/v5"
+
+	"platrium/internal/api"
 	"platrium/internal/apperr"
 	"platrium/internal/fsops"
 	"platrium/internal/infra/storage"
@@ -29,11 +35,39 @@ type setup struct {
 	disk string
 	// unmounted makes the attached disk fail.
 	unmounted atomic.Bool
+	// url is where the webhook is, and requests what the server would log.
+	url      string
+	mu       sync.Mutex
+	requests []string
+}
+
+// serve takes the events of storage, as the engine does.
+func (s *setup) serve(t *testing.T) {
+	r := chi.NewRouter()
+	r.Use(api.TokenFromAddress, func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			s.mu.Lock()
+			s.requests = append(s.requests, r.RequestURI)
+			s.mu.Unlock()
+			next.ServeHTTP(w, r)
+		})
+	})
+	r.Post(api.StorageEventsRoute, func(w http.ResponseWriter, r *http.Request) { api.StorageEvents(s.b)(w, r) })
+	srv := httptest.NewServer(r)
+	t.Cleanup(srv.Close)
+	s.url = srv.URL
+}
+
+func (s *setup) logged() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return strings.Join(s.requests, "\n")
 }
 
 func newSetup(t *testing.T) *setup {
 	t.Helper()
 	s := &setup{env: newEnv(t), disk: filepath.Join(t.TempDir(), "data")}
+	s.serve(t)
 	keys := secrets.New("k")
 	disks := storage.AttachedFS{
 		Store: storage.NewAttachedFSStore(s.kv), Queues: s.queues, AppURL: "http://localhost:3000", Keys: keys,
@@ -45,7 +79,9 @@ func newSetup(t *testing.T) *setup {
 		}},
 	}
 	s.b = storage.NewBackends(s.DB, s.Storage, keys, disks.Type(),
-		storage.S3{Queues: s.queues, AppURL: "https://files.example/app", Endpoint: s.cloud.URL}.Type(), storage.Describe[fakeSettings](fakeStorage{s.queues}))
+		storage.S3{Queues: s.queues, AppURL: "https://files.example/app", Endpoint: s.cloud.URL}.Type(), storage.Describe[fakeSettings](fakeStorage{s.queues}),
+		storage.GenericStore{Queues: s.queues, AppURL: s.url}.Type())
+	s.b.AppURL = s.url
 	s.Backends = s.b
 	jobs, err := worker.NewJobController(s.DB, s.queues, []worker.Group{
 		{Name: "provisioning", Limit: 3, Jobs: []worker.Handler{worker.Handle(&ProvisionStorage{Backends: s.b})}},

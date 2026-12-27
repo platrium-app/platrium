@@ -21,6 +21,7 @@ import { BackendsTable, type BackendAction } from "./BackendsTable"
 import { RemoveBackendDialog } from "./RemoveBackendDialog"
 import { SetupWizard } from "./SetupWizard"
 import { nameOf, type BackendNode } from "./types"
+import { WebhookDialog } from "./Webhook"
 import { useStorageBackends } from "./useStorageBackends"
 
 type OpenDialog = {
@@ -157,6 +158,9 @@ export default function AdminStorageBackendsView() {
           onSave={(keys) => changeKeys({ variables: { id, keys } })}
           onClose={close}
         />
+      )}
+      {isOpen("webhook") && (
+        <WebhookDialog backend={chosen!} onClose={close} />
       )}
       {dialog?.kind === "remove" && (
         <RemoveBackendDialog backend={chosen} onClose={close} />

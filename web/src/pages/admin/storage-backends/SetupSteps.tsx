@@ -21,6 +21,7 @@ import { errorMessage } from "@/lib/errors"
 import { cn } from "@/lib/utils"
 import { COMPLETE_STORAGE_STEP, RETRY_STORAGE_BACKEND } from "./backendQueries"
 import type { BackendNode, StepNode } from "./types"
+import { WebhookInstructions } from "./Webhook"
 
 const ICONS = {
   PENDING: <CircleIcon className="text-muted-foreground/50" />,
@@ -60,6 +61,7 @@ function ByHand({ backend, step }: { backend: BackendNode; step: StepNode }) {
     startValues(step.enter, step.entered)
   )
   const [error, setError] = useState<string | null>(null)
+  const waitsForToken = step.webhook && !backend.webhook?.tokenCreatedAt
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()
@@ -79,7 +81,11 @@ function ByHand({ backend, step }: { backend: BackendNode; step: StepNode }) {
 
   return (
     <form onSubmit={submit} className="flex w-full flex-col gap-4 pt-2">
-      <Instructions instructions={step.instructions} />
+      {step.webhook ? (
+        <WebhookInstructions backend={backend} step={step} />
+      ) : (
+        <Instructions instructions={step.instructions} />
+      )}
       <FormFields
         fields={step.enter}
         values={values}
@@ -87,7 +93,12 @@ function ByHand({ backend, step }: { backend: BackendNode; step: StepNode }) {
         disabled={loading}
       />
       {error && <p className="text-sm font-medium text-destructive">{error}</p>}
-      <Button type="submit" size="sm" className="self-start" disabled={loading}>
+      <Button
+        type="submit"
+        size="sm"
+        className="self-start"
+        disabled={loading || waitsForToken}
+      >
         {loading && <Spinner />}
         I've done this
       </Button>
@@ -179,17 +190,19 @@ export function StepList({
                   <ByHand backend={backend} step={step} />
                 </>
               )}
-              {step.state === "DONE" && step.entered.length > 0 && still && (
-                <Button
-                  variant="link"
-                  size="sm"
-                  className="h-auto p-0 text-xs"
-                  disabled={loading}
-                  onClick={() => again(step.key)}
-                >
-                  Change what you entered
-                </Button>
-              )}
+              {step.state === "DONE" &&
+                (step.entered.length > 0 || step.webhook) &&
+                still && (
+                  <Button
+                    variant="link"
+                    size="sm"
+                    className="h-auto p-0 text-xs"
+                    disabled={loading}
+                    onClick={() => again(step.key)}
+                  >
+                    {step.webhook ? "Do this again" : "Change what you entered"}
+                  </Button>
+                )}
             </div>
             {step.state === "FAILED" && (
               <Button

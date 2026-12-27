@@ -136,6 +136,7 @@ func main() {
 	strictHandler := restapi.NewStrictHandler(restAPI, []restapi.StrictMiddlewareFunc{restapi.WithExchange})
 
 	router := chi.NewRouter()
+	router.Use(api.TokenFromAddress) // before the log
 	router.Use(middleware.Logger)
 	router.Use(middleware.Recoverer)
 
@@ -194,6 +195,8 @@ func main() {
 	})
 	router.Handle("/playground", playground.Handler("GraphQL playground", "/graphql"))
 
+	// It has tokens of its own, which nothing under /api knows.
+	router.Post(api.StorageEventsRoute, api.StorageEvents(a.Backends))
 	router.Route("/api", func(r chi.Router) {
 		r.Use(setupService.Gate("/api/setup", "/api/health", "/api/health/ready"))
 		r.Use(onlyPath("/api/setup", setup.RequireJSON))

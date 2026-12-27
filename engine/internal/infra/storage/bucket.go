@@ -374,14 +374,15 @@ func (b *bucket) putTest(ctx context.Context, p string) error {
 		if err != nil {
 			return err
 		}
-		status, answer, err := send(ctx, http.MethodPut, up.URL, up.Headers, try.content)
-		switch took := status/100 == 2; {
-		case err != nil:
+		res, answer, err := send(ctx, http.MethodPut, up.URL, up.Headers, try.content)
+		if err != nil {
 			return err
+		}
+		switch took := res.StatusCode/100 == 2; {
 		case took && try.wrong != "":
 			return errors.Join(fmt.Errorf("the bucket took a file with the wrong %s, so uploads to it aren't safe", try.wrong), b.delete(ctx, p))
 		case !took && try.wrong == "":
-			return fmt.Errorf("a test file can't be uploaded. The keys need the permission s3:PutObject. %s", b.says(status, answer))
+			return fmt.Errorf("a test file can't be uploaded. The keys need the permission s3:PutObject. %s", b.says(res, answer))
 		}
 	}
 	return nil
@@ -393,12 +394,12 @@ func (b *bucket) readTest(ctx context.Context, p string) error {
 	if err != nil {
 		return err
 	}
-	status, answer, err := send(ctx, http.MethodGet, u.URL, nil, nil)
+	res, answer, err := send(ctx, http.MethodGet, u.URL, nil, nil)
 	if err != nil {
 		return err
 	}
-	if status/100 != 2 || string(answer) != p {
-		return fmt.Errorf("the test file can't be downloaded. The keys need the permission s3:GetObject. %s", b.says(status, answer))
+	if res.StatusCode/100 != 2 || string(answer) != p {
+		return fmt.Errorf("the test file can't be downloaded. The keys need the permission s3:GetObject. %s", b.says(res, answer))
 	}
 	if err := b.delete(ctx, p); err != nil {
 		return fmt.Errorf("the test file %s can't be deleted. The keys need the permission s3:DeleteObject: %w", path.Base(p), err)
@@ -437,31 +438,31 @@ func testUploads[S any](ctx context.Context, w *Work[S], b *bucket, lost string)
 
 var s3Message = regexp.MustCompile(`(?s)<Message>(.*?)</Message>`)
 
-func (b *bucket) says(status int, answer []byte) string {
+func (b *bucket) says(res *http.Response, answer []byte) string {
 	if m := s3Message.FindSubmatch(answer); m != nil {
 		return b.who + " says: " + string(m[1])
 	}
-	return fmt.Sprintf("%s answered with %d", b.who, status)
+	return fmt.Sprintf("%s answered with %d", b.who, res.StatusCode)
 }
 
 func (b *bucket) explain(err error) error { return awscloud.ExplainFrom(b.who, err) }
 
 // send does a request like a client does, without any keys.
-func send(ctx context.Context, method, url string, headers map[string]string, body []byte) (status int, answer []byte, err error) {
+func send(ctx context.Context, method, url string, headers map[string]string, body []byte) (res *http.Response, answer []byte, err error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, method, url, bytes.NewReader(body))
 	if err != nil {
-		return 0, nil, err
+		return nil, nil, err
 	}
 	for name, value := range headers {
 		req.Header.Set(name, value)
 	}
-	res, err := http.DefaultClient.Do(req)
+	res, err = http.DefaultClient.Do(req)
 	if err != nil {
-		return 0, nil, errors.New("the bucket can't be reached with a signed URL")
+		return nil, nil, errors.New("the bucket can't be reached with a signed URL")
 	}
 	defer res.Body.Close()
 	answer, err = io.ReadAll(io.LimitReader(res.Body, 64<<10))
-	return res.StatusCode, answer, err
+	return res, answer, err
 }

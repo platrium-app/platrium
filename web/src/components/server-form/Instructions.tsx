@@ -1,5 +1,13 @@
 import { CopyButton } from "@/components/custom/CopyButton"
+import { Tabs, TabsList, TabsPanel, TabsTab } from "@/components/ui/tabs"
 import type { Values } from "./values"
+
+interface Instruction {
+  text: string
+  code?: string | null
+  /** The product that it is for. */
+  for?: string | null
+}
 
 /** Puts what was typed in the place of its name in braces, once there is something. */
 const fill = (code: string, values: Values) =>
@@ -8,14 +16,12 @@ const fill = (code: string, values: Values) =>
     (hole, name: string) => values[name]?.trim() || hole
   )
 
-/** What to do at a provider, with something to copy where that helps. */
-export function Instructions({
+function List({
   instructions,
-  values = {},
+  values,
 }: {
-  instructions: { text: string; code?: string | null }[]
-  /** What stands for the names in braces. */
-  values?: Values
+  instructions: Instruction[]
+  values: Values
 }) {
   return (
     <ol className="flex flex-col gap-3">
@@ -36,5 +42,40 @@ export function Instructions({
         )
       })}
     </ol>
+  )
+}
+
+/** What to do at a provider, with something to copy where that helps, and a tab for each product if they differ. */
+export function Instructions({
+  instructions,
+  values = {},
+}: {
+  instructions: Instruction[]
+  /** What stands for the names in braces. */
+  values?: Values
+}) {
+  const products = [...new Set(instructions.flatMap((i) => i.for ?? []))]
+  const list = (product?: string) => (
+    <List
+      instructions={instructions.filter((i) => !i.for || i.for === product)}
+      values={values}
+    />
+  )
+  if (products.length === 0) return list()
+  return (
+    <Tabs defaultValue={products[0]}>
+      <TabsList aria-label="Product">
+        {products.map((p) => (
+          <TabsTab key={p} value={p}>
+            {p}
+          </TabsTab>
+        ))}
+      </TabsList>
+      {products.map((p) => (
+        <TabsPanel key={p} value={p}>
+          {list(p)}
+        </TabsPanel>
+      ))}
+    </Tabs>
   )
 }

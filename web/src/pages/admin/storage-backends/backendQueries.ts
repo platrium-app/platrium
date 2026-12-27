@@ -27,10 +27,12 @@ export const STORAGE_BACKEND_TYPES = graphql(`
       before {
         text
         code
+        for
       }
       beforeByHand {
         text
         code
+        for
       }
       steps {
         key
@@ -56,9 +58,15 @@ export const STORAGE_BACKENDS = graphql(`
       }
       secretsSet
       byHand
+      webhook {
+        url
+        tokenCreatedAt
+        replacing
+      }
       steps {
         key
         title
+        webhook
         state
         message
         warnings
@@ -68,6 +76,7 @@ export const STORAGE_BACKENDS = graphql(`
         instructions {
           text
           code
+          for
         }
         enter {
           name
@@ -94,6 +103,7 @@ export const STORAGE_BACKENDS = graphql(`
       teardown {
         key
         title
+        webhook
         state
         message
         warnings
@@ -103,6 +113,7 @@ export const STORAGE_BACKENDS = graphql(`
         instructions {
           text
           code
+          for
         }
         enter {
           name
@@ -186,6 +197,12 @@ export const CHANGE_STORAGE_BACKEND_KEYS = graphql(`
     changeStorageBackendKeys(id: $id, keys: $keys) {
       id
     }
+  }
+`)
+
+export const CREATE_STORAGE_WEBHOOK_TOKEN = graphql(`
+  mutation CreateStorageWebhookToken($id: ID!) {
+    createStorageWebhookToken(id: $id)
   }
 `)
 

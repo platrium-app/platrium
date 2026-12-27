@@ -65,14 +65,15 @@ func (q Queues) PublishAndWait(ctx context.Context, r queue.Registration, body [
 }
 
 // Run tests a kind of backend. open returns a new and empty one, whose ID is
-// backendID and whose URLs can be reached. One that reports what arrives itself does
-// that in queues. For any other, open returns the queue that the storage reports to.
+// backendID and whose URLs can be reached. One that takes uploads itself reports them in
+// queues, before it answers the client. For any other, open returns the queue where the
+// reports of the storage end up.
 func Run(t *testing.T, backendType, backendID string, open func(t *testing.T, queues storage.Queues) (storage.Backend, queue.Queue)) {
 	start := func(t *testing.T) *rig {
 		own := NewQueues()
 		b, theirs := open(t, own)
-		r := &rig{id: backendID, b: b, events: b.UploadEvents()}
-		if r.queue = theirs; !r.events.Elsewhere {
+		r := &rig{id: backendID, b: b, events: b.UploadEvents(), queue: theirs, answersLast: theirs == nil}
+		if r.answersLast {
 			r.queue = own.memory.Queue(storage.EventQueue(backendType, backendID).Name())
 		}
 		return r
@@ -175,7 +176,7 @@ func Run(t *testing.T, backendType, backendID string, open func(t *testing.T, qu
 		c, to := r.presign(t, data)
 		put := r.put(to, data)
 		r.arrival(t, c).done(errors.New("it could not be recorded"))
-		if !r.events.Elsewhere {
+		if r.answersLast {
 			// Nothing else would report it, so the client has to wait.
 			select {
 			case code := <-put:
@@ -195,6 +196,8 @@ type rig struct {
 	b      storage.Backend
 	events storage.UploadEvents
 	queue  queue.Queue // where arrivals are reported
+	// answersLast says that an upload is answered once its arrival is recorded.
+	answersLast bool
 }
 
 // arrival is a report of what was stored. done says whether it could be recorded.

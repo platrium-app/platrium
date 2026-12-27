@@ -1,9 +1,7 @@
 package jobs
 
 import (
-	"bytes"
 	"errors"
-	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -25,6 +23,16 @@ func (s *setup) addS3(t *testing.T, byHand bool) string {
 		t.Fatal(err)
 	}
 	return id
+}
+
+// forgetChunk does as if a chunk had been deleted.
+func (s *setup) forgetChunk(t *testing.T, hash string) {
+	t.Helper()
+	if err := s.kv.WriteTx(t.Context(), func(tx kvstore.Tx) error {
+		return tx.Delete(kvstore.Key{Namespace: kvstore.NSChunkMetadata, ID: hash})
+	}); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // remove disables a backend and starts to remove it.
@@ -77,32 +85,7 @@ func TestABucketOfS3(t *testing.T) {
 		t.Fatal(err)
 	}
 	data := []byte("in the bucket")
-	ups, err := s.Storage.GenerateChunkUploadURLs(ctx, map[string]int64{hashOf(data): int64(len(data))})
-	if err != nil {
-		t.Fatal(err)
-	}
-	up := ups[hashOf(data)]
-	req, err := http.NewRequestWithContext(ctx, http.MethodPut, up.URL, bytes.NewReader(data))
-	if err != nil {
-		t.Fatal(err)
-	}
-	for name, value := range up.Headers {
-		req.Header.Set(name, value)
-	}
-	res, err := http.DefaultClient.Do(req)
-	if err != nil || res.StatusCode != http.StatusOK {
-		t.Fatalf("%+v, %v", res, err)
-	}
-	res.Body.Close()
-	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(5 * time.Millisecond) {
-		chunks, err := s.Chunks.GetChunks(ctx, []string{hashOf(data)})
-		if err != nil || time.Now().After(deadline) {
-			t.Fatalf("the chunk was never recorded: %v", err)
-		}
-		if c := chunks[hashOf(data)]; c != nil && c.StorageBackend == id {
-			break
-		}
-	}
+	s.upload(t, id, data)
 
 	// It can't go while something is in it, or may still arrive.
 	if err := errors.Join(s.b.SetEnabled(ctx, "default", true), s.b.SetEnabled(ctx, id, false)); err != nil {
@@ -119,9 +102,7 @@ func TestABucketOfS3(t *testing.T) {
 	if err := s.b.Remove(ctx, id); err == nil {
 		t.Error("removed, although nobody knows what is in it")
 	}
-	if err := s.kv.WriteTx(ctx, func(tx kvstore.Tx) error { return tx.Delete(record) }); err != nil {
-		t.Fatal(err)
-	}
+	s.forgetChunk(t, hashOf(data))
 	if err := s.b.Remove(ctx, id); !errors.Is(err, apperr.ErrConflict) || !strings.Contains(err.Error(), "hours") {
 		t.Errorf("an upload could still come: %v", err)
 	}

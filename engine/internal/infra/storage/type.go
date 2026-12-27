@@ -2,6 +2,7 @@ package storage
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"regexp"
 	"slices"
@@ -28,6 +29,8 @@ type Type struct {
 	check   func(context.Context, On[map[string]string]) error
 	tryKeys func(context.Context, On[map[string]string]) error
 	stays   func(On[map[string]string]) []string
+	// reported is nil if the type takes no webhook.
+	reported func(On[map[string]string], []byte) ([]string, error)
 }
 
 // About is what a type says about itself.
@@ -42,6 +45,9 @@ type About struct {
 	// same for somebody who does the setup by hand. A setting in braces in the Code, such
 	// as {bucket}, stands for what is filled in there.
 	Before, BeforeByHand []Instruction
+	// NeedsHand says that the server can't do everything at the provider, so there is no
+	// choice who does. Its steps return ErrByHand where an administrator has to help.
+	NeedsHand bool
 }
 
 // Driver is a kind of storage whose settings are an S, which form.Of describes. That it
@@ -68,6 +74,14 @@ type KeyTrier[S any] interface {
 	TryKeys(context.Context, On[S]) error
 }
 
+// Webhook is a Driver whose storage reports what arrived in requests to this server. The
+// server puts that in a queue of its own, which the backend reads with ReadReported.
+type Webhook[S any] interface {
+	// Reported returns the paths of the objects that a request says were stored in the
+	// backend. The secrets in the settings are left out.
+	Reported(on On[S], body []byte) ([]string, error)
+}
+
 // On is the backend that something is done for.
 type On[S any] struct {
 	ID       string
@@ -86,6 +100,9 @@ type Step struct {
 	// Enter is what somebody types in who did the step by hand. It becomes results of the
 	// step, except for secrets, which only Entered gets.
 	Enter []form.Field
+	// Webhook says that the storage gets the address and a token of the webhook in this
+	// step. Where {token} is in the instructions, that token belongs.
+	Webhook bool
 
 	// byHand is nil if the step changes nothing at the provider. Such a step, a check
 	// for example, always runs.
@@ -100,7 +117,8 @@ type StepOf[S any] struct {
 	Step
 	// Do does the work. It may be called any number of times, so it first looks whether
 	// there is still something to do. An error is shown to the administrator, who can
-	// try again. After a Wait it is called again once a test object arrived.
+	// try again. After a Wait it is called again once a test object arrived. ErrByHand has
+	// the administrator do it.
 	Do func(context.Context, *Work[S]) error
 	// ByHand says how to do the same at the provider. The secrets in the settings are
 	// left out. It is nil if the step changes nothing there.
@@ -110,8 +128,15 @@ type StepOf[S any] struct {
 	Entered func(context.Context, *Work[S]) error
 }
 
+// ErrByHand is what a step returns that needs an administrator, as ByHand says how.
+var ErrByHand = errors.New("an administrator has to do this")
+
 // Instruction is something to do by hand. Code is there to be copied, if there is any.
-type Instruction struct{ Text, Code string }
+type Instruction struct {
+	Text, Code string
+	// For names the product that it is for, or is empty if it is for all of them.
+	For string
+}
 
 // Teardown says how to undo a setup.
 type Teardown[S any] struct {
@@ -180,7 +205,7 @@ type Wait struct {
 
 func (w Wait) Error() string { return w.For }
 
-var validTypeName = regexp.MustCompile(`^[a-z][a-z0-9]{0,10}$`)
+var validTypeName = regexp.MustCompile(`^[a-z][a-z0-9]{0,11}$`)
 
 // Describe returns the type for a driver. It panics if that makes no sense, which is as
 // soon as the engine starts.
@@ -194,13 +219,19 @@ func Describe[S any](d Driver[S]) Type {
 		panic("storage type " + t.Name + ": " + fmt.Sprintf(format, args...))
 	}
 	if !validTypeName.MatchString(t.Name) {
-		bad("the name must be up to 11 lowercase letters and digits, because it names queues")
+		bad("the name must be up to 12 lowercase letters and digits, because it names queues")
 	}
 	if trier, ok := d.(KeyTrier[S]); ok {
 		t.tryKeys = func(ctx context.Context, on On[map[string]string]) error { return trier.TryKeys(ctx, typed[S](on)) }
 	}
 	if (t.tryKeys != nil) != (len(form.Keys(t.Fields)) > 0) {
 		bad("it must be a KeyTrier if its settings have keys, and only then")
+	}
+
+	if hook, ok := d.(Webhook[S]); ok {
+		t.reported = func(on On[map[string]string], body []byte) ([]string, error) {
+			return hook.Reported(typed[S](on), body)
+		}
 	}
 
 	known := map[string]bool{}
@@ -221,6 +252,10 @@ func Describe[S any](d Driver[S]) Type {
 		t.Steps = append(t.Steps, step)
 		t.do = append(t.do, work(s.Do))
 		t.entered = append(t.entered, work(s.Entered))
+	}
+
+	if (t.reported != nil) != slices.ContainsFunc(t.Steps, func(s Step) bool { return s.Webhook }) {
+		bad("it must be a Webhook if a step sets one up, and only then")
 	}
 
 	down := d.Teardown()
@@ -251,9 +286,10 @@ func work[S any](do func(context.Context, *Work[S]) error) func(context.Context,
 	}
 }
 
-// ByHand says whether somebody can do a part of the setup at the provider.
+// ByHand says whether an administrator can choose to do a part of the setup at the
+// provider.
 func (t Type) ByHand() bool {
-	return slices.ContainsFunc(t.Steps, func(s Step) bool { return s.byHand != nil })
+	return !t.NeedsHand && slices.ContainsFunc(t.Steps, func(s Step) bool { return s.byHand != nil })
 }
 
 // typed puts settings into their struct.

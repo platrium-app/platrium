@@ -14,6 +14,7 @@ import (
 	"platrium/internal/infra/db/ent"
 	"platrium/internal/infra/db/ent/authtoken"
 	"platrium/internal/infra/db/ent/device"
+	"platrium/internal/secrets"
 )
 
 type fixture struct {
@@ -111,7 +112,7 @@ func TestOnlyHashIsStored(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if row.TokenHash == iss.Secret || row.TokenHash != token.Hash(iss.Secret) || !strings.HasPrefix(iss.Secret, row.TokenPrefix) {
+	if row.TokenHash == iss.Secret || row.TokenHash != secrets.HashToken(iss.Secret) || !strings.HasPrefix(iss.Secret, row.TokenPrefix) {
 		t.Fatalf("token not stored as hash: %+v", row)
 	}
 }

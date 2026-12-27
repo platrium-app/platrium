@@ -676,8 +676,10 @@ type StorageBackend struct {
 	// The names of the secrets that are saved.
 	SecretsSet []string `json:"secretsSet"`
 	// Whether an administrator does what has to be done at the provider.
-	ByHand bool           `json:"byHand"`
-	Steps  []*StorageStep `json:"steps"`
+	ByHand bool `json:"byHand"`
+	// It is null if the storage doesn't report to a webhook.
+	Webhook *StorageWebhook `json:"webhook,omitempty"`
+	Steps   []*StorageStep  `json:"steps"`
 	// The steps that undo what the server made at the provider. Empty until it is being removed.
 	Teardown []*StorageStep `json:"teardown"`
 	// What the server made at the provider and hasn't undone yet.
@@ -706,8 +708,10 @@ type StorageBackendType struct {
 // Something to do at the provider.
 type StorageInstruction struct {
 	Text string `json:"text"`
-	// Something to copy.
+	// Something to copy. Where {token} is, the token of the webhook belongs.
 	Code *string `json:"code,omitempty"`
+	// The product that it is for, or null if it is for all of them.
+	For *string `json:"for,omitempty"`
 }
 
 // The limits that an organization sets for its drives, and what all of them hold together.
@@ -750,6 +754,8 @@ type StorageStep struct {
 	Instructions []*StorageInstruction `json:"instructions"`
 	// What to enter after that.
 	Enter []*FormField `json:"enter"`
+	// Whether the storage gets the address and a token of the webhook in this step.
+	Webhook bool `json:"webhook"`
 	// What was entered the last time.
 	Entered []*FormValue `json:"entered"`
 }
@@ -759,6 +765,15 @@ type StorageStepInfo struct {
 	Title string `json:"title"`
 	// Whether it is done at the provider when somebody sets the storage up by hand.
 	ByHand bool `json:"byHand"`
+}
+
+// Where a storage reports what arrived in it.
+type StorageWebhook struct {
+	URL string `json:"url"`
+	// When the newest token was made. It is null if there is none.
+	TokenCreatedAt *time.Time `json:"tokenCreatedAt,omitempty"`
+	// Whether the storage still uses the token from before that one, which works until it uses the new one.
+	Replacing bool `json:"replacing"`
 }
 
 type Subscription struct {

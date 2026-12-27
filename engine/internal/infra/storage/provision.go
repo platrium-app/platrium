@@ -196,6 +196,9 @@ func (b *Backends) step(ctx context.Context, id, run string) (more bool, err err
 		case stopped:
 			s.State = string(StepPending) // for the next run
 			release(u)
+		case errors.Is(err, ErrByHand) && step.byHand != nil:
+			s.State, s.Results = string(StepByHand), nil
+			release(u)
 		case errors.As(err, &wait) && len(r.Arrived) > len(w.arrived):
 			// It was faster than this.
 			s.State, more = string(StepPending), true
@@ -426,6 +429,9 @@ func (b *Backends) CompleteStep(ctx context.Context, id, stepID string, entered 
 	t, i, err := waiting(r)
 	if err != nil {
 		return err
+	}
+	if t.Steps[i].Webhook && len(r.WebhookTokens) == 0 {
+		return fmt.Errorf("%w: create a token for the storage first", apperr.ErrInvalid)
 	}
 	fields := t.Steps[i].Enter
 	if err := form.Check(fields, entered); err != nil {

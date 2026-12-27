@@ -120,7 +120,9 @@ func Start(ctx context.Context, cfg config.Config) (*App, error) {
 		Store: storage.NewAttachedFSStore(a.KV), Queues: a.Queues, AppURL: cfg.AppURL, Keys: a.Keys, Disks: a.Installation, Clustered: clustered,
 	}
 	a.Backends = storage.NewBackends(a.DB, a.Storage, a.Keys,
-		attachedFS.Type(), storage.S3{Queues: a.Queues, AppURL: cfg.AppURL}.Type())
+		attachedFS.Type(), storage.S3{Queues: a.Queues, AppURL: cfg.AppURL}.Type(),
+		storage.GenericStore{Queues: a.Queues, AppURL: cfg.AppURL}.Type())
+	a.Backends.AppURL = cfg.AppURL
 	a.Authz = sqlauthz.New(a.DB)
 	a.FSOps = fsops.NewFSOps(a.DB, a.Manifests, a.Authz)
 	a.FSOps.ChunkStore = a.Chunks
