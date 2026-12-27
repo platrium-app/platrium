@@ -1,0 +1,24 @@
+{{- define "platrium.conduit" -}}
+{{- with .Values.conduit.envFrom -}}
+envFrom:
+  {{- toYaml . | nindent 2 }}
+{{ end -}}
+env:
+  - name: ENGINE_URL
+    value: http://{{ include "platrium.fullname" (dict "root" $ "name" "engine") }}:{{ .Values.engine.service.port }}
+  - {name: PORT, value: "3100"}
+  {{- include "platrium.env" (omit .Values.conduit.env "ENGINE_URL" "PORT") | nindent 2 }}
+ports:
+  - {name: http, containerPort: 3100}
+readinessProbe:
+  httpGet: {path: /health, port: http}
+livenessProbe:
+  httpGet: {path: /health, port: http}
+lifecycle: {preStop: {sleep: {seconds: 5}}}
+{{- end -}}
+{{- if .Values.conduit.enabled -}}
+{{- $conduit := dict "root" $ "name" "conduit" "container" (include "platrium.conduit" $) -}}
+{{ include "platrium.deployment" $conduit }}
+---
+{{ include "platrium.network" $conduit }}
+{{- end }}

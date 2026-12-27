@@ -1,0 +1,6 @@
+Platrium is starting. The first engine sets up the database, and the others wait for it:
+
+  kubectl --namespace {{ .Release.Namespace }} rollout status deployment/{{ include "platrium.fullname" (dict "root" $ "name" "engine") }}
+
+If an engine or a worker stops right away, its log lists every setting that is missing or wrong.
+A new cluster has no storage. Open Platrium at its APP_URL to create the first administrator, who then adds it.

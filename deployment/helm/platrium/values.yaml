@@ -1,0 +1,105 @@
+# Platrium as a cluster. It needs these, which are not part of the chart:
+#   - Postgres, MySQL or MariaDB
+#   - Redis or Valkey
+#   - a table in Amazon DynamoDB
+# For a single server, use deployment/compose instead.
+
+image:
+  # The images are platrium/engine, platrium/worker and platrium/conduit in this registry.
+  registry: docker.io
+  # The same for all of them. The default is the appVersion of the chart.
+  tag: ""
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+# Settings of the engines and workers. All that exist are listed by the engine: --help
+# A value is text, or a map such as {valueFrom: {secretKeyRef: {name: platrium, key: dsn}}}.
+env:
+  # The public address, such as https://files.example.com.
+  # APP_URL: ""
+  DB_DRIVER: postgres
+  KV_BACKEND: dynamodb
+  # KV_DYNAMODB_TABLE: platrium
+  # KV_DYNAMODB_REGION: eu-central-1
+  QUEUE_BACKEND: redis
+  LIVE_BUS: redis
+
+# Secrets and ConfigMaps that hold settings, by their names. What is under env wins.
+# Make a Secret with PLATRIUM_SECRET_KEY, DB_DSN and REDIS_URL:
+#
+#   kubectl create secret generic platrium \
+#     --from-literal=PLATRIUM_SECRET_KEY="$(openssl rand -hex 32)" \
+#     --from-literal=DB_DSN=postgres://... --from-literal=REDIS_URL=rediss://...
+envFrom: []
+#  - secretRef: {name: platrium}
+
+# The addresses that requests come from when they reach an engine through the ingress, such
+# as the range of the pods. Without them, everybody shares one limit for signing in.
+trustedProxies: []
+#  - 10.0.0.0/8
+
+# For the engines and workers. An IAM role for DynamoDB and S3 goes in the annotations.
+serviceAccount:
+  create: true
+  # Of the one that is created, or of one that exists.
+  name: ""
+  annotations: {}
+
+# Files that settings name, such as APNS_KEY_FILE, or a disk that all engines and workers
+# share. For both.
+volumes: []
+volumeMounts: []
+
+engine:
+  replicas: 2
+  resources:
+    requests: {cpu: 250m, memory: 256Mi}
+    limits: {memory: 1Gi}
+  service:
+    type: ClusterIP
+    port: 80
+    annotations: {}
+  # The controller has to let WebSockets stay open, and take bodies of 5 MB.
+  ingress: &ingress
+    enabled: false
+    className: ""
+    annotations: {}
+    host: ""
+    # A Secret with a certificate. Without one, the ingress has no TLS of its own.
+    tlsSecret: ""
+  podAnnotations: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+worker:
+  replicas: 2
+  resources:
+    requests: {cpu: 250m, memory: 256Mi}
+    limits: {memory: 1Gi}
+  podAnnotations: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+# Gives whole files to tools such as curl, and to OnlyOffice and Collabora. For those, set
+# PLATRIUM_CONDUIT_URL under env to where they reach it.
+conduit:
+  enabled: false
+  replicas: 2
+  # Its own settings, such as MAX_REQUESTS.
+  env: {}
+  envFrom: []
+  resources:
+    requests: {cpu: 100m, memory: 128Mi}
+    limits: {memory: 1Gi}
+  service:
+    type: ClusterIP
+    port: 3100
+    annotations: {}
+  # It needs a host of its own.
+  ingress: *ingress
+  podAnnotations: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}

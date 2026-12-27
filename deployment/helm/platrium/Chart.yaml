@@ -1,0 +1,12 @@
+apiVersion: v2
+name: platrium
+description: A cluster of Platrium engines and workers, and Conduit. Databases aren't part of it.
+type: application
+version: 0.1.0
+# Which images are used, unless image.tag says otherwise.
+appVersion: latest
+# For a pause before a pod stops, without a shell in the image.
+kubeVersion: ">=1.30.0-0"
+home: https://platrium.org
+sources:
+  - https://github.com/platrium-app/platrium

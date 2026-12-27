@@ -28,6 +28,7 @@ jobs:
       docs: ${{ steps.filter.outputs.docs }}
       generated: ${{ steps.filter.outputs.generated }}
       images: ${{ steps.filter.outputs.images }}
+      chart: ${{ steps.filter.outputs.chart }}
     steps:
       - &checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -89,6 +90,9 @@ jobs:
               - "web/package-lock.json"
               - "sdk/Cargo.lock"
               - "conduit/Cargo.lock"
+            chart:
+              - *ci
+              - "deployment/helm/**"
 
   engine:
     name: Engine (${{ matrix.database }})
@@ -436,9 +440,26 @@ jobs:
       - if: failure()
         run: docker compose logs
 
+  chart:
+    name: Helm chart
+    needs: changes
+    if: needs.changes.outputs.chart == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      CHART: deployment/helm/platrium
+    steps:
+      - *checkout
+      - run: helm lint --strict "$CHART" -f "$CHART/ci/everything-values.yaml"
+      - run: helm template files "$CHART" --kube-version 1.30
+      - run: helm template files "$CHART" --kube-version 1.30 -f "$CHART/ci/everything-values.yaml"
+      - name: Check that it takes no secret key from the values
+        run: |
+          ! helm template files "$CHART" --kube-version 1.30 --set env.PLATRIUM_SECRET_KEY=abc
+
   result:
     name: Result
-    needs: [changes, engine, cluster, web, community, rust, android, apple, docs, generated, images]
+    needs: [changes, engine, cluster, web, community, rust, android, apple, docs, generated, images, chart]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5

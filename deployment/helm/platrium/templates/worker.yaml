@@ -1,0 +1,1 @@
+{{ include "platrium.deployment" (dict "root" $ "name" "worker" "container" (include "platrium.settings" $)) }}
