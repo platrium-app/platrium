@@ -22,15 +22,16 @@ done
 
 ## One server
 
+Only `compose.yaml` and `.env.example` from [`compose/`](compose) are needed. Copy the second one to `.env` and fill it in, then:
+
 ```bash
-cd deployment/compose
-cp .env.example .env
+docker compose up -d
 ```
 
-Fill in `.env`, then:
+To build the images from the repository instead, run this in `deployment/compose`:
 
 ```bash
-docker compose up -d --build
+docker compose -f compose.yaml -f compose.build.yaml up -d --build
 ```
 
 The engine listens on port 3000 and Conduit on 3100, on this server only. Put a reverse proxy with HTTPS in front, and its address into `TRUSTED_PROXIES`.

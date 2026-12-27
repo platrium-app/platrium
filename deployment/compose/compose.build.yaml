@@ -1,0 +1,15 @@
+# Builds the images from this repository, instead of downloading them:
+#
+#   docker compose -f compose.yaml -f compose.build.yaml up -d --build
+
+services:
+  engine:
+    build: &build
+      context: ../..
+      dockerfile: deployment/docker/Dockerfile
+      target: engine
+
+  conduit:
+    build:
+      <<: *build
+      target: conduit
