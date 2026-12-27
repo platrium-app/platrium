@@ -2,5 +2,10 @@ import type { WorkerQueuesQuery } from "@/graphql/graphql"
 
 export type QueueNode = WorkerQueuesQuery["workerQueues"][number]
 
-/** Why a queue can't be reached: null if it can, undefined until that is known. */
-export type Problem = string | null | undefined
+/** What the server finds when it tries a queue. */
+export interface Checked {
+  /** Why it can't be reached. */
+  problem?: string | null
+  /** How its backend should be set up instead. */
+  warning?: string | null
+}

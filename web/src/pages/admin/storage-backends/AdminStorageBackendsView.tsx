@@ -1,4 +1,5 @@
 import { useState } from "react"
+import { useSearchParams } from "react-router-dom"
 import { useMutation, useQuery } from "@apollo/client/react"
 import { CircleAlertIcon, Plus, Server, ShieldCheck } from "lucide-react"
 import { PlaceholderView } from "@/components/custom/PlaceholderView"
@@ -44,7 +45,9 @@ export default function AdminStorageBackendsView() {
   const [rename] = useMutation(RENAME_STORAGE_BACKEND, refetch)
   const [setEnabled] = useMutation(SET_STORAGE_BACKEND_ENABLED, refetch)
   const [changeKeys] = useMutation(CHANGE_STORAGE_BACKEND_KEYS, refetch)
-  const [dialog, setDialog] = useState<OpenDialog | null>(null)
+  // The setup of a new server ends with ?add if it has no storage yet.
+  const [params, setParams] = useSearchParams()
+  const [dialog, setDialog] = useState<OpenDialog | null>(() => (params.has("add") ? { kind: "setup" } : null))
   const [actionError, setActionError] = useState<string | null>(null)
 
   const backends = data?.storageBackends ?? []
@@ -55,7 +58,10 @@ export default function AdminStorageBackendsView() {
   const chosen = backends.find((b) => b.id === dialog?.id)
   const id = chosen?.id ?? ""
   const name = chosen ? nameOf(chosen) : ""
-  const close = () => setDialog(null)
+  const close = () => {
+    setDialog(null)
+    if (params.has("add")) setParams({}, { replace: true })
+  }
   const isOpen = (kind: BackendAction) =>
     dialog?.kind === kind && chosen !== undefined
 

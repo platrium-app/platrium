@@ -11,9 +11,9 @@ import (
 	"strings"
 	"time"
 
-	"platrium/internal/infra/awscloud"
-	"platrium/internal/infra/driver"
-	"platrium/internal/infra/form"
+	"platrium/internal/connectors/awscloud"
+	"platrium/internal/framework/driver"
+	"platrium/internal/framework/form"
 )
 
 // MaxBody is how many bytes a message may have, whatever the driver allows. What
@@ -90,21 +90,33 @@ type Queue interface {
 	Done(ctx context.Context, msgs []Message) error
 	// Check returns why the queue can't be used right now.
 	Check(ctx context.Context) error
+	// Empty says whether there are no messages, counting those that are hidden. If somebody
+	// else changed that within the last minute, it may not know yet.
+	Empty(ctx context.Context) (bool, error)
 	// Delete removes a queue of ours with everything in it. It is fine if there is none.
 	Delete(ctx context.Context) error
 }
 
+// Warner is a Queue that works, but whose product may be set up in a way that loses work.
+type Warner interface {
+	// Warning says what to change, or nothing.
+	Warning(ctx context.Context) (string, error)
+}
+
 // Config chooses where the queues of this server are kept.
 type Config struct {
-	Broker string `env:"QUEUE_BACKEND" help:"Where work for the background worker waits: memory, or sqs (Amazon SQS). Defaults to memory with a standalone deployment."`
+	Broker string `env:"QUEUE_BACKEND" help:"Where work for the background worker waits: memory, redis (Redis or Valkey, see REDIS_URL) or sqs (Amazon SQS). Defaults to memory with a standalone deployment."`
 
 	SQSRegion    string `env:"QUEUE_SQS_REGION" help:"With QUEUE_BACKEND=sqs: the AWS region of the queues, such as eu-central-1."`
 	SQSAccessKey string `env:"QUEUE_SQS_ACCESS_KEY" help:"With QUEUE_BACKEND=sqs: the access key ID. Leave both keys out to use the AWS role of this server."`
 	SQSSecretKey string `env:"QUEUE_SQS_SECRET_KEY" help:"With QUEUE_BACKEND=sqs: the secret access key."`
+
+	RedisURL string // from REDIS_URL, which isn't only for queues
 }
 
 var drivers = driver.Registry[Config, Broker]{
 	"memory": func(Config) driver.Driver[Broker] { return memoryDriver{} },
+	Redis:    func(c Config) driver.Driver[Broker] { return redisDriver{url: c.RedisURL} },
 	SQS: func(c Config) driver.Driver[Broker] {
 		return SQSDriver{Account: awscloud.Account{Region: c.SQSRegion, Keys: awscloud.Keys{ID: c.SQSAccessKey, Secret: c.SQSSecretKey}}}
 	},

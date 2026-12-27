@@ -149,8 +149,17 @@ func (api *RestAPI) UploadSessionInitialize(ctx context.Context, request UploadS
 		return nil, err
 	}
 
+	// Said here, before the client has read a single byte.
+	noStorage := api.StorageManager.TakesUploads(ctx)
+	if noStorage != nil && !errors.Is(noStorage, storage.ErrNoStorage) {
+		return nil, noStorage
+	}
+
 	resp := UploadSessionInitialize200JSONResponse{Entries: make([]FilesUploadEntryPlan, len(planned))}
 	for i, pe := range planned {
+		if pe.Err == nil && pe.Claims != nil && pe.Claims.Size > 0 {
+			pe.Err = noStorage
+		}
 		out := FilesUploadEntryPlan{
 			Ref: pe.Ref, Kind: FilesUploadEntryKind(pe.Kind), Status: Ok,
 			Name: ptr(pe.Name),

@@ -177,6 +177,13 @@ func (q *memoryQueue) Done(_ context.Context, msgs []Message) error {
 
 func (q *memoryQueue) Check(context.Context) error { return nil }
 
+// Empty implements Queue.
+func (q *memoryQueue) Empty(context.Context) (bool, error) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	return len(q.order) == 0, nil
+}
+
 func (q *memoryQueue) Delete(context.Context) error {
 	q.mu.Lock()
 	defer q.mu.Unlock()

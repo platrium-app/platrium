@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"platrium/internal/infra/form"
+	"platrium/internal/framework/form"
 )
 
 // Type is a kind of storage, such as an attached disk. It describes itself: what an

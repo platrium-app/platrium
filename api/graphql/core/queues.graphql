@@ -27,6 +27,10 @@ type WorkerQueue {
   keyFields: [FormField!]!
   "Why the queue can't be reached. The server tries it right then, so ask for this apart from the rest."
   problem: String
+  "How its backend should be set up so that it doesn't lose work, if it isn't. The server asks it right then, too."
+  warning: String
+  "Whether the queue is from before QUEUE_BACKEND was changed. Workers still do what is left in it, and nothing new gets there."
+  replaced: Boolean!
 }
 
 extend type Query {
@@ -37,4 +41,6 @@ extend type Query {
 extend type Mutation {
   "Changes the keys of a queue that has its own. They are tried first, and it is a BAD_REQUEST if they don't work."
   changeWorkerQueueKeys(id: ID!, keys: [FormValueInput!]!): WorkerQueue! @requires(permission: QUEUES_MANAGE)
+  "Deletes a queue that is replaced. It is a CONFLICT while there is work in it, or if the server can't reach it to look. With force, a queue that can't be reached is removed anyway."
+  removeWorkerQueue(id: ID!, force: Boolean! = false): Boolean! @requires(permission: QUEUES_MANAGE)
 }

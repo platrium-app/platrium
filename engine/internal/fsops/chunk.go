@@ -236,27 +236,27 @@ func (r *ChunkStore) ReferenceExistingChunks(ctx context.Context, hashes []strin
 
 	// Read them again in the transaction that writes them. A record that changed
 	// since then must be neither overwritten nor reported as it was.
-	var fresh map[string]*ChunkMetadata
-	err = r.store.WriteTx(ctx, func(tx kvstore.Tx) (err error) {
-		if fresh, err = readChunks(tx, stale); err != nil {
-			return err
-		}
-		touched := make(map[string]*ChunkMetadata, len(fresh))
-		for hash, meta := range fresh {
-			if meta.State == ChunkStateValidated {
-				meta.LastReferencedDay = max(meta.LastReferencedDay, today)
-				touched[hash] = meta
+	for batch := range slices.Chunk(stale, MaxChunksPerCall) {
+		var fresh map[string]*ChunkMetadata
+		err := r.updateChunks(ctx, batch, func(tx kvstore.Tx, known map[string]*ChunkMetadata) error {
+			fresh = known
+			touched := make(map[string]*ChunkMetadata, len(known))
+			for hash, meta := range known {
+				if meta.State == ChunkStateValidated {
+					meta.LastReferencedDay = max(meta.LastReferencedDay, today)
+					touched[hash] = meta
+				}
 			}
+			return writeChunks(tx, touched)
+		})
+		if err != nil {
+			return nil, err
 		}
-		return writeChunks(tx, touched)
-	})
-	if err != nil {
-		return nil, err
+		for _, hash := range batch {
+			delete(out, hash)
+		}
+		maps.Copy(out, fresh)
 	}
-	for _, hash := range stale {
-		delete(out, hash)
-	}
-	maps.Copy(out, fresh)
 	return out, nil
 }
 
@@ -309,7 +309,7 @@ func (r *ChunkStore) AddValidatedChunks(ctx context.Context, copies []ChunkCopy)
 	return unused, nil
 }
 
-// MaxChunksPerCall is how many chunks MarkUnusedChunks and RemoveMarkedChunks take.
+// MaxChunksPerCall is how many chunks can be changed at once.
 // It keeps a transaction within what a key-value store such as DynamoDB allows.
 const MaxChunksPerCall = 100
 

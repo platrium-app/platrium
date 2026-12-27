@@ -1932,7 +1932,7 @@ components:
           description: The kind of key-value store, such as badger.
         file_storage:
           type: string
-          description: The kind of file storage, such as attachedfs.
+          description: The kind of file storage it starts with, such as attachedfs. Empty if an administrator has to add some.
     Sync.Change:
       type: object
       required:

@@ -41,7 +41,7 @@ model System {
     @doc("The kind of key-value store, such as badger.")
     key_value_store: string;
 
-    @doc("The kind of file storage, such as attachedfs.")
+    @doc("The kind of file storage it starts with, such as attachedfs. Empty if an administrator has to add some.")
     file_storage: string;
 }
 

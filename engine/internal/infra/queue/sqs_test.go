@@ -9,10 +9,10 @@ import (
 	"time"
 
 	"platrium/internal/apperr"
-	"platrium/internal/infra/awscloud"
-	"platrium/internal/infra/awscloud/awstest"
+	"platrium/internal/connectors/awscloud"
+	"platrium/internal/connectors/awscloud/awstest"
+	"platrium/internal/framework/driver"
 	"platrium/internal/infra/db/dbtest"
-	"platrium/internal/infra/driver"
 	"platrium/internal/infra/queue"
 	"platrium/internal/secrets"
 )

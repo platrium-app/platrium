@@ -26,9 +26,9 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/s3/types"
 
+	"platrium/internal/connectors/awscloud"
+	"platrium/internal/framework/form"
 	"platrium/internal/fsops"
-	"platrium/internal/infra/awscloud"
-	"platrium/internal/infra/form"
 	"platrium/internal/infra/queue"
 )
 
@@ -44,7 +44,7 @@ const (
 	s3TestLasts = 5 * time.Minute
 	// s3Settles is how long AWS may take until a new queue can be used everywhere.
 	s3Settles = time.Minute
-	// s3Parallel is how many objects are looked up at once.
+	// s3Parallel is how many requests about objects run at once.
 	s3Parallel = 16
 	// s3DeleteBatch is how many objects one request can delete.
 	s3DeleteBatch = 1000
@@ -689,37 +689,71 @@ func (b *s3Backend) DeleteChunks(ctx context.Context, copies []fsops.ChunkCopy) 
 	return errors.Join(failed...)
 }
 
-// ChunkSizes implements Backend.
-func (b *s3Backend) ChunkSizes(ctx context.Context, copies []fsops.ChunkCopy) (map[fsops.ChunkCopy]int64, error) {
+// parallel calls do for all items, a few at once, until one fails.
+func parallel[T any](ctx context.Context, items []T, do func(context.Context, T) error) error {
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
-	var (
-		mu    sync.Mutex
-		wg    sync.WaitGroup
-		sizes = make(map[fsops.ChunkCopy]int64, len(copies))
-		room  = make(chan struct{}, s3Parallel)
-	)
-	for _, c := range copies {
+	var wg sync.WaitGroup
+	room := make(chan struct{}, s3Parallel)
+	for _, item := range items {
 		room <- struct{}{}
 		wg.Go(func() {
 			defer func() { <-room }()
-			out, err := b.client.HeadObject(ctx, &s3.HeadObjectInput{Bucket: &b.bucket, Key: aws.String(chunkKey(c))})
-			switch {
-			case awscloud.Status(err) == http.StatusNotFound:
-			case err != nil:
-				cancel(awscloud.Explain(err))
-			default:
-				mu.Lock()
-				sizes[c] = aws.ToInt64(out.ContentLength)
-				mu.Unlock()
+			if err := do(ctx, item); err != nil {
+				cancel(err)
 			}
 		})
 	}
 	wg.Wait()
-	if ctx.Err() != nil {
-		return nil, context.Cause(ctx)
+	return context.Cause(ctx)
+}
+
+// ChunkSizes implements Backend.
+func (b *s3Backend) ChunkSizes(ctx context.Context, copies []fsops.ChunkCopy) (map[fsops.ChunkCopy]int64, error) {
+	var mu sync.Mutex
+	sizes := make(map[fsops.ChunkCopy]int64, len(copies))
+	err := parallel(ctx, copies, func(ctx context.Context, c fsops.ChunkCopy) error {
+		out, err := b.client.HeadObject(ctx, &s3.HeadObjectInput{Bucket: &b.bucket, Key: aws.String(chunkKey(c))})
+		if awscloud.Status(err) == http.StatusNotFound {
+			return nil
+		}
+		if err != nil {
+			return awscloud.Explain(err)
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		sizes[c] = aws.ToInt64(out.ContentLength)
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	return sizes, nil
+}
+
+// FindChunks implements Backend. More copies of one chunk than an answer can list don't
+// matter: any of them will do.
+func (b *s3Backend) FindChunks(ctx context.Context, hashes []string) ([]fsops.ChunkCopy, error) {
+	var mu sync.Mutex
+	var copies []fsops.ChunkCopy
+	err := parallel(ctx, hashes, func(ctx context.Context, hash string) error {
+		out, err := b.client.ListObjectsV2(ctx, &s3.ListObjectsV2Input{Bucket: &b.bucket, Prefix: aws.String(chunkPathPrefix(hash))})
+		if err != nil {
+			return awscloud.Explain(err)
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		for _, o := range out.Contents {
+			if c, ok := ParseChunkPath(b.id, aws.ToString(o.Key)); ok {
+				copies = append(copies, c)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return copies, nil
 }
 
 // UploadEvents implements Backend.

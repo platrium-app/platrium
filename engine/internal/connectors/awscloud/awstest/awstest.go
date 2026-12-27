@@ -17,6 +17,7 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -25,7 +26,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	v4 "github.com/aws/aws-sdk-go-v2/aws/signer/v4"
 
-	"platrium/internal/infra/awscloud"
+	"platrium/internal/connectors/awscloud"
 )
 
 const (
@@ -323,6 +324,17 @@ func (c *Cloud) s3(w http.ResponseWriter, r *http.Request, body []byte) {
 		}
 		io.WriteString(w, "<DeleteResult/>")
 	case part == "":
+		type object struct{ Key string }
+		var out struct {
+			XMLName  xml.Name `xml:"ListBucketResult"`
+			Contents []object
+		}
+		for k := range b.objects {
+			if strings.HasPrefix(k, r.URL.Query().Get("prefix")) {
+				out.Contents = append(out.Contents, object{k})
+			}
+		}
+		xml.NewEncoder(w).Encode(out)
 	case r.Method == http.MethodGet:
 		if part == "notification" && b.config[part] == nil {
 			io.WriteString(w, "<NotificationConfiguration/>")
@@ -434,6 +446,7 @@ func (q *sqsQueue) send(body string) {
 type sqsRequest struct {
 	QueueName, QueueUrl, MessageBody string
 	Attributes                       map[string]string
+	AttributeNames                   []string
 	MaxNumberOfMessages              int
 	WaitTimeSeconds                  int
 	VisibilityTimeout                int
@@ -483,7 +496,19 @@ func (c *Cloud) sqs(w http.ResponseWriter, r *http.Request, call string, body []
 	case "GetQueueUrl":
 		reply(map[string]string{"QueueUrl": c.queueURL(name)})
 	case "GetQueueAttributes":
-		reply(map[string]any{"Attributes": q.attributes})
+		out := map[string]string{}
+		for _, name := range in.AttributeNames {
+			if v, ok := q.attributes[name]; ok {
+				out[name] = v
+			}
+			if strings.HasPrefix(name, "ApproximateNumberOfMessages") {
+				out[name] = "0"
+			}
+			if name == "ApproximateNumberOfMessages" { // the hidden ones too, which is simpler
+				out[name] = strconv.Itoa(len(q.messages))
+			}
+		}
+		reply(map[string]any{"Attributes": out})
 	case "SetQueueAttributes":
 		for k, v := range in.Attributes {
 			q.attributes[k] = v

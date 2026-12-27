@@ -13,6 +13,7 @@ export const WORKER_QUEUES = graphql(`
         value
       }
       jobGroup
+      replaced
       createdAt
       keyFields {
         name
@@ -41,6 +42,7 @@ export const WORKER_QUEUE_PROBLEMS = graphql(`
     workerQueues {
       id
       problem
+      warning
     }
   }
 `)
@@ -50,5 +52,11 @@ export const CHANGE_WORKER_QUEUE_KEYS = graphql(`
     changeWorkerQueueKeys(id: $id, keys: $keys) {
       id
     }
+  }
+`)
+
+export const REMOVE_WORKER_QUEUE = graphql(`
+  mutation RemoveWorkerQueue($id: ID!, $force: Boolean!) {
+    removeWorkerQueue(id: $id, force: $force)
   }
 `)

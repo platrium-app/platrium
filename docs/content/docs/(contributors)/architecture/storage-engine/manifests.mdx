@@ -61,11 +61,11 @@ The manifest ID is made from the ID of the version being committed and its chunk
 
 ## What It Asks of the KV Store
 
-The key-value store is pluggable (Badger today, TiKV and DynamoDB are targets), so manifests ask very little of it:
+The key-value store is pluggable ([Badger or DynamoDB](./supported-backends#key-value-stores)), so manifests ask very little of it:
 
 - point reads, multi-reads and multi-writes of small values,
 - **no** scans, TTLs or atomicity across requests,
-- reads that see completed writes (a commit reads back what `Put` just wrote, so DynamoDB must use strongly consistent reads).
+- reads that see completed writes (a commit reads back what `Put` just wrote, so the DynamoDB driver uses strongly consistent reads).
 
 Every request is sized for the strictest backend: DynamoDB caps a transaction or batch get at **100 items and 4 MB**, so reads and writes go in groups of **64 pages**. A 2 TiB file (524,288 chunks, 2,048 pages) is written in 32 small transactions. That's safe because nothing refers to a manifest until `Put` returns its ref.
 

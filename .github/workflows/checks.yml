@@ -132,13 +132,78 @@ jobs:
         run: |
           go vet ./...
           go vet -tags ee ./...
-          go build -o /dev/null ./cmd/engine
-          go build -tags ee -o /dev/null ./cmd/engine
+          for command in engine worker; do
+            go build -o /dev/null "./cmd/$command"
+            go build -tags ee -o /dev/null "./cmd/$command"
+          done
       # Packages share the tables of a real database, so one is tested at a time.
       - run: ./nx test engine ${{ matrix.driver && '-- -p=1' }}
         env:
           TEST_DB_DRIVER: ${{ matrix.driver }}
           TEST_DB_DSN: ${{ matrix.dsn }}
+
+  # What only a cluster uses. With a single Redis, it also runs engines and workers together.
+  cluster:
+    name: Cluster (${{ matrix.redis }})
+    needs: changes
+    if: needs.changes.outputs.engine == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - redis: Redis 7.2
+            image: redis:7.2
+            url: redis://127.0.0.1:7001
+            start: redis-server --port 7001
+            ready: redis-cli -p 7001 ping
+          - redis: Valkey 8
+            image: valkey/valkey:8
+            url: redis://127.0.0.1:7001
+            start: valkey-server --port 7001
+            ready: valkey-cli -p 7001 ping
+          - redis: Valkey 8 with three nodes
+            image: valkey/valkey:8
+            url: redis://127.0.0.1:7001?addr=127.0.0.1:7002
+            start: |
+              for port in 7001 7002 7003; do
+                mkdir "/tmp/$port" && cd "/tmp/$port"
+                valkey-server --port "$port" --cluster-enabled yes --cluster-announce-ip 127.0.0.1 --daemonize yes
+              done
+              sleep 1
+              valkey-cli --cluster create 127.0.0.1:7001 127.0.0.1:7002 127.0.0.1:7003 --cluster-yes
+              sleep infinity
+            ready: for port in 7001 7002 7003; do valkey-cli -p $port cluster info | grep cluster_state:ok || exit 1; done
+    services:
+      database:
+        image: postgres:15
+        env:
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: test
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -h 127.0.0.1" --health-interval 3s --health-retries 40
+      dynamodb:
+        image: amazon/dynamodb-local:latest
+        ports: ["8000:8000"]
+    steps:
+      - *checkout
+      - *go
+      - name: Start ${{ matrix.redis }}
+        env:
+          START: ${{ matrix.start }}
+          READY: ${{ matrix.ready }}
+        run: |
+          docker run -d --name redis --network host ${{ matrix.image }} sh -c "$START"
+          timeout 60 sh -c "until docker exec redis sh -c '$READY'; do sleep 1; done"
+      - run: ./nx _generate_ent engine
+      - run: go test -tags ee -p=1 ./e2e ./internal/auth/session ./internal/ratelimit ./internal/infra/queue/... ./internal/infra/livebus ./internal/infra/kvstore
+        working-directory: engine
+        env:
+          TEST_DB_DRIVER: postgres
+          TEST_DB_DSN: postgres://postgres:test@127.0.0.1:5432/test?sslmode=disable
+          PLATRIUM_TEST_REDIS_URL: ${{ matrix.url }}
+          PLATRIUM_TEST_DYNAMODB_URL: http://127.0.0.1:8000
 
   web:
     name: Web
@@ -201,8 +266,8 @@ jobs:
       - *wasm-pack
       - run: ./nx _generate_ent engine
       - run: ./nx _generate_graphql_bindings engine -c ce
-      - name: Build the engine
-        run: go build -o /dev/null ./cmd/engine
+      - name: Build the engine and the worker
+        run: go build -o /dev/null ./cmd/engine && go build -o /dev/null ./cmd/worker
         working-directory: engine
       - run: ./nx test engine -c ce --excludeTaskDependencies
       - run: ./nx _generate_restapi_bindings sdk -c ce --excludeTaskDependencies
@@ -324,7 +389,7 @@ jobs:
 
   result:
     name: Result
-    needs: [changes, engine, web, community, rust, android, apple, docs, generated]
+    needs: [changes, engine, cluster, web, community, rust, android, apple, docs, generated]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5

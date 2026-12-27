@@ -9,8 +9,8 @@ import (
 	"fmt"
 	"math"
 	"platrium/internal/authz"
+	"platrium/internal/framework/form"
 	"platrium/internal/fsops"
-	"platrium/internal/infra/form"
 	"platrium/internal/infra/storage"
 	"platrium/internal/orchestrator"
 	"platrium/internal/worker"
@@ -336,6 +336,7 @@ type ComplexityRoot struct {
 		ReconfigureStorageBackend  func(childComplexity int, id string, settings []*FormValueInput, byHand bool) int
 		RemoveStorageBackend       func(childComplexity int, id string) int
 		RemoveStorageBackendAnyway func(childComplexity int, id string) int
+		RemoveWorkerQueue          func(childComplexity int, id string, force bool) int
 		RenameFileVersion          func(childComplexity int, fileID string, versionID string, name *string) int
 		RenameItem                 func(childComplexity int, id string, newName string) int
 		RenameStorageBackend       func(childComplexity int, id string, name string) int
@@ -606,6 +607,8 @@ type ComplexityRoot struct {
 		OwnerID    func(childComplexity int) int
 		OwnerKind  func(childComplexity int) int
 		Problem    func(childComplexity int) int
+		Replaced   func(childComplexity int) int
+		Warning    func(childComplexity int) int
 	}
 
 	WorkspaceApp struct {
@@ -668,6 +671,7 @@ type MutationResolver interface {
 	TestOidcDiscovery(ctx context.Context, issuer string) (*OidcDiscoveryResult, error)
 	RequestJob(ctx context.Context, id string, args map[string]any) (*BackgroundJob, error)
 	ChangeWorkerQueueKeys(ctx context.Context, id string, keys []*FormValueInput) (*WorkerQueue, error)
+	RemoveWorkerQueue(ctx context.Context, id string, force bool) (bool, error)
 	NoteOpened(ctx context.Context, fileID string) (bool, error)
 	ShareItem(ctx context.Context, input ShareInput) (*AccessGrant, error)
 	RevokeAccess(ctx context.Context, grantID string) (bool, error)
@@ -729,6 +733,7 @@ type SubscriptionResolver interface {
 }
 type WorkerQueueResolver interface {
 	Problem(ctx context.Context, obj *WorkerQueue) (*string, error)
+	Warning(ctx context.Context, obj *WorkerQueue) (*string, error)
 }
 
 // endregion ************************** generated!.gotpl **************************
@@ -2075,6 +2080,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.RemoveStorageBackendAnyway(childComplexity, args["id"].(string)), true
+	case "Mutation.removeWorkerQueue":
+		if e.ComplexityRoot.Mutation.RemoveWorkerQueue == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_removeWorkerQueue_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.RemoveWorkerQueue(childComplexity, args["id"].(string), args["force"].(bool)), true
 	case "Mutation.renameFileVersion":
 		if e.ComplexityRoot.Mutation.RenameFileVersion == nil {
 			break
@@ -3413,6 +3429,18 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.WorkerQueue.Problem(childComplexity), true
+	case "WorkerQueue.replaced":
+		if e.ComplexityRoot.WorkerQueue.Replaced == nil {
+			break
+		}
+
+		return e.ComplexityRoot.WorkerQueue.Replaced(childComplexity), true
+	case "WorkerQueue.warning":
+		if e.ComplexityRoot.WorkerQueue.Warning == nil {
+			break
+		}
+
+		return e.ComplexityRoot.WorkerQueue.Warning(childComplexity), true
 
 	case "WorkspaceApp.enabled":
 		if e.ComplexityRoot.WorkspaceApp.Enabled == nil {
@@ -4262,6 +4290,10 @@ type WorkerQueue {
   keyFields: [FormField!]!
   "Why the queue can't be reached. The server tries it right then, so ask for this apart from the rest."
   problem: String
+  "How its backend should be set up so that it doesn't lose work, if it isn't. The server asks it right then, too."
+  warning: String
+  "Whether the queue is from before QUEUE_BACKEND was changed. Workers still do what is left in it, and nothing new gets there."
+  replaced: Boolean!
 }
 
 extend type Query {
@@ -4272,6 +4304,8 @@ extend type Query {
 extend type Mutation {
   "Changes the keys of a queue that has its own. They are tried first, and it is a BAD_REQUEST if they don't work."
   changeWorkerQueueKeys(id: ID!, keys: [FormValueInput!]!): WorkerQueue! @requires(permission: QUEUES_MANAGE)
+  "Deletes a queue that is replaced. It is a CONFLICT while there is work in it, or if the server can't reach it to look. With force, a queue that can't be reached is removed anyway."
+  removeWorkerQueue(id: ID!, force: Boolean! = false): Boolean! @requires(permission: QUEUES_MANAGE)
 }
 `, BuiltIn: false},
 	{Name: "../../../api/graphql/core/recent.graphql", Input: `# What the signed-in user opened or edited lately. Nobody else can see it.
@@ -5775,6 +5809,10 @@ func (ec *executionContext) childFields_WorkerQueue(ctx context.Context, field g
 		return ec.fieldContext_WorkerQueue_keyFields(ctx, field)
 	case "problem":
 		return ec.fieldContext_WorkerQueue_problem(ctx, field)
+	case "warning":
+		return ec.fieldContext_WorkerQueue_warning(ctx, field)
+	case "replaced":
+		return ec.fieldContext_WorkerQueue_replaced(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type WorkerQueue", field.Name)
 }
@@ -6382,6 +6420,28 @@ func (ec *executionContext) field_Mutation_removeStorageBackend_args(ctx context
 		return nil, err
 	}
 	args["id"] = arg0
+	return args, nil
+}
+
+func (ec *executionContext) field_Mutation_removeWorkerQueue_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "id",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNID2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["id"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "force",
+		func(ctx context.Context, v any) (bool, error) {
+			return ec.unmarshalNBoolean2bool(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["force"] = arg1
 	return args, nil
 }
 
@@ -10325,7 +10385,7 @@ func (ec *executionContext) _FormField_kind(ctx context.Context, field graphql.C
 		},
 		nil,
 		func(ctx context.Context, selections ast.SelectionSet, v form.Kind) graphql.Marshaler {
-			return ec.marshalNFormFieldKind2platriumᚋinternalᚋinfraᚋformᚐKind(ctx, selections, v)
+			return ec.marshalNFormFieldKind2platriumᚋinternalᚋframeworkᚋformᚐKind(ctx, selections, v)
 		},
 		true,
 		true,
@@ -13182,6 +13242,68 @@ func (ec *executionContext) fieldContext_Mutation_changeWorkerQueueKeys(ctx cont
 	}()
 	ctx = graphql.WithFieldContext(ctx, fc)
 	if fc.Args, err = ec.field_Mutation_changeWorkerQueueKeys_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_removeWorkerQueue(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_removeWorkerQueue(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().RemoveWorkerQueue(ctx, fc.Args["id"].(string), fc.Args["force"].(bool))
+		},
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				permission, err := ec.unmarshalNPermission2platriumᚋinternalᚋauthzᚐPermission(ctx, "QUEUES_MANAGE")
+				if err != nil {
+					var zeroVal bool
+					return zeroVal, err
+				}
+				if ec.Directives.Requires == nil {
+					var zeroVal bool
+					return zeroVal, errors.New("directive requires is not implemented")
+				}
+				return ec.Directives.Requires(ctx, nil, directive0, permission)
+			}
+
+			next = directive1
+			return next
+		},
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_removeWorkerQueue(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Boolean does not have child fields")
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_removeWorkerQueue_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
 		ec.Error(ctx, err)
 		return fc, err
 	}
@@ -19089,6 +19211,52 @@ func (ec *executionContext) fieldContext_WorkerQueue_problem(_ context.Context, 
 	return graphql.NewScalarFieldContext("WorkerQueue", field, true, true, errors.New("field of type String does not have child fields"))
 }
 
+func (ec *executionContext) _WorkerQueue_warning(ctx context.Context, field graphql.CollectedField, obj *WorkerQueue) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_WorkerQueue_warning(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.WorkerQueue().Warning(ctx, obj)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOString2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_WorkerQueue_warning(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("WorkerQueue", field, true, true, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _WorkerQueue_replaced(ctx context.Context, field graphql.CollectedField, obj *WorkerQueue) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_WorkerQueue_replaced(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Replaced, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_WorkerQueue_replaced(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("WorkerQueue", field, false, false, errors.New("field of type Boolean does not have child fields"))
+}
+
 func (ec *executionContext) _WorkspaceApp_id(ctx context.Context, field graphql.CollectedField, obj *WorkspaceApp) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -23495,6 +23663,13 @@ func (ec *executionContext) _Mutation(ctx context.Context, sel ast.SelectionSet)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
+		case "removeWorkerQueue":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_removeWorkerQueue(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
 		case "noteOpened":
 			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
 				return ec._Mutation_noteOpened(ctx, field)
@@ -25930,6 +26105,49 @@ func (ec *executionContext) _WorkerQueue(ctx context.Context, sel ast.SelectionS
 			}
 
 			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+		case "warning":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._WorkerQueue_warning(ctx, field, obj)
+				if res == graphql.RequiredNull {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			if field.IsDeferred() {
+				deferredFieldSet.AddField(field)
+				fieldIndex := len(deferredFieldSet.Values) - 1
+				deferredFieldSet.Concurrently(fieldIndex, func(ctx context.Context) graphql.Marshaler {
+					return innerFunc(ctx, deferredFieldSet)
+				})
+
+				for _, deferrable := range field.Deferrables {
+					view, ok := deferLabelToView[deferrable.Label]
+					if !ok {
+						view = deferredFieldSet.NewView()
+						deferLabelToView[deferrable.Label] = view
+					}
+					view.AddIndices(fieldIndex)
+				}
+
+				// don't run the out.Concurrently() call below
+				out.Values[i] = graphql.Null
+				continue
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+		case "replaced":
+			out.Values[i] = ec._WorkerQueue_replaced(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
 		default:
 			panic("unknown field " + strconv.Quote(field.Name))
 		}
@@ -26989,15 +27207,15 @@ func (ec *executionContext) marshalNFormField2ᚖplatriumᚋinternalᚋgraphql�
 	return ec._FormField(ctx, sel, v)
 }
 
-func (ec *executionContext) unmarshalNFormFieldKind2platriumᚋinternalᚋinfraᚋformᚐKind(ctx context.Context, v any) (form.Kind, error) {
+func (ec *executionContext) unmarshalNFormFieldKind2platriumᚋinternalᚋframeworkᚋformᚐKind(ctx context.Context, v any) (form.Kind, error) {
 	tmp, err := graphql.UnmarshalString(v)
-	res := unmarshalNFormFieldKind2platriumᚋinternalᚋinfraᚋformᚐKind[tmp]
+	res := unmarshalNFormFieldKind2platriumᚋinternalᚋframeworkᚋformᚐKind[tmp]
 	return res, graphql.ErrorOnPath(ctx, err)
 }
 
-func (ec *executionContext) marshalNFormFieldKind2platriumᚋinternalᚋinfraᚋformᚐKind(ctx context.Context, sel ast.SelectionSet, v form.Kind) graphql.Marshaler {
+func (ec *executionContext) marshalNFormFieldKind2platriumᚋinternalᚋframeworkᚋformᚐKind(ctx context.Context, sel ast.SelectionSet, v form.Kind) graphql.Marshaler {
 	_ = sel
-	res := graphql.MarshalString(marshalNFormFieldKind2platriumᚋinternalᚋinfraᚋformᚐKind[v])
+	res := graphql.MarshalString(marshalNFormFieldKind2platriumᚋinternalᚋframeworkᚋformᚐKind[v])
 	if res == graphql.Null {
 		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
 			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
@@ -27007,12 +27225,12 @@ func (ec *executionContext) marshalNFormFieldKind2platriumᚋinternalᚋinfraᚋ
 }
 
 var (
-	unmarshalNFormFieldKind2platriumᚋinternalᚋinfraᚋformᚐKind = map[string]form.Kind{
+	unmarshalNFormFieldKind2platriumᚋinternalᚋframeworkᚋformᚐKind = map[string]form.Kind{
 		"TEXT":   form.Text,
 		"SECRET": form.Secret,
 		"CHOICE": form.OneOf,
 	}
-	marshalNFormFieldKind2platriumᚋinternalᚋinfraᚋformᚐKind = map[form.Kind]string{
+	marshalNFormFieldKind2platriumᚋinternalᚋframeworkᚋformᚐKind = map[form.Kind]string{
 		form.Text:   "TEXT",
 		form.Secret: "SECRET",
 		form.OneOf:  "CHOICE",

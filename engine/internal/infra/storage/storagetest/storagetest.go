@@ -11,6 +11,8 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -34,6 +36,9 @@ func NewQueues() Queues { return Queues{queue.NewMemory()} }
 
 // Register implements storage.Queues.
 func (Queues) Register(context.Context, queue.Registration) error { return nil }
+
+// LookAgain implements storage.Queues.
+func (Queues) LookAgain() {}
 
 // Find implements storage.Queues.
 func (Queues) Find(context.Context, queue.Owner) (queue.Registered, bool, error) {
@@ -288,6 +293,13 @@ func (r *rig) size(t *testing.T, c fsops.ChunkCopy) (int64, bool) {
 		t.Fatal(err)
 	}
 	size, ok := sizes[c]
+	found, err := r.b.FindChunks(t.Context(), []string{c.Hash, strings.Repeat("0", 64)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if slices.Contains(found, c) != ok {
+		t.Errorf("it has the size of %+v: %v, but looking for the chunk finds %+v", c, ok, found)
+	}
 	return size, ok
 }
 

@@ -11,12 +11,14 @@ import (
 	"net/url"
 	"os"
 	"reflect"
+	"slices"
 	"strings"
 
 	"github.com/caarlos0/env/v11"
 
 	"platrium/internal/auth/protocol/oidc"
 	"platrium/internal/cluster"
+	"platrium/internal/connectors/redis"
 	"platrium/internal/fsops"
 	"platrium/internal/infra/db"
 	"platrium/internal/infra/devicepush"
@@ -42,12 +44,13 @@ const (
 
 // Config is every setting. A field with an `env` tag needs a `help` tag too.
 type Config struct {
-	Deployment DeploymentType `env:"PLATRIUM_DEPLOYMENT_TYPE" envDefault:"standalone" help:"standalone (one engine) or cluster (many processes that share everything)."`
+	Deployment DeploymentType `env:"PLATRIUM_DEPLOYMENT_TYPE" envDefault:"standalone" help:"standalone (one engine) or cluster (any number of engines and workers that share everything)."`
 	AppURL     string         `env:"APP_URL,required,notEmpty" help:"The public address of Platrium, such as https://files.example.com."`
 	Port       uint16         `env:"PORT" envDefault:"3000" help:"The port the engine listens on."`
 	DevUIProxy string         `env:"DEV_UI_PROXY" envDefault:"http://localhost:5173" help:"Where the web app's dev server runs. Only used by development builds."`
 
 	Secrets secrets.Config
+	Redis   redisconn.Config
 	DB      db.Config
 	KV      kvstore.Config
 	Storage storage.Config
@@ -93,6 +96,13 @@ func load(environment map[string]string) (Config, error) {
 	if c.Deployment == Standalone && c.Live.Bus == "" {
 		c.Live.Bus = "memory"
 	}
+	c.Queue.RedisURL = c.Redis.URL
+	if c.Live.RedisURL == "" {
+		c.Live.RedisURL = c.Redis.URL
+	}
+	if c.Redis.URL != "" || c.Deployment == Cluster {
+		problems = append(problems, redisconn.Check("REDIS_URL", c.Redis.URL)...)
+	}
 	if c.AppURL != "" {
 		if _, err := oidc.NewEndpoints(c.AppURL); err != nil {
 			problems = append(problems, err.Error()+".")
@@ -109,13 +119,16 @@ func load(environment map[string]string) (Config, error) {
 	problems = append(problems, c.Trash.Check()...)
 	problems = append(problems, c.Workspace.Check()...)
 	problems = append(problems, c.checkDeployment(parts(c))...)
-	if c.Deployment == Cluster {
-		// What an installation starts with.
-		problems = append(problems, "Files are kept on an attached disk, which can't be shared between processes. A cluster needs that.")
-	}
 
 	if len(problems) > 0 {
-		return Config{}, problems
+		// Parts that share a setting all report what is wrong with it.
+		var once Problems
+		for _, p := range problems {
+			if !slices.Contains(once, p) {
+				once = append(once, p)
+			}
+		}
+		return Config{}, once
 	}
 	return c, nil
 }
@@ -173,10 +186,10 @@ func fields(t reflect.Type) []Field {
 	return out
 }
 
-// Usage is the text of `engine --help`.
+// Usage is the text of --help.
 func Usage() string {
 	var b strings.Builder
-	b.WriteString("Platrium's engine. It is configured with environment variables:\n")
+	b.WriteString("Platrium's engine and worker. They are configured with environment variables:\n")
 	for _, f := range Fields() {
 		b.WriteString("\n  " + f.Env)
 		switch {

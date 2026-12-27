@@ -18,9 +18,9 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/sqs"
 	"github.com/aws/aws-sdk-go-v2/service/sqs/types"
 
-	"platrium/internal/infra/awscloud"
-	"platrium/internal/infra/driver"
-	"platrium/internal/infra/form"
+	"platrium/internal/connectors/awscloud"
+	"platrium/internal/framework/driver"
+	"platrium/internal/framework/form"
 )
 
 // SQS is the name of the driver for Amazon SQS.
@@ -250,6 +250,30 @@ func SQSPolicy(queueARN, bucket string) (string, error) {
 		}},
 	}, "", "  ")
 	return string(raw), err
+}
+
+// Empty implements Queue.
+func (q *sqsQueue) Empty(ctx context.Context) (bool, error) {
+	address, err := q.address(ctx)
+	var out *sqs.GetQueueAttributesOutput
+	if err == nil {
+		out, err = q.client.GetQueueAttributes(ctx, &sqs.GetQueueAttributesInput{QueueUrl: address, AttributeNames: []types.QueueAttributeName{
+			types.QueueAttributeNameApproximateNumberOfMessages, types.QueueAttributeNameApproximateNumberOfMessagesNotVisible,
+			types.QueueAttributeNameApproximateNumberOfMessagesDelayed,
+		}})
+	}
+	if gone(err) {
+		return true, nil
+	}
+	if err != nil {
+		return false, awscloud.Explain(err)
+	}
+	for _, n := range out.Attributes {
+		if n != "0" {
+			return false, nil
+		}
+	}
+	return true, nil
 }
 
 // Delete implements Queue.

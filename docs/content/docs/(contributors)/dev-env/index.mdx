@@ -10,7 +10,7 @@ The engine reads its configuration from environment variables, and it **refuses 
 | Variable | What it is |
 |---|---|
 | `DB_DRIVER`, `DB_DSN` | The database. `sqlite` is fine for development. See [the database](../architecture/database/overview). |
-| `KV_BADGER_PATH` | Where the embedded key-value store keeps its files. |
+| `KV_BADGER_PATH` | Where the embedded key-value store keeps its files. Only needed with `KV_BACKEND=badger`, the default. |
 | `STORAGE_ATTACHEDFS_PATH` | The folder that a new installation keeps its files in. `./data` if it isn't set. Only the first start uses it. |
 | `APP_URL` | The public address you open Platrium at, for example `http://localhost:3000`. Upload URLs and identity-provider redirect addresses are built from it. |
 | `PLATRIUM_SECRET_KEY` | One secret for the whole installation. It signs upload receipts and seals secrets stored in the database (like an identity provider's client secret). |
@@ -21,9 +21,11 @@ These are optional:
 |---|---|---|
 | `PORT` | `3000` | The port the engine listens on. |
 | `TRASH_RETENTION_DAYS` | `30` | How many days something stays restorable in the [trash](../architecture/storage-engine/trash). |
-| `PLATRIUM_DEPLOYMENT_TYPE` | `standalone` | How Platrium runs. `standalone` is one engine process, which also runs the [background jobs](../architecture/platrium-worker). |
-| `KV_BACKEND` | `badger` | The key-value store. |
+| `PLATRIUM_DEPLOYMENT_TYPE` | `standalone` | How Platrium runs. `standalone` is one engine process, which also runs the [background jobs](../architecture/platrium-worker). `cluster` is several of them, with stores that [can be shared](../architecture/clusters). |
+| `KV_BACKEND` | `badger` | The [key-value store](../architecture/storage-engine/supported-backends#key-value-stores). |
 | `QUEUE_BACKEND` | `memory` | Where work for the background worker [waits](../architecture/platrium-worker/queues#drivers). |
+| `REDIS_URL` | | A Redis or Valkey, such as `redis://localhost:6379`. With it, web sign-ins survive a restart. |
+| `LIVE_BUS` | `memory` | How engines [tell each other](../architecture/notifications-broker/live-updates#the-live-bus) what changed. |
 | `DEV_UI_PROXY` | `http://localhost:5173` | Where Vite runs. Only development builds use it. |
 
 For every setting with its default, run the engine with `--help`.
@@ -55,6 +57,18 @@ The database, the key-value store and the `data` folder belong together. To star
 Every package defines its settings in a struct next to the code that uses them, and gets that struct passed in. `internal/config` puts the structs together, reads the environment once, and checks everything. Nothing else reads the environment.
 
 To add one, add a field with an `env` tag and a `help` tag to the package's struct. The `help` text is what `--help` prints, and a test fails if it is missing.
+
+## Tests That Need a Service
+
+Some tests are skipped unless a variable names a throwaway service. They write to it and don't clean up, and those with a database empty it first.
+
+| Variable | What it names |
+|---|---|
+| `TEST_DB_DRIVER`, `TEST_DB_DSN` | A database to use instead of SQLite |
+| `PLATRIUM_TEST_REDIS_URL` | A Redis or Valkey |
+| `PLATRIUM_TEST_DYNAMODB_URL` | DynamoDB Local |
+
+`e2e/cluster_test.go` needs all of them.
 
 ## Testing From Another Device
 

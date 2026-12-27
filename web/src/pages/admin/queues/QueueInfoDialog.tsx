@@ -11,16 +11,16 @@ import { formatDateTime } from "@/lib/format"
 import { cn } from "@/lib/utils"
 import { backendName } from "./format"
 import { QueueStateBadge } from "./QueueStateBadge"
-import type { Problem, QueueNode } from "./types"
+import type { Checked, QueueNode } from "./types"
 
 /** Everything about a queue, with the attributes that its backend needs. */
 export function QueueInfoDialog({
   queue,
-  problem,
+  checked,
   onClose,
 }: {
   queue: QueueNode
-  problem: Problem
+  checked?: Checked
   onClose: () => void
 }) {
   return (
@@ -35,14 +35,24 @@ export function QueueInfoDialog({
           </DialogDescription>
         </DialogHeader>
         <div className={cn(dialogLayout.body, "pb-6")}>
-          {problem && (
+          {checked?.problem && (
             <p className="text-sm font-medium break-words text-destructive first-letter:uppercase">
-              {problem}
+              {checked.problem}
+            </p>
+          )}
+          {checked?.warning && (
+            <p className="text-sm break-words">{checked.warning}</p>
+          )}
+          {queue.replaced && (
+            <p className="text-sm">
+              The server uses another backend now. Nothing new gets into this
+              queue, and the workers do what is left in it. You can remove it
+              once it is empty.
             </p>
           )}
           <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-sm">
             <Detail label="Status">
-              <QueueStateBadge problem={problem} />
+              <QueueStateBadge checked={checked} />
             </Detail>
             <Detail label="Backend">{backendName(queue.backend)}</Detail>
             <Detail label="Job Group">

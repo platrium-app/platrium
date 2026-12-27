@@ -96,11 +96,12 @@ models:
   WorkerQueue:
     fields:
       problem: { resolver: true }
+      warning: { resolver: true }
     extraFields:
       Registered: { type: platrium/internal/infra/queue.Registered }
   FormFieldKind:
-    model: platrium/internal/infra/form.Kind
+    model: platrium/internal/framework/form.Kind
     enum_values:
-      TEXT: { value: platrium/internal/infra/form.Text }
-      SECRET: { value: platrium/internal/infra/form.Secret }
-      CHOICE: { value: platrium/internal/infra/form.OneOf }
+      TEXT: { value: platrium/internal/framework/form.Text }
+      SECRET: { value: platrium/internal/framework/form.Secret }
+      CHOICE: { value: platrium/internal/framework/form.OneOf }

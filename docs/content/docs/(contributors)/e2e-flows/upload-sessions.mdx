@@ -189,6 +189,7 @@ A commit may come before storage has reported every chunk. The file is saved and
 - The new version keeps the hash of one chunk that it still waits for, in `waits_for`, and its position in the file, in `waits_for_index`. Everything after that position has arrived. When the chunk is recorded, the server goes on from there towards the start of the file, to the next one that is missing. When none is, the file is ready, and its folder gets a notification.
 - `processing` on the file says so for the current version, so that a list needs no extra lookup.
 - The commit looks for missing chunks again after it has saved the file, since one may have been recorded in between.
+- If the event about a chunk gets lost, `find_lost_chunks` makes up for it. Every hour, it takes the versions that have waited for over an hour and looks in storage for the one chunk that each waits for. The name of an object starts with the hash of the chunk, so it is found without the write ID. It is then recorded as if its event had come, and the job goes on with the next one that is missing.
 
 <Accordions>
   <Accordion title="What if the bulk insert hits a name taken in the meantime?">

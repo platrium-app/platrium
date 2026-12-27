@@ -22,7 +22,7 @@ pub struct SetupSystem {
     /// The kind of key-value store, such as badger.
     #[serde(rename = "key_value_store")]
     pub key_value_store: String,
-    /// The kind of file storage, such as attachedfs.
+    /// The kind of file storage it starts with, such as attachedfs. Empty if an administrator has to add some.
     #[serde(rename = "file_storage")]
     pub file_storage: String,
 }

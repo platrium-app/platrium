@@ -9,6 +9,7 @@ import (
 
 	nanoid "github.com/matoous/go-nanoid/v2"
 
+	"platrium/internal/apperr"
 	"platrium/internal/fsops"
 	"platrium/pkg/syncx"
 )
@@ -49,6 +50,8 @@ func (m *Manager) StartBackend(ctx context.Context, backendType, backendID strin
 		}
 		return fmt.Errorf("failed to follow the uploads of storage backend %q: %w", backendID, err)
 	}
+	// Another process may have set the backend up, and its queue with it.
+	m.queues.LookAgain()
 	return nil
 }
 
@@ -74,15 +77,39 @@ func (m *Manager) backend(ctx context.Context, id string) (Backend, error) {
 	return nil, fmt.Errorf("storage backend %q is not active", id)
 }
 
+// ErrNoStorage says that there is nowhere to put new files.
+var ErrNoStorage = fmt.Errorf("%w: this server has no storage for new files. An administrator has to add one", apperr.ErrInvalid)
+
+// TakesUploads returns ErrNoStorage if new files can't go anywhere.
+func (m *Manager) TakesUploads(ctx context.Context) error {
+	if m.takes() == "" && m.Look != nil {
+		if err := m.Look(ctx); err != nil { // another process may have added some
+			return err
+		}
+	}
+	if m.takes() == "" {
+		return ErrNoStorage
+	}
+	return nil
+}
+
+// takes is the ID of the backend for new files, or empty.
+func (m *Manager) takes() string {
+	if id := m.uploads.Load(); id != nil {
+		return *id
+	}
+	return ""
+}
+
 // uploadBackend chooses the backend for an upload. Nothing else does.
 func (m *Manager) uploadBackend(ctx context.Context) (Backend, error) {
-	id := m.uploads.Load()
-	if id == nil || *id == "" {
-		return nil, errors.New("there is no storage for new files")
+	if err := m.TakesUploads(ctx); err != nil {
+		return nil, err
 	}
-	b, err := m.backend(ctx, *id)
+	id := m.takes()
+	b, err := m.backend(ctx, id)
 	if err == nil && m.Uploading != nil {
-		err = m.Uploading(ctx, *id)
+		err = m.Uploading(ctx, id)
 	}
 	return b, err
 }
@@ -192,6 +219,25 @@ func (m *Manager) ChunkSizes(ctx context.Context, copies []fsops.ChunkCopy) (map
 		maps.Copy(out, sizes)
 	}
 	return out, nil
+}
+
+// FindChunks looks in all backends for copies of chunks, by their hashes. After a failure
+// it goes on, and returns what it found with the error.
+func (m *Manager) FindChunks(ctx context.Context, hashes []string) ([]fsops.ChunkCopy, error) {
+	var out []fsops.ChunkCopy
+	var failed []error
+	if m.Look != nil {
+		failed = append(failed, m.Look(ctx))
+	}
+	m.activeBackends.Range(func(id string, b Backend) bool {
+		found, err := b.FindChunks(ctx, hashes)
+		if err != nil {
+			failed = append(failed, fmt.Errorf("storage backend %q: %w", id, err))
+		}
+		out = append(out, found...)
+		return true
+	})
+	return out, errors.Join(failed...)
 }
 
 func byBackend(copies []fsops.ChunkCopy) map[string][]fsops.ChunkCopy {

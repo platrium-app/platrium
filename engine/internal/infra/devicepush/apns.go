@@ -19,7 +19,7 @@ import (
 	"github.com/go-jose/go-jose/v4"
 	"github.com/go-jose/go-jose/v4/jwt"
 
-	"platrium/internal/infra/driver"
+	"platrium/internal/framework/driver"
 )
 
 const (

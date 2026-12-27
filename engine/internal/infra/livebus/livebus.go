@@ -9,8 +9,11 @@ import (
 	"fmt"
 	"strings"
 
-	"platrium/internal/infra/driver"
+	"platrium/internal/framework/driver"
 )
+
+// Redis is the name of the driver for Redis and Valkey.
+const Redis = "redis"
 
 // MaxMessage is how many bytes a message may have, whatever the driver allows.
 const MaxMessage = 8 << 10
@@ -35,11 +38,18 @@ type Listener struct {
 
 // Config chooses how the engines of an installation tell each other something.
 type Config struct {
-	Bus string `env:"LIVE_BUS" help:"How engines tell each other what just changed: memory. Defaults to memory with a standalone deployment."`
+	Bus string `env:"LIVE_BUS" help:"How engines tell each other what just changed: memory or redis (Redis or Valkey). Defaults to memory with a standalone deployment."`
+
+	RedisURL string `env:"LIVE_BUS_REDIS_URL" help:"With LIVE_BUS=redis: another Redis for this than the one in REDIS_URL. It doesn't have to save anything."`
+
+	installation string
 }
 
 var drivers = driver.Registry[Config, Bus]{
 	"memory": func(Config) driver.Driver[Bus] { return memoryDriver{} },
+	Redis: func(c Config) driver.Driver[Bus] {
+		return redisDriver{url: c.RedisURL, channel: "platrium:" + c.installation + ":live"}
+	},
 }
 
 // Drivers returns every driver by name.
@@ -51,8 +61,9 @@ func (c Config) Driver() string { return strings.ToLower(c.Bus) }
 // Check returns what is wrong with the settings of the chosen driver.
 func (c Config) Check() []string { return drivers.Check(c.Driver(), c) }
 
-// Open opens the chosen driver.
-func Open(ctx context.Context, c Config) (Bus, error) {
+// Open opens the chosen driver. Only engines of the same installation hear each other.
+func Open(ctx context.Context, c Config, installation string) (Bus, error) {
+	c.installation = installation
 	build, ok := drivers[c.Driver()]
 	if !ok {
 		return nil, fmt.Errorf("unknown live bus: %q", c.Bus)

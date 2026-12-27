@@ -8,6 +8,8 @@ import (
 // ErrNotFound is returned by Tx.Get when the key does not exist or has expired.
 var ErrNotFound = errors.New("kvstore: key not found")
 
+var errLimit = errors.New("kvstore: a scan needs a limit of at least 1")
+
 // Namespace defines a strongly-typed enum for KV store prefixes.
 type Namespace string
 
@@ -22,6 +24,9 @@ const (
 
 // Key strictly enforces that every KV operation is Namespaced, completely
 // preventing global namespace pollution at compile-time.
+//
+// An ID starts with a letter, a digit, a dash or an underscore. DynamoDB spreads the keys
+// by that character.
 type Key struct {
 	Namespace Namespace
 	ID        string
@@ -50,10 +55,14 @@ type Tx interface {
 
 // KVStore is the entrypoint. It forces all operations into secure transactional closures.
 type KVStore interface {
+	// ReadTx runs fn. Every key is read as it is at that moment, with all that was
+	// committed before. Several keys aren't one snapshot.
 	ReadTx(ctx context.Context, fn func(tx Tx) error) error
 	// WriteTx runs fn and commits what it wrote. If another transaction changed
 	// something fn read, fn runs again from the start, so it must not leave
 	// anything behind that a second run doesn't replace.
+	//
+	// It can use at most 100 keys, with 4 MB in all, which is what DynamoDB allows.
 	WriteTx(ctx context.Context, fn func(tx Tx) error) error
 	// Scan lists the entries of a namespace in the order of their IDs, up to limit
 	// of them, starting after the ID in cursor (empty for the first page). next is

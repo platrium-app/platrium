@@ -47,6 +47,9 @@ func GetShardedPath(objectType ObjectType, name string) string {
 	return path.Join(string(objectType), name[0:2], name[2:4], name)
 }
 
+// chunkPathPrefix is what the paths of all copies of a chunk start with.
+func chunkPathPrefix(hash string) string { return GetShardedPath(ObjectTypeChunk, hash+".") }
+
 // ParseChunkPath returns which copy is stored at a path that a backend reported. ok
 // is false if it isn't one of our chunks.
 func ParseChunkPath(backendID, p string) (c fsops.ChunkCopy, ok bool) {
@@ -105,6 +108,10 @@ type Backend interface {
 	// ChunkSizes returns how many bytes each copy takes up. One that isn't there is
 	// left out.
 	ChunkSizes(ctx context.Context, copies []fsops.ChunkCopy) (map[fsops.ChunkCopy]int64, error)
+
+	// FindChunks returns the copies that it has of chunks, by their hashes. It is for the
+	// few whose event got lost: nobody else knows the WriteID in the name of an object.
+	FindChunks(ctx context.Context, hashes []string) ([]fsops.ChunkCopy, error)
 
 	// UploadEvents says how the server learns which objects arrived, so that it can
 	// make their chunks VALIDATED.

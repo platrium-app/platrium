@@ -9,7 +9,7 @@ import (
 	"entgo.io/ent/dialect"
 	"github.com/go-sql-driver/mysql"
 
-	"platrium/internal/infra/driver"
+	"platrium/internal/framework/driver"
 )
 
 // source is what a driver opens: the settings, and the options of Open.

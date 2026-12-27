@@ -12,9 +12,9 @@ import (
 	nanoid "github.com/matoous/go-nanoid/v2"
 
 	"platrium/internal/apperr"
+	"platrium/internal/framework/driver"
 	"platrium/internal/infra/db"
 	"platrium/internal/infra/db/dbtest"
-	"platrium/internal/infra/driver"
 	"platrium/internal/secrets"
 )
 
@@ -302,6 +302,73 @@ func TestChangingTheDriver(t *testing.T) {
 		if got := list(t, c); !same(got, want) {
 			t.Errorf("with %s: %+v, want %+v", own, got, want)
 		}
+	}
+
+	c := newController(t, d, b)
+	remove := func(driver string, force bool) error {
+		t.Helper()
+		all, err := c.List(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, r := range all {
+			if r.Replaced != (r.Driver == "first") {
+				t.Errorf("the queue in %s: replaced is %v", r.Driver, r.Replaced)
+			}
+			if r.Driver == driver {
+				return c.RemoveReplaced(t.Context(), r.ID, force)
+			}
+		}
+		t.Fatalf("there is no queue in %s", driver)
+		return nil
+	}
+	for _, driver := range []string{"alone", "second", "first"} { // the last one still has a message
+		if err := remove(driver, true); !errors.Is(err, apperr.ErrConflict) {
+			t.Errorf("removing the queue in %s: %v", driver, err)
+		}
+	}
+	old := b.Drivers["first"].(*testDriver).memory.Queue("platrium-c1-job_thumbnail")
+	msgs, err := old.Receive(t.Context(), 1, time.Minute)
+	if err == nil {
+		err = old.Done(t.Context(), msgs)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := remove("first", false); err != nil {
+		t.Error(err)
+	}
+	if got := list(t, c); len(got) != 2 {
+		t.Errorf("%+v", got)
+	}
+}
+
+// A driver whose settings are gone can't say what is left.
+func TestRemovingAQueueThatCantBeReached(t *testing.T) {
+	d := dbtest.New(t)
+	first := newTestDriver(true)
+	b := Backends{Own: "first", Drivers: map[string]driver.Driver[Broker]{"first": first, "second": newTestDriver(true)}}
+	r := requests("thumbnail")
+	if err := newController(t, d, b).Register(t.Context(), r); err != nil {
+		t.Fatal(err)
+	}
+	first.problem, b.Own = "FIRST_URL is not set.", "second"
+	c := newController(t, d, b)
+	if err := c.Register(t.Context(), r); err != nil {
+		t.Fatal(err)
+	}
+	all, err := c.List(t.Context())
+	if err != nil || len(all) != 2 || !all[0].Replaced {
+		t.Fatalf("%+v, %v", all, err)
+	}
+	if err := c.RemoveReplaced(t.Context(), all[0].ID, false); !errors.Is(err, apperr.ErrConflict) || !strings.Contains(err.Error(), "FIRST_URL") {
+		t.Error(err)
+	}
+	if err := c.RemoveReplaced(t.Context(), all[0].ID, true); err != nil {
+		t.Error(err)
+	}
+	if got := list(t, c); len(got) != 1 || got[0].Driver != "second" {
+		t.Errorf("%+v", got)
 	}
 }
 

@@ -2,6 +2,7 @@
     "title": "Architecture",
     "pages": [
         "build-system",
+        "clusters",
         "storage-engine",
         "database",
         "platrium-worker",

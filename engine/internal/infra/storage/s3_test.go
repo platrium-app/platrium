@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"platrium/internal/infra/awscloud/awstest"
+	"platrium/internal/connectors/awscloud/awstest"
 	"platrium/internal/infra/queue"
 	"platrium/internal/infra/storage"
 	"platrium/internal/infra/storage/storagetest"
