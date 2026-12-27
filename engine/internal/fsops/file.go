@@ -371,7 +371,9 @@ func (f *FSOps) GetFileForDownload(ctx context.Context, p authz.Principal, fileI
 
 func (f *FSOps) getFile(ctx context.Context, p authz.Principal, fileId, versionID string, need authz.Capability) (*File, error) {
 	if versionID != "" && p.IsAnonymous() {
-		return nil, fmt.Errorf("%w: sign in to open older versions", ErrForbidden)
+		err := fmt.Errorf("%w: sign in to open older versions", ErrForbidden)
+		f.Refused(ctx, fileId, err)
+		return nil, err
 	}
 	tenantID, caps, err := f.readAccess(ctx, p, fileId, need)
 	if err != nil {

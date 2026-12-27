@@ -10,6 +10,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"platrium/internal/apperr"
+	"platrium/internal/audit"
 	"platrium/internal/infra/storage"
 	"platrium/internal/infra/telemetry"
 )
@@ -69,6 +70,7 @@ func StorageEvents(backends *storage.Backends) http.HandlerFunc {
 			telemetry.Webhooks.Add(r.Context(), 1, "accepted")
 			w.WriteHeader(http.StatusOK)
 		case errors.Is(err, storage.ErrWrongToken):
+			audit.RefuseToken(r.Context(), "", audit.Party{}, audit.Party{Type: "webhook_token"}, "it isn't the one of the storage backend")
 			answer(http.StatusUnauthorized)
 		case errors.Is(err, apperr.ErrInvalid):
 			answer(http.StatusBadRequest)

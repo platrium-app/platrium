@@ -1,6 +1,7 @@
 package fstransfer
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -66,6 +67,7 @@ func (f *Transfers) CommitUploads(ctx context.Context, actor authz.Principal, co
 		switch {
 		case cl.TenantID != actor.TenantID || cl.UserID != actor.UserID:
 			out[i].Err = fmt.Errorf("%w: this ticket was issued to someone else", fsops.ErrForbidden)
+			f.files.Refused(ctx, cmp.Or(cl.ParentID, cl.FileID), out[i].Err)
 		case cl.Action != ActionCreate && cl.Action != ActionNewVersion:
 			out[i].Err = fmt.Errorf("%w: unknown action %q", fsops.ErrInvalid, cl.Action)
 		case seen[cl.VersionID]:

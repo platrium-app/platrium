@@ -98,7 +98,7 @@ func RefuseToken(ctx context.Context, tenantID string, actor, credential Party, 
 	if tenantID == "" {
 		tenantID = Native
 	}
-	refuse(ctx, tenantID, "token "+credential.ID, func() (Event, bool) {
+	refuse(ctx, tenantID, "token "+credential.Type+credential.ID, func() (Event, bool) {
 		return Event{Action: TokenRefused, Actor: actor, Credential: credential, Item: credential, Reason: reason}, true
 	})
 }

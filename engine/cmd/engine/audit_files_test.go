@@ -19,6 +19,7 @@ import (
 	"platrium/internal/infra/db/ent/driveitem"
 	"platrium/internal/infra/db/ent/fileversion"
 	"platrium/internal/infra/db/ent/user"
+	"platrium/internal/infra/storage"
 	"platrium/internal/restapi"
 )
 
@@ -218,6 +219,11 @@ func (s *server) sharing(folder, file string) {
 		other := s.DB.DriveItem.Query().Where(driveitem.Name("Copy.docx")).OnlyIDX(s.t.Context())
 		s.request(http.MethodPost, "/api/files/downloadsession/init", restapi.FilesDownloadSessionInitRequest{Items: []restapi.FilesDownloadSelection{{Id: other}}}, http.StatusNotFound)
 		s.record("a visitor without a link", audit.ItemRefused)
+		s.request(http.MethodPost, storage.WebhookPath+"nothing", nil, http.StatusUnauthorized) // without a token
+		s.record("nothing")
+		s.bearer = s.secret("plw_made-up")
+		s.request(http.MethodPost, storage.WebhookPath+"nothing", nil, http.StatusUnauthorized)
+		s.record("a webhook with a wrong token", audit.TokenRefused)
 	})
 	access(file, "RESTRICTED", audit.PublicLinkOff)
 }
