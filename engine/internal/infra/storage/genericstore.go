@@ -196,7 +196,8 @@ func (g GenericStore) eventsByHand(on On[GenericStoreConfig]) []Instruction {
 			Code: fmt.Sprintf("mc admin config set ALIAS notify_webhook:%s endpoint=%q auth_token=\"{token}\" queue_dir=\"/var/lib/minio-events\"", name, address)},
 		{For: minio, Text: "Restart MinIO, so that it knows the webhook.", Code: "mc admin service restart ALIAS"},
 		{For: minio, Text: "Have the bucket use it.", Code: fmt.Sprintf("mc event add ALIAS/%s arn:minio:sqs::%s:webhook --event put", bucket, name)},
-		{For: ceph, Text: "Create a topic. It is persistent, so Ceph keeps events while it can't reach this server. The answer has the ARN of the topic.",
+		{For: ceph, Text: "Ceph is set up with the command line tool of AWS, because it has the same API. The commands go only to your own storage, and you need no AWS account. Give the tool the keys of the owner of the bucket."},
+		{For: ceph, Text: "Tell Ceph the address of the webhook, which it calls a topic. It is persistent, so Ceph keeps events while it can't reach this server. The answer has the ARN of the topic, which is its name.",
 			Code: fmt.Sprintf(`%ssns create-topic --name %s --attributes '{"push-endpoint":"%s/{token}","persistent":"true"}'`, aws, name, address)},
 		{For: ceph, Text: "Have the bucket report to it. Replace TOPIC-ARN with that ARN. This replaces other notifications of the bucket.",
 			Code: fmt.Sprintf(`%ss3api put-bucket-notification-configuration --bucket %s --notification-configuration '{"TopicConfigurations":[{"Id":"%s","TopicArn":"TOPIC-ARN","Events":["s3:ObjectCreated:*"]}]}'`, aws, bucket, name)},
@@ -216,7 +217,7 @@ func (g GenericStore) webAppByHand(on On[GenericStoreConfig]) []Instruction {
 		{For: minio, Text: "Allow the web app. Replace ALIAS with the name of your MinIO in mc. If other websites use this MinIO, add them too, with commas.",
 			Code: fmt.Sprintf("mc admin config set ALIAS api cors_allow_origin=%q", rule.AllowedOrigins[0])},
 		{For: minio, Text: "Restart MinIO.", Code: "mc admin service restart ALIAS"},
-		{For: others, Text: "Add this CORS rule to the bucket. The command replaces the rules that are there.",
+		{For: others, Text: "Add this CORS rule to the bucket. The command goes only to your own storage, and replaces the rules that are there.",
 			Code: fmt.Sprintf("aws --endpoint-url %s s3api put-bucket-cors --bucket %s --cors-configuration '%s'", on.Settings.Endpoint, on.Settings.Bucket, pretty(map[string]any{"CORSRules": []any{ruleJSON(rule)}}))},
 	}
 }

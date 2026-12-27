@@ -93,15 +93,17 @@ function ByHand({ backend, step }: { backend: BackendNode; step: StepNode }) {
         disabled={loading}
       />
       {error && <p className="text-sm font-medium text-destructive">{error}</p>}
-      <Button
-        type="submit"
-        size="sm"
-        className="self-start"
-        disabled={loading || waitsForToken}
-      >
-        {loading && <Spinner />}
-        I've done this
-      </Button>
+      {!waitsForToken && (
+        <Button
+          type="submit"
+          size="sm"
+          className="self-start"
+          disabled={loading}
+        >
+          {loading && <Spinner />}
+          I've done this
+        </Button>
+      )}
     </form>
   )
 }

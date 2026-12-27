@@ -55,6 +55,7 @@ func StorageEvents(backends *storage.Backends) http.HandlerFunc {
 		id := chi.URLParam(r, "backendId")
 		switch err := backends.Report(r.Context(), id, strings.TrimSpace(token), body); {
 		case err == nil:
+			w.WriteHeader(http.StatusOK)
 		case errors.Is(err, storage.ErrWrongToken):
 			answer(http.StatusUnauthorized)
 		case errors.Is(err, apperr.ErrInvalid):

@@ -94,7 +94,7 @@ function RowMenu({
           item("keys", KeyRound, "Change keys")}
         {setUp &&
           backend.webhook &&
-          item("webhook", WebhookIcon, "Replace webhook token")}
+          item("webhook", WebhookIcon, "Webhook token")}
         {backend.state === "DISABLED" && item("enable", PlayIcon, "Enable")}
         {setUp &&
           backend.state !== "DISABLED" &&

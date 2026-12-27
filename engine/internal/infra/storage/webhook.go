@@ -125,6 +125,8 @@ func (b *Backends) Report(ctx context.Context, id, token string, body []byte) er
 	if err != nil {
 		return err
 	}
+	ctx, stop := context.WithTimeout(ctx, recordTimeout)
+	defer stop()
 	return b.manager.queues.PublishAndWait(ctx, EventQueue(r.Type, r.ID), message)
 }
 

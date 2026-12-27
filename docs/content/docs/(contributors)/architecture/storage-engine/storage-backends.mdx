@@ -13,7 +13,7 @@ Each backend is a row:
 |---|---|
 | `id` | Names the backend in the record of each chunk, so it never changes. |
 | `name` | What administrators call it. It may be empty. |
-| `type` | The driver behind it, such as `attachedfs` or `s3`. |
+| `type` | The driver behind it, such as `attachedfs`, `s3` or `genericstore`. |
 | `settings` | What the type has to know, such as a path. |
 | `secrets` | The settings that are [secret](#secrets), sealed. |
 | `state`, `problem` | [How it is doing](#states), and why it is unreachable. |
@@ -21,6 +21,7 @@ Each backend is a row:
 | `steps` | How far each step of the setup is, with its results. |
 | `teardown` | The same for the [removal](#how-a-removal-runs). |
 | `by_hand` | Whether an administrator does the steps at the provider. |
+| `webhook_tokens` | Hashes of the tokens with which the storage [reports over HTTP](./supported-backends#generic-remote-storage). |
 | `arrived` | The [test objects](#testing-uploads) that the storage reported. |
 | `uploads_until` | Until when an upload may still arrive that was allowed before. |
 | `run_id`, `running_until` | Which run of the setup or removal is in charge, and until when it counts as alive. |
@@ -48,7 +49,7 @@ Only this first start uses the setting. After that, the table says where files a
 | **Deprovisioning failed** | A step of the removal didn't work, and says why. |
 
 - **New files go to the oldest backend that is connected.** If it is unreachable or disabled, they go to the next one. The last one that they can go to can't be disabled.
-- **Only an empty backend can be removed.** One that was set up has to be disabled first, and is then searched for chunks. With S3, all upload URLs have to be over too, which takes up to 14 hours after the last one: until then, something could still arrive.
+- **Only an empty backend can be removed.** One that was set up has to be disabled first, and is then searched for chunks. In a bucket, all upload URLs have to be over too, which takes up to 14 hours after the last one: until then, something could still arrive.
 - **Every process notices changes.** A change is announced on the [live bus](../notifications-broker/live-updates.mdx), and every process also looks at the table every 30 seconds, and whenever it meets a backend it doesn't know. Nothing has to be restarted.
 
 ## How the Setup Runs
@@ -83,7 +84,7 @@ flowchart TD
 - **Waiting takes no worker.** The job ends, and is requested again when what it waits for has happened. If that takes too long, the step fails.
 - **A crash loses nothing.** The run says every 20 seconds that it is alive. A minute after it stopped doing so, another run goes on with the step it was at.
 - **One run works on a backend at a time**, whoever requests it.
-- **Steps at the provider can be done by hand.** With `by_hand`, the job stops at such a step, and the API returns the instructions of the type. What the administrator enters is saved as the results of the step. All other steps still run, so the checks and tests find a mistake.
+- **Steps at the provider can be done by hand.** With `by_hand`, the job stops at such a step, and the API returns the instructions of the type. What the administrator enters is saved as the results of the step. All other steps still run, so the checks and tests find a mistake. Some types have steps that only an administrator can do, and then there is no choice.
 
 ## How a Removal Runs
 
@@ -138,6 +139,8 @@ A setting with the role `place` says where files are. It can't change once somet
 | `Set` | Called in `Do`, keeps a result for later steps, such as the URL of a queue. Results are shown to administrators, so they are never secret. |
 | `Wait` | Returned by `Do`, ends the job until storage reported a test object. |
 | `ByHand` | Says how to do the step at the provider. A step without it changes nothing there, and always runs. |
+| `ErrByHand` | Returned by `Do`, has the administrator do the step. A type with such steps sets `NeedsHand`. |
+| `Webhook` | Says that the storage gets the address and token of the webhook in this step. The driver then implements `Webhook`, which reads the events. |
 | `Enter`, `Entered` | Ask for what somebody who did the step by hand has to tell the server, and check and use it. Secrets are only passed to `Entered`, and never saved with the step. |
 | `Warnings`, `Warn` | Say what an administrator has to know from then on, always or because of what `Do` found. |
 
