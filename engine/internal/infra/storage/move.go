@@ -50,6 +50,8 @@ const (
 	lookForUploads = 15 * time.Minute
 	// A run that failed is repeated after a time that doubles, between these two.
 	retryMoveAfter, retryMoveAtMost = 10 * time.Second, 30 * time.Minute
+	// saveMoveEvery is how often a run saves how far it is.
+	saveMoveEvery = time.Second
 	// maxBad is how many unreadable chunks are named.
 	maxBad = 100
 )
@@ -95,8 +97,8 @@ func moveStatus(r *ent.StorageBackend) *MoveStatus {
 	if m.Pass == 1 {
 		// Hashes are spread evenly, so the last one says how many there were before it.
 		s.Progress = 0
-		if len(m.Cursor) >= 4 {
-			at, _ := strconv.ParseUint(m.Cursor[:4], 16, 16)
+		if last := max(m.Cursor, m.At); len(last) >= 4 {
+			at, _ := strconv.ParseUint(last[:4], 16, 16)
 			s.Progress = float64(at) / (1 << 16)
 		}
 		s.Unreadable = m.Bad
@@ -208,7 +210,7 @@ func (b *Backends) changeMove(ctx context.Context, id string, change func(*schem
 // nextPass goes back to the first chunk, at a time.
 func nextPass(m *schema.StorageMove, at time.Time) {
 	m.Pass++
-	m.Passed, m.Next, m.Cursor = at, at, ""
+	m.Passed, m.Next, m.Cursor, m.At = at, at, "", ""
 	m.Busy, m.Bad, m.Unreadable = false, nil, m.Bad
 }
 
@@ -292,7 +294,15 @@ func (b *Backends) MoveFiles(ctx context.Context, id string) error {
 	defer cancel(nil)
 	go b.renew(ctx, cancel, id, run)
 
-	did := moved{}
+	did := moved{saved: time.Now()}
+	did.save = func() error {
+		return b.mine(ctx, id, run, func(now *ent.StorageBackend, u *ent.StorageBackendUpdate) {
+			if m := now.Move; m != nil && m.StartedAt.Equal(r.Move.StartedAt) {
+				did.count(m, r.Move.Pass)
+				u.SetMove(m)
+			}
+		})
+	}
 	err = attempt(ctx, func(ctx context.Context) error { return b.moveSome(ctx, id, *r.Move, &did) })
 	stopped := ctx.Err() != nil
 
@@ -311,8 +321,7 @@ func (b *Backends) MoveFiles(ctx context.Context, id string) error {
 		if m == nil || !m.StartedAt.Equal(r.Move.StartedAt) {
 			return
 		}
-		m.Moved += did.chunks
-		m.Bytes += did.bytes
+		did.count(m, r.Move.Pass)
 		if m.Pass == r.Move.Pass && !stopped {
 			b.advance(now, m, did, problem)
 		}
@@ -372,7 +381,7 @@ func (b *Backends) claimMove(ctx context.Context, id, run string) (*ent.StorageB
 // advance notes what a run did, and when the next one starts.
 func (b *Backends) advance(r *ent.StorageBackend, m *schema.StorageMove, did moved, problem string) {
 	now := b.now().UTC()
-	m.Busy = m.Busy || did.chunks > 0 || did.again
+	m.Busy = m.Busy || did.again
 	if problem != "" {
 		// The same chunks again.
 		m.Problem = problem
@@ -424,12 +433,41 @@ func (b *Backends) cleanMove(r *ent.StorageBackend, err error) string {
 
 // moved is what a run did.
 type moved struct {
+	// chunks and bytes are what it copied since it last saved that, and at is the chunk that
+	// it got to.
 	chunks int
 	bytes  int64
+	at     string
+	saved  time.Time
+	save   func() error
 	// again says that another pass has to look at a chunk.
 	again bool
 	bad   []string
 	next  string
+}
+
+// count adds what the run copied in a pass.
+func (d *moved) count(m *schema.StorageMove, pass int) {
+	m.Moved += d.chunks
+	m.Bytes += d.bytes
+	m.Busy = m.Busy || d.chunks > 0
+	if m.Pass == pass {
+		m.At = max(m.At, d.at)
+	}
+}
+
+// add notes a chunk that was copied, and saves that from time to time.
+func (d *moved) add(hash string, size int) {
+	d.chunks++
+	d.bytes += int64(size)
+	d.at = max(d.at, hash)
+	if time.Since(d.saved) < saveMoveEvery {
+		return
+	}
+	d.saved = time.Now()
+	if d.save() == nil { // otherwise it counts the next time
+		d.chunks, d.bytes = 0, 0
+	}
 }
 
 // moveSome takes the next chunks of a backend. What it did is in did, also after an error.
@@ -502,8 +540,9 @@ func (b *Backends) deleteSecond(ctx context.Context, copies []fsops.ChunkCopy) e
 	return b.manager.chunkStore.ForgetSecondCopies(ctx, copies)
 }
 
-// copyChunks copies chunks to another backend, makes the new copies the ones that count, and
-// deletes the old ones. A client with a link to an old one asks for a new link.
+// copyChunks copies chunks to another backend. As soon as one is there, the new copy is the
+// one that counts, and the old one is deleted. A client with a link to an old one asks for a
+// new link.
 func (b *Backends) copyChunks(ctx context.Context, id, to string, from []fsops.ChunkCopy, did *moved) error {
 	target, err := b.db.StorageBackend.Get(ctx, to)
 	if ent.IsNotFound(err) || err == nil && !b.takesFiles(target) {
@@ -540,8 +579,6 @@ func (b *Backends) copyChunks(ctx context.Context, id, to string, from []fsops.C
 	}
 
 	var mu sync.Mutex
-	var written []fsops.ChunkCopy
-	sizes := map[string]int64{}
 	group, copying := errgroup.WithContext(ctx)
 	group.SetLimit(moveAtOnce)
 	for _, c := range started {
@@ -560,26 +597,18 @@ func (b *Backends) copyChunks(ctx context.Context, id, to string, from []fsops.C
 			if err := dest.store(copying, c, data); err != nil {
 				return fmt.Errorf("failed to write a file to the other storage: %w", err)
 			}
+			// Not with copying: this one counts, also if another one failed.
+			switched, err := b.manager.chunkStore.SwitchCopies(ctx, []fsops.ChunkCopy{c})
+			if err != nil || len(switched) == 0 {
+				return err
+			}
 			mu.Lock()
-			defer mu.Unlock()
-			written, sizes[c.Hash] = append(written, c), int64(len(data))
-			return nil
+			did.add(c.Hash, len(data))
+			mu.Unlock()
+			return b.deleteSecond(ctx, []fsops.ChunkCopy{read[c.Hash]})
 		})
 	}
-	failed := group.Wait()
-	if ctx.Err() != nil {
-		return ctx.Err() // the next run writes the same copies again
-	}
-
-	// Also after an error, so that what was copied counts.
-	switched, err := b.manager.chunkStore.SwitchCopies(ctx, written)
-	old := make([]fsops.ChunkCopy, 0, len(switched))
-	for _, c := range switched {
-		did.chunks++
-		did.bytes += sizes[c.Hash]
-		old = append(old, read[c.Hash])
-	}
-	return errors.Join(failed, err, b.deleteSecond(ctx, old))
+	return group.Wait()
 }
 
 // errUnreadable says that a chunk is missing or damaged, so trying again doesn't help.

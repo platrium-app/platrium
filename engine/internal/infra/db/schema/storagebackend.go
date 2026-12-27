@@ -69,6 +69,8 @@ type StorageMove struct {
 	Pass   int       `json:"pass"`
 	Passed time.Time `json:"passed"`
 	Cursor string    `json:"cursor,omitempty"`
+	// At is a chunk after Cursor that the current run got to.
+	At string `json:"at,omitempty"`
 	// Next is when the next run may start.
 	Next time.Time `json:"next"`
 

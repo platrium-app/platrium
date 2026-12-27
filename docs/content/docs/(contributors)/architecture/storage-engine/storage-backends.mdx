@@ -124,7 +124,7 @@ flowchart TD
 - **The switch is one transaction.** It only happens if the record still names the copy that was announced.
 - **The old copy goes right after the switch.** A client that still has a link to it gets a `404`, asks for a new link and reads the new copy.
 - **A run moves up to 100 chunks** and then asks for the next run. So a move never holds up the setup of other storage for long.
-- **A crash loses nothing.** How far a move is, is saved after each run. Chunks that were on their way are copied again, to the same name.
+- **A crash loses nothing.** How far a move is, is saved every second. Chunks that were on their way are copied again, to the same name.
 - **There are several passes.** Later ones find chunks that arrived meanwhile. The move is done after a pass that finds nothing, and that began once no old upload URL worked any more.
 - **An upload to a disk that ends even later** is found within half a minute, and the move goes on by itself.
 - **After a problem, it tries again** by itself, after 10 seconds at first and half an hour at most.

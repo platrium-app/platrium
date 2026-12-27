@@ -207,6 +207,33 @@ func TestMovingAllFiles(t *testing.T) {
 	}
 }
 
+// All chunks fit into one run, and storage is slow.
+func TestAMoveSaysHowFarItIs(t *testing.T) {
+	m := newMoving(t, 90)
+	m.cloud.WritesTake = 400 * time.Millisecond
+	m.start(t)
+	between, last := 0, storage.MoveStatus{}
+	m.until(t, "default", "done", func(s storage.Status) bool {
+		if s.Move.Progress < last.Progress || s.Move.Moved < last.Moved || s.Move.Bytes < last.Bytes {
+			t.Errorf("it went from %+v back to %+v", last, *s.Move)
+		}
+		if s.Move.Progress > last.Progress && s.Move.Progress < 1 {
+			between++
+			if s.Move.Moved == 0 || s.Move.Bytes == 0 {
+				t.Errorf("it moved nothing: %+v", *s.Move)
+			}
+			if left := len(m.onDisk(t)); left > 90-s.Move.Moved+8 {
+				t.Errorf("%d moved, and %d are still on the disk", s.Move.Moved, left)
+			}
+		}
+		last = *s.Move
+		return s.Move.State == storage.MoveDone
+	})
+	if between < 2 || last.Moved != 90 {
+		t.Errorf("%d steps between 0 and 1, and %d chunks", between, last.Moved)
+	}
+}
+
 func TestAMoveWithDamagedAndMissingChunks(t *testing.T) {
 	m := newMoving(t, 20)
 	bad := map[string]bool{}
