@@ -19,6 +19,7 @@ import (
 	nanoid "github.com/matoous/go-nanoid/v2"
 
 	"platrium/internal/apperr"
+	"platrium/internal/audit"
 	"platrium/internal/framework/form"
 	"platrium/internal/infra/db"
 	"platrium/internal/infra/db/ent"
@@ -42,6 +43,9 @@ const (
 	// StateDeprovisioning is one that is being removed.
 	StateDeprovisioning       State = "DEPROVISIONING"
 	StateDeprovisioningFailed State = "DEPROVISIONING_FAILED"
+	// StateMigrating is one whose files are moving to another backend. Like StateDisabled, it
+	// is never stored.
+	StateMigrating State = "MIGRATING"
 )
 
 const (
@@ -76,6 +80,8 @@ type Backends struct {
 	Changed func()
 	// Request asks a worker to go on with setting a backend up.
 	Request func(context.Context, ProvisionArgs) error
+	// RequestMove asks a worker to go on with moving the files of a backend.
+	RequestMove func(context.Context, MoveArgs) error
 
 	lease, checkEvery time.Duration
 	now               func() time.Time
@@ -96,7 +102,8 @@ func NewBackends(d *db.DB, m *Manager, keys *secrets.Keyring, types ...Type) *Ba
 	b := &Backends{
 		db: d, manager: m, keys: keys, types: types,
 		Changed: func() {}, Request: func(context.Context, ProvisionArgs) error { return nil },
-		lease: provisionLease, checkEvery: checkEvery, now: time.Now,
+		RequestMove: func(context.Context, MoveArgs) error { return nil },
+		lease:       provisionLease, checkEvery: checkEvery, now: time.Now,
 		opened: map[string]string{}, said: map[string]string{}, uploadsUntil: map[string]time.Time{},
 	}
 	m.Look = func(ctx context.Context) error { _, err := b.Look(ctx); return err }
@@ -167,7 +174,9 @@ type Status struct {
 	Teardown []StepStatus
 	// Leaves names what we made and didn't undo yet, and Stays what we never touch.
 	Leaves, Stays []string
-	CreatedAt     time.Time
+	// Move is nil if its files never moved anywhere.
+	Move      *MoveStatus
+	CreatedAt time.Time
 }
 
 // StepStatus is how far a step is.
@@ -228,6 +237,10 @@ func (b *Backends) status(r *ent.StorageBackend) (Status, error) {
 	if ready(r) && !r.Enabled {
 		s.State = StateDisabled
 	}
+	s.Move = moveStatus(r)
+	if s.Move != nil && s.Move.State == MoveRunning && State(r.State) == StateConnected {
+		s.State = StateMigrating
+	}
 	if State(r.State) == StateUnreachable || State(r.State) == StateDeprovisioningFailed {
 		s.Problem = r.Problem
 	}
@@ -278,29 +291,11 @@ func ready(r *ent.StorageBackend) bool {
 }
 
 func (b *Backends) openSecrets(r *ent.StorageBackend) (map[string]string, error) {
-	out := map[string]string{}
-	if r.Secrets == "" {
-		return out, nil
-	}
-	plain, err := b.keys.Open(r.Secrets, r.ID)
-	if err == nil {
-		err = json.Unmarshal([]byte(plain), &out)
-	}
+	out, err := b.keys.OpenValues(r.Secrets, r.ID)
 	if err != nil {
 		return nil, fmt.Errorf("the secrets of storage backend %q can't be read", r.ID)
 	}
 	return out, nil
-}
-
-func (b *Backends) seal(id string, secret map[string]string) (string, error) {
-	if len(secret) == 0 {
-		return "", nil
-	}
-	raw, err := json.Marshal(secret)
-	if err != nil {
-		return "", err
-	}
-	return b.keys.Seal(string(raw), id)
 }
 
 // on returns what a type gets to work with, which includes the secrets.
@@ -343,12 +338,19 @@ func (b *Backends) Add(ctx context.Context, a Added) (string, error) {
 	}
 	id := nanoid.Must()
 	shown, secret := form.Split(t.Fields, a.Settings)
-	sealed, err := b.seal(id, secret)
+	sealed, err := b.keys.SealValues(secret, id)
 	if err != nil {
 		return "", err
 	}
-	err = b.db.StorageBackend.Create().SetID(id).SetName(name).SetType(t.Name).SetSettings(shown).SetSecrets(sealed).
-		SetByHand(a.ByHand).SetState(string(StateProvisioning)).Exec(ctx)
+	details := audit.Details{"type": t.Name}
+	maps.Copy(details, shown)
+	err = b.db.WithTx(ctx, func(tx *ent.Tx) error {
+		audit.InTx(ctx, tx, audit.Event{
+			Action: audit.StorageAdded, TenantID: audit.Native, Item: audit.Party{Type: "storage_backend", ID: id, Name: name}, Details: details,
+		})
+		return tx.StorageBackend.Create().SetID(id).SetName(name).SetType(t.Name).SetSettings(shown).SetSecrets(sealed).
+			SetByHand(a.ByHand).SetState(string(StateProvisioning)).Exec(ctx)
+	})
 	if err != nil {
 		return "", fmt.Errorf("failed to save the storage backend: %w", err)
 	}
@@ -371,10 +373,15 @@ func (b *Backends) Rename(ctx context.Context, id, name string) error {
 	if err != nil {
 		return err
 	}
-	return b.update(ctx, id, func(_ *ent.StorageBackend, u *ent.StorageBackendUpdate) error {
+	var e audit.Event
+	return b.update(ctx, id, func(r *ent.StorageBackend, u *ent.StorageBackendUpdate) error {
+		if name != r.Name {
+			e = event(audit.StorageRenamed, r)
+			e.Details.Change("name", r.Name, name)
+		}
 		u.SetName(name)
 		return nil
-	})
+	}, &e)
 }
 
 // takesFiles says whether new files can go to a backend.
@@ -386,22 +393,34 @@ func (b *Backends) takesFiles(r *ent.StorageBackend) bool {
 // SetEnabled turns a backend off or on again. The last one that new files can go to stays
 // on.
 func (b *Backends) SetEnabled(ctx context.Context, id string, enabled bool) error {
+	all, err := b.rows(ctx)
+	if err != nil {
+		return err
+	}
+	var e audit.Event
 	return b.update(ctx, id, func(r *ent.StorageBackend, u *ent.StorageBackendUpdate) error {
 		if !ready(r) {
 			return fmt.Errorf("%w: it isn't set up yet", apperr.ErrConflict)
 		}
+		if enabled && moving(r) {
+			return fmt.Errorf("%w: its files are being moved. Stop that first", apperr.ErrConflict)
+		}
 		if !enabled && b.takesFiles(r) {
-			all, err := b.rows(ctx)
-			if err != nil {
-				return err
+			if movesTo(all, id) {
+				return fmt.Errorf("%w: files are being moved to it. Stop that first", apperr.ErrConflict)
 			}
 			if !slices.ContainsFunc(all, func(o *ent.StorageBackend) bool { return o.ID != id && b.takesFiles(o) }) {
 				return fmt.Errorf("%w: new files have nowhere else to go, so add other storage first", apperr.ErrConflict)
 			}
 		}
+		if enabled {
+			e = event(audit.StorageEnabled, r)
+		} else {
+			e = event(audit.StorageDisabled, r)
+		}
 		u.SetEnabled(enabled)
 		return nil
-	})
+	}, &e)
 }
 
 // ChangeKeys replaces the keys of a backend that was set up, if the new ones work. Its
@@ -434,17 +453,20 @@ func (b *Backends) ChangeKeys(ctx context.Context, id string, keys map[string]st
 		return fmt.Errorf("%w: these keys don't work: %s", apperr.ErrInvalid, clean(err, secretsIn(t.Fields, on.Settings)))
 	}
 	shown, secret := form.Split(t.Fields, on.Settings)
-	sealed, err := b.seal(id, secret)
+	sealed, err := b.keys.SealValues(secret, id)
 	if err != nil {
 		return err
 	}
+	var e audit.Event
 	return b.update(ctx, id, func(now *ent.StorageBackend, u *ent.StorageBackendUpdate) error {
 		if now.Secrets != r.Secrets || !maps.Equal(now.Settings, r.Settings) || !ready(now) && State(now.State) != StateDeprovisioningFailed {
 			return errChanged
 		}
+		e = event(audit.StorageKeysChanged, now)
+		changes(e.Details, t.Fields, now.Settings, shown, keys)
 		u.SetSettings(shown).SetSecrets(sealed).ClearCheckedAt() // so that it is checked right away
 		return nil
-	})
+	}, &e)
 }
 
 // uploading notes that upload URLs of a backend are about to be given out. It saves that
@@ -483,23 +505,38 @@ func (b *Backends) uploading(ctx context.Context, id string) error {
 
 var errChanged = fmt.Errorf("%w: somebody else just changed it, try again", apperr.ErrConflict)
 
-// update changes a backend, based on how it is right now. change may be called again.
-func (b *Backends) update(ctx context.Context, id string, change func(*ent.StorageBackend, *ent.StorageBackendUpdate) error) error {
+// update changes a backend, based on how it is right now. change may be called again, and must
+// not use the database. If it sets one of the events, the audit log gets that with the change.
+func (b *Backends) update(ctx context.Context, id string, change func(*ent.StorageBackend, *ent.StorageBackendUpdate) error, events ...*audit.Event) error {
 	for range 10 {
-		r, err := b.db.StorageBackend.Get(ctx, id)
-		if ent.IsNotFound(err) {
-			return notFound(id)
-		}
+		n := 0
+		err := b.db.WithTx(ctx, func(tx *ent.Tx) error {
+			r, err := tx.StorageBackend.Get(ctx, id)
+			if ent.IsNotFound(err) {
+				return notFound(id)
+			}
+			if err != nil {
+				return err
+			}
+			for _, e := range events {
+				*e = audit.Event{}
+			}
+			u := tx.StorageBackend.Update().Where(storagebackend.ID(id), storagebackend.Version(r.Version)).AddVersion(1)
+			if err := change(r, u); err != nil {
+				return err
+			}
+			if n, err = u.Save(ctx); err != nil {
+				return fmt.Errorf("failed to save the storage backend: %w", err)
+			}
+			for _, e := range events {
+				if n > 0 && e.Action != "" {
+					audit.InTx(ctx, tx, *e)
+				}
+			}
+			return nil
+		})
 		if err != nil {
 			return err
-		}
-		u := b.db.StorageBackend.Update().Where(storagebackend.ID(id), storagebackend.Version(r.Version)).AddVersion(1)
-		if err := change(r, u); err != nil {
-			return err
-		}
-		n, err := u.Save(ctx)
-		if err != nil {
-			return fmt.Errorf("failed to save the storage backend: %w", err)
 		}
 		if n > 0 {
 			b.Changed()
@@ -507,6 +544,24 @@ func (b *Backends) update(ctx context.Context, id string, change func(*ent.Stora
 		}
 	}
 	return errChanged
+}
+
+// event is something that was done with a backend. Storage belongs to whoever runs the server.
+func event(action audit.Action, r *ent.StorageBackend) audit.Event {
+	return audit.Event{
+		Action: action, TenantID: audit.Native, Item: audit.Party{Type: "storage_backend", ID: r.ID, Name: r.Name}, Details: audit.Details{},
+	}
+}
+
+// changes adds which settings changed, and which secrets were typed, but not what they are.
+func changes(d audit.Details, fields []form.Field, before, after, typed map[string]string) {
+	for _, f := range fields {
+		if f.Kind != form.Secret {
+			d.Change(f.Name, before[f.Name], after[f.Name])
+		} else if typed[f.Name] != "" {
+			d[f.Name] = "set"
+		}
+	}
 }
 
 // Start opens the backends and keeps up with the table until ctx ends. changed receives

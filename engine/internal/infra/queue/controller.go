@@ -2,7 +2,6 @@ package queue
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -14,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"platrium/internal/apperr"
+	"platrium/internal/audit"
 	"platrium/internal/framework/driver"
 	"platrium/internal/framework/form"
 	"platrium/internal/infra/db"
@@ -217,26 +217,11 @@ func (c *Controller) openKeys(r Registration) (map[string]string, error) {
 	if r.sealed == "" {
 		return r.Keys, nil
 	}
-	var keys map[string]string
-	plain, err := c.keys.Open(r.sealed, r.boundTo())
-	if err == nil {
-		err = json.Unmarshal([]byte(plain), &keys)
-	}
+	keys, err := c.keys.OpenValues(r.sealed, r.boundTo())
 	if err != nil {
 		return nil, fmt.Errorf("the keys of the queue %s can't be read", r.Name())
 	}
 	return keys, nil
-}
-
-func (c *Controller) sealKeys(r Registration) (string, error) {
-	if len(r.Keys) == 0 {
-		return "", nil
-	}
-	raw, err := json.Marshal(r.Keys)
-	if err != nil {
-		return "", err
-	}
-	return c.keys.Seal(string(raw), r.boundTo())
 }
 
 // Register makes sure that a queue exists, and that workers read it. It may be
@@ -297,7 +282,7 @@ func (c *Controller) complete(r Registration) (Registration, error) {
 
 // save writes the row of a queue, and says whether that changed anything.
 func (c *Controller) save(ctx context.Context, r Registration) (changed bool, err error) {
-	sealed, err := c.sealKeys(r)
+	sealed, err := c.keys.SealValues(r.Keys, r.boundTo())
 	if err != nil {
 		return false, err
 	}
@@ -525,11 +510,15 @@ func (c *Controller) ChangeKeys(ctx context.Context, id string, keys map[string]
 	if err := c.Check(ctx, r.Registration); err != nil {
 		return r, fmt.Errorf("%w: the queue can't be reached with these keys: %w", apperr.ErrInvalid, err)
 	}
-	if r.sealed, err = c.sealKeys(r.Registration); err != nil {
+	if r.sealed, err = c.keys.SealValues(r.Keys, r.boundTo()); err != nil {
 		return r, err
 	}
 	r.Keys = nil
-	if err := c.db.Queue.UpdateOneID(id).SetSecrets(r.sealed).Exec(ctx); err != nil {
+	err = c.db.WithTx(ctx, func(tx *ent.Tx) error {
+		audit.InTx(ctx, tx, r.event(audit.QueueKeysChanged))
+		return tx.Queue.UpdateOneID(id).SetSecrets(r.sealed).Exec(ctx)
+	})
+	if err != nil {
 		if ent.IsNotFound(err) {
 			err = fmt.Errorf("%w: queue %q", apperr.ErrNotFound, id)
 		}
@@ -634,7 +623,12 @@ func (c *Controller) RemoveReplaced(ctx context.Context, id string, force bool) 
 	case err == nil && !has.Empty():
 		return fmt.Errorf("%w: there is still work in this queue. The workers do it first, so try again later", apperr.ErrConflict)
 	}
-	return c.remove(ctx, r, force)
+	return audit.Around(ctx, r.event(audit.QueueRemoved), func() error { return c.remove(ctx, r, force) })
+}
+
+// event is something that was done with a queue. They belong to whoever runs the server.
+func (r Registered) event(action audit.Action) audit.Event {
+	return audit.Event{Action: action, TenantID: audit.Native, Item: audit.Party{Type: "queue", ID: r.ID, Name: r.Name()}, Details: audit.Details{"driver": r.Driver}}
 }
 
 // Stats counts the messages in all queues, by their Kind. After an error it goes on, and

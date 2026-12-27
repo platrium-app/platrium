@@ -94,10 +94,13 @@ func TestReplacingKeys(t *testing.T) {
 
 func TestKeepingSecrets(t *testing.T) {
 	fields, kept := Of[sample](), map[string]string{"key": "old", "token": "t"}
-	if got := Keep(fields, map[string]string{"key_id": "1"}, kept); got["key"] != "old" || got["token"] != "t" {
+	if got := Keep(fields, map[string]string{"key_id": "1", "keys": "other"}, kept); got["key"] != "old" || got["token"] != "t" {
 		t.Errorf("lost: %v", got)
 	}
-	if got := Keep(fields, map[string]string{"key_id": ""}, kept); got["key"] != "" || got["token"] != "t" {
+	if got := Keep(fields, map[string]string{"key_id": "", "keys": "other"}, kept); got["key"] != "" || got["token"] != "t" {
 		t.Errorf("without a key ID there is no key: %v", got)
+	}
+	if got := Keep(fields, map[string]string{"keys": "none"}, kept); got["token"] != "" {
+		t.Errorf("a token that isn't needed any more stays: %v", got)
 	}
 }

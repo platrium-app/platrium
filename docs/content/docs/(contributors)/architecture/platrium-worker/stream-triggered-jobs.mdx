@@ -3,7 +3,7 @@ title: Stream-Triggered Jobs
 description: Jobs that messages in a queue start, and how no message gets lost.
 ---
 
-A stream-triggered job runs whenever messages for it arrive in the [queue](./queues.mdx) of its [group](./index.mdx#job-groups). There are four:
+A stream-triggered job runs whenever messages for it arrive in the [queue](./queues.mdx) of its [group](./index.mdx#job-groups). There are five:
 
 | Job | Who requests it | What it does |
 |---|---|---|
@@ -11,6 +11,7 @@ A stream-triggered job runs whenever messages for it arrive in the [queue](./que
 | `thin_versions` | The engine, after a file was saved | Deletes [versions](../storage-engine/versions#thinning-out) that are close to newer ones. A batch looks at each file once, however often it was saved. |
 | `push_notifications` | The [notifications broker](../notifications-broker/push-notifications.mdx) | Wakes devices whose app isn't open. A batch keeps the newest request of each drive. |
 | `provision_storage` | The engine, after an administrator did something | Goes on with [setting up a storage backend](../storage-engine/storage-backends#how-the-setup-runs) or removing one. |
+| `move_storage` | The engine, after an administrator did something, and itself | [Moves files](../storage-engine/storage-backends#how-files-move) from one storage backend to another, a part at a time. |
 
 To the worker, every message is the same: it asks for runs of a job, with these args. It doesn't matter whether the engine requested the job or storage reported something.
 
@@ -47,11 +48,11 @@ flowchart TD
 ## Batches and Limits
 
 - **`Limit`** belongs to a [Job Group](./index.mdx#job-groups). It is how many runs one worker does at once for each of its queues.
-- **`Batch`** is an option of a job, which hands it several requests together. The worker takes what is there and doesn't wait for more. While it works on one batch, the next one collects, so batches grow by themselves when there is a lot to do. A batch succeeds or fails as a whole.
+- **`Batch`** is an option of a job, which hands it several requests together. The worker takes what is there and doesn't wait for more. While it works on one batch, the next one collects, so batches grow by themselves when there is a lot to do. A batch succeeds or fails as a whole, unless the job returns a `Later`. That names the requests to try again, and how long to wait before each. The others are done.
 
 ## Recording Uploads: `storage_events`
 
-A chunk can be used once storage itself says that it has the bytes. `storage_events` records up to 100 chunks in one transaction, and deletes the copies that turn out to be duplicates. Files that [waited for these chunks](../../e2e-flows/upload-sessions#files-that-are-processing) then become ready.
+A chunk can be used once storage itself says that it has the bytes. `storage_events` records up to 100 chunks at once, and deletes the copies that turn out to be duplicates. Files that [waited for these chunks](../../e2e-flows/upload-sessions#files-that-are-processing) then become ready.
 
 On an attached disk, the engine receives the bytes itself and reports each chunk in the queue of that disk:
 

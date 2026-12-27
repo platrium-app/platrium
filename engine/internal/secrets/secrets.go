@@ -12,6 +12,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -114,6 +115,31 @@ func (k *Keyring) Seal(plaintext, context string) (string, error) {
 // Open decrypts a value produced by Seal with the same context.
 func (k *Keyring) Open(sealed, context string) (string, error) {
 	return k.Sealer(PurposeAtRest).Open(sealed, context)
+}
+
+// SealValues is Seal for several named values together. No values give an empty string.
+func (k *Keyring) SealValues(values map[string]string, context string) (string, error) {
+	if len(values) == 0 {
+		return "", nil
+	}
+	raw, err := json.Marshal(values)
+	if err != nil {
+		return "", err
+	}
+	return k.Seal(string(raw), context)
+}
+
+// OpenValues is the reverse of SealValues.
+func (k *Keyring) OpenValues(sealed, context string) (map[string]string, error) {
+	values := map[string]string{}
+	if sealed == "" {
+		return values, nil
+	}
+	plain, err := k.Open(sealed, context)
+	if err == nil {
+		err = json.Unmarshal([]byte(plain), &values)
+	}
+	return values, err
 }
 
 // Seal encrypts plaintext. context is authenticated but not stored.

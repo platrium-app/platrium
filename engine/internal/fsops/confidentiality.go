@@ -7,6 +7,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"platrium/internal/audit"
 	"platrium/internal/authz"
 	"platrium/internal/infra/db"
 	"platrium/internal/infra/db/ent"
@@ -139,6 +140,7 @@ func (f *FSOps) CreateTag(ctx context.Context, tenantID string, in TagInput) (*T
 		if err != nil {
 			return tagWriteError(err, in.Name)
 		}
+		audit.InTx(ctx, tx, audit.Event{Action: audit.TagCreated, Item: tagParty(created)})
 		return nil
 	})
 	if err != nil {
@@ -153,14 +155,34 @@ func (f *FSOps) UpdateTag(ctx context.Context, tenantID, tagID string, in TagInp
 	if err := in.clean(); err != nil {
 		return nil, err
 	}
-	err := f.db.ConfidentialityTag.Update().
-		Where(confidentialitytag.ID(tagID), confidentialitytag.TenantID(tenantID)).
-		SetName(in.Name).SetNameKey(strings.ToLower(in.Name)).
-		SetDescription(in.Description).SetColor(string(in.Color)).Exec(ctx)
+	var saved *ent.ConfidentialityTag
+	err := f.db.WithTx(ctx, func(tx *ent.Tx) error {
+		row, err := loadTag(ctx, tx, tenantID, tagID)
+		if err != nil {
+			return err
+		}
+		saved, err = tx.ConfidentialityTag.UpdateOneID(tagID).SetName(in.Name).SetNameKey(strings.ToLower(in.Name)).
+			SetDescription(in.Description).SetColor(string(in.Color)).Save(ctx)
+		if err != nil {
+			return tagWriteError(err, in.Name)
+		}
+		e := audit.Event{Action: audit.TagChanged, Item: tagParty(saved), Details: audit.Details{}}
+		e.Details.Change("name", row.Name, saved.Name)
+		e.Details.Change("description", row.Description, saved.Description)
+		e.Details.Change("color", row.Color, saved.Color)
+		if len(e.Details) > 0 {
+			audit.InTx(ctx, tx, e)
+		}
+		return nil
+	})
 	if err != nil {
-		return nil, tagWriteError(err, in.Name)
+		return nil, err
 	}
-	row, err := f.db.ConfidentialityTag.Query().
+	return tagFromEnt(saved), nil
+}
+
+func loadTag(ctx context.Context, tx *ent.Tx, tenantID, tagID string) (*ent.ConfidentialityTag, error) {
+	row, err := tx.ConfidentialityTag.Query().
 		Where(confidentialitytag.ID(tagID), confidentialitytag.TenantID(tenantID)).Only(ctx)
 	if ent.IsNotFound(err) {
 		return nil, fmt.Errorf("%w: tag not found", ErrNotFound)
@@ -168,7 +190,12 @@ func (f *FSOps) UpdateTag(ctx context.Context, tenantID, tagID string, in TagInp
 	if err != nil {
 		return nil, fmt.Errorf("failed to load the tag: %w", err)
 	}
-	return tagFromEnt(row), nil
+	return row, nil
+}
+
+// tagParty is what the audit log says about a tag.
+func tagParty(t *ent.ConfidentialityTag) audit.Party {
+	return audit.Party{Type: "confidentiality_tag", ID: t.ID, Name: t.Name}
 }
 
 // OrderTags puts all of a tenant's tags in order, the least confidential first. The caller
@@ -179,12 +206,23 @@ func (f *FSOps) OrderTags(ctx context.Context, tenantID string, tagIDs []string)
 		if err != nil {
 			return err
 		}
-		have := make([]string, len(tags))
+		have, names := make([]string, len(tags)), map[string]string{}
 		for i, t := range tags {
-			have[i] = t.ID
+			have[i], names[t.ID] = t.ID, t.Name
 		}
 		if !slices.Equal(slices.Sorted(slices.Values(have)), slices.Sorted(slices.Values(tagIDs))) {
 			return fmt.Errorf("%w: the tags have changed, load them again", ErrConflict)
+		}
+		inOrder := func(ids []string) (out []string) {
+			for _, id := range ids {
+				out = append(out, names[id])
+			}
+			return out
+		}
+		e := audit.Event{Action: audit.TagsReordered, Item: audit.Party{Type: "confidentiality_tag"}, Details: audit.Details{}}
+		e.Details.Change("order", inOrder(have), inOrder(tagIDs))
+		if len(e.Details) > 0 {
+			audit.InTx(ctx, tx, e)
 		}
 		for i, id := range tagIDs {
 			if err := tx.ConfidentialityTag.UpdateOneID(id).SetLevel(i + 1).Exec(ctx); err != nil {
@@ -202,15 +240,17 @@ func (f *FSOps) OrderTags(ctx context.Context, tenantID string, tagIDs []string)
 // DeleteTag deletes a tag. The database takes it off everything that has it. The caller
 // checks that the user may.
 func (f *FSOps) DeleteTag(ctx context.Context, tenantID, tagID string) error {
-	n, err := f.db.ConfidentialityTag.Delete().
-		Where(confidentialitytag.ID(tagID), confidentialitytag.TenantID(tenantID)).Exec(ctx)
-	if err != nil {
-		return fmt.Errorf("failed to delete the tag: %w", err)
-	}
-	if n == 0 {
-		return fmt.Errorf("%w: tag not found", ErrNotFound)
-	}
-	return nil
+	return f.db.WithTx(ctx, func(tx *ent.Tx) error {
+		row, err := loadTag(ctx, tx, tenantID, tagID)
+		if err != nil {
+			return err
+		}
+		audit.InTx(ctx, tx, audit.Event{Action: audit.TagDeleted, Item: tagParty(row)})
+		if err := tx.ConfidentialityTag.DeleteOne(row).Exec(ctx); err != nil {
+			return fmt.Errorf("failed to delete the tag: %w", err)
+		}
+		return nil
+	})
 }
 
 // SetConfidentiality sets an item's own tag, or clears it if tagID is empty. Requires

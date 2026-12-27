@@ -124,7 +124,7 @@ func (q *redisQueue) PublishAndWait(ctx context.Context, body []byte) error {
 }
 
 // Receive implements Queue.
-func (q *redisQueue) Receive(ctx context.Context, limit int, hide time.Duration) ([]Message, error) {
+func (q *redisQueue) Receive(ctx context.Context, limit int, hide time.Duration, attempts int) ([]Message, error) {
 	if limit < 1 || hide <= 0 {
 		return nil, errors.New("queue: receiving takes a limit of at least 1 and a time to hide messages for")
 	}
@@ -133,7 +133,7 @@ func (q *redisQueue) Receive(ctx context.Context, limit int, hide time.Duration)
 		if err != nil {
 			return nil, err
 		}
-		msgs, next, err := q.take(ctx, min(limit, redisBatch), hide)
+		msgs, next, err := q.take(ctx, min(limit, redisBatch), hide, attempts)
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
@@ -150,8 +150,8 @@ func (q *redisQueue) Receive(ctx context.Context, limit int, hide time.Duration)
 }
 
 // take hands out what is available. If that is nothing, next is when to look again.
-func (q *redisQueue) take(ctx context.Context, limit int, hide time.Duration) (msgs []Message, next time.Duration, err error) {
-	out, err := queuesupport.Receive.Run(ctx, q.client, q.keys.List(), limit, hide.Microseconds(), MaxAttempts).Slice()
+func (q *redisQueue) take(ctx context.Context, limit int, hide time.Duration, attempts int) (msgs []Message, next time.Duration, err error) {
+	out, err := queuesupport.Receive.Run(ctx, q.client, q.keys.List(), limit, hide.Microseconds(), attempts).Slice()
 	if err != nil {
 		return nil, 0, err
 	}
@@ -165,7 +165,7 @@ func (q *redisQueue) take(ctx context.Context, limit int, hide time.Duration) (m
 		return nil, 0, unexpected
 	}
 	if dropped > 0 {
-		log.Printf("queue: giving up on %d messages in %s after %d attempts", dropped, q.name, MaxAttempts)
+		log.Printf("queue: giving up on %d messages in %s after %d attempts", dropped, q.name, attempts)
 	}
 	for m := range slices.Chunk(out[2:], 3) {
 		id, ok1 := m[0].(string)

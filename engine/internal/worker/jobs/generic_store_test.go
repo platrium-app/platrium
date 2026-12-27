@@ -206,7 +206,7 @@ func TestAGenericStore(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, data := range []string{"one", "two", "three"} {
-		s.forgetChunk(t, hashOf([]byte(data)))
+		s.forgetChunk(t, id, hashOf([]byte(data)))
 	}
 	if err := s.b.Remove(ctx, id); err != nil {
 		t.Fatal(err)

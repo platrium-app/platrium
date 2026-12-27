@@ -160,7 +160,7 @@ func Split(fields []Field, values map[string]string) (shown, secret map[string]s
 }
 
 // Keep returns the values with the secrets that were left empty, which nobody could see
-// to type them again. Those of the keys go if the rest of the keys is empty too.
+// to type them again. One that isn't asked for any more goes. Those of the keys go if the rest of the keys is empty too.
 func Keep(fields []Field, values, kept map[string]string) map[string]string {
 	noKeys := false
 	for _, f := range Keys(fields) {
@@ -177,7 +177,7 @@ func Keep(fields []Field, values, kept map[string]string) map[string]string {
 		out = map[string]string{}
 	}
 	for _, f := range fields {
-		if f.Kind == Secret && out[f.Name] == "" && kept[f.Name] != "" && !(f.Key && noKeys) {
+		if f.Kind == Secret && out[f.Name] == "" && kept[f.Name] != "" && f.asked(out) && !(f.Key && noKeys) {
 			out[f.Name] = kept[f.Name]
 		}
 	}

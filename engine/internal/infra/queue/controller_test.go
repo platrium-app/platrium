@@ -154,7 +154,7 @@ func TestPublishMakesTheQueueFirst(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
-	if msgs, err := q.Receive(ctx, 100, time.Minute); err != nil || len(msgs) != 20 {
+	if msgs, err := q.Receive(ctx, 100, time.Minute, MaxAttempts); err != nil || len(msgs) != 20 {
 		t.Errorf("%d messages, %v", len(msgs), err)
 	}
 }
@@ -328,7 +328,7 @@ func TestChangingTheDriver(t *testing.T) {
 		}
 	}
 	old := b.Drivers["first"].(*testDriver).memory.Queue("platrium-c1-job_thumbnail")
-	msgs, err := old.Receive(t.Context(), 1, time.Minute)
+	msgs, err := old.Receive(t.Context(), 1, time.Minute, MaxAttempts)
 	if err == nil {
 		err = old.Done(t.Context(), msgs)
 	}

@@ -1,6 +1,7 @@
 -- Hands out messages that are due, and hides them for a while.
 -- KEYS: exists, due, body, tries, wake
 -- ARGV: how many at most, for how many microseconds to hide them, how many tries a message has
+-- (0 for any number)
 -- Returns nothing if the queue is gone. Otherwise: in how many microseconds the next
 -- message is due (-1 if there is none), how many were given up on, and then the ID, the text
 -- and the number of tries of each message.
@@ -20,7 +21,7 @@ while found < limit do
   for _, id in ipairs(ids) do
     local text = redis.call('HGET', KEYS[3], id)
     local tries = redis.call('HINCRBY', KEYS[4], id, 1)
-    if not text or tries > max then
+    if not text or max > 0 and tries > max then
       redis.call('ZREM', KEYS[2], id)
       redis.call('HDEL', KEYS[3], id)
       redis.call('HDEL', KEYS[4], id)

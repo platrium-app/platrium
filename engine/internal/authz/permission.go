@@ -31,6 +31,8 @@ const (
 
 	PermIdpManage Permission = "idp.manage" // configure the organization's identity providers (who can sign in, and how)
 
+	PermAuditManage Permission = "audit.manage" // choose where the organization's audit log goes
+
 	PermTenantsManage Permission = "tenants.manage" // cluster: configure tenants (native tenant only)
 	PermJobsManage    Permission = "jobs.manage"    // cluster: see the background jobs and run one now (native tenant only)
 	PermQueuesRead    Permission = "queues.read"    // cluster: see the queues of the worker (native tenant only)
@@ -68,6 +70,7 @@ var permissionRegistry = []permissionDef{
 	{PermWorkspaceManage, ScopeTenant},
 	{PermStorageManage, ScopeTenant},
 	{PermIdpManage, ScopeTenant},
+	{PermAuditManage, ScopeTenant},
 	{PermTenantsManage, ScopeCluster},
 	{PermJobsManage, ScopeCluster},
 	{PermQueuesRead, ScopeCluster},
@@ -145,7 +148,7 @@ var builtinTenantRoles = func() map[string]PermissionSet {
 	return map[string]PermissionSet{
 		TenantRoleMember:     NewPermissionSet(),
 		TenantRoleAdmin:      NewPermissionSet(admin...),
-		TenantRoleSuperAdmin: NewPermissionSet(append(slices.Clone(admin), PermRolesAssign, PermIdpManage, PermTenantsManage, PermJobsManage, PermQueuesRead, PermQueuesManage, PermStorageBackendsManage)...),
+		TenantRoleSuperAdmin: NewPermissionSet(append(slices.Clone(admin), PermRolesAssign, PermIdpManage, PermAuditManage, PermTenantsManage, PermJobsManage, PermQueuesRead, PermQueuesManage, PermStorageBackendsManage)...),
 	}
 }()
 

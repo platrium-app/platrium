@@ -6,7 +6,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"regexp"
+	"slices"
 	"time"
 
 	nanoid "github.com/matoous/go-nanoid/v2"
@@ -80,6 +82,16 @@ func (c *JobController) Request(ctx context.Context, args Args) error {
 // started if it runs at set times. If ctx ends first, the job still runs.
 func (c *JobController) RequestAndWait(ctx context.Context, args Args) error {
 	return c.request(ctx, args, c.queues.PublishAndWait)
+}
+
+// Prepare makes sure that the queue of a job is there. After that, Request needs no database
+// for a job without set times, so it can be called in the middle of a transaction.
+func (c *JobController) Prepare(ctx context.Context, job string) error {
+	h, err := c.job(job)
+	if err != nil {
+		return err
+	}
+	return c.queues.Register(ctx, h.group.queue())
 }
 
 type publish func(context.Context, queue.Registration, []byte) error
@@ -233,6 +245,9 @@ type JobStatus struct {
 	Error      *string
 	Result     *string
 }
+
+// Names returns the names of all jobs.
+func (c *JobController) Names() []string { return slices.Sorted(maps.Keys(c.jobs)) }
 
 // Jobs describes every job that runs at set times, in the order they are listed in.
 func (c *JobController) Jobs(ctx context.Context) ([]JobStatus, error) {

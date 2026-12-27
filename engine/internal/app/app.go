@@ -15,6 +15,7 @@ import (
 
 	"github.com/redis/go-redis/v9"
 
+	"platrium/internal/audit"
 	"platrium/internal/authz"
 	"platrium/internal/authz/sqlauthz"
 	"platrium/internal/cluster"
@@ -53,8 +54,19 @@ type App struct {
 	Authz     authz.Authorizer
 	FSOps     *fsops.FSOps
 	Jobs      *worker.JobController
+	// Audit records what people do. It is nil if the edition has no audit log.
+	Audit *audit.Log
 
 	stopReporting func()
+}
+
+// Extension is what an edition adds to every process.
+type Extension struct {
+	Groups []worker.Group
+	// Recorder is where the events of the audit log go, or nil.
+	Recorder audit.Recorder
+	// Start is called when everything else is there, or nil.
+	Start func(context.Context) error
 }
 
 // Settings reads the settings. If they are wrong, or somebody only asked for --help, it
@@ -77,8 +89,9 @@ func Settings() config.Config {
 }
 
 // Start connects to the stores, joins the installation, and opens its storage. service is
-// what kind of process this is. After an error, the process has to end.
-func Start(ctx context.Context, cfg config.Config, service string) (*App, error) {
+// what kind of process this is, and extend is what the edition adds, or nil. It is called once
+// the stores and queues are there. After an error, the process has to end.
+func Start(ctx context.Context, cfg config.Config, service string, extend func(*App) Extension) (*App, error) {
 	a := &App{Config: cfg, Keys: secrets.New(cfg.Secrets.Key)}
 	var err error
 	if a.KV, err = kvstore.Open(ctx, cfg.KV); err != nil {
@@ -137,11 +150,18 @@ func Start(ctx context.Context, cfg config.Config, service string) (*App, error)
 	a.FSOps.TrashRetention = cfg.Trash.Retention()
 	a.FSOps.FeedEpoch = a.Installation.FeedEpoch
 
+	var extension Extension
+	if extend != nil {
+		extension = extend(a)
+	}
+	a.Audit = audit.New(extension.Recorder)
+
 	// Background jobs
-	a.Jobs, err = worker.NewJobController(a.DB, a.Queues, jobs.All(jobs.Deps{
+	groups := jobs.All(jobs.Deps{
 		DB: a.DB, FSOps: a.FSOps, Manifests: a.Manifests, Chunks: a.Chunks, Storage: a.Storage, Backends: a.Backends,
 		Devices: notifications.NewDevices(a.DB, nil), Push: pusher,
-	}))
+	})
+	a.Jobs, err = worker.NewJobController(a.DB, a.Queues, append(groups, extension.Groups...))
 	if err != nil {
 		return nil, fmt.Errorf("failed to set up the background jobs: %w", err)
 	}
@@ -174,7 +194,14 @@ func Start(ctx context.Context, cfg config.Config, service string) (*App, error)
 	}
 	a.Backends.Changed = func() { a.Broker.Publish(notifications.StorageChanged{}) }
 	a.Backends.Request = func(ctx context.Context, args storage.ProvisionArgs) error { return a.Jobs.Request(ctx, args) }
+	a.Backends.RequestMove = func(ctx context.Context, args storage.MoveArgs) error { return a.Jobs.Request(ctx, args) }
 
+	if extension.Start != nil {
+		if err := extension.Start(ctx); err != nil {
+			return nil, err
+		}
+	}
+	ctx = a.Audit.Background(ctx)
 	if !clustered {
 		// A cluster has no disk that all of it could use, so an administrator adds storage.
 		if err := a.Backends.EnsureFirst(ctx, cfg.Storage); err != nil {

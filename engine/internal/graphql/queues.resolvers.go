@@ -11,7 +11,7 @@ import (
 
 // ChangeWorkerQueueKeys is the resolver for the changeWorkerQueueKeys field.
 func (r *mutationResolver) ChangeWorkerQueueKeys(ctx context.Context, id string, keys []*FormValueInput) (*WorkerQueue, error) {
-	values, err := formValues(keys)
+	values, err := FormValues(keys)
 	if err != nil {
 		return nil, err
 	}

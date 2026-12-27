@@ -110,6 +110,7 @@ Nobody has to check whether telemetry is on. The calls only change numbers in me
 | `db.client.operation.duration` | system, operation, outcome | SQL, the key-value store and Redis. |
 | `db.client.connection.count`, `db.client.connection.max` | state | Connections to the database. |
 | `platrium.auth.sign_ins` | method, result | Attempts to sign in on the web. |
+| `platrium.audit.events` | result | Events of [audit logs](./audit-log.mdx) that were sent or lost (Enterprise Edition). |
 | `go.goroutine.count`, `go.memory.used`, `platrium.process.cpu_time` | | The process itself. |
 
 Clients exchange chunks with storage directly, so the engine knows what was asked for and not what was transferred. Chunks that go through Conduit or an attached disk are the exception.

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"platrium/internal/apperr"
+	"platrium/internal/audit"
 	"platrium/internal/infra/db/ent"
 	"platrium/internal/infra/db/schema"
 	"platrium/internal/secrets"
@@ -50,6 +51,7 @@ func (b *Backends) webhook(r *ent.StorageBackend) *WebhookStatus {
 // The token that the storage uses goes on working until the new one is used.
 func (b *Backends) NewWebhookToken(ctx context.Context, id string) (string, error) {
 	token := secrets.NewToken(webhookPrefix)
+	var e audit.Event
 	err := b.update(ctx, id, func(r *ent.StorageBackend, u *ent.StorageBackendUpdate) error {
 		t, _ := b.typeOf(r.Type)
 		switch {
@@ -60,8 +62,9 @@ func (b *Backends) NewWebhookToken(ctx context.Context, id string) (string, erro
 		}
 		tokens := slices.DeleteFunc(slices.Clone(r.WebhookTokens), func(t schema.WebhookToken) bool { return !t.Used })
 		u.SetWebhookTokens(append(tokens, schema.WebhookToken{Hash: secrets.HashToken(token), CreatedAt: b.now().UTC()}))
+		e = event(audit.StorageTokenCreated, r)
 		return nil
-	})
+	}, &e)
 	if err != nil {
 		return "", err
 	}

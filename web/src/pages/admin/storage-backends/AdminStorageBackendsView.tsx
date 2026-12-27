@@ -18,6 +18,7 @@ import {
   STORAGE_BACKEND_TYPES,
 } from "./backendQueries"
 import { BackendsTable, type BackendAction } from "./BackendsTable"
+import { MoveFilesDialog } from "./MoveFilesDialog"
 import { RemoveBackendDialog } from "./RemoveBackendDialog"
 import { SetupWizard } from "./SetupWizard"
 import { nameOf, type BackendNode } from "./types"
@@ -48,7 +49,9 @@ export default function AdminStorageBackendsView() {
   const [changeKeys] = useMutation(CHANGE_STORAGE_BACKEND_KEYS, refetch)
   // The setup of a new server ends with ?add if it has no storage yet.
   const [params, setParams] = useSearchParams()
-  const [dialog, setDialog] = useState<OpenDialog | null>(() => (params.has("add") ? { kind: "setup" } : null))
+  const [dialog, setDialog] = useState<OpenDialog | null>(() =>
+    params.has("add") ? { kind: "setup" } : null
+  )
   const [actionError, setActionError] = useState<string | null>(null)
 
   const backends = data?.storageBackends ?? []
@@ -159,8 +162,13 @@ export default function AdminStorageBackendsView() {
           onClose={close}
         />
       )}
-      {isOpen("webhook") && (
-        <WebhookDialog backend={chosen!} onClose={close} />
+      {isOpen("webhook") && <WebhookDialog backend={chosen!} onClose={close} />}
+      {isOpen("move") && (
+        <MoveFilesDialog
+          backend={chosen!}
+          backends={backends}
+          onClose={close}
+        />
       )}
       {dialog?.kind === "remove" && (
         <RemoveBackendDialog backend={chosen} onClose={close} />

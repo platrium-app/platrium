@@ -140,7 +140,7 @@ type Queue interface {
 	Create(ctx) (Attributes, error) // returns once the queue can be used, and is fine if it exists
 	Publish(ctx, body []byte) error
 	PublishAndWait(ctx, body []byte) error
-	Receive(ctx, limit int, hide time.Duration) ([]Message, error)
+	Receive(ctx, limit int, hide time.Duration, attempts int) ([]Message, error)
 	Hide(ctx, msgs []Message, d time.Duration) error
 	Done(ctx, msgs []Message) error
 	Check(ctx) error  // why it can't be used right now
@@ -149,7 +149,7 @@ type Queue interface {
 }
 ```
 
-What is special about a service stays in its driver, such as how many messages it hands out per call, or how it gives up on a message that keeps failing. The in-memory queue gives up after 20 attempts and logs that.
+What is special about a service stays in its driver, such as how many messages it hands out per call, or how it gives up on a message that keeps failing. How often a message is tried comes from the reader: 20 times, or any number of times for an [endless group](./index.mdx#job-groups). A message that is given up on is logged.
 
 **Redis** keeps the messages of a queue in a sorted set, by the time at which each may be handed out. Hiding a message moves that time. Lua scripts do each step as one, so two workers never get the same message at once. A worker that waits is told about new messages, and doesn't have to keep asking.
 

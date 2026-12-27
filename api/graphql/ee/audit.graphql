@@ -1,0 +1,55 @@
+"Where the audit log of an organization goes. Platrium doesn't keep it itself."
+type AuditLog {
+  "Whether this server can send audit logs. Its queues have to be in Redis or SQS for that, where a crash doesn't empty them."
+  possible: Boolean!
+  "What it can go to."
+  types: [AuditDestinationType!]!
+  "Null until an administrator chose one."
+  destination: AuditDestination
+}
+
+type AuditDestinationType {
+  "What to give to saveAuditDestination."
+  id: String!
+  name: String!
+  description: String!
+  fields: [FormField!]!
+}
+
+type AuditDestination {
+  type: String!
+  "Without the secrets."
+  settings: [FormValue!]!
+  "The names of the secrets that are set."
+  secretsSet: [String!]!
+  enabled: Boolean!
+  lastSuccessAt: DateTime
+  "Since when nothing gets through, or null."
+  failingSince: DateTime
+  "Why nothing gets through."
+  problem: String
+  "How many events were lost since it last began to fail, and when those happened."
+  dropped: Int!
+  droppedFrom: DateTime
+  droppedTo: DateTime
+}
+
+extend type Query {
+  auditLog: AuditLog! @requires(permission: AUDIT_MANAGE)
+}
+
+extend type Mutation {
+  "Sends a test event, and saves the settings if it arrives. A new destination is on right away. A secret that is left empty stays what it was, unless the address is another one."
+  saveAuditDestination(type: String!, settings: [FormValueInput!]!): AuditDestination! @requires(permission: AUDIT_MANAGE)
+  "Switches the audit log on, if a test event arrives, or off."
+  setAuditLogEnabled(enabled: Boolean!): AuditDestination! @requires(permission: AUDIT_MANAGE)
+  "Sends a test event, and fails if it doesn't arrive."
+  testAuditLog: Boolean! @requires(permission: AUDIT_MANAGE)
+  "Deletes a destination that is off. What still waits for it is lost."
+  deleteAuditDestination: Boolean! @requires(permission: AUDIT_MANAGE)
+}
+
+extend type Subscription {
+  "Says true at the start, and whenever there may be something new in auditLog."
+  auditLogChanged: Boolean! @requires(permission: AUDIT_MANAGE)
+}

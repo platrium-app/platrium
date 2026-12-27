@@ -104,7 +104,7 @@ func TestAQueueForABucket(t *testing.T) {
 	}
 	for i := range 40 {
 		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-		msgs, err := q.Receive(ctx, 1, time.Minute)
+		msgs, err := q.Receive(ctx, 1, time.Minute, queue.MaxAttempts)
 		cancel()
 		if err != nil {
 			t.Fatalf("after %d attempts: %v", i, err)
@@ -129,7 +129,7 @@ func TestADeletedQueueIsMadeAgain(t *testing.T) {
 		t.Fatal(err)
 	}
 	time.AfterFunc(50*time.Millisecond, func() { cloud.DeleteQueue("platrium-c1-s3_b1") })
-	if _, err := q.Receive(t.Context(), 1, time.Minute); !errors.Is(err, queue.ErrGone) {
+	if _, err := q.Receive(t.Context(), 1, time.Minute, queue.MaxAttempts); !errors.Is(err, queue.ErrGone) {
 		t.Fatalf("got %v", err)
 	}
 	if _, err := c.Open(t.Context(), r.Registration); err != nil || cloud.QueueAttribute("platrium-c1-s3_b1", "Policy") == "" {

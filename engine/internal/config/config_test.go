@@ -22,6 +22,13 @@ func valid(change map[string]string) map[string]string {
 	return e
 }
 
+// Docker Compose passes on what isn't set as an empty text.
+func TestEmptyListsAreNone(t *testing.T) {
+	if c, err := load(valid(map[string]string{"TRUSTED_PROXIES": "", "OUTBOUND_PRIVATE_NETWORKS": ""})); err != nil {
+		t.Error(err, c)
+	}
+}
+
 func TestDefaults(t *testing.T) {
 	c, err := load(valid(nil))
 	if err != nil {

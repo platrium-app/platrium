@@ -315,7 +315,7 @@ func TestWorkersFollowTheTable(t *testing.T) {
 	}
 	for address, want := range map[string]string{"https://b1/new": "after", "https://later": "kept"} {
 		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-		msgs, err := e.Queue(address).Receive(ctx, 10, time.Minute)
+		msgs, err := e.Queue(address).Receive(ctx, 10, time.Minute, queue.MaxAttempts)
 		cancel()
 		if err != nil || len(msgs) != 1 || string(msgs[0].Body) != want {
 			t.Errorf("%s has %d messages, %v, want %q", address, len(msgs), err, want)
@@ -527,5 +527,66 @@ func TestAJobOfANewerVersionStays(t *testing.T) {
 			t.Errorf("it counts as handled: %v", err)
 		}
 	case <-time.After(50 * time.Millisecond):
+	}
+}
+
+// Of a batch that failed in part, only that part comes back.
+func TestABatchCanFailInPart(t *testing.T) {
+	batches, release := make(chan []string, 10), make(chan struct{})
+	var failed atomic.Bool
+	jobs, _ := startOwnNotes(t, 1, func(_ context.Context, notes []string) error {
+		batches <- notes
+		if notes[0] == "first" {
+			<-release
+			return nil
+		}
+		if failed.CompareAndSwap(false, true) {
+			return fmt.Errorf("sending: %w", &Later{Which: map[int]time.Duration{1: time.Millisecond}, Err: errors.New("b broke")})
+		}
+		return nil
+	}, Batch(3))
+	if err := jobs.Request(t.Context(), noteArgs{"first"}); err != nil {
+		t.Fatal(err)
+	}
+	<-batches
+	for _, text := range []string{"a", "b", "c"} { // they pile up meanwhile
+		if err := jobs.Request(t.Context(), noteArgs{text}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	close(release)
+	if got := <-batches; !slices.Equal(got, []string{"a", "b", "c"}) {
+		t.Fatalf("the first batch is %v", got)
+	}
+	if got := <-batches; !slices.Equal(got, []string{"b"}) {
+		t.Errorf("%v came back", got)
+	}
+	time.Sleep(50 * time.Millisecond)
+	if len(batches) != 0 {
+		t.Errorf("%v came back too", <-batches)
+	}
+}
+
+func TestAnEndlessGroupNeverGivesUp(t *testing.T) {
+	d := dbtest.New(t)
+	var runs atomic.Int32
+	done := make(chan struct{})
+	job := noteJob(func(context.Context, []string) error {
+		if runs.Add(1) <= queue.MaxAttempts+3 {
+			return &Later{Which: map[int]time.Duration{0: time.Millisecond}, Err: errors.New("it is still broken")}
+		}
+		close(done)
+		return nil
+	})
+	w := newWorkerWith(t, newQueues(t, d, external{queue.NewMemory()}), d, newClock(noon),
+		[]Group{{Name: "notes", Limit: 1, Endless: true, Jobs: []Handler{Handle(job)}}})
+	if err := w.jobs.Request(t.Context(), noteArgs{"a"}); err != nil {
+		t.Fatal(err)
+	}
+	start(t, w)
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Errorf("tried %d times", runs.Load())
 	}
 }

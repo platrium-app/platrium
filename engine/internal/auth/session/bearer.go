@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strings"
 
+	"platrium/internal/audit"
 	"platrium/internal/auth/token"
 )
 
@@ -71,6 +72,7 @@ func WithBearer(ctx context.Context, tokens *token.Store, secret string) (contex
 		kind = AuthKindDevice
 	}
 	ctx = WithSession(ctx, &PlatriumSession{UserID: p.UserID, TenantID: p.TenantID, Email: p.Email, IssuedAt: p.IssuedAt})
+	ctx = audit.As(ctx, p.TenantID, audit.User(p.UserID, p.Email), token.Credential(p.TokenID, p.DeviceID, p.Name))
 	return WithAuthInfo(ctx, AuthInfo{Kind: kind, TokenID: p.TokenID, DeviceID: p.DeviceID}), nil
 }
 

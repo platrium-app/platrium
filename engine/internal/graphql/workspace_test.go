@@ -8,12 +8,13 @@ import (
 	"testing"
 
 	"platrium/internal/auth/token"
+	"platrium/internal/safehttp"
 	"platrium/internal/workspace"
 )
 
 func TestWorkspaceThroughGraphQL(t *testing.T) {
 	h := newHarness(t)
-	h.r.Workspace = workspace.New(workspace.Config{ConduitURL: "http://conduit:3100"}, h.db, h.r.FSOps, token.NewFileStore(h.db))
+	h.r.Workspace = workspace.New(workspace.Config{ConduitURL: "http://conduit:3100"}, safehttp.Config{PrivateNetworks: []string{"127.0.0.1"}}, h.db, h.r.FSOps, token.NewFileStore(h.db))
 	do := h.adminClient(t)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		fmt.Fprint(w, `<wopi-discovery><net-zone name="external-http"><app name="Text">

@@ -21,6 +21,7 @@ import (
 	"platrium/internal/infra/db/dbtest"
 	"platrium/internal/infra/db/ent"
 	"platrium/internal/infra/kvstore"
+	"platrium/internal/safehttp"
 )
 
 // wopiServer is a fake one. %s in what it answers is its own address.
@@ -87,7 +88,7 @@ func newEnv(t *testing.T) *env {
 	files := fsops.NewFSOps(d, ms, az)
 	tokens := token.NewFileStore(d)
 	return &env{
-		Workspace: New(Config{ConduitURL: "http://conduit:3100/"}, d, files, tokens),
+		Workspace: New(Config{ConduitURL: "http://conduit:3100/"}, safehttp.Config{PrivateNetworks: []string{"127.0.0.1"}}, d, files, tokens),
 		db:        d, az: az, tr: fstransfer.New(d, ms, az, files), tokens: tokens,
 	}
 }
@@ -352,7 +353,7 @@ func TestWhatIsNoWOPIServerIsRefused(t *testing.T) {
 	}
 	refused("nobody there", gone.URL)
 	refused("redirects forever", loop.URL)
-	if loops > maxRedirects+1 {
+	if loops > 5 {
 		t.Errorf("followed %d redirects", loops)
 	}
 	for what, answer := range map[string]string{
@@ -378,7 +379,7 @@ func TestWithoutConduitNothingOpens(t *testing.T) {
 	if _, err := e.CreateApp(ctx, p.TenantID, AppInput{Protocol: WOPI, Name: "WorkDocs", URL: o.URL}); err != nil {
 		t.Fatal(err)
 	}
-	w := New(Config{}, e.db, e.files, e.tokens)
+	w := New(Config{}, safehttp.Config{PrivateNetworks: []string{"127.0.0.1"}}, e.db, e.files, e.tokens)
 	if c, err := w.Choose(ctx, p.TenantID, "a.docx", writer); w.Ready() || c != nil || err != nil {
 		t.Errorf("chose %+v, %v", c, err)
 	}

@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
 	"platrium/internal/apperr"
+	"platrium/internal/audit"
 	"platrium/internal/authz"
 	"platrium/internal/identity"
 	"platrium/internal/infra/db"
@@ -186,6 +188,8 @@ type CreateIdpParams struct {
 	Type     IdpType
 	Name     string
 	ProvisioningPolicy
+	// Details is what the audit log says about the settings of the protocol.
+	Details audit.Details
 }
 
 // CreateTx creates an external (OIDC or SAML) provider within the provided
@@ -216,7 +220,12 @@ func (r *IdpStore) CreateTx(ctx context.Context, tx *ent.Tx, p CreateIdpParams) 
 	if err != nil {
 		return nil, fmt.Errorf("failed to create idp: %w", err)
 	}
-	return idpFromEnt(i), nil
+	idp := idpFromEnt(i)
+	e := audit.Event{Action: audit.IdpCreated, Item: idp.Party(), Details: audit.Details{"type": string(p.Type)}}
+	maps.Copy(e.Details, p.Details)
+	policyChanges(e.Details, ProvisioningPolicy{}, idp.ProvisioningPolicy)
+	audit.InTx(ctx, tx, e)
+	return idp, nil
 }
 
 // GetIdpsForTenant looks up all configured IdPs for a specific tenant alias.
@@ -386,9 +395,22 @@ func (r *IdpStore) Update(ctx context.Context, tenantID, id string, p UpdateIdpP
 			return fmt.Errorf("failed to update idp: %w", err)
 		}
 		out = idpFromEnt(saved)
+		e := audit.Event{Action: audit.IdpChanged, Item: out.Party(), Details: audit.Details{}}
+		e.Details.Change("name", row.Name, out.Name)
+		policyChanges(e.Details, idpFromEnt(row).ProvisioningPolicy, out.ProvisioningPolicy)
+		if len(e.Details) > 0 {
+			audit.InTx(ctx, tx, e)
+		}
 		return nil
 	})
 	return out, err
+}
+
+// policyChanges adds what is different about a policy.
+func policyChanges(d audit.Details, before, after ProvisioningPolicy) {
+	d.Change("creates_users", before.JITUsers, after.JITUsers)
+	d.Change("default_role", before.DefaultRole, after.DefaultRole)
+	d.Change("allowed_email_domains", before.AllowedEmailDomains, after.AllowedEmailDomains)
 }
 
 // SetEnabled enables or disables an external provider. A disabled provider
@@ -405,6 +427,13 @@ func (r *IdpStore) SetEnabled(ctx context.Context, tenantID, id string, enabled 
 			return fmt.Errorf("failed to update idp: %w", err)
 		}
 		out = idpFromEnt(saved)
+		if row.Enabled != enabled {
+			action := audit.IdpDisabled
+			if enabled {
+				action = audit.IdpEnabled
+			}
+			audit.InTx(ctx, tx, audit.Event{Action: action, Item: out.Party()})
+		}
 		return nil
 	})
 	return out, err
@@ -415,9 +444,11 @@ func (r *IdpStore) SetEnabled(ctx context.Context, tenantID, id string, enabled 
 // the provider is disabled instead.
 func (r *IdpStore) Delete(ctx context.Context, tenantID, id string) error {
 	return r.db.WithTx(ctx, func(tx *ent.Tx) error {
-		if _, err := r.editable(ctx, tx.Client(), tenantID, id, "deleted"); err != nil {
+		row, err := r.editable(ctx, tx.Client(), tenantID, id, "deleted")
+		if err != nil {
 			return err
 		}
+		audit.InTx(ctx, tx, audit.Event{Action: audit.IdpDeleted, Item: idpFromEnt(row).Party()})
 		n, err := tx.User.Query().Where(user.TenantID(tenantID), user.IdpID(id)).Count(ctx)
 		if err != nil {
 			return fmt.Errorf("failed to count idp users: %w", err)

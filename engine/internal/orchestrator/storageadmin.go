@@ -7,6 +7,7 @@ import (
 
 	"entgo.io/ent/dialect/sql"
 
+	"platrium/internal/audit"
 	"platrium/internal/authz"
 	"platrium/internal/fsops"
 	"platrium/internal/identity"
@@ -108,19 +109,33 @@ func (a *StorageAdmin) UpdateSettings(ctx context.Context, p authz.Principal, l 
 	if err := a.require(ctx, p); err != nil {
 		return nil, err
 	}
-	upd := a.db.Tenant.UpdateOneID(p.TenantID).SetCountVersions(l.CountVersions).ClearPrivateDriveQuota().ClearSharedDriveQuota()
 	for _, limit := range []*int64{l.PrivateDrives, l.SharedDrives} {
 		if err := CheckLimit(limit); err != nil {
 			return nil, err
 		}
 	}
-	if l.PrivateDrives != nil {
-		upd.SetPrivateDriveQuota(*l.PrivateDrives)
-	}
-	if l.SharedDrives != nil {
-		upd.SetSharedDriveQuota(*l.SharedDrives)
-	}
-	if err := upd.Exec(ctx); err != nil {
+	err := a.db.WithTx(ctx, func(tx *ent.Tx) error {
+		t, err := tx.Tenant.Get(ctx, p.TenantID)
+		if err != nil {
+			return err
+		}
+		e := audit.Event{Action: audit.StorageLimitsChanged, Item: audit.Party{Type: "organization", ID: t.ID, Name: t.Name}, Details: audit.Details{}}
+		e.Details.Change("private_drives", t.PrivateDriveQuota, l.PrivateDrives)
+		e.Details.Change("shared_drives", t.SharedDriveQuota, l.SharedDrives)
+		e.Details.Change("count_versions", t.CountVersions, l.CountVersions)
+		if len(e.Details) > 0 {
+			audit.InTx(ctx, tx, e)
+		}
+		upd := tx.Tenant.UpdateOne(t).SetCountVersions(l.CountVersions).ClearPrivateDriveQuota().ClearSharedDriveQuota()
+		if l.PrivateDrives != nil {
+			upd.SetPrivateDriveQuota(*l.PrivateDrives)
+		}
+		if l.SharedDrives != nil {
+			upd.SetSharedDriveQuota(*l.SharedDrives)
+		}
+		return upd.Exec(ctx)
+	})
+	if err != nil {
 		return nil, fmt.Errorf("failed to save the storage limits: %w", err)
 	}
 	return a.Settings(ctx, p)
@@ -188,23 +203,48 @@ func (a *StorageAdmin) SetDriveLimit(ctx context.Context, p authz.Principal, dri
 	if err := CheckLimit(bytes); err != nil {
 		return nil, err
 	}
-	mine := drive.And(drive.ID(driveID), drive.TenantID(p.TenantID))
-	upd := a.db.Drive.Update().Where(mine).SetStorageUnlimited(kind == LimitNone).ClearStorageQuota()
-	if bytes != nil {
-		upd.SetStorageQuota(*bytes)
-	}
-	if err := upd.Exec(ctx); err != nil {
-		return nil, fmt.Errorf("failed to save the limit of a drive: %w", err)
-	}
-	d, err := a.db.Drive.Query().Where(mine).WithOwner().WithTenant().Only(ctx)
+	var d *ent.Drive
+	err := a.db.WithTx(ctx, func(tx *ent.Tx) error {
+		read := func() (err error) {
+			d, err = tx.Drive.Query().Where(drive.ID(driveID), drive.TenantID(p.TenantID)).WithOwner().WithTenant().Only(ctx)
+			return err
+		}
+		if err := read(); err != nil {
+			return err
+		}
+		e := audit.Event{Action: audit.DriveLimitChanged, Item: audit.Party{Type: "drive", ID: d.ID, Name: d.Name}, Details: audit.Details{}}
+		if d.Edges.Owner != nil {
+			e.Details["owner"] = d.Edges.Owner.Email
+		}
+		e.Details.Change("limit", limitText(managedDrive(d).LimitKind, d.StorageQuota), limitText(kind, bytes))
+		if e.Details["limit.old"] != e.Details["limit.new"] {
+			audit.InTx(ctx, tx, e)
+		}
+		upd := tx.Drive.UpdateOneID(d.ID).SetStorageUnlimited(kind == LimitNone).ClearStorageQuota()
+		if bytes != nil {
+			upd.SetStorageQuota(*bytes)
+		}
+		if err := upd.Exec(ctx); err != nil {
+			return err
+		}
+		return read()
+	})
 	if ent.IsNotFound(err) {
 		return nil, fmt.Errorf("%w: drive", authz.ErrNotFound)
 	}
 	if err != nil {
-		return nil, fmt.Errorf("failed to read a drive: %w", err)
+		return nil, fmt.Errorf("failed to save the limit of a drive: %w", err)
 	}
 	a.db.Announce(ctx, driveID)
 	return managedDrive(d), nil
+}
+
+// limitText is what the audit log says about the limit of a drive.
+func limitText(kind DriveLimitKind, bytes *int64) string {
+	if kind == LimitCustom && bytes != nil {
+		return fmt.Sprint(*bytes)
+	}
+	return strings.ToLower(string(kind))
 }
 
 func managedDrive(d *ent.Drive) *ManagedDrive {

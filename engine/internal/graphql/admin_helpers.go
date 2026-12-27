@@ -8,6 +8,7 @@ import (
 
 	gqlgraphql "github.com/99designs/gqlgen/graphql"
 
+	"platrium/internal/audit"
 	"platrium/internal/auth"
 	"platrium/internal/authz"
 	"platrium/internal/identity"
@@ -31,6 +32,9 @@ func (r *Resolver) Requires(ctx context.Context, _ any, next gqlgraphql.Resolver
 	}
 	if !c.Perms.Has(permission) {
 		return nil, fmt.Errorf("%w: requires the %s permission", authz.ErrForbidden, permission)
+	}
+	if f := gqlgraphql.GetFieldContext(ctx); f != nil && f.Object == "Query" {
+		audit.Viewed(ctx, f.Field.Name)
 	}
 	return next(ctx)
 }

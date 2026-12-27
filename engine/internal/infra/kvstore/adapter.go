@@ -19,6 +19,7 @@ const (
 	NSManifest         Namespace = "mfst"
 	NSInstanceConfig   Namespace = "icfg"
 	NSChunkMetadata    Namespace = "chnk"
+	NSChunksByBackend  Namespace = "chin" // which chunks a storage backend has
 	NSAuthCode         Namespace = "acod" // single-use native client authorization codes
 )
 

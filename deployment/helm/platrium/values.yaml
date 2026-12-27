@@ -38,6 +38,11 @@ envFrom: []
 trustedProxies: []
 #  - 10.0.0.0/8
 
+# Private addresses that administrators of organizations may enter, for an identity provider, a
+# WorkSpace app or an audit log inside your network. Otherwise only public ones can be reached.
+outboundPrivateNetworks: []
+#  - 10.0.0.0/8
+
 # For the engines and workers. An IAM role for DynamoDB and S3 goes in the annotations.
 serviceAccount:
   create: true

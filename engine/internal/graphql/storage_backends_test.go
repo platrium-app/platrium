@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"platrium/internal/authz"
 	"platrium/internal/infra/storage"
 	"platrium/internal/infra/storage/storagetest"
 	"platrium/internal/notifications"
@@ -53,8 +54,14 @@ func TestStorageBackends(t *testing.T) {
 		{name: "bucket", value: "photos"}, {name: "key", value: "s3cret"}]}) { id state settings { name value } secretsSet steps { key state } } }`
 	const list = `query { storageBackends { id name state settings { name value } secretsSet } storageBackendTypes { id fields { name kind } } }`
 
+	const move = `mutation { moveStorageBackendFiles(id: "a", to: "b") { id } }`
+	moving := []string{move}
+	for _, change := range []string{"pauseStorageMove", "resumeStorageMove", "stopStorageMove"} {
+		moving = append(moving, "mutation { "+change+`(id: "a") { id } }`)
+	}
+
 	// A super admin of an organization is nobody here. Only the native tenant's are.
-	for _, query := range []string{add, list} {
+	for _, query := range append([]string{add, list}, moving...) {
 		_, err := do(h.admin, query)
 		mustFail(t, "a super admin of another tenant", err, "FORBIDDEN")
 	}
@@ -66,7 +73,7 @@ func TestStorageBackends(t *testing.T) {
 
 	watching, stop := context.WithCancel(ctx)
 	defer stop()
-	changes := h.r.followStorage(watching)
+	changes := h.r.Follow(watching, notifications.StorageTopic, authz.PermStorageBackendsManage)
 	<-changes // right away
 
 	added, err := do(h.admin, add)
@@ -83,6 +90,10 @@ func TestStorageBackends(t *testing.T) {
 	}
 	_, err = do(h.admin, strings.Replace(add, "photos", "", 1))
 	mustFail(t, "a missing setting", err, "BAD_REQUEST")
+	for _, query := range moving {
+		_, err = do(h.admin, query)
+		mustFail(t, "moving the files of storage that isn't there", err, "NOT_FOUND")
+	}
 
 	// The page is told, but not somebody who may not see it: nobody is signed in here.
 	select {

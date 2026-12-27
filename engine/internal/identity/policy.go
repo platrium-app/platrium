@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 
+	"platrium/internal/audit"
 	"platrium/internal/infra/db"
 	"platrium/internal/infra/db/ent"
 	"platrium/internal/infra/db/ent/group"
@@ -57,6 +58,26 @@ func (s *PolicyStore) SetGroups(ctx context.Context, tenantID, policy string, gr
 			}
 		}
 
+		before, err := tx.PolicyGroup.Query().
+			Where(policygroup.TenantID(tenantID), policygroup.PolicyEQ(policy)).QueryGroup().Order(group.ByName()).All(ctx)
+		if err != nil {
+			return err
+		}
+		after, err := tx.Group.Query().Where(group.IDIn(want...), group.TenantID(tenantID)).Order(group.ByName()).All(ctx)
+		if err != nil {
+			return err
+		}
+		names := func(groups []*ent.Group) (out []string) {
+			for _, g := range groups {
+				out = append(out, g.Name)
+			}
+			return out
+		}
+		e := audit.Event{Action: audit.DriveCreatorsChanged, Item: audit.Party{Type: "policy", ID: policy}, Details: audit.Details{}}
+		e.Details.Change("groups", names(before), names(after))
+		if len(e.Details) > 0 {
+			audit.InTx(ctx, tx, e)
+		}
 		if _, err := tx.PolicyGroup.Delete().
 			Where(policygroup.TenantID(tenantID), policygroup.PolicyEQ(policy), policygroup.GroupIDNotIn(want...)).
 			Exec(ctx); err != nil {

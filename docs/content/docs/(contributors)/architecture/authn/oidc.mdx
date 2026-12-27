@@ -60,7 +60,7 @@ sequenceDiagram
 
 The pieces worth knowing:
 
-- **Discovery** finds every endpoint from the issuer URL, so nothing about a provider is hardcoded.
+- **Discovery** finds every endpoint from the issuer URL, so nothing about a provider is hardcoded. The server only connects to public IP addresses, and to those in `OUTBOUND_PRIVATE_NETWORKS`.
 - **PKCE** (S256) is always on, even though we also use a client secret.
 - **The ID token** is checked for signature, issuer, audience, expiry and the nonce. If the email is not in the token, we ask the userinfo endpoint, but only trust it for the same subject.
 - **`return_to`** is cut down to a same-origin path (and at most 512 characters), so a sign-in link can't bounce you to someone else's site.

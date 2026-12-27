@@ -129,6 +129,10 @@ env:
   - name: TRUSTED_PROXIES
     value: {{ join "," . | quote }}
   {{- end }}
+  {{- with .Values.outboundPrivateNetworks }}
+  - name: OUTBOUND_PRIVATE_NETWORKS
+    value: {{ join "," . | quote }}
+  {{- end }}
   {{- include "platrium.env" (omit .Values.env "PLATRIUM_DEPLOYMENT_TYPE") | nindent 2 }}
 {{- end }}
 

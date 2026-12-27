@@ -211,7 +211,7 @@ func (r *rig) next(t *testing.T, wait time.Duration) *arrival {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), wait)
 	defer cancel()
-	msgs, err := r.queue.Receive(ctx, 1, time.Minute)
+	msgs, err := r.queue.Receive(ctx, 1, time.Minute, queue.MaxAttempts)
 	if err != nil {
 		return nil
 	}

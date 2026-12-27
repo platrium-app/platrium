@@ -148,8 +148,8 @@ pub struct Drive {
     pub fail_puts: HashSet<String>,
     /// How many more times a chunk is said to be processing when it is asked for.
     pub processing: HashMap<String, u32>,
-    /// Chunk URLs answered with 403 the first time they are used.
-    pub expire_once: HashSet<String>,
+    /// Chunk URLs answered with this status the first time they are used.
+    pub expire_once: HashMap<String, u16>,
     /// Entries per listing page (0 = honor `limit`).
     pub page: usize,
     /// How long, in seconds, tickets claim to live.
@@ -419,8 +419,8 @@ fn handle(state: &Shared, req: &Req) -> Resp {
         r if r.starts_with("GET /dl/") => {
             let hash = req.path.trim_start_matches("/dl/").to_string();
             d.gets.push((hash.clone(), req.range.clone()));
-            if d.expire_once.remove(&hash) {
-                return Resp::json(403, r#"{"message":"expired"}"#);
+            if let Some(status) = d.expire_once.remove(&hash) {
+                return Resp::empty(status);
             }
             let Some(data) = d.chunks.get(&hash).cloned() else { return Resp::empty(404) };
             match req.range.as_deref().and_then(|r| r.strip_prefix("bytes=")) {

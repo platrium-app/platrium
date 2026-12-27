@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"platrium/internal/auth/protocol/oidc/oidctest"
+	"platrium/internal/safehttp"
 	"platrium/internal/secrets"
 )
 
@@ -16,32 +18,32 @@ const testAppURL = "https://files.example.com"
 
 func testSealer() *secrets.Sealer { return secrets.New("test-key").Sealer(secrets.PurposeAuthFlow) }
 
-func newTestFlow(t *testing.T) (*fakeIdP, *Client, *Config) {
+func newTestFlow(t *testing.T) (*oidctest.Provider, *Client, *Config) {
 	t.Helper()
-	idp := newFakeIdP(t)
+	idp := oidctest.New(t)
 	ep, err := NewEndpoints(testAppURL)
 	if err != nil {
 		t.Fatal(err)
 	}
 	cfg := &Config{
 		IdpID: "idp_1", TenantID: "t1",
-		Issuer: idp.issuer(), ClientID: idp.clientID, ClientSecret: idp.clientSecret,
+		Issuer: idp.Issuer(), ClientID: idp.ClientID, ClientSecret: idp.ClientSecret,
 		EmailClaim: "email", NameClaim: "name", PictureClaim: "picture",
 		RequireEmailVerified: true,
 	}
-	return idp, NewClient(ep, testSealer()), cfg
+	return idp, NewClient(ep, testSealer(), onThisMachine), cfg
 }
 
 // start begins a sign-in and plays the user approving it at the provider. It
 // returns what the callback carries (code, state) and what the browser's cookie
 // carries (sealed).
-func start(t *testing.T, idp *fakeIdP, c *Client, cfg *Config, returnTo string) (code, state, sealed string) {
+func start(t *testing.T, idp *oidctest.Provider, c *Client, cfg *Config, returnTo string) (code, state, sealed string) {
 	t.Helper()
 	st, err := c.Begin(context.Background(), cfg, returnTo)
 	if err != nil {
 		t.Fatal(err)
 	}
-	code, state = idp.authorize(st.AuthURL)
+	code, state = idp.Authorize(st.AuthURL)
 	if state != st.State {
 		t.Fatalf("state = %q, Started.State = %q", state, st.State)
 	}
@@ -49,7 +51,7 @@ func start(t *testing.T, idp *fakeIdP, c *Client, cfg *Config, returnTo string) 
 }
 
 // signIn runs a full successful round trip and returns the result.
-func signIn(t *testing.T, idp *fakeIdP, c *Client, cfg *Config, returnTo string) (*Result, error) {
+func signIn(t *testing.T, idp *oidctest.Provider, c *Client, cfg *Config, returnTo string) (*Result, error) {
 	t.Helper()
 	code, state, sealed := start(t, idp, c, cfg, returnTo)
 	return c.Complete(context.Background(), cfg, state, code, "", sealed)
@@ -91,7 +93,7 @@ func TestBeginCarriesRegisteredRedirectScopesAndExtras(t *testing.T) {
 	if q.Get("audience") != "https://api.example" {
 		t.Errorf("audience = %q", q.Get("audience"))
 	}
-	if !strings.HasPrefix(st.AuthURL, idp.issuer()+"/authorize?") {
+	if !strings.HasPrefix(st.AuthURL, idp.Issuer()+"/authorize?") {
 		t.Errorf("url = %s", st.AuthURL)
 	}
 }
@@ -178,7 +180,7 @@ func TestSealedStateFromAnotherKeyIsRefused(t *testing.T) {
 	idp, c, cfg := newTestFlow(t)
 	code, state, sealed := start(t, idp, c, cfg, "/")
 
-	otherKey := NewClient(c.endpoints, secrets.New("another-key").Sealer(secrets.PurposeAuthFlow))
+	otherKey := NewClient(c.endpoints, secrets.New("another-key").Sealer(secrets.PurposeAuthFlow), onThisMachine)
 	if _, err := otherKey.Complete(context.Background(), cfg, state, code, "", sealed); !errors.Is(err, ErrFlowInvalid) {
 		t.Fatalf("err = %v", err)
 	}
@@ -231,7 +233,7 @@ func TestIDTokenIsVerified(t *testing.T) {
 	for name, tweak := range cases {
 		t.Run(name, func(t *testing.T) {
 			idp, c, cfg := newTestFlow(t)
-			idp.tweak = tweak
+			idp.Tweak = tweak
 			if _, err := signIn(t, idp, c, cfg, "/"); !errors.Is(err, ErrRejected) {
 				t.Fatalf("err = %v, want ErrRejected", err)
 			}
@@ -250,7 +252,7 @@ func TestBadClientSecretFailsExchange(t *testing.T) {
 func TestEmailRules(t *testing.T) {
 	t.Run("unverified is rejected when required", func(t *testing.T) {
 		idp, c, cfg := newTestFlow(t)
-		idp.tweak = func(cl map[string]any) { cl["email_verified"] = false }
+		idp.Tweak = func(cl map[string]any) { cl["email_verified"] = false }
 		if _, err := signIn(t, idp, c, cfg, "/"); !errors.Is(err, ErrRejected) {
 			t.Fatalf("err = %v", err)
 		}
@@ -258,7 +260,7 @@ func TestEmailRules(t *testing.T) {
 	t.Run("unverified is accepted when not required", func(t *testing.T) {
 		idp, c, cfg := newTestFlow(t)
 		cfg.RequireEmailVerified = false
-		idp.tweak = func(cl map[string]any) { cl["email_verified"] = false }
+		idp.Tweak = func(cl map[string]any) { cl["email_verified"] = false }
 		res, err := signIn(t, idp, c, cfg, "/")
 		if err != nil || res.Handoff.EmailVerified {
 			t.Fatalf("res = %+v, err = %v", res, err)
@@ -266,14 +268,14 @@ func TestEmailRules(t *testing.T) {
 	})
 	t.Run("verified as a string", func(t *testing.T) {
 		idp, c, cfg := newTestFlow(t)
-		idp.tweak = func(cl map[string]any) { cl["email_verified"] = "true" }
+		idp.Tweak = func(cl map[string]any) { cl["email_verified"] = "true" }
 		if _, err := signIn(t, idp, c, cfg, "/"); err != nil {
 			t.Fatal(err)
 		}
 	})
 	t.Run("no email is rejected", func(t *testing.T) {
 		idp, c, cfg := newTestFlow(t)
-		idp.tweak = func(cl map[string]any) { delete(cl, "email") }
+		idp.Tweak = func(cl map[string]any) { delete(cl, "email") }
 		if _, err := signIn(t, idp, c, cfg, "/"); !errors.Is(err, ErrRejected) {
 			t.Fatalf("err = %v", err)
 		}
@@ -282,8 +284,8 @@ func TestEmailRules(t *testing.T) {
 
 func TestUserinfoFillsMissingClaims(t *testing.T) {
 	idp, c, cfg := newTestFlow(t)
-	idp.tweak = func(cl map[string]any) { delete(cl, "email"); delete(cl, "name") }
-	idp.userinfo = map[string]any{"sub": "user-1", "email": "alice@acme.com", "name": "Alice From Userinfo"}
+	idp.Tweak = func(cl map[string]any) { delete(cl, "email"); delete(cl, "name") }
+	idp.Userinfo = map[string]any{"sub": "user-1", "email": "alice@acme.com", "name": "Alice From Userinfo"}
 
 	res, err := signIn(t, idp, c, cfg, "/")
 	if err != nil {
@@ -296,8 +298,8 @@ func TestUserinfoFillsMissingClaims(t *testing.T) {
 
 func TestUserinfoForAnotherSubjectIsIgnored(t *testing.T) {
 	idp, c, cfg := newTestFlow(t)
-	idp.tweak = func(cl map[string]any) { delete(cl, "email") }
-	idp.userinfo = map[string]any{"sub": "someone-else", "email": "mallory@evil.com"}
+	idp.Tweak = func(cl map[string]any) { delete(cl, "email") }
+	idp.Userinfo = map[string]any{"sub": "someone-else", "email": "mallory@evil.com"}
 
 	if _, err := signIn(t, idp, c, cfg, "/"); !errors.Is(err, ErrRejected) {
 		t.Fatalf("err = %v, want ErrRejected (no email)", err)
@@ -307,7 +309,7 @@ func TestUserinfoForAnotherSubjectIsIgnored(t *testing.T) {
 func TestCustomClaimMapping(t *testing.T) {
 	idp, c, cfg := newTestFlow(t)
 	cfg.EmailClaim, cfg.NameClaim = "mail", "preferred_name"
-	idp.tweak = func(cl map[string]any) {
+	idp.Tweak = func(cl map[string]any) {
 		cl["mail"], cl["preferred_name"] = "al@acme.com", "Al"
 	}
 	res, err := signIn(t, idp, c, cfg, "/")
@@ -322,7 +324,7 @@ func TestCustomClaimMapping(t *testing.T) {
 
 func TestDisplayNameFallsBackToEmail(t *testing.T) {
 	idp, c, cfg := newTestFlow(t)
-	idp.tweak = func(cl map[string]any) { delete(cl, "name") }
+	idp.Tweak = func(cl map[string]any) { delete(cl, "name") }
 	res, err := signIn(t, idp, c, cfg, "/")
 	if err != nil || res.Handoff.DisplayName != "alice@acme.com" {
 		t.Fatalf("res = %+v, err = %v", res, err)
@@ -331,7 +333,7 @@ func TestDisplayNameFallsBackToEmail(t *testing.T) {
 
 func TestDiscoveryRejectsADifferentIssuer(t *testing.T) {
 	idp, c, cfg := newTestFlow(t)
-	cfg.Issuer = idp.issuer() + "/tenant-b" // not the one the provider reports
+	cfg.Issuer = idp.Issuer() + "/tenant-b" // not the one the provider reports
 	if _, err := c.Begin(context.Background(), cfg, "/"); err == nil {
 		t.Fatal("discovery accepted an issuer the provider does not report")
 	}
@@ -348,8 +350,8 @@ func TestTrailingSlashOnTheIssuerDoesNotMatter(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			idp, c, cfg := newTestFlow(t)
-			idp.reportedSuffix = tc.reported
-			cfg.Issuer = idp.issuer() + tc.configured
+			idp.ReportedSuffix = tc.reported
+			cfg.Issuer = idp.Issuer() + tc.configured
 			if _, err := signIn(t, idp, c, cfg, "/"); err != nil {
 				t.Fatal(err)
 			}
@@ -362,10 +364,10 @@ func TestTrailingSlashOnTheIssuerDoesNotMatter(t *testing.T) {
 
 func TestIDTokenIssuerMustStillMatchWhatTheProviderReports(t *testing.T) {
 	idp, c, cfg := newTestFlow(t)
-	idp.reportedSuffix = "/"
-	cfg.Issuer = idp.issuer() // configured without the slash
+	idp.ReportedSuffix = "/"
+	cfg.Issuer = idp.Issuer() // configured without the slash
 	// The provider reports a slash in discovery, but this token drops it.
-	idp.tweak = func(cl map[string]any) { cl["iss"] = idp.issuer() }
+	idp.Tweak = func(cl map[string]any) { cl["iss"] = idp.Issuer() }
 	if _, err := signIn(t, idp, c, cfg, "/"); !errors.Is(err, ErrRejected) {
 		t.Fatalf("err = %v, want ErrRejected", err)
 	}
@@ -420,3 +422,6 @@ func mustQuery(t *testing.T, raw string) url.Values {
 	}
 	return u.Query()
 }
+
+// onThisMachine lets a client reach the fake provider.
+var onThisMachine = safehttp.Config{PrivateNetworks: []string{"127.0.0.1"}}

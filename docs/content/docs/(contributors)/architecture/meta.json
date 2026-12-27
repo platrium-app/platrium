@@ -4,6 +4,7 @@
         "build-system",
         "clusters",
         "telemetry",
+        "audit-log",
         "storage-engine",
         "database",
         "platrium-worker",

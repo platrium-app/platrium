@@ -13,6 +13,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"platrium/internal/apperr"
+	"platrium/internal/audit"
 	"platrium/internal/auth"
 	"platrium/internal/infra/telemetry"
 )
@@ -109,7 +110,7 @@ func (h *Handler) Callback(w http.ResponseWriter, r *http.Request) {
 	defer func() { telemetry.SignIns.Add(ctx, 1, "oidc", result) }()
 	idpID := chi.URLParam(r, "idpId")
 
-	_, cfg, err := h.provider(ctx, idpID)
+	idp, cfg, err := h.provider(ctx, idpID)
 	if err != nil {
 		log.Printf("oidc callback: provider %q: %v", idpID, err)
 		result = "error"
@@ -133,11 +134,13 @@ func (h *Handler) Callback(w http.ResponseWriter, r *http.Request) {
 		log.Printf("oidc callback: idp %s: %v", idpID, err)
 		switch {
 		case errors.Is(err, ErrProviderDenied):
+			idp.NoteSignIn(ctx, audit.User("", ""), nil, err)
 			loginError(w, r, errDenied)
-		case errors.Is(err, ErrFlowInvalid):
+		case errors.Is(err, ErrFlowInvalid): // anybody can send these, so the audit log has none
 			loginError(w, r, errExpired)
 		default:
 			result = "error"
+			idp.NoteSignIn(ctx, audit.User("", ""), nil, err)
 			loginError(w, r, errFailed)
 		}
 		return

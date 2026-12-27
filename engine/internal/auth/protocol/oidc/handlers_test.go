@@ -15,6 +15,7 @@ import (
 
 	"platrium/internal/apperr"
 	"platrium/internal/auth"
+	"platrium/internal/auth/protocol/oidc/oidctest"
 )
 
 type recordingManager struct {
@@ -28,7 +29,7 @@ func (m *recordingManager) HandleFederatedLogin(_ context.Context, h auth.IdpAut
 }
 
 type handlerEnv struct {
-	idp     *fakeIdP
+	idp     *oidctest.Provider
 	store   *storeEnv
 	idpID   string
 	manager *recordingManager
@@ -37,10 +38,10 @@ type handlerEnv struct {
 
 func newHandlerEnv(t *testing.T) *handlerEnv {
 	t.Helper()
-	e := &handlerEnv{idp: newFakeIdP(t), store: newStoreEnv(t), manager: &recordingManager{}}
+	e := &handlerEnv{idp: oidctest.New(t), store: newStoreEnv(t), manager: &recordingManager{}}
 
 	p := e.store.params()
-	p.Issuer, p.ClientID, p.ClientSecret = e.idp.issuer(), e.idp.clientID, e.idp.clientSecret
+	p.Issuer, p.ClientID, p.ClientSecret = e.idp.Issuer(), e.idp.ClientID, e.idp.ClientSecret
 	idp, _, err := e.store.store.Create(context.Background(), p)
 	if err != nil {
 		t.Fatal(err)
@@ -48,7 +49,7 @@ func newHandlerEnv(t *testing.T) *handlerEnv {
 	e.idpID = idp.ID
 
 	ep, _ := NewEndpoints(testAppURL)
-	h := NewHandler(e.store.idps, e.store.store, NewClient(ep, testSealer()), e.manager)
+	h := NewHandler(e.store.idps, e.store.store, NewClient(ep, testSealer(), onThisMachine), e.manager)
 
 	r := chi.NewRouter()
 	r.Get("/api/auth/start", func(w http.ResponseWriter, r *http.Request) {
@@ -92,7 +93,7 @@ func (e *handlerEnv) begin(t *testing.T, b *http.Client, returnTo string) (code,
 	if resp.StatusCode != http.StatusFound {
 		t.Fatalf("start: status %d", resp.StatusCode)
 	}
-	return e.idp.authorize(resp.Header.Get("Location"))
+	return e.idp.Authorize(resp.Header.Get("Location"))
 }
 
 func (e *handlerEnv) callback(code, state string) string {

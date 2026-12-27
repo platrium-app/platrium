@@ -5,11 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/alexedwards/scs/v2"
 
 	"platrium/internal/apperr"
+	"platrium/internal/audit"
 	"platrium/internal/auth/session"
 	"platrium/internal/identity"
 	"platrium/internal/infra/db"
@@ -39,13 +39,12 @@ type Manager struct {
 	users       *identity.UserStore
 	provisioner UserProvisioner
 	sessions    *scs.SessionManager
-	now         func() time.Time
 }
 
 var _ AuthManager = (*Manager)(nil)
 
 func NewManager(d *db.DB, idps *IdpStore, users *identity.UserStore, p UserProvisioner, sessions *scs.SessionManager) *Manager {
-	return &Manager{db: d, idps: idps, users: users, provisioner: p, sessions: sessions, now: time.Now}
+	return &Manager{db: d, idps: idps, users: users, provisioner: p, sessions: sessions}
 }
 
 // HandleFederatedLogin signs in the user a provider vouched for. Identity is
@@ -70,21 +69,24 @@ func (m *Manager) HandleFederatedLogin(ctx context.Context, h IdpAuthHandoff) er
 
 	user, err := m.resolveUser(ctx, idp, h.SubjectID, email, name)
 	if err != nil {
+		who := audit.User("", email)
+		if user != nil {
+			who.ID = user.ID
+		}
+		idp.NoteSignIn(ctx, who, nil, err)
 		return err
 	}
 
 	// A fresh session ID on privilege change defeats session fixation.
-	m.sessions.Put(ctx, session.StoreKey, &session.PlatriumSession{
-		UserID:   user.ID,
-		TenantID: idp.TenantID,
-		Email:    user.Email,
-		IssuedAt: m.now().UTC(),
-	})
-	return m.sessions.RenewToken(ctx)
+	sess := session.New(idp.TenantID, user.ID, user.Email)
+	m.sessions.Put(ctx, session.StoreKey, sess)
+	err = m.sessions.RenewToken(ctx)
+	idp.NoteSignIn(ctx, audit.User(user.ID, user.Email), sess, err)
+	return err
 }
 
 // resolveUser returns the user for (idp, subject), admitted and with their
-// profile current. It creates the user on a first sign-in when the provider
+// profile current. If they are not admitted, the user is returned with the error. It creates the user on a first sign-in when the provider
 // allows it.
 func (m *Manager) resolveUser(ctx context.Context, idp *IdpProvider, subject, email, name string) (*identity.User, error) {
 	user, _, err := m.users.GetUserByExternalId(ctx, idp.ID, subject)
@@ -102,11 +104,20 @@ func (m *Manager) resolveUser(ctx context.Context, idp *IdpProvider, subject, em
 	}
 
 	if err := idp.Admit(email, user); err != nil {
-		return nil, err
+		return user, err // the audit log names them
 	}
 	// The provider is the source of truth for who this person is.
 	if user.Email != email || user.DisplayName != name {
-		if err := m.users.SyncProfile(ctx, idp.TenantID, user.ID, email, name); err != nil {
+		details := audit.Details{"source": idp.Name}
+		details.Change("email", user.Email, email)
+		details.Change("name", user.DisplayName, name)
+		err := m.db.WithTx(ctx, func(tx *ent.Tx) error {
+			audit.InTx(ctx, tx, audit.Event{
+				Action: audit.UserRenamed, TenantID: idp.TenantID, Actor: audit.System, Item: audit.User(user.ID, email), Details: details,
+			})
+			return m.users.SyncProfileTx(ctx, tx, idp.TenantID, user.ID, email, name)
+		})
+		if err != nil {
 			return nil, err
 		}
 		user.Email, user.DisplayName = email, name
@@ -138,7 +149,14 @@ func (m *Manager) firstSignIn(ctx context.Context, idp *IdpProvider, subject, em
 			DisplayName: name,
 			Role:        idp.DefaultRole,
 		})
-		return err
+		if err != nil {
+			return err
+		}
+		audit.InTx(ctx, tx, audit.Event{
+			Action: audit.UserCreated, TenantID: idp.TenantID, Actor: audit.System, Item: audit.User(user.ID, email),
+			Details: audit.Details{"role": idp.DefaultRole, "source": idp.Name},
+		})
+		return nil
 	})
 	return user, err
 }

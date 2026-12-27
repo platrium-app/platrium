@@ -27,3 +27,19 @@ export const currentStep = (b: BackendNode) =>
 export const needsSomebody = (b: BackendNode) =>
   b.state === "PROVISIONING_FAILED" ||
   (b.state === "PROVISIONING" && currentStep(b)?.state === "BY_HAND")
+
+/** Whether its files are on their way to another one, also if that is paused. */
+export const isMoving = (b: BackendNode) =>
+  b.move != null && b.move.state !== "DONE"
+
+/** Where its files can go. */
+export const moveTargets = (b: BackendNode, all: BackendNode[]) =>
+  all.filter((o) => o.id !== b.id && o.state === "CONNECTED")
+
+/** How far a move is, in a word or two. */
+export const moveStage = (m: NonNullable<BackendNode["move"]>) =>
+  m.waitsUntil
+    ? "Waiting for uploads"
+    : m.progress === 1
+      ? "Finishing"
+      : `${Math.floor(m.progress * 100)}%`

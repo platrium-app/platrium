@@ -47,9 +47,22 @@ type Job[A Args] interface {
 type BatchJob[A Args] interface {
 	Job[A]
 	// RunBatch does what Run would do for each of these. They succeed or fail
-	// together, so after an error all of them are done again.
+	// together, so after an error all of them are done again, unless it is a Later.
 	RunBatch(ctx context.Context, args []A) error
 }
+
+// Later is an error of a BatchJob that only failed for some of the args. The others are
+// done. It only works for requests.
+type Later struct {
+	// Which has the places of those that failed, with how long to wait before each is tried
+	// again.
+	Which map[int]time.Duration
+	Err   error
+}
+
+func (l *Later) Error() string { return l.Err.Error() }
+
+func (l *Later) Unwrap() error { return l.Err }
 
 // Handler is a job with everything the worker has to know about it.
 type Handler struct {

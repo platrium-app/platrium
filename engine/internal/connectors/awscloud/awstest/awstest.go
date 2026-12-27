@@ -53,7 +53,9 @@ type Cloud struct {
 	Mute bool
 	// TakesWrongBytes has it store what doesn't fit the hash, as some products do.
 	TakesWrongBytes bool
-	hook            func(event string) *http.Request
+	// WritesTake is how long it takes to store an object with a signed URL.
+	WritesTake time.Duration
+	hook       func(event string) *http.Request
 }
 
 type bucket struct {
@@ -227,6 +229,9 @@ func (c *Cloud) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if problem := presigned(r); problem != "" {
 			s3Error(w, http.StatusForbidden, "SignatureDoesNotMatch", problem)
 			return
+		}
+		if r.Method == http.MethodPut {
+			time.Sleep(c.WritesTake)
 		}
 	}
 	c.mu.Lock()

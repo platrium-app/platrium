@@ -20,6 +20,7 @@ import (
 	"golang.org/x/oauth2"
 
 	"platrium/internal/auth"
+	"platrium/internal/safehttp"
 	"platrium/internal/secrets"
 )
 
@@ -71,18 +72,16 @@ type cachedProvider struct {
 
 const providerTTL = time.Hour
 
-func NewClient(endpoints Endpoints, sealer *secrets.Sealer) *Client {
+// Issuers are addresses that administrators typed, so outbound says which can be reached.
+func NewClient(endpoints Endpoints, sealer *secrets.Sealer, outbound safehttp.Config) *Client {
 	return &Client{
 		endpoints: endpoints,
 		sealer:    sealer,
-		http:      &http.Client{Timeout: 10 * time.Second},
+		http:      outbound.Client(10 * time.Second),
 		now:       time.Now,
 		providers: map[string]*cachedProvider{},
 	}
 }
-
-// WithHTTPClient replaces the client used to reach providers (tests).
-func (c *Client) WithHTTPClient(h *http.Client) *Client { c.http = h; return c }
 
 // newProvider runs discovery for issuer. The spec says the issuer a provider
 // reports must equal the one it was reached by exactly, and the library
@@ -101,14 +100,6 @@ func newProvider(ctx context.Context, issuer string) (*gooidc.Provider, error) {
 	return p, err
 }
 
-// TODO(ee, before multi-tenancy ships): SSRF. The issuer is an
-// administrator-supplied URL that this server fetches (here, in Discover, and
-// in the code exchange), so it can reach loopback, private, link-local and
-// cloud-metadata addresses. Harmless while only the cluster operator sets
-// issuers; before tenants' own administrators can, c.http needs a dialer that
-// refuses those ranges by the resolved IP (not the URL text), switchable off
-// for self-hosted installs that legitimately use an internal IdP.
-//
 // provider discovers the provider at issuer, caching the result. Discovery
 // verifies that the issuer the document reports is the one asked for.
 func (c *Client) provider(issuer string) (*gooidc.Provider, error) {

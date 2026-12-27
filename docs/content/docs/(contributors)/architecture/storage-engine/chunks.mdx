@@ -39,6 +39,7 @@ type ChunkMetadata struct {
 	WriteID           string     // which upload's copy is the one in use
 	StorageBackend    string     // which backend holds the bytes
 	LastReferencedDay int64      // when it was last asked about
+	Second            SecondCopy // another copy, while the chunk moves to other storage
 }
 ```
 
@@ -51,6 +52,10 @@ A chunk is stored as `<hash>.<writeId>`. The **write ID** is random, and the `St
 Two people can upload the same new chunk at the same moment. Each writes their own object, and the first one that storage reports is recorded in the chunk store. The other is deleted, since nothing points at it.
 
 This is what makes it safe to [delete chunks](../platrium-worker/scheduled-jobs#freeing-disk-space-chunkgc) while people upload. If the name were only the hash, `chunkgc` could decide to delete a chunk, somebody could upload it again, and `chunkgc` would then delete the new bytes. With write IDs it deletes one exact copy, and a new upload is always a different object.
+
+### Which Chunks a Backend Has
+
+An index lists the chunks of each [storage backend](./storage-backends), so nobody has to read all records to see whether one is empty, or to [move its files](./storage-backends#how-files-move). It follows from the records and changes in the same transaction. While a chunk has two copies, it is listed for both of their backends.
 
 ### Chunk States
 

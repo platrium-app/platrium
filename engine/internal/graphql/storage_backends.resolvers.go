@@ -7,12 +7,14 @@ package graphql
 
 import (
 	"context"
+	"platrium/internal/authz"
 	"platrium/internal/infra/storage"
+	"platrium/internal/notifications"
 )
 
 // AddStorageBackend is the resolver for the addStorageBackend field.
 func (r *mutationResolver) AddStorageBackend(ctx context.Context, input AddStorageBackendInput) (*StorageBackend, error) {
-	settings, err := formValues(input.Settings)
+	settings, err := FormValues(input.Settings)
 	if err != nil {
 		return nil, err
 	}
@@ -27,7 +29,7 @@ func (r *mutationResolver) RenameStorageBackend(ctx context.Context, id string, 
 
 // ReconfigureStorageBackend is the resolver for the reconfigureStorageBackend field.
 func (r *mutationResolver) ReconfigureStorageBackend(ctx context.Context, id string, settings []*FormValueInput, byHand bool) (*StorageBackend, error) {
-	values, err := formValues(settings)
+	values, err := FormValues(settings)
 	if err != nil {
 		return nil, err
 	}
@@ -36,7 +38,7 @@ func (r *mutationResolver) ReconfigureStorageBackend(ctx context.Context, id str
 
 // CompleteStorageStep is the resolver for the completeStorageStep field.
 func (r *mutationResolver) CompleteStorageStep(ctx context.Context, id string, step string, values []*FormValueInput) (*StorageBackend, error) {
-	entered, err := formValues(values)
+	entered, err := FormValues(values)
 	if err != nil {
 		return nil, err
 	}
@@ -45,7 +47,7 @@ func (r *mutationResolver) CompleteStorageStep(ctx context.Context, id string, s
 
 // ChangeStorageBackendKeys is the resolver for the changeStorageBackendKeys field.
 func (r *mutationResolver) ChangeStorageBackendKeys(ctx context.Context, id string, keys []*FormValueInput) (*StorageBackend, error) {
-	values, err := formValues(keys)
+	values, err := FormValues(keys)
 	if err != nil {
 		return nil, err
 	}
@@ -69,6 +71,26 @@ func (r *mutationResolver) RetryStorageBackend(ctx context.Context, id string, f
 // SetStorageBackendEnabled is the resolver for the setStorageBackendEnabled field.
 func (r *mutationResolver) SetStorageBackendEnabled(ctx context.Context, id string, enabled bool) (*StorageBackend, error) {
 	return r.storageBackend(ctx, id, r.Backends.SetEnabled(ctx, id, enabled))
+}
+
+// MoveStorageBackendFiles is the resolver for the moveStorageBackendFiles field.
+func (r *mutationResolver) MoveStorageBackendFiles(ctx context.Context, id string, to string) (*StorageBackend, error) {
+	return r.storageBackend(ctx, id, r.Backends.Move(ctx, id, to))
+}
+
+// PauseStorageMove is the resolver for the pauseStorageMove field.
+func (r *mutationResolver) PauseStorageMove(ctx context.Context, id string) (*StorageBackend, error) {
+	return r.storageBackend(ctx, id, r.Backends.PauseMove(ctx, id))
+}
+
+// ResumeStorageMove is the resolver for the resumeStorageMove field.
+func (r *mutationResolver) ResumeStorageMove(ctx context.Context, id string) (*StorageBackend, error) {
+	return r.storageBackend(ctx, id, r.Backends.ResumeMove(ctx, id))
+}
+
+// StopStorageMove is the resolver for the stopStorageMove field.
+func (r *mutationResolver) StopStorageMove(ctx context.Context, id string) (*StorageBackend, error) {
+	return r.storageBackend(ctx, id, r.Backends.StopMove(ctx, id))
 }
 
 // RemoveStorageBackend is the resolver for the removeStorageBackend field.
@@ -99,5 +121,5 @@ func (r *queryResolver) StorageBackends(ctx context.Context) ([]*StorageBackend,
 
 // StorageBackendsChanged is the resolver for the storageBackendsChanged field.
 func (r *subscriptionResolver) StorageBackendsChanged(ctx context.Context) (<-chan bool, error) {
-	return r.followStorage(ctx), nil
+	return r.Follow(ctx, notifications.StorageTopic, authz.PermStorageBackendsManage), nil
 }

@@ -101,7 +101,7 @@ func (q *memoryQueue) push(body []byte) *memoryItem {
 	return item
 }
 
-func (q *memoryQueue) Receive(ctx context.Context, limit int, hide time.Duration) ([]Message, error) {
+func (q *memoryQueue) Receive(ctx context.Context, limit int, hide time.Duration, attempts int) ([]Message, error) {
 	if limit < 1 || hide <= 0 {
 		return nil, errors.New("queue: receiving takes a limit of at least 1 and a time to hide messages for")
 	}
@@ -109,7 +109,7 @@ func (q *memoryQueue) Receive(ctx context.Context, limit int, hide time.Duration
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		msgs, next, changed := q.take(limit, hide)
+		msgs, next, changed := q.take(limit, hide, attempts)
 		if len(msgs) > 0 {
 			return msgs, nil
 		}
@@ -127,7 +127,7 @@ func (q *memoryQueue) Receive(ctx context.Context, limit int, hide time.Duration
 
 // take hands out what is available. If that is nothing, it returns how long until
 // something is, or 0 if the queue is empty, and what is closed if that changes.
-func (q *memoryQueue) take(limit int, hide time.Duration) (msgs []Message, next time.Duration, changed <-chan struct{}) {
+func (q *memoryQueue) take(limit int, hide time.Duration, attempts int) (msgs []Message, next time.Duration, changed <-chan struct{}) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	now := time.Now()
@@ -136,8 +136,8 @@ func (q *memoryQueue) take(limit int, hide time.Duration) (msgs []Message, next 
 		if wait := item.from.Sub(now); wait > 0 {
 			return msgs, wait, q.changed
 		}
-		if item.attempts == MaxAttempts {
-			log.Printf("queue %s: giving up on message %s after %d attempts", q.name, item.id, MaxAttempts)
+		if attempts > 0 && item.attempts >= attempts {
+			log.Printf("queue %s: giving up on message %s after %d attempts", q.name, item.id, attempts)
 			q.end(item, ErrDropped)
 			continue
 		}

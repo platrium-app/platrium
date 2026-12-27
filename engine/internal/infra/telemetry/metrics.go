@@ -52,6 +52,8 @@ var (
 
 	SignIns = counter("platrium.auth.sign_ins", "{sign_in}", "Attempts to sign in on the web.", of("method", "password", "oidc"), of("result", "ok", "refused", "error"))
 
+	AuditEvents = counter("platrium.audit.events", "{event}", "What became of the events of audit logs. Those that were dropped are lost.", of("result", "sent", "dropped"))
+
 	Goroutines = gauge("go.goroutine.count", "{goroutine}", "Goroutines of this process.")
 	Memory     = gauge("go.memory.used", "By", "Memory that the Go runtime of this process uses.")
 	CPU        = gauge("platrium.process.cpu_time", "s", "CPU time that this process has used since it started, about.")

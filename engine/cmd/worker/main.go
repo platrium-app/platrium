@@ -19,7 +19,7 @@ func main() {
 	if cfg.Deployment != config.Cluster {
 		log.Fatal("a standalone engine runs the background jobs itself. A worker of its own needs PLATRIUM_DEPLOYMENT_TYPE=cluster")
 	}
-	a, err := app.Start(context.Background(), cfg, "platrium-worker")
+	a, err := app.Start(context.Background(), cfg, "platrium-worker", extend)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -32,5 +32,5 @@ func main() {
 		log.Println("stopping")
 	})
 	log.Println("worker started")
-	worker.New(a.Jobs).Run(ctx)
+	worker.New(a.Jobs).Run(a.Audit.Background(ctx))
 }

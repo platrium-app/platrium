@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"platrium/internal/apperr"
+	"platrium/internal/audit"
 	"platrium/internal/infra/db/ent"
 	"platrium/internal/infra/db/ent/workspaceapp"
 	"platrium/internal/infra/db/schema"
@@ -97,26 +98,55 @@ func (w *Workspace) Apps(ctx context.Context, tenantID string) ([]*App, error) {
 }
 
 func (w *Workspace) app(ctx context.Context, tenantID, id string) (*App, error) {
-	row, err := w.db.WorkspaceApp.Query().Where(workspaceapp.ID(id), workspaceapp.TenantID(tenantID)).Only(ctx)
+	row, err := loadApp(ctx, w.db.Client, tenantID, id)
+	if err != nil {
+		return nil, err
+	}
+	return appFromEnt(row), nil
+}
+
+func loadApp(ctx context.Context, c *ent.Client, tenantID, id string) (*ent.WorkspaceApp, error) {
+	row, err := c.WorkspaceApp.Query().Where(workspaceapp.ID(id), workspaceapp.TenantID(tenantID)).Only(ctx)
 	if ent.IsNotFound(err) {
 		return nil, errNoApp
 	}
 	if err != nil {
 		return nil, fmt.Errorf("failed to load the workspace app: %w", err)
 	}
-	return appFromEnt(row), nil
+	return row, nil
 }
 
 var errNoApp = fmt.Errorf("%w: app not found", apperr.ErrNotFound)
 
-// change updates one app of a tenant and returns it.
-func (w *Workspace) change(ctx context.Context, tenantID, id string, set func(*ent.WorkspaceAppUpdate)) (*App, error) {
-	update := w.db.WorkspaceApp.Update().Where(workspaceapp.ID(id), workspaceapp.TenantID(tenantID))
-	set(update)
-	if err := update.Exec(ctx); err != nil {
-		return nil, fmt.Errorf("failed to save the workspace app: %w", err)
+// change updates one app of a tenant and returns it. set says what the audit log gets, which
+// is nothing if that has no action.
+func (w *Workspace) change(ctx context.Context, tenantID, id string, set func(*ent.WorkspaceApp, *ent.WorkspaceAppUpdateOne) audit.Event) (*App, error) {
+	var saved *ent.WorkspaceApp
+	err := w.db.WithTx(ctx, func(tx *ent.Tx) error {
+		row, err := loadApp(ctx, tx.Client(), tenantID, id)
+		if err != nil {
+			return err
+		}
+		update := tx.WorkspaceApp.UpdateOneID(id)
+		e := set(row, update)
+		if saved, err = update.Save(ctx); err != nil {
+			return fmt.Errorf("failed to save the workspace app: %w", err)
+		}
+		if e.Action != "" {
+			e.Item = appParty(saved)
+			audit.InTx(ctx, tx, e)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
-	return w.app(ctx, tenantID, id)
+	return appFromEnt(saved), nil
+}
+
+// appParty is what the audit log says about an app.
+func appParty(a *ent.WorkspaceApp) audit.Party {
+	return audit.Party{Type: "workspace_app", ID: a.ID, Name: a.Name}
 }
 
 // CreateApp adds an app to a tenant, once it has said what it opens. The caller checks that
@@ -134,10 +164,18 @@ func (w *Workspace) CreateApp(ctx context.Context, tenantID string, in AppInput)
 	if err != nil {
 		return nil, err
 	}
-	row, err := w.db.WorkspaceApp.Create().SetTenantID(tenantID).SetProtocol(string(in.Protocol)).
-		SetName(in.Name).SetURL(in.URL).SetFileTypes(types).SetFileTypesReadAt(w.now()).Save(ctx)
+	var row *ent.WorkspaceApp
+	err = w.db.WithTx(ctx, func(tx *ent.Tx) (err error) {
+		row, err = tx.WorkspaceApp.Create().SetTenantID(tenantID).SetProtocol(string(in.Protocol)).
+			SetName(in.Name).SetURL(in.URL).SetFileTypes(types).SetFileTypesReadAt(w.now()).Save(ctx)
+		if err != nil {
+			return fmt.Errorf("failed to save the workspace app: %w", err)
+		}
+		audit.InTx(ctx, tx, audit.Event{Action: audit.AppCreated, Item: appParty(row), Details: audit.Details{"type": row.Protocol, "url": row.URL}})
+		return nil
+	})
 	if err != nil {
-		return nil, fmt.Errorf("failed to save the workspace app: %w", err)
+		return nil, err
 	}
 	return appFromEnt(row), nil
 }
@@ -155,14 +193,31 @@ func (w *Workspace) UpdateApp(ctx context.Context, tenantID, id string, in AppIn
 	if err != nil {
 		return nil, err
 	}
-	return w.change(ctx, tenantID, id, func(u *ent.WorkspaceAppUpdate) {
+	return w.change(ctx, tenantID, id, func(now *ent.WorkspaceApp, u *ent.WorkspaceAppUpdateOne) audit.Event {
 		u.SetName(in.Name).SetProtocol(string(in.Protocol)).SetURL(in.URL).SetFileTypes(types).SetFileTypesReadAt(w.now())
+		e := audit.Event{Action: audit.AppChanged, Details: audit.Details{}}
+		e.Details.Change("name", now.Name, in.Name)
+		e.Details.Change("type", now.Protocol, in.Protocol)
+		e.Details.Change("url", now.URL, in.URL)
+		if len(e.Details) == 0 {
+			return audit.Event{}
+		}
+		return e
 	})
 }
 
 // SetAppEnabled turns an app on or off. The caller checks that the user may.
 func (w *Workspace) SetAppEnabled(ctx context.Context, tenantID, id string, enabled bool) (*App, error) {
-	return w.change(ctx, tenantID, id, func(u *ent.WorkspaceAppUpdate) { u.SetEnabled(enabled) })
+	return w.change(ctx, tenantID, id, func(now *ent.WorkspaceApp, u *ent.WorkspaceAppUpdateOne) audit.Event {
+		u.SetEnabled(enabled)
+		switch {
+		case now.Enabled == enabled:
+			return audit.Event{}
+		case enabled:
+			return audit.Event{Action: audit.AppEnabled}
+		}
+		return audit.Event{Action: audit.AppDisabled}
+	})
 }
 
 // CheckApp asks an app again what it opens. The caller checks that the user may.
@@ -179,20 +234,25 @@ func (w *Workspace) refresh(ctx context.Context, tenantID string, app *App) (*Ap
 	if err != nil {
 		return nil, err
 	}
-	return w.change(ctx, tenantID, app.ID, func(u *ent.WorkspaceAppUpdate) {
-		// Somebody may have changed the address meanwhile.
-		u.Where(workspaceapp.URL(app.URL)).SetFileTypes(types).SetFileTypesReadAt(w.now())
+	return w.change(ctx, tenantID, app.ID, func(now *ent.WorkspaceApp, u *ent.WorkspaceAppUpdateOne) audit.Event {
+		if now.URL == app.URL { // somebody may have changed it meanwhile
+			u.SetFileTypes(types).SetFileTypesReadAt(w.now())
+		}
+		return audit.Event{}
 	})
 }
 
 // DeleteApp deletes an app. The caller checks that the user may.
 func (w *Workspace) DeleteApp(ctx context.Context, tenantID, id string) error {
-	n, err := w.db.WorkspaceApp.Delete().Where(workspaceapp.ID(id), workspaceapp.TenantID(tenantID)).Exec(ctx)
-	if err != nil {
-		return fmt.Errorf("failed to delete the workspace app: %w", err)
-	}
-	if n == 0 {
-		return errNoApp
-	}
-	return nil
+	return w.db.WithTx(ctx, func(tx *ent.Tx) error {
+		row, err := loadApp(ctx, tx.Client(), tenantID, id)
+		if err != nil {
+			return err
+		}
+		audit.InTx(ctx, tx, audit.Event{Action: audit.AppDeleted, Item: appParty(row)})
+		if err := tx.WorkspaceApp.DeleteOne(row).Exec(ctx); err != nil {
+			return fmt.Errorf("failed to delete the workspace app: %w", err)
+		}
+		return nil
+	})
 }

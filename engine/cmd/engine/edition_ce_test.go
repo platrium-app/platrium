@@ -1,0 +1,17 @@
+//go:build !ee
+
+package main
+
+import "platrium/internal/audit"
+
+const enterprise = "only the Enterprise Edition does this"
+
+// unseen has the actions that this edition doesn't record, and why.
+var unseen = map[audit.Action]string{
+	audit.TenantCreated: enterprise, audit.TenantChanged: enterprise,
+	audit.DestinationChanged: enterprise, audit.DestinationEnabled: enterprise, audit.DestinationDisabled: enterprise,
+	audit.DestinationDeleted: enterprise, audit.DestinationTested: enterprise, audit.DestinationWorks: enterprise,
+}
+
+// edition does what only this edition offers.
+func (s *server) edition() {}
