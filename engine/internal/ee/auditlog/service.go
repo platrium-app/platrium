@@ -56,8 +56,7 @@ type Service struct {
 
 	wants atomic.Pointer[wants]
 
-	mu       sync.Mutex
-	breakers map[string]*breaker // by organization
+	turns turns
 }
 
 // wants is what a process knows about who has an audit log.
@@ -73,7 +72,7 @@ const memoryQueue = "memory"
 func New(a *app.App) *Service {
 	s := newService(a.DB, a.Keys, a.Config.Outbound.Client(sendTimeout))
 	s.durable = a.Queues.Own() != memoryQueue
-	s.waiting = waiting{redis: a.Redis, prefix: "platrium:" + a.Installation.ID + ":audit:waiting:"}
+	s.waiting.redis, s.waiting.prefix = a.Redis, "platrium:"+a.Installation.ID+":audit:waiting:"
 	s.prepare = func(ctx context.Context) error { return a.Jobs.Prepare(ctx, SendArgs{}.JobName()) }
 	s.request = func(ctx context.Context, args SendArgs) error { return a.Jobs.Request(ctx, args) }
 	s.changed = func() { a.Broker.Publish(notifications.AuditLogChanged{}) }
@@ -83,7 +82,7 @@ func New(a *app.App) *Service {
 
 func newService(d *db.DB, keys *secrets.Keyring, client *http.Client) *Service {
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	return &Service{db: d, keys: keys, client: client, now: time.Now, breakers: map[string]*breaker{}}
+	return &Service{db: d, keys: keys, client: client, now: time.Now, turns: turns{of: map[string]*turn{}}}
 }
 
 // Extension returns what the audit log adds to a process.
@@ -164,7 +163,7 @@ func (s *Service) Record(ctx context.Context, events ...audit.Event) error {
 	}
 	ctx, cancel := context.WithTimeout(ctx, recordTimeout)
 	defer cancel()
-	byTenant := map[string][]json.RawMessage{}
+	byTenant := map[string][]event{}
 	for _, e := range events {
 		if e.TenantID = w.tenant(e.TenantID); e.TenantID == "" {
 			continue
@@ -173,39 +172,39 @@ func (s *Service) Record(ctx context.Context, events ...audit.Event) error {
 		if err != nil {
 			return err
 		}
-		byTenant[e.TenantID] = append(byTenant[e.TenantID], raw)
+		byTenant[e.TenantID] = append(byTenant[e.TenantID], event{e, raw})
 	}
-	for id, raw := range byTenant {
-		s.waiting.add(ctx, id, len(raw))
-		for len(raw) > 0 {
-			n, size := 0, 0
-			for n < len(raw) && (n == 0 || size+len(raw[n]) <= maxMessage) {
-				size += len(raw[n]) + 1
-				n++
-			}
-			all, err := json.Marshal(raw[:n])
-			if err == nil {
-				err = s.request(ctx, SendArgs{Tenant: id, Events: all})
-			}
-			if err != nil {
-				s.waiting.add(context.WithoutCancel(ctx), id, -len(raw))
-				return err
-			}
-			raw = raw[n:]
+	for id, mine := range byTenant {
+		s.waiting.add(ctx, id, len(mine))
+		if err := s.publish(ctx, id, mine); err != nil {
+			s.waiting.add(context.WithoutCancel(ctx), id, -len(mine))
+			return err
 		}
 	}
 	return nil
 }
 
 // waiting counts the events that wait, about: a crash at the wrong time leaves it a little off.
-// Without Redis there is no count, and no limit.
 type waiting struct {
 	redis  redis.UniversalClient
 	prefix string
+
+	// Without Redis there is only this process, which then counts by itself.
+	mu    sync.Mutex
+	count map[string]int64
 }
 
-func (w waiting) add(ctx context.Context, tenantID string, n int) {
-	if w.redis == nil || n == 0 {
+func (w *waiting) add(ctx context.Context, tenantID string, n int) {
+	if n == 0 {
+		return
+	}
+	if w.redis == nil {
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		if w.count == nil {
+			w.count = map[string]int64{}
+		}
+		w.count[tenantID] = max(w.count[tenantID]+int64(n), 0)
 		return
 	}
 	pipe := w.redis.Pipeline()
@@ -217,9 +216,11 @@ func (w waiting) add(ctx context.Context, tenantID string, n int) {
 }
 
 // full says whether more waits for an organization than may.
-func (w waiting) full(ctx context.Context, tenantID string) bool {
+func (w *waiting) full(ctx context.Context, tenantID string) bool {
 	if w.redis == nil {
-		return false
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		return w.count[tenantID] > maxWaiting
 	}
 	n, err := w.redis.Get(ctx, w.prefix+tenantID).Int64()
 	return err == nil && n > maxWaiting

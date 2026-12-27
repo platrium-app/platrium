@@ -186,7 +186,7 @@ func (a *Admin) Save(ctx context.Context, p authz.Principal, kind string, typed 
 	if err != nil {
 		return nil, err
 	}
-	a.service.breaker(p.TenantID).worked()
+	a.service.turns.works(p.TenantID)
 	if moved {
 		// Whoever watches the old one has to hear of it there.
 		a.tell(ctx, before, audit.Event{Action: audit.DestinationChanged, Details: details})

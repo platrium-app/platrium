@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -29,6 +30,7 @@ import (
 	"platrium/internal/infra/db"
 	"platrium/internal/infra/db/dbtest"
 	"platrium/internal/infra/db/ent"
+	"platrium/internal/infra/queue"
 	"platrium/internal/safehttp"
 	"platrium/internal/secrets"
 	"platrium/internal/worker"
@@ -44,11 +46,15 @@ type siem struct {
 	records []*logs.LogRecord
 	asked   int
 	headers http.Header
+	takes   time.Duration
 }
 
 func newSIEM(t *testing.T) *siem {
 	s := &siem{status: http.StatusOK}
 	s.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var takes time.Duration
+		s.set(func() { takes = s.takes })
+		time.Sleep(takes)
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		s.asked++
@@ -226,7 +232,9 @@ func TestADestinationThatIsDown(t *testing.T) {
 	for range 5 {
 		audit.Note(s.ctx, audit.Event{Action: audit.JobRequested})
 	}
-	if wait := s.work(); wait != retryAfter || len(s.queued) != 5 {
+	// They wait together, so that many events are few messages.
+	s.work()
+	if wait := s.work(); wait > retryAfter || wait == 0 || len(s.queued) != 1 {
 		t.Errorf("%d messages wait for %v", len(s.queued), wait)
 	}
 	s.work()
@@ -267,25 +275,127 @@ func TestEventsThatAreRefusedDontHoldUpOthers(t *testing.T) {
 	s.work()
 	s.siem.take()
 	s.siem.set(func() { s.siem.refuse = string(audit.TagDeleted) })
-	for _, a := range []audit.Action{audit.TagCreated, audit.TagDeleted, audit.TagChanged} {
-		audit.Note(s.ctx, audit.Event{Action: a})
+	audit.Note(s.ctx, audit.Event{Action: audit.TagDeleted})
+	if s.work(); len(s.queued) != 1 || s.row().FailingSince == nil {
+		t.Errorf("%d messages wait. Alone, it can't be known whether it is about the event", len(s.queued))
 	}
-	if s.work(); len(s.queued) != 1 {
-		t.Errorf("%d messages wait", len(s.queued))
+	// Together with others that is clear, also in the middle of one message.
+	audit.Note(s.ctx, audit.Event{Action: audit.TagCreated}, audit.Event{Action: audit.TagDeleted}, audit.Event{Action: audit.TagChanged}, audit.Event{Action: audit.SignIn})
+	s.clock = s.clock.Add(retryAfter + time.Second)
+	s.work()
+	s.siem.set(func() { s.siem.refuse = "" })
+	s.work()
+	same(t, s.siem.take(), audit.TagCreated, audit.TagChanged, audit.SignIn, audit.DestinationWorks)
+	if r := s.row(); len(s.queued) != 0 || r.Dropped != 2 || r.FailingSince != nil {
+		t.Errorf("%d messages wait, and %d events are lost", len(s.queued), r.Dropped)
 	}
-	same(t, s.siem.take(), audit.TagCreated, audit.TagChanged)
-	if s.row().FailingSince != nil {
-		t.Error("it counts as failing")
+}
+
+func TestADestinationThatRefusesEverythingIsntAskedForever(t *testing.T) {
+	s := newSetup(t)
+	s.save()
+	s.work()
+	s.siem.set(func() { s.siem.refuse, s.siem.asked = string(audit.JobRequested), 0 })
+	events := make([]audit.Event, 500)
+	for i := range events {
+		events[i].Action = audit.JobRequested
 	}
-	// It is only that one for some time, and then it seems that nothing is taken.
-	s.clock = s.clock.Add(retryAtMost)
-	s.db.AuditDestination.Update().SetLastSuccessAt(s.clock.Add(-time.Hour)).ExecX(s.ctx)
-	if s.work(); s.row().FailingSince == nil {
-		t.Error("it doesn't count as failing")
+	audit.Note(s.ctx, events...)
+	s.work()
+	s.work()
+	if r := s.row(); s.siem.asked > maxRequests || r.FailingSince == nil || r.Dropped != 0 || len(s.queued) == 0 {
+		t.Errorf("asked %d times, %d messages wait, and %d events are lost", s.siem.asked, len(s.queued), r.Dropped)
 	}
-	s.clock = s.clock.Add(keepFor)
-	if s.work(); len(s.queued) != 0 || s.row().Dropped != 1 {
-		t.Errorf("%d messages wait, and %d events are lost", len(s.queued), s.row().Dropped)
+}
+
+// Whatever is wrong with the destination of one organization, the events of another arrive.
+// This is with the real worker.
+func TestOneOrganizationDoesntHoldUpOthers(t *testing.T) {
+	for name, bad := range map[string]func(*siem){
+		"down":     func(s *siem) { s.status = http.StatusServiceUnavailable },
+		"slow":     func(s *siem) { s.takes = 900 * time.Millisecond },
+		"hanging":  func(s *siem) { s.takes = 3 * time.Second }, // longer than it is given
+		"refusing": func(s *siem) { s.refuse = string(audit.JobRequested) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newSetup(t)
+			s.now = time.Now
+			s.save()
+			s.siem.set(func() { bad(s.siem) })
+			other := newSIEM(t)
+			acme := s.db.Tenant.Create().SetAlias("acme").SetName("Acme").SaveX(s.ctx)
+			s.db.AuditDestination.Create().SetTenantID(acme.ID).SetType("otlp").SetEnabled(true).
+				SetSettings(map[string]string{"endpoint": other.URL + "/v1/logs", "auth": "none"}).SetSecrets("").ExecX(s.ctx)
+			if err := s.load(s.ctx); err != nil {
+				t.Fatal(err)
+			}
+
+			queues, err := queue.NewController(s.ctx, s.db, s.keys, "c1", queue.Config{Broker: "memory"}.Backends(false))
+			if err != nil {
+				t.Fatal(err)
+			}
+			jobs, err := worker.NewJobController(s.db, queues, s.Extension().Groups)
+			if err != nil {
+				t.Fatal(err)
+			}
+			s.request = func(ctx context.Context, args SendArgs) error { return jobs.Request(ctx, args) }
+			// A lot, and more than all runs can take at once.
+			for range 3 * sendAtOnce * sendBatch {
+				if err := s.Record(s.ctx, audit.Event{ID: "x", Time: time.Now(), TenantID: s.p.TenantID, Action: audit.JobRequested}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			ctx, stop := context.WithCancel(s.ctx)
+			done := make(chan struct{})
+			go func() { defer close(done); worker.New(jobs).Run(ctx) }()
+			defer func() { stop(); <-done }()
+			for range 5 {
+				time.Sleep(200 * time.Millisecond)
+				begun := time.Now()
+				if err := s.Record(s.ctx, audit.Event{ID: "y", Time: begun, TenantID: acme.ID, Action: audit.SignIn}); err != nil {
+					t.Fatal(err)
+				}
+				for len(other.take()) == 0 {
+					if time.Since(begun) > 5*time.Second {
+						t.Fatal("the event of the other organization doesn't arrive")
+					}
+					time.Sleep(5 * time.Millisecond)
+				}
+				if took := time.Since(begun); took > 1500*time.Millisecond {
+					t.Errorf("it took %v", took)
+				}
+			}
+		})
+	}
+}
+
+func TestTurns(t *testing.T) {
+	now := time.Now()
+	s := turns{of: map[string]*turn{}}
+	if s.begin("a", now) != 0 || s.begin("a", now) != busyFor || s.begin("b", now) != 0 {
+		t.Error("each organization has one turn")
+	}
+	s.end("a", now, false, false)
+	if s.begin("a", now) != 0 {
+		t.Error("it is over")
+	}
+	// Slow ones never take all of what is sent at once.
+	for i := range sendAtOnce {
+		s.begin(fmt.Sprint(i), now)
+		s.end(fmt.Sprint(i), now, false, true)
+	}
+	got := 0
+	for i := range sendAtOnce {
+		if s.begin(fmt.Sprint(i), now) == 0 {
+			got++
+		}
+	}
+	if got != sendAtOnce/2 {
+		t.Errorf("%d slow ones have a turn", got)
+	}
+	s.end("0", now, false, false)
+	if s.begin(fmt.Sprint(sendAtOnce-1), now) != 0 {
+		t.Error("there is room for another slow one")
 	}
 }
 
@@ -421,7 +531,7 @@ func TestNobodyFillsTheMemory(t *testing.T) {
 	}
 	defer client.Close()
 	s := newSetup(t)
-	s.waiting = waiting{redis: client, prefix: "test:" + t.Name() + ":" + s.p.TenantID + ":"}
+	s.waiting.redis, s.waiting.prefix = client, "test:"+t.Name()+":"+s.p.TenantID+":"
 	key := s.waiting.prefix + s.p.TenantID
 	defer client.Del(context.Background(), key)
 	s.save()
@@ -430,7 +540,7 @@ func TestNobodyFillsTheMemory(t *testing.T) {
 		t.Errorf("%d events wait", n)
 	}
 	s.siem.set(func() { s.siem.status = http.StatusServiceUnavailable })
-	if s.work(); len(s.queued) != 2 {
+	if s.work(); len(s.queued) != 1 { // with both
 		t.Errorf("%d messages wait", len(s.queued))
 	}
 	client.IncrBy(s.ctx, key, maxWaiting)

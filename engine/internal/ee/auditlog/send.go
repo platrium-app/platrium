@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"slices"
 	"sync"
 	"time"
 
@@ -21,17 +22,18 @@ import (
 const (
 	// keepFor is how old events get while their destination doesn't work.
 	keepFor = 3 * 24 * time.Hour
-	// maxWaiting is how many events may wait for one organization whose destination doesn't
-	// work, so that it can't fill the memory of all.
+	// maxWaiting is how many events may wait for one organization, so that it can't fill the
+	// memory of all.
 	maxWaiting = 1_000_000
 
-	sendAtOnce, sendBatch = 4, 100
+	sendAtOnce, sendBatch = 8, 50
 	sendTimeout           = 10 * time.Second
+	// maxRequests is how many requests one organization makes in a turn. Only looking for
+	// events that a destination refuses takes that many.
+	maxRequests = 40
 	// maxRequest is how many bytes of events are sent together, as they are in the queue.
 	maxRequest = 1 << 20
 
-	// After a failure, one request is tried after a time that doubles between these two.
-	retryAfter, retryAtMost = 10 * time.Second, 15 * time.Minute
 	// saveSuccessEvery is how often it is saved that a destination works.
 	saveSuccessEvery = time.Minute
 )
@@ -61,23 +63,31 @@ func (j *Send) Run(ctx context.Context, args SendArgs) (string, error) {
 func (j *Send) RunBatch(ctx context.Context, args []SendArgs) error {
 	messages := map[string][]message{}
 	for i, a := range args {
-		m := message{place: i, size: len(a.Events)}
-		if err := json.Unmarshal(a.Events, &m.events); err != nil {
+		m := message{place: i}
+		var raw []json.RawMessage
+		err := json.Unmarshal(a.Events, &raw)
+		for _, r := range raw {
+			w := event{raw: r}
+			err = errors.Join(err, json.Unmarshal(r, &w.Event))
+			m.events = append(m.events, w)
+		}
+		if err != nil {
 			log.Printf("audit: events of the organization %s can't be read: %v", a.Tenant, err)
 			continue
 		}
 		messages[a.Tenant] = append(messages[a.Tenant], m)
 	}
-	later := &worker.Later{Which: map[int]time.Duration{}, Err: errors.New("the destination doesn't work")}
+	later := &worker.Later{Which: map[int]time.Duration{}, Err: errors.New("these events have to wait")}
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 	for tenantID, all := range messages {
 		wg.Go(func() {
-			held, wait := j.service.deliver(ctx, tenantID, all)
-			mu.Lock()
-			defer mu.Unlock()
-			for _, m := range held {
-				later.Which[m.place] = wait
+			if wait, held := j.service.deliver(ctx, tenantID, all); held {
+				mu.Lock()
+				defer mu.Unlock()
+				for _, m := range all {
+					later.Which[m.place] = wait
+				}
 			}
 		})
 	}
@@ -91,152 +101,193 @@ func (j *Send) RunBatch(ctx context.Context, args []SendArgs) error {
 	return nil
 }
 
+// event is an event with how it is in the queue.
+type event struct {
+	audit.Event
+	raw json.RawMessage
+}
+
 // message is events that were queued together.
 type message struct {
-	place, size int
-	events      []audit.Event
+	place  int
+	events []event
 }
 
-func count(messages []message) (n int) {
+// deliver sends the events of one organization. If the messages are held, they have to be tried
+// again after wait. Otherwise they are done: what is in them was sent, is lost, or is in the
+// queue in other messages.
+func (s *Service) deliver(ctx context.Context, tenantID string, messages []message) (wait time.Duration, held bool) {
+	var events []event
 	for _, m := range messages {
-		n += len(m.events)
+		events = append(events, m.events...)
 	}
-	return n
-}
-
-// deliver sends the events of one organization, and returns the messages that have to be tried
-// again, and when. All others are done, because they were sent or because they are lost.
-func (s *Service) deliver(ctx context.Context, tenantID string, messages []message) (held []message, wait time.Duration) {
-	defer func() { s.waiting.add(context.WithoutCancel(ctx), tenantID, count(held)-count(messages)) }()
+	left := 0
+	defer func() { s.waiting.add(context.WithoutCancel(ctx), tenantID, left-len(events)) }()
 
 	// Also if it is off by now, since these are from before that.
 	row, err := s.db.AuditDestination.Query().Where(auditdestination.TenantID(tenantID)).Only(ctx)
 	if ent.IsNotFound(err) {
-		return nil, 0 // an administrator deleted it
+		return 0, false // an administrator deleted it
 	}
 	if err != nil {
 		log.Printf("audit: failed to read where to send events: %v", err)
-		return messages, retryAfter
+		left = len(events)
+		return retryAfter, true
 	}
-	b := s.breaker(tenantID)
-	if wait := b.wait(s.now()); wait > 0 {
-		return s.keep(ctx, row, messages, true), wait
+	if s.waiting.full(ctx, tenantID) {
+		s.lose(ctx, row, events, fmt.Sprintf("more than %d wait", maxWaiting))
+		return 0, false
 	}
-	to, err := s.open(row)
-	var refused, rest []message
-	if err != nil {
-		rest = messages
-	} else {
-		refused, rest, err = s.try(ctx, row, to, messages)
+	rest := events
+	if wait = s.turns.begin(tenantID, s.now()); wait == 0 {
+		var slow bool
+		rest, slow, err = s.send(ctx, row, events)
+		if ctx.Err() != nil { // the worker stops, and everything comes back
+			s.turns.end(tenantID, s.now(), false, slow)
+			left = len(events)
+			return 0, true
+		}
+		if wait = s.turns.end(tenantID, s.now(), err != nil, slow); err != nil {
+			s.fails(ctx, row, err)
+		}
 	}
-	switch {
-	case ctx.Err() != nil:
-		return messages, 0
-	case err != nil:
-		wait = b.failed(s.now())
-		s.fails(ctx, row, err)
-		return s.keep(ctx, row, append(refused, rest...), true), wait
-	case len(refused) < len(messages):
-		b.worked()
-		s.works(ctx, row)
-	case s.nothingSince(row, refused):
-		// It isn't about these events.
-		s.fails(ctx, row, errRefused)
-	}
-	return s.keep(ctx, row, refused, false), retryAtMost
+	left, held = s.park(ctx, row, messages, rest)
+	return wait, held
 }
 
-// try sends messages, and returns those that the destination refused. After any other error, rest
-// is what it doesn't have.
-func (s *Service) try(ctx context.Context, row *ent.AuditDestination, to destination, messages []message) (refused, rest []message, err error) {
-	for len(messages) > 0 {
-		n, size := 1, messages[0].size
-		for n < len(messages) && size+messages[n].size <= maxRequest {
-			size += messages[n].size
+// send sends events until all are sent or the turn is over, and returns what is left. After an
+// error, the destination takes nothing.
+func (s *Service) send(ctx context.Context, row *ent.AuditDestination, events []event) (rest []event, slow bool, err error) {
+	to, err := s.open(row)
+	if err != nil {
+		return events, false, err
+	}
+	// The parts still to send, the next one last. One that is refused is looked at in halves,
+	// since that may be about a single event.
+	parts := split(events, maxRequest)
+	slices.Reverse(parts)
+	var refused []event
+	taken, why := false, error(nil)
+	begun := time.Now()
+	for n := 0; len(parts) > 0 && n < maxRequests && time.Since(begun) < sendTimeout; n++ {
+		part := parts[len(parts)-1]
+		parts = parts[:len(parts)-1]
+		plain := make([]audit.Event, len(part))
+		for i, e := range part {
+			plain[i] = e.Event
+		}
+		asked := time.Now()
+		lost, sendErr := to.send(ctx, plain)
+		slow = slow || time.Since(asked) > slowAfter
+		switch {
+		case errors.Is(sendErr, errRefused) && len(part) > 1:
+			why = sendErr
+			parts = append(parts, part[len(part)/2:], part[:len(part)/2])
+		case errors.Is(sendErr, errRefused):
+			why = sendErr
+			refused = append(refused, part...)
+		case sendErr != nil:
+			parts, err = append(parts, part), sendErr
+			n = maxRequests
+		default:
+			taken = true
+			telemetry.AuditEvents.Add(ctx, len(part)-lost, "sent")
+			if lost > 0 {
+				s.lose(ctx, row, part[:lost], "the destination didn't want them")
+			}
+		}
+	}
+	for _, part := range slices.Backward(parts) {
+		rest = append(rest, part...)
+	}
+	if taken {
+		s.works(ctx, row)
+		// It takes others, so sending these again won't help.
+		if len(refused) > 0 {
+			log.Printf("audit: events of the organization %s were refused: %v", row.TenantID, why)
+			s.lose(ctx, row, refused, "the destination refused them")
+		}
+		return rest, slow, err
+	}
+	if err == nil {
+		err = why
+	}
+	return append(refused, rest...), slow, err
+}
+
+// split divides events into parts of at most size bytes, or one event.
+func split(events []event, size int) (parts [][]event) {
+	for len(events) > 0 {
+		n, sum := 0, 0
+		for n < len(events) && (n == 0 || sum+len(events[n].raw) < size) {
+			sum += len(events[n].raw) + 1
 			n++
 		}
-		var events []audit.Event
-		for _, m := range messages[:n] {
-			events = append(events, m.events...)
-		}
-		lost, err := to.send(ctx, events)
-		switch {
-		case errors.Is(err, errRefused) && n > 1:
-			// It may be about one of them.
-			for i := range n {
-				no, rest, err := s.try(ctx, row, to, messages[i:i+1])
-				refused = append(refused, no...)
-				if err != nil {
-					return refused, append(rest, messages[i+1:]...), err
-				}
-			}
-		case errors.Is(err, errRefused):
-			log.Printf("audit: events of the organization %s were refused: %v", row.TenantID, err)
-			refused = append(refused, messages[0])
-		case err != nil:
-			return refused, messages, err
-		default:
-			telemetry.AuditEvents.Add(ctx, len(events)-lost, "sent")
-			if lost > 0 {
-				s.lose(ctx, row, lost, messages[:n], "the destination didn't want them")
-			}
-		}
-		messages = messages[n:]
+		parts, events = append(parts, events[:n]), events[n:]
 	}
-	return refused, nil, nil
+	return parts
 }
 
-// nothingSince says whether a destination that refuses these messages has taken nothing for
-// some time either.
-func (s *Service) nothingSince(row *ent.AuditDestination, refused []message) bool {
-	_, newest := span(refused)
-	return s.now().Sub(newest) > retryAtMost/2 && (row.LastSuccessAt == nil || row.LastSuccessAt.Before(newest))
-}
-
-// span returns when the first and the last event of messages happened.
-func span(messages []message) (from, to time.Time) {
+// park has events wait in the queue that are left of messages, and returns how many. Either the
+// messages are held, or the events are in new ones: a few large ones, so that even much that
+// waits is few messages.
+func (s *Service) park(ctx context.Context, row *ent.AuditDestination, messages []message, rest []event) (left int, held bool) {
+	all := 0
 	for _, m := range messages {
-		for _, e := range m.events {
-			if from.IsZero() || e.Time.Before(from) {
-				from = e.Time
-			}
-			if e.Time.After(to) {
-				to = e.Time
-			}
-		}
+		all += len(m.events)
 	}
-	return from, to
-}
-
-// keep returns the messages to try again. Those that are too old are lost, and all of them if
-// too much waits. That is only for a destination that takes nothing.
-func (s *Service) keep(ctx context.Context, row *ent.AuditDestination, messages []message, limited bool) []message {
-	if len(messages) == 0 {
-		return nil
-	}
-	if limited && s.waiting.full(ctx, row.TenantID) {
-		s.lose(ctx, row, count(messages), messages, fmt.Sprintf("more than %d events wait", maxWaiting))
-		return nil
-	}
-	var kept, old []message
-	for _, m := range messages {
-		if _, newest := span([]message{m}); s.now().Sub(newest) > keepFor {
-			old = append(old, m)
+	var old, kept []event
+	for _, e := range rest {
+		if s.now().Sub(e.Time) > keepFor {
+			old = append(old, e)
 		} else {
-			kept = append(kept, m)
+			kept = append(kept, e)
 		}
 	}
-	if len(old) > 0 {
-		s.lose(ctx, row, count(old), old, fmt.Sprintf("they are more than %d days old", int(keepFor.Hours()/24)))
+	if len(kept) == 0 || len(kept) < all || 2*len(split(kept, maxMessage)) <= len(messages) {
+		if err := s.publish(context.WithoutCancel(ctx), row.TenantID, kept); err != nil {
+			log.Printf("audit: failed to put events back: %v", err)
+			return all, true // some may be sent twice, which their IDs show
+		}
+		if len(old) > 0 {
+			s.lose(ctx, row, old, fmt.Sprintf("they are more than %d days old", int(keepFor.Hours()/24)))
+		}
+		return len(kept), false
 	}
-	return kept
+	return all, true
+}
+
+// publish puts events of an organization in the queue.
+func (s *Service) publish(ctx context.Context, tenantID string, events []event) error {
+	for _, part := range split(events, maxMessage) {
+		raw := make([]json.RawMessage, len(part))
+		for i, e := range part {
+			raw[i] = e.raw
+		}
+		all, err := json.Marshal(raw)
+		if err != nil {
+			return err
+		}
+		if err := s.request(ctx, SendArgs{Tenant: tenantID, Events: all}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // lose notes that events are lost, so that administrators see it.
-func (s *Service) lose(ctx context.Context, row *ent.AuditDestination, n int, messages []message, why string) {
+func (s *Service) lose(ctx context.Context, row *ent.AuditDestination, events []event, why string) {
+	n, from, to := len(events), events[0].Time, events[0].Time
+	for _, e := range events {
+		if e.Time.Before(from) {
+			from = e.Time
+		}
+		if e.Time.After(to) {
+			to = e.Time
+		}
+	}
 	telemetry.AuditEvents.Add(ctx, n, "dropped")
 	log.Printf("audit: %d events of the organization %s are lost: %s", n, row.TenantID, why)
-	from, to := span(messages)
 	mine := auditdestination.ID(row.ID)
 	for _, u := range []*ent.AuditDestinationUpdate{
 		s.db.AuditDestination.Update().Where(mine).AddDropped(int64(n)),
@@ -300,49 +351,4 @@ func (s *Service) works(ctx context.Context, row *ent.AuditDestination) {
 // party is what the audit log says about a destination.
 func party(row *ent.AuditDestination) audit.Party {
 	return audit.Party{Type: "audit_destination", ID: row.ID, Name: row.Settings["endpoint"]}
-}
-
-// breaker keeps a process from trying a destination that doesn't work again and again.
-type breaker struct {
-	mu       sync.Mutex
-	failures int
-	next     time.Time
-}
-
-func (s *Service) breaker(tenantID string) *breaker {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.breakers[tenantID] == nil {
-		s.breakers[tenantID] = &breaker{}
-	}
-	return s.breakers[tenantID]
-}
-
-// wait returns how long not to try. Once that is over, only one caller gets to.
-func (b *breaker) wait(now time.Time) time.Duration {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	if b.failures == 0 {
-		return 0
-	}
-	if wait := b.next.Sub(now); wait > 0 {
-		return wait
-	}
-	b.next = now.Add(2 * sendTimeout)
-	return 0
-}
-
-func (b *breaker) failed(now time.Time) time.Duration {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	wait := min(retryAfter<<min(b.failures, 10), retryAtMost)
-	b.failures++
-	b.next = now.Add(wait)
-	return wait
-}
-
-func (b *breaker) worked() {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	b.failures = 0
 }
