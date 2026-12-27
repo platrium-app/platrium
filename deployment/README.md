@@ -10,7 +10,7 @@
 
 `platrium/engine`, `platrium/worker` and `platrium/conduit`. A standalone engine has the worker in it, so only a cluster needs the second one. They run without root and have no shell. All settings are environment variables, which `docker run platrium/engine --help` lists.
 
-They aren't published yet. This builds them, from the root of the repository:
+This builds them, from the root of the repository:
 
 ```bash
 for image in engine worker conduit; do
