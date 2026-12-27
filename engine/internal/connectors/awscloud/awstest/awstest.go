@@ -71,7 +71,7 @@ type sqsQueue struct {
 type message struct {
 	id, body, receipt string
 	attempts          int
-	from              time.Time
+	from, at          time.Time // hidden until, and sent
 }
 
 // New returns an account with these buckets, which works until the test ends.
@@ -499,7 +499,7 @@ func sqsError(w http.ResponseWriter, status int, code, message string) {
 
 func (q *sqsQueue) send(body string) {
 	q.sent++
-	q.messages = append(q.messages, &message{id: fmt.Sprintf("m%d", q.sent), body: body})
+	q.messages = append(q.messages, &message{id: fmt.Sprintf("m%d", q.sent), body: body, at: time.Now()})
 }
 
 type sqsRequest struct {
@@ -560,11 +560,19 @@ func (c *Cloud) sqs(w http.ResponseWriter, r *http.Request, call string, body []
 			if v, ok := q.attributes[name]; ok {
 				out[name] = v
 			}
-			if strings.HasPrefix(name, "ApproximateNumberOfMessages") {
-				out[name] = "0"
+			hidden := 0
+			for _, m := range q.messages {
+				if m.from.After(time.Now()) {
+					hidden++
+				}
 			}
-			if name == "ApproximateNumberOfMessages" { // the hidden ones too, which is simpler
-				out[name] = strconv.Itoa(len(q.messages))
+			switch name {
+			case "ApproximateNumberOfMessages":
+				out[name] = strconv.Itoa(len(q.messages) - hidden)
+			case "ApproximateNumberOfMessagesNotVisible":
+				out[name] = strconv.Itoa(hidden)
+			case "ApproximateNumberOfMessagesDelayed":
+				out[name] = "0"
 			}
 		}
 		reply(map[string]any{"Attributes": out})
@@ -635,7 +643,7 @@ func (c *Cloud) receive(r *http.Request, name string, in sqsRequest, reply func(
 			m.receipt = fmt.Sprintf("%s-%d", m.id, m.attempts)
 			out = append(out, map[string]any{
 				"MessageId": m.id, "Body": m.body, "ReceiptHandle": m.receipt,
-				"Attributes": map[string]string{"ApproximateReceiveCount": fmt.Sprint(m.attempts)},
+				"Attributes": map[string]string{"ApproximateReceiveCount": fmt.Sprint(m.attempts), "SentTimestamp": fmt.Sprint(m.at.UnixMilli())},
 			})
 		}
 		if len(out) > 0 || !now.Before(until) {

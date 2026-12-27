@@ -207,25 +207,24 @@ func Run(t *testing.T, open func(t *testing.T) queue.Broker) {
 		if err := q.Check(t.Context()); err != nil {
 			t.Errorf("checking: %v", err)
 		}
-		isEmpty := func(want bool) {
+		counts := func(want queue.Stats) {
 			t.Helper()
-			if got, err := q.Empty(t.Context()); err != nil || got != want {
-				t.Errorf("empty: %v, %v, want %v", got, err, want)
+			if got, err := q.Stats(t.Context()); err != nil || got != want {
+				t.Errorf("counted %+v, %v, want %+v", got, err, want)
 			}
 		}
-		isEmpty(true)
-		publish(t, q, "a")
-		isEmpty(false)
+		counts(queue.Stats{})
+		publish(t, q, "a", "b")
+		counts(queue.Stats{Waiting: 2})
 		msgs, err := q.Receive(t.Context(), 1, time.Minute)
 		if err != nil {
 			t.Fatal(err)
 		}
-		isEmpty(false) // somebody is working on it
+		counts(queue.Stats{Waiting: 1, Hidden: 1}) // somebody is working on it
 		if err := q.Done(t.Context(), msgs); err != nil {
 			t.Fatal(err)
 		}
-		isEmpty(true)
-		publish(t, q, "a")
+		counts(queue.Stats{Waiting: 1})
 		for range 2 { // the second time there is none
 			if err := q.Delete(t.Context()); err != nil {
 				t.Errorf("deleting: %v", err)

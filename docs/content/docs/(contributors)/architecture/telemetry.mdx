@@ -1,0 +1,95 @@
+---
+title: Telemetry
+description: What the engine, the worker and Conduit report to OpenTelemetry, and how it stays free of secrets.
+---
+
+The engine, the worker and Conduit report metrics and traces to an [OpenTelemetry](https://opentelemetry.io) collector. Without `OTEL_EXPORTER_OTLP_ENDPOINT` they report nothing, and the code for it returns at once.
+
+```mermaid
+flowchart TD
+    classDef source fill:#3b82f6,stroke:#2563eb,stroke-width:2px,color:#fff,rx:6px,ry:6px;
+    classDef core fill:#10b981,stroke:#059669,stroke-width:2px,color:#fff,rx:6px,ry:6px;
+    classDef store fill:#f59e0b,stroke:#d97706,stroke-width:2px,color:#fff,rx:6px,ry:6px;
+    classDef worker fill:#8b5cf6,stroke:#7c3aed,stroke-width:2px,color:#fff,rx:6px,ry:6px;
+
+    subgraph Programs["What Reports"]
+        Conduit["Conduit"]:::worker
+        Engine["Engine"]:::core
+        Worker["Worker"]:::worker
+        Conduit -->|"Trace"| Engine
+        Engine -->|"Trace, in the<br/>message of a job"| Worker
+    end
+
+    Collector["OpenTelemetry<br/>Collector"]:::source
+    Backend["Any Backend for<br/>Metrics and Traces"]:::store
+
+    Programs --> Collector
+    Collector --> Backend
+```
+
+## One List
+
+`internal/infra/telemetry/metrics.go` in the engine lists every metric with its unit, its attributes and the values those can have. The rest of the code calls it, and never OpenTelemetry itself:
+
+```go
+telemetry.UploadChunks.Add(ctx, 1, "s3", telemetry.WrongHash)
+```
+
+A value that isn't in the list is reported as `other`. What failed is the same metric with another outcome, so a rate of errors needs one metric and not two.
+
+Each kind of thing is measured in one place, and not in every driver: the storage manager times all backends, the reader of the worker counts the messages of all queues, and one wrapper each times SQL, the key-value store and Redis.
+
+## Metrics
+
+| Metric | Attributes | What it tells |
+|---|---|---|
+| `http.server.request.duration` | route, method, status | How long requests took. |
+| `platrium.graphql.duration` | field, outcome | The same for queries and mutations, by their first field. |
+| `platrium.upload.files` | outcome | Files that clients asked to save. |
+| `platrium.upload.chunks` | storage, result | Links given, chunks that were there already, and those that arrived or had the wrong hash or size. |
+| `platrium.upload.bytes` | | Bytes that links to upload were given for. |
+| `platrium.upload.processing_time` | | From saving a file until storage had all of it. |
+| `platrium.upload.files_processing`, `platrium.upload.oldest_processing_age` | | Files that still wait for that. |
+| `platrium.download.files` | outcome | Files that clients asked to download. |
+| `platrium.download.chunks` | result | Links given, and chunks that were still processing. |
+| `platrium.download.bytes` | | Bytes that links to download were given for. |
+| `platrium.storage.operation.duration` | storage, operation, outcome | How long storage took. |
+| `platrium.storage.webhook.events` | result | What storage reported to the webhook. |
+| `platrium.queue.depth` | queue, state | Messages in a queue. |
+| `platrium.queue.wait_time` | queue | How long messages waited for a worker. |
+| `platrium.queue.messages` | queue, result | Messages that were done, tried again or given up on. |
+| `platrium.job.duration` | job, outcome | How long jobs took. |
+| `platrium.job.last_run_age` | job, outcome | How long ago a job with set times last ended. |
+| `db.client.operation.duration` | system, operation, outcome | SQL, the key-value store and Redis. |
+| `db.client.connection.count`, `db.client.connection.max` | state | Connections to the database. |
+| `platrium.auth.sign_ins` | method, result | Attempts to sign in on the web. |
+| `go.goroutine.count`, `go.memory.used`, `platrium.process.cpu_time` | | The process itself. |
+
+Clients exchange chunks with storage directly, so the engine knows what was asked for and not what was transferred. Chunks that go through Conduit or an attached disk are the exception.
+
+Conduit has a list of its own in `conduit/src/telemetry.rs`:
+
+| Metric | Attributes | What it tells |
+|---|---|---|
+| `http.server.request.duration` | route, method, status | How long requests took, with the whole file. |
+| `platrium.conduit.transfers` | direction, via, result | Files that went through, broke off or were refused. |
+| `platrium.conduit.transfer.bytes` | direction, via | Bytes that went through. |
+| `platrium.wopi.operations` | operation, result | What editors did, such as open, save and lock. |
+
+**Values of the whole installation**, such as the depth of a queue, come from every engine, which looks at them once a minute. All report the same, so a dashboard takes the largest and not the sum. This is no job, because jobs go through a queue and would stop when the depth matters most.
+
+## Traces
+
+A tenth of all requests and jobs is traced, or as many as `OTEL_TRACES_SAMPLER_ARG` says. The ID of a trace decides whether it is one of them, so all processes with the same setting choose the same ones.
+
+Conduit starts a trace and passes it to the engine in `traceparent`. The engine puts it into the message of a job, and the worker goes on with it. Storage never gets it. An upload that storage reports by itself starts a new trace, since storage knows nothing about the old one.
+
+## What Is Never Reported
+
+Names and IDs of files and people, tokens, addresses, SQL, GraphQL variables and the texts of errors. Only the **pattern** of a route is reported, such as `/file/{id}`, because an address can hold a token or a signature. A GraphQL request is called by its first field, since clients can give it any name.
+
+The tests in `engine/e2e` and `conduit/tests` run the real programs with a collector that keeps everything, and look for the secrets in it.
+
+## A Collector That Is Down
+
+It never keeps a process from starting and never slows down a request. Reports are sent in the background, and what can't be sent is dropped. The log says so once an hour at most. A process that stops takes at most three seconds for its last report.

@@ -109,6 +109,7 @@ The WOPI requests answer in WOPI's way, which differs in places.
 | `MAX_REQUESTS` | `100` | How many requests run at once. Others get `503`. |
 | `MAX_TRANSFERS` | `32` | How many chunks are fetched or stored at once, over all requests. |
 | `CHUNKS_AHEAD` | `2` | How many chunks each request keeps ready for its client. |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | | The OpenTelemetry collector for [metrics and traces](../telemetry), such as `http://collector:4318`. |
 
 Conduit must be able to reach storage as well. Chunks on an attached disk are served under the engine's `APP_URL`.
 

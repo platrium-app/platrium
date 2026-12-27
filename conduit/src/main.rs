@@ -6,6 +6,7 @@ mod filetransfer;
 mod router;
 mod settings;
 mod shared;
+mod telemetry;
 mod wopi;
 
 use std::process::ExitCode;
@@ -35,6 +36,7 @@ async fn main() -> ExitCode {
 async fn run() -> Result<(), String> {
     let settings = Settings::from_env()?;
     let app = router::router(&settings)?;
+    let telemetry = telemetry::start()?;
     // Libraries log addresses and headers when asked for details, and those hold tokens.
     log::set_max_level(log::LevelFilter::Warn);
 
@@ -49,13 +51,15 @@ async fn run() -> Result<(), String> {
         println!("Conduit stops when its transfers are done");
         let _ = stop.send(());
     });
-    tokio::select! {
+    let served = tokio::select! {
         served = server => served.map_err(|e| e.to_string()),
         _ = async {
             let _ = stopping.changed().await;
             tokio::time::sleep(LAST_TRANSFERS).await;
         } => Ok(()),
-    }
+    };
+    telemetry.stop().await;
+    served
 }
 
 async fn asked_to_stop() {

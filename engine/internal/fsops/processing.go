@@ -10,6 +10,7 @@ import (
 	"platrium/internal/infra/db/ent"
 	"platrium/internal/infra/db/ent/driveitem"
 	"platrium/internal/infra/db/ent/fileversion"
+	"platrium/internal/infra/telemetry"
 )
 
 // Storage that clients upload to directly says what arrived a moment later. A file may be
@@ -146,7 +147,9 @@ func (f *FSOps) nowWaitsFor(ctx context.Context, v *ent.FileVersion, next *Await
 	if err != nil {
 		return err
 	}
-	return f.db.ChangeDrive(ctx, item.DriveID, func(ctx context.Context, tx *ent.Tx) error {
+	arrived := false
+	err = f.db.ChangeDrive(ctx, item.DriveID, func(ctx context.Context, tx *ent.Tx) error {
+		arrived = false // it may run again
 		u := tx.FileVersion.Update().Where(fileversion.ID(v.ID), fileversion.WaitsFor(*v.WaitsFor), fileversion.WaitsForIndex(*v.WaitsForIndex))
 		if next != nil {
 			u.SetWaitsFor(next.Hash).SetWaitsForIndex(next.Index)
@@ -162,6 +165,7 @@ func (f *FSOps) nowWaitsFor(ctx context.Context, v *ent.FileVersion, next *Await
 		if next != nil {
 			return nil
 		}
+		arrived = true
 		item, err := tx.DriveItem.Get(ctx, v.FileID)
 		if err != nil || item.CurrentVersionID == nil || *item.CurrentVersionID != v.ID {
 			return err
@@ -170,6 +174,10 @@ func (f *FSOps) nowWaitsFor(ctx context.Context, v *ent.FileVersion, next *Await
 			SetUpdatedAt(item.UpdatedAt). // its content is as old as before
 			Exec(ctx)
 	})
+	if err == nil && arrived {
+		telemetry.ProcessingTime.Since(ctx, v.CreatedAt)
+	}
+	return err
 }
 
 // CheckArrived is ChunksArrived for versions that were just saved: what they wait for may

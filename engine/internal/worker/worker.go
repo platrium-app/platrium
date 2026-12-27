@@ -17,6 +17,7 @@ import (
 
 	"platrium/internal/infra/db"
 	"platrium/internal/infra/db/ent/scheduledjob"
+	"platrium/internal/infra/telemetry"
 )
 
 const (
@@ -230,6 +231,12 @@ func (w *Worker) renew(ctx context.Context, cancel context.CancelCauseFunc, job,
 // protect turns a panic into an error. A broken job must not take down the engine
 // it runs in.
 func protect(ctx context.Context, job string, work func(context.Context) (string, error)) (result string, err error) {
+	start := time.Now()
+	ctx, end := telemetry.Trace(ctx, "job "+job, "job", job)
+	defer func() {
+		end(telemetry.Outcome(err))
+		telemetry.Jobs.Since(ctx, start, job, telemetry.Outcome(err))
+	}()
 	defer func() {
 		if r := recover(); r != nil {
 			log.Printf("worker: %s panicked: %v\n%s", job, r, debug.Stack())

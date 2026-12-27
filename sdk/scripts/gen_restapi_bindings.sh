@@ -29,3 +29,7 @@ rm -rf ${PROJECT_ROOT}/_generated/.openapi-generator \
        ${PROJECT_ROOT}/_generated/README.md \
        ${PROJECT_ROOT}/_generated/.openapi-generator-ignore \
        ${PROJECT_ROOT}/_generated/.travis.yml
+
+# The generator knows no headers that go with every request, so they are added.
+perl -pi -e 's/(configuration\.client\.request\(reqwest::Method::\w+, &uri_str\))/$1.headers(configuration.headers.clone())/' ${PROJECT_ROOT}/_generated/src/apis/*_api.rs
+perl -pi -e 's/^(\s*)pub client: reqwest::Client,$/$&\n$1pub headers: reqwest::header::HeaderMap,/; s/^(\s*)client: reqwest::Client::new\(\),$/$&\n$1headers: Default::default(),/' ${PROJECT_ROOT}/_generated/src/apis/configuration.rs

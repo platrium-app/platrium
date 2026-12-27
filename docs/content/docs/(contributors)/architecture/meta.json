@@ -3,6 +3,7 @@
     "pages": [
         "build-system",
         "clusters",
+        "telemetry",
         "storage-engine",
         "database",
         "platrium-worker",

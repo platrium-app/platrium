@@ -979,7 +979,7 @@ async fn tokens_go_to_the_api_and_never_to_storage() {
     let shared = crate::client::PlatriumClient::with_limits(&base, Limits::default()).unwrap();
     let data = bytes(1, 100);
     for who in ["one", "two"] {
-        let api = shared.for_token(who).unwrap().files();
+        let api = shared.for_token(who, None).unwrap().files();
         h.drive.lock().unwrap().credentials.clear();
         h.drive.lock().unwrap().chunks.clear();
         let source = UploadSource::from_stream("a".into(), 100, body(&data, 100));
@@ -992,5 +992,5 @@ async fn tokens_go_to_the_api_and_never_to_storage() {
         assert!(chunks.iter().all(|(_, auth)| auth.is_none()), "{chunks:?}");
         assert!(calls.iter().all(|(_, auth)| *auth == Some(format!("Bearer {who}"))), "{calls:?}");
     }
-    assert!(shared.for_token("two\nlines").is_err());
+    assert!(shared.for_token("two\nlines", None).is_err());
 }

@@ -26,6 +26,7 @@ import (
 	"platrium/internal/infra/livebus"
 	"platrium/internal/infra/queue"
 	"platrium/internal/infra/storage"
+	"platrium/internal/infra/telemetry"
 	"platrium/internal/restapi"
 	"platrium/internal/secrets"
 	"platrium/internal/setup"
@@ -62,6 +63,7 @@ type Config struct {
 	Setup   setup.Config
 
 	Workspace workspace.Config
+	Telemetry telemetry.Config
 }
 
 // Problems is everything that is wrong with the settings, one message each.
@@ -118,6 +120,7 @@ func load(environment map[string]string) (Config, error) {
 	problems = append(problems, c.Push.Check()...)
 	problems = append(problems, c.Trash.Check()...)
 	problems = append(problems, c.Workspace.Check()...)
+	problems = append(problems, c.Telemetry.Check()...)
 	problems = append(problems, c.checkDeployment(parts(c))...)
 
 	if len(problems) > 0 {

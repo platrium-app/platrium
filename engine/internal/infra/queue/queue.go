@@ -28,12 +28,17 @@ var ErrDropped = errors.New("queue: the message was given up on")
 // again makes it again.
 var ErrGone = errors.New("queue: somebody deleted the queue")
 
+// MaxAttempts is how often a message is handed out before it is given up on.
+const MaxAttempts = 20
+
 // Message is something a Queue handed out.
 type Message struct {
 	ID   string
 	Body []byte
 	// Attempt says how often the message was handed out, counting this time.
 	Attempt int
+	// Sent is when the message was published, or zero if nobody knows.
+	Sent time.Time
 
 	receipt string // what SQS wants to have back
 }
@@ -90,12 +95,23 @@ type Queue interface {
 	Done(ctx context.Context, msgs []Message) error
 	// Check returns why the queue can't be used right now.
 	Check(ctx context.Context) error
-	// Empty says whether there are no messages, counting those that are hidden. If somebody
-	// else changed that within the last minute, it may not know yet.
-	Empty(ctx context.Context) (bool, error)
+	// Stats counts the messages. What somebody else changed within the last minute may be
+	// missing. A queue that is gone has none.
+	Stats(ctx context.Context) (Stats, error)
 	// Delete removes a queue of ours with everything in it. It is fine if there is none.
 	Delete(ctx context.Context) error
 }
+
+// Stats is how much there is in a queue.
+type Stats struct {
+	// Waiting is how many messages can be received now.
+	Waiting int64
+	// Hidden is how many somebody works on, or wait to be tried again.
+	Hidden int64
+}
+
+// Empty says whether there are no messages at all.
+func (s Stats) Empty() bool { return s == Stats{} }
 
 // Warner is a Queue that works, but whose product may be set up in a way that loses work.
 type Warner interface {

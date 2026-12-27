@@ -14,7 +14,7 @@ pub struct Settings {
     pub chunks_ahead: usize,
 }
 
-fn setting<T: FromStr>(name: &str, default: Option<T>) -> Result<T, String> {
+pub fn setting<T: FromStr>(name: &str, default: Option<T>) -> Result<T, String> {
     match std::env::var(name).ok().filter(|v| !v.is_empty()) {
         Some(value) => value.parse().map_err(|_| format!("{name} can't be {value:?}")),
         None => default.ok_or(format!("{name} is not set")),

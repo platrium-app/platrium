@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -113,7 +114,8 @@ func (q *redisQueue) Create(ctx context.Context) (Attributes, error) {
 // Publish implements Queue.
 func (q *redisQueue) Publish(ctx context.Context, body []byte) error {
 	// The ID is made here, so that a request that is repeated doesn't add another message.
-	return queuesupport.Publish.Run(ctx, q.client, q.keys.List(), rand.Text(), body).Err()
+	id := strconv.FormatInt(time.Now().UnixMilli(), 10) + "-" + rand.Text()
+	return queuesupport.Publish.Run(ctx, q.client, q.keys.List(), id, body).Err()
 }
 
 // PublishAndWait implements Queue. Redis has a message once it said so.
@@ -149,7 +151,7 @@ func (q *redisQueue) Receive(ctx context.Context, limit int, hide time.Duration)
 
 // take hands out what is available. If that is nothing, next is when to look again.
 func (q *redisQueue) take(ctx context.Context, limit int, hide time.Duration) (msgs []Message, next time.Duration, err error) {
-	out, err := queuesupport.Receive.Run(ctx, q.client, q.keys.List(), limit, hide.Microseconds(), maxAttempts).Slice()
+	out, err := queuesupport.Receive.Run(ctx, q.client, q.keys.List(), limit, hide.Microseconds(), MaxAttempts).Slice()
 	if err != nil {
 		return nil, 0, err
 	}
@@ -163,7 +165,7 @@ func (q *redisQueue) take(ctx context.Context, limit int, hide time.Duration) (m
 		return nil, 0, unexpected
 	}
 	if dropped > 0 {
-		log.Printf("queue: giving up on %d messages in %s after %d attempts", dropped, q.name, maxAttempts)
+		log.Printf("queue: giving up on %d messages in %s after %d attempts", dropped, q.name, MaxAttempts)
 	}
 	for m := range slices.Chunk(out[2:], 3) {
 		id, ok1 := m[0].(string)
@@ -172,7 +174,12 @@ func (q *redisQueue) take(ctx context.Context, limit int, hide time.Duration) (m
 		if !ok1 || !ok2 || !ok3 {
 			return nil, 0, unexpected
 		}
-		msgs = append(msgs, Message{ID: id, Body: []byte(body), Attempt: int(tries)})
+		msg := Message{ID: id, Body: []byte(body), Attempt: int(tries)}
+		sent, _, _ := strings.Cut(id, "-")
+		if ms, err := strconv.ParseInt(sent, 10, 64); err == nil {
+			msg.Sent = time.UnixMilli(ms)
+		}
+		msgs = append(msgs, msg)
 	}
 	next = redisLook
 	if due >= 0 {
@@ -214,10 +221,13 @@ func (q *redisQueue) Check(ctx context.Context) error {
 	return err
 }
 
-// Empty implements Queue.
-func (q *redisQueue) Empty(ctx context.Context) (bool, error) {
-	n, err := q.client.Exists(ctx, q.keys.Due).Result()
-	return n == 0, err
+// Stats implements Queue.
+func (q *redisQueue) Stats(ctx context.Context) (Stats, error) {
+	n, err := queuesupport.Stats.Run(ctx, q.client, q.keys.List()).Int64Slice()
+	if err != nil {
+		return Stats{}, err
+	}
+	return Stats{Waiting: n[0], Hidden: n[1]}, nil
 }
 
 // Delete implements Queue.

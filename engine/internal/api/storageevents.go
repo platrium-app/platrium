@@ -11,6 +11,7 @@ import (
 
 	"platrium/internal/apperr"
 	"platrium/internal/infra/storage"
+	"platrium/internal/infra/telemetry"
 )
 
 // MaxStorageEvents is how many bytes one report may have. SeaweedFS sends up to 100 events
@@ -40,7 +41,14 @@ func TokenFromAddress(next http.Handler) http.Handler {
 // more. After any other answer, storage has to send it again.
 func StorageEvents(backends *storage.Backends) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		answer := func(status int) { http.Error(w, http.StatusText(status), status) }
+		answer := func(status int) {
+			result, ok := map[int]string{http.StatusUnauthorized: "wrong_token", http.StatusServiceUnavailable: "not_queued"}[status]
+			if !ok {
+				result = "unreadable"
+			}
+			telemetry.Webhooks.Add(r.Context(), 1, result)
+			http.Error(w, http.StatusText(status), status)
+		}
 		scheme, token, _ := strings.Cut(r.Header.Get("Authorization"), " ")
 		if !strings.EqualFold(scheme, "Bearer") {
 			answer(http.StatusUnauthorized)
@@ -58,6 +66,7 @@ func StorageEvents(backends *storage.Backends) http.HandlerFunc {
 		id := chi.URLParam(r, "backendId")
 		switch err := backends.Report(r.Context(), id, strings.TrimSpace(token), body); {
 		case err == nil:
+			telemetry.Webhooks.Add(r.Context(), 1, "accepted")
 			w.WriteHeader(http.StatusOK)
 		case errors.Is(err, storage.ErrWrongToken):
 			answer(http.StatusUnauthorized)

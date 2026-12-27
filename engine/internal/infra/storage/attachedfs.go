@@ -264,10 +264,10 @@ func (l *AttachedFSBackend) GenerateChunkDownloadURLs(ctx context.Context, copie
 	return urls, nil
 }
 
-// CommitLocalWrite safely streams the HTTP request body directly to disk, performing real-time cryptographic hash validation.
+// commit safely streams the HTTP request body directly to disk, performing real-time cryptographic hash validation.
 // It returns once the chunk is sure to be recorded: a client that is told that its
 // chunk arrived commits a file that uses it, and doesn't send it again.
-func (l *AttachedFSBackend) CommitLocalWrite(ctx context.Context, stagingId string, signature string, stream io.Reader) error {
+func (l *AttachedFSBackend) commit(ctx context.Context, stagingId string, signature string, stream io.Reader) error {
 	// 0. Validate HMAC Signature
 	if !l.VerifyWriteURL(stagingId, signature) {
 		return fmt.Errorf("Invalid Write Signature!")
@@ -328,7 +328,7 @@ func (l *AttachedFSBackend) CommitLocalWrite(ctx context.Context, stagingId stri
 		return fmt.Errorf("upload or verification failed: %w", err)
 	}
 	if n != upload.Size {
-		return fmt.Errorf("the chunk has to have %d bytes", upload.Size)
+		return fmt.Errorf("%w: it has to have %d bytes", errWrongSize, upload.Size)
 	}
 
 	// Flush writes to hardware platters before closing handles

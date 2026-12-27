@@ -16,6 +16,7 @@ import (
 	"platrium/internal/fsops"
 	"platrium/internal/fstransfer"
 	"platrium/internal/infra/storage"
+	"platrium/internal/infra/telemetry"
 	"platrium/internal/ticket"
 )
 
@@ -238,6 +239,8 @@ func (api *RestAPI) UploadSessionChunks(ctx context.Context, request UploadSessi
 	for _, h := range unique {
 		if meta, ok := existing[h]; !ok || meta.State != fsops.ChunkStateValidated {
 			missing[h] = sizes[h]
+		} else {
+			telemetry.UploadChunks.Add(ctx, 1, api.StorageManager.Kind(meta.StorageBackend), telemetry.Reused)
 		}
 	}
 	urls := map[string]storage.Upload{}
@@ -342,6 +345,7 @@ func (api *RestAPI) UploadSessionCommit(ctx context.Context, request UploadSessi
 	if len(commits) > 0 {
 		res, err := api.Transfers.CommitUploads(ctx, *holder, commits)
 		if err != nil {
+			telemetry.UploadFiles.Add(ctx, len(commits), telemetry.Outcome(err))
 			if errors.Is(err, apperr.ErrInvalid) {
 				return UploadSessionCommit400JSONResponse{Message: ptr(err.Error())}, nil
 			}
@@ -349,6 +353,7 @@ func (api *RestAPI) UploadSessionCommit(ctx context.Context, request UploadSessi
 		}
 		for k, r := range res {
 			i := at[k]
+			telemetry.UploadFiles.Add(ctx, 1, telemetry.Outcome(r.Err))
 			if r.Err != nil {
 				code, msg := entryError(r.Err)
 				fail(i, r.Ref, code, msg)
@@ -389,6 +394,7 @@ func (api *RestAPI) DownloadSessionInitialize(ctx context.Context, request Downl
 	}
 	listing, err := api.Transfers.ListForDownload(ctx, principal, sel, deref(body.Cursor), int(deref(body.Limit)))
 	if err != nil {
+		telemetry.DownloadFiles.Add(ctx, 1, telemetry.Outcome(err))
 		switch {
 		case errors.Is(err, apperr.ErrInvalid):
 			return DownloadSessionInitialize400JSONResponse{Message: ptr(err.Error())}, nil
@@ -415,6 +421,7 @@ func (api *RestAPI) DownloadSessionInitialize(ctx context.Context, request Downl
 				return nil, err
 			}
 			out.FileId, out.VersionId = ptr(en.File.ID), ptr(en.File.VersionID)
+			telemetry.DownloadFiles.Add(ctx, 1, "ok")
 			out.Size, out.MimeType, out.Ticket = ptr(en.File.Size), ptr(en.File.MimeType), &tok
 		}
 		resp.Entries[i] = out
@@ -448,6 +455,7 @@ func (api *RestAPI) DownloadSessionChunks(ctx context.Context, request DownloadS
 	total := 0
 	grant, limited := fileGrantFrom(ctx)
 	resolved := make([]map[int32]string, len(request.Body.Items))
+	files := make([]int64, len(request.Body.Items)) // their sizes
 	var all []string
 	for i, it := range request.Body.Items {
 		var claims downloadClaims
@@ -460,6 +468,7 @@ func (api *RestAPI) DownloadSessionChunks(ctx context.Context, request DownloadS
 		if total += len(it.Indices); total > maxChunksPerCall {
 			return DownloadSessionChunks400JSONResponse{Message: ptr(fmt.Sprintf("at most %d indices per call", maxChunksPerCall))}, nil
 		}
+		files[i] = claims.Size
 		ref, err := fsops.ParseManifestRef(claims.Manifest)
 		if err != nil {
 			return DownloadSessionChunks401JSONResponse{Message: ptr("invalid ticket")}, nil
@@ -485,10 +494,13 @@ func (api *RestAPI) DownloadSessionChunks(ctx context.Context, request DownloadS
 		for idx, h := range hashes {
 			if u, ok := urls[h]; ok {
 				chunks[strconv.Itoa(int(idx))] = presigned(u)
+				telemetry.DownloadBytes.Add(ctx, int(fsops.ChunkLen(files[i], int64(idx) == (files[i]-1)/fsops.ChunkSize)))
 			} else {
 				processing = append(processing, idx)
 			}
 		}
+		telemetry.DownloadChunks.Add(ctx, len(chunks), telemetry.LinkGiven)
+		telemetry.DownloadChunks.Add(ctx, len(processing), telemetry.StillProcessing)
 		slices.Sort(processing)
 		resp.Items[i] = FilesDownloadChunksItemResult{Chunks: chunks, Processing: processing}
 	}

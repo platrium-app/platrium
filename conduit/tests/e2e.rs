@@ -585,3 +585,86 @@ async fn measure() {
     tokio::time::sleep(Duration::from_secs(5)).await;
     println!("memory afterwards: {} MB", conduit.memory());
 }
+
+// The collector needs a thread while this one waits for Conduit.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs a running engine: use sdk/e2e/run.sh"]
+async fn reports_say_what_happened_and_not_to_which_file() {
+    use opentelemetry_proto::tonic::collector::metrics::v1::ExportMetricsServiceRequest;
+    use opentelemetry_proto::tonic::collector::trace::v1::ExportTraceServiceRequest;
+    use opentelemetry_proto::tonic::common::v1::any_value::Value as Is;
+    use opentelemetry_proto::tonic::metrics::v1::metric::Data;
+    use prost::Message;
+
+    // A collector that keeps what it gets.
+    let (metrics, traces) = (Arc::new(std::sync::Mutex::new(vec![])), Arc::new(std::sync::Mutex::new(vec![])));
+    let keep = |to: &Arc<std::sync::Mutex<Vec<Vec<u8>>>>| {
+        let to = to.clone();
+        axum::routing::post(async move |body: bytes::Bytes| to.lock().unwrap().push(body.to_vec()))
+    };
+    let app = axum::Router::new().route("/v1/metrics", keep(&metrics)).route("/v1/traces", keep(&traces));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let collector = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, app).await });
+
+    let mut conduit = Conduit::start(&[("OTEL_EXPORTER_OTLP_ENDPOINT", &collector), ("OTEL_TRACES_SAMPLER_ARG", "1")]).await;
+    let file = User::owner().file("the-secret-plan.txt", &bytes(9, 1000)).await;
+    assert_eq!(conduit.get(&file, &[]).await.bytes().await.unwrap().len(), 1000);
+    assert_eq!(conduit.request(Method::HEAD, &file).send().await.unwrap().status(), StatusCode::OK);
+    assert_eq!(conduit.put(&file, bytes(10, 2000)).await.status(), StatusCode::NO_CONTENT);
+    let wopi = format!("{}/wopi/files/{}?access_token={}", conduit.url, file.id, file.token);
+    assert_eq!(conduit.http.get(&wopi).send().await.unwrap().status(), StatusCode::OK);
+    for (lock, status) in [("mine", StatusCode::OK), ("another", StatusCode::CONFLICT)] {
+        let request = conduit.http.post(&wopi).header("x-wopi-override", "LOCK").header("x-wopi-lock", lock);
+        assert_eq!(request.send().await.unwrap().status(), status);
+    }
+    assert_eq!(conduit.http.get(format!("{}/file/{}", conduit.url, file.id)).send().await.unwrap().status(), StatusCode::UNAUTHORIZED);
+
+    // The rest is reported when it stops.
+    Command::new("kill").arg(conduit.process.id().to_string()).status().unwrap();
+    assert!(conduit.process.wait().unwrap().success());
+
+    let (metrics, traces) = (metrics.lock().unwrap().clone(), traces.lock().unwrap().clone());
+    let mut counted = std::collections::BTreeMap::new();
+    for m in metrics.iter().flat_map(|r| ExportMetricsServiceRequest::decode(r.as_slice()).unwrap().resource_metrics) {
+        for m in m.scope_metrics.into_iter().flat_map(|s| s.metrics) {
+            if let Some(Data::Sum(sum)) = m.data {
+                for p in sum.data_points {
+                    let mut labels: Vec<_> = p.attributes.iter().map(|a| match a.value.as_ref().unwrap().value.as_ref().unwrap() {
+                        Is::StringValue(v) => format!("{}={v}", a.key),
+                        other => panic!("{other:?}"),
+                    }).collect();
+                    labels.sort();
+                    let value = match p.value.unwrap() {
+                        opentelemetry_proto::tonic::metrics::v1::number_data_point::Value::AsInt(n) => n,
+                        other => panic!("{other:?}"),
+                    };
+                    counted.insert(format!("{} {}", m.name, labels.join(" ")), value);
+                }
+            }
+        }
+    }
+    let expected = [
+        ("platrium.conduit.transfer.bytes direction=in via=http", 2000),
+        ("platrium.conduit.transfer.bytes direction=out via=http", 1000),
+        ("platrium.conduit.transfers direction=in result=ok via=http", 1),
+        ("platrium.conduit.transfers direction=out result=ok via=http", 1),
+        ("platrium.conduit.transfers direction=out result=token_ended via=http", 1),
+        ("platrium.wopi.operations operation=info result=ok", 1),
+        ("platrium.wopi.operations operation=lock result=conflict", 1),
+        ("platrium.wopi.operations operation=lock result=ok", 1),
+    ];
+    for (what, n) in expected {
+        assert_eq!(counted.get(what), Some(&n), "{what} in {counted:#?}");
+    }
+
+    let spans: Vec<_> = traces.iter().flat_map(|r| ExportTraceServiceRequest::decode(r.as_slice()).unwrap().resource_spans)
+        .flat_map(|r| r.scope_spans).flat_map(|s| s.spans).map(|s| s.name).collect();
+    assert_eq!(spans.len(), 7, "{spans:?}");
+    assert!(spans.contains(&"GET /file/{id}".to_string()), "{spans:?}");
+
+    let all: String = metrics.iter().chain(&traces).map(|r| String::from_utf8_lossy(r)).collect();
+    for secret in [file.token.as_str(), "plf_", "the-secret-plan", &file.id, "access_token"] {
+        assert!(!all.contains(secret), "{secret} was reported");
+    }
+}

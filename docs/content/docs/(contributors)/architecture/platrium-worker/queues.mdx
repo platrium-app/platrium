@@ -144,7 +144,7 @@ type Queue interface {
 	Hide(ctx, msgs []Message, d time.Duration) error
 	Done(ctx, msgs []Message) error
 	Check(ctx) error  // why it can't be used right now
-	Empty(ctx) (bool, error)
+	Stats(ctx) (Stats, error) // how many messages wait, and how many are hidden
 	Delete(ctx) error // one of ours, with everything in it
 }
 ```
