@@ -75,6 +75,7 @@ models:
       WORKSPACE_MANAGE: { value: platrium/internal/authz.PermWorkspaceManage }
       STORAGE_MANAGE: { value: platrium/internal/authz.PermStorageManage }
       IDP_MANAGE: { value: platrium/internal/authz.PermIdpManage }
+      AUDIT_MANAGE: { value: platrium/internal/authz.PermAuditManage }
       TENANTS_MANAGE: { value: platrium/internal/authz.PermTenantsManage }
       JOBS_MANAGE: { value: platrium/internal/authz.PermJobsManage }
       QUEUES_READ: { value: platrium/internal/authz.PermQueuesRead }

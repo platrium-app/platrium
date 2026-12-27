@@ -290,29 +290,11 @@ func ready(r *ent.StorageBackend) bool {
 }
 
 func (b *Backends) openSecrets(r *ent.StorageBackend) (map[string]string, error) {
-	out := map[string]string{}
-	if r.Secrets == "" {
-		return out, nil
-	}
-	plain, err := b.keys.Open(r.Secrets, r.ID)
-	if err == nil {
-		err = json.Unmarshal([]byte(plain), &out)
-	}
+	out, err := b.keys.OpenValues(r.Secrets, r.ID)
 	if err != nil {
 		return nil, fmt.Errorf("the secrets of storage backend %q can't be read", r.ID)
 	}
 	return out, nil
-}
-
-func (b *Backends) seal(id string, secret map[string]string) (string, error) {
-	if len(secret) == 0 {
-		return "", nil
-	}
-	raw, err := json.Marshal(secret)
-	if err != nil {
-		return "", err
-	}
-	return b.keys.Seal(string(raw), id)
 }
 
 // on returns what a type gets to work with, which includes the secrets.
@@ -355,7 +337,7 @@ func (b *Backends) Add(ctx context.Context, a Added) (string, error) {
 	}
 	id := nanoid.Must()
 	shown, secret := form.Split(t.Fields, a.Settings)
-	sealed, err := b.seal(id, secret)
+	sealed, err := b.keys.SealValues(secret, id)
 	if err != nil {
 		return "", err
 	}
@@ -452,7 +434,7 @@ func (b *Backends) ChangeKeys(ctx context.Context, id string, keys map[string]st
 		return fmt.Errorf("%w: these keys don't work: %s", apperr.ErrInvalid, clean(err, secretsIn(t.Fields, on.Settings)))
 	}
 	shown, secret := form.Split(t.Fields, on.Settings)
-	sealed, err := b.seal(id, secret)
+	sealed, err := b.keys.SealValues(secret, id)
 	if err != nil {
 		return err
 	}

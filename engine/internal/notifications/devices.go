@@ -6,6 +6,7 @@ import (
 	"slices"
 	"time"
 
+	"platrium/internal/audit"
 	"platrium/internal/infra/db"
 	"platrium/internal/infra/db/ent"
 	"platrium/internal/infra/db/ent/device"
@@ -196,6 +197,19 @@ func (d *Devices) recipients(ctx context.Context, deviceIDs []string) ([]Recipie
 // loses the token, so that nothing arrives twice.
 func (d *Devices) SetTarget(ctx context.Context, deviceID string, t devicepush.Target) error {
 	return d.db.WithTx(ctx, func(tx *ent.Tx) error {
+		// Apps say it again whenever they start.
+		same, err := tx.DevicepushTarget.Query().Where(
+			devicepushtarget.DeviceID(deviceID), devicepushtarget.Purpose(string(t.Purpose)), devicepushtarget.Token(t.Token),
+		).Exist(ctx)
+		if err != nil {
+			return fmt.Errorf("failed to look for a push target: %w", err)
+		}
+		if !same {
+			audit.InTx(ctx, tx, audit.Event{
+				Action: audit.PushChanged, Item: audit.Party{Type: "device", ID: deviceID},
+				Details: audit.Details{"push": "on", "transport": string(t.Transport), "purpose": string(t.Purpose)},
+			})
+		}
 		owner, err := tx.Device.Query().Where(device.ID(deviceID)).Select(device.FieldUserID).String(ctx)
 		if err != nil {
 			return fmt.Errorf("failed to load a device: %w", err)
@@ -227,10 +241,18 @@ func (d *Devices) SetTarget(ctx context.Context, deviceID string, t devicepush.T
 
 // ClearTargets ends all pushes to a device.
 func (d *Devices) ClearTargets(ctx context.Context, deviceID string) error {
-	if _, err := d.db.DevicepushTarget.Delete().Where(devicepushtarget.DeviceID(deviceID)).Exec(ctx); err != nil {
-		return fmt.Errorf("failed to clear push targets: %w", err)
-	}
-	return nil
+	return d.db.WithTx(ctx, func(tx *ent.Tx) error {
+		n, err := tx.DevicepushTarget.Delete().Where(devicepushtarget.DeviceID(deviceID)).Exec(ctx)
+		if err != nil {
+			return fmt.Errorf("failed to clear push targets: %w", err)
+		}
+		if n > 0 {
+			audit.InTx(ctx, tx, audit.Event{
+				Action: audit.PushChanged, Item: audit.Party{Type: "device", ID: deviceID}, Details: audit.Details{"push": "off"},
+			})
+		}
+		return nil
+	})
 }
 
 // ForgetToken removes a target whose token no longer works, unless it has another by now.

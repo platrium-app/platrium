@@ -5,6 +5,7 @@ package eegraphql
 import (
 	"github.com/99designs/gqlgen/graphql"
 
+	"platrium/internal/ee/auditlog"
 	"platrium/internal/ee/tenants"
 	core "platrium/internal/graphql"
 )
@@ -14,6 +15,7 @@ import (
 type Resolver struct {
 	Core        *core.Resolver
 	TenantAdmin *tenants.Admin
+	AuditLog    *auditlog.Admin
 }
 
 // NewSchema returns the enterprise GraphQL API.

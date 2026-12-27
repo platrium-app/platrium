@@ -541,7 +541,7 @@ func (b *Backends) Reconfigure(ctx context.Context, id string, settings map[stri
 			steps[i] = schema.StorageStep{ID: s.ID, State: string(StepPending), Attempt: s.Attempt}
 		}
 		shown, secret := form.Split(t.Fields, all)
-		sealed, err := b.seal(id, secret)
+		sealed, err := b.keys.SealValues(secret, id)
 		if err != nil {
 			return err
 		}

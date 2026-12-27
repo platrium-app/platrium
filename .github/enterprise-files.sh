@@ -18,6 +18,7 @@ api/rest/_generated/openapi_ee\.yaml$|
 engine/internal/ee/|
 engine/internal/build/edition_ee\.go$|
 engine/cmd/engine/edition_ee\.go$|
+engine/cmd/worker/edition_ee\.go$|
 engine/cmd/generators/graphql_ee\.go$|
 engine/gqlgen-ee\.yml$|
 sdk/_generated/src/apis/ee_api\.rs$|

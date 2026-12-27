@@ -117,10 +117,10 @@ func (r *UserStore) CreateUserTx(ctx context.Context, tx *ent.Tx, p CreateUserPa
 	return userFromEnt(u), nil
 }
 
-// SyncProfile updates the email address and display name of a user whose
+// SyncProfileTx updates the email address and display name of a user whose
 // identity provider owns them. Nothing else about the user changes.
-func (r *UserStore) SyncProfile(ctx context.Context, tenantID, userID, email, displayName string) error {
-	n, err := r.db.User.Update().
+func (r *UserStore) SyncProfileTx(ctx context.Context, tx *ent.Tx, tenantID, userID, email, displayName string) error {
+	n, err := tx.User.Update().
 		Where(user.ID(userID), user.TenantID(tenantID)).
 		SetEmail(email).
 		SetDisplayName(displayName).

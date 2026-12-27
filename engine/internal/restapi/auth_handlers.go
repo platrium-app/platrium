@@ -3,9 +3,9 @@ package restapi
 import (
 	"context"
 	"errors"
-	"time"
 
 	"platrium/internal/apperr"
+	"platrium/internal/audit"
 	"platrium/internal/auth"
 	"platrium/internal/auth/actor"
 	"platrium/internal/auth/protocol/local"
@@ -50,17 +50,21 @@ func (a *RestAPI) localLogin(ctx context.Context, request AuthLocalUserLoginRequ
 	user, tenantId, err := a.UserStore.GetUserByExternalId(ctx, idp.ID, local.NormalizeLogin(request.Body.Email))
 	if err != nil {
 		local.BurnVerify(password) // so an unknown email takes as long as a wrong password
+		idp.NoteSignIn(ctx, audit.User("", local.NormalizeLogin(request.Body.Email)), nil, auth.ErrWrongPassword)
 		msg := "Invalid credentials"
 		return AuthLocalUserLogin401JSONResponse{
 			Message: &msg,
 		}, nil
 	}
 
+	who := audit.User(user.ID, user.Email)
+
 	valid, err := a.LocalUserStore.VerifyPassword(ctx, user.ID, password)
 	if err != nil {
 		local.BurnVerify(password) // no credential on file: same cost as a wrong password
 	}
 	if err != nil || !valid {
+		idp.NoteSignIn(ctx, who, nil, auth.ErrWrongPassword)
 		msg := "Invalid credentials"
 		return AuthLocalUserLogin401JSONResponse{
 			Message: &msg,
@@ -69,6 +73,7 @@ func (a *RestAPI) localLogin(ctx context.Context, request AuthLocalUserLoginRequ
 
 	// The same gate every provider's sign-in passes.
 	if err := idp.Admit(user.Email, user); err != nil {
+		idp.NoteSignIn(ctx, who, nil, err)
 		msg := "You cannot sign in with this account. Contact your administrator."
 		if errors.Is(err, auth.ErrUserDisabled) {
 			msg = "This account has been disabled. Contact your administrator."
@@ -78,19 +83,14 @@ func (a *RestAPI) localLogin(ctx context.Context, request AuthLocalUserLoginRequ
 		}, nil
 	}
 
-	// Login successful!
-	// Generate the session JWT (Wait, SCS uses an opaque session ID cookie with data in memory/KV).
-	// Let's store the PlatriumSession in SCS!
-	sess := &session.PlatriumSession{
-		UserID:   user.ID,
-		TenantID: tenantId,
-		Email:    user.Email,
-		IssuedAt: time.Now().UTC(),
-	}
-
+	sess := session.New(tenantId, user.ID, user.Email)
 	a.SessionManager.Put(ctx, session.StoreKey, sess)
-	// Optionally renew the token for sliding expiration
-	a.SessionManager.RenewToken(ctx)
+	// A fresh session ID on privilege change defeats session fixation.
+	err = a.SessionManager.RenewToken(ctx)
+	idp.NoteSignIn(ctx, who, sess, err)
+	if err != nil {
+		return nil, err
+	}
 
 	return AuthLocalUserLogin200JSONResponse{
 		Status: "SUCCESS",

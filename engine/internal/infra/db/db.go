@@ -193,7 +193,11 @@ func (d *DB) runTx(ctx context.Context, opts *sql.TxOptions, fn func(tx *ent.Tx)
 		}
 		return err
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		_ = tx.Rollback() // a commit hook may have refused, and the transaction is still open
+		return err
+	}
+	return nil
 }
 
 // Reset empties all tables, ignoring foreign keys. It exists for test

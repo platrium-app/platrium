@@ -8,6 +8,7 @@ import (
 
 	"entgo.io/ent/dialect/sql"
 
+	"platrium/internal/audit"
 	"platrium/internal/identity"
 	"platrium/internal/infra/db"
 	"platrium/internal/infra/db/ent"
@@ -67,9 +68,19 @@ type Principal struct {
 	TenantID string
 	UserID   string
 	Email    string
+	Name     string // of the token
 	// IssuedAt is when the token was created. A user's sessions_valid_after
 	// voids tokens issued before it.
 	IssuedAt time.Time
+}
+
+// Credential is what the audit log says about a token.
+func Credential(tokenID, deviceID, name string) audit.Party {
+	kind := "app"
+	if deviceID != "" {
+		kind = "device"
+	}
+	return audit.Party{Type: kind, ID: tokenID, Name: name}
 }
 
 // Client is one entry in a user's list of signed-in devices and apps.
@@ -93,12 +104,12 @@ func (s *Store) Issue(ctx context.Context, req IssueReq) (*Issued, error) {
 
 	out := &Issued{Secret: secret, ExpiresAt: req.ExpiresAt}
 	err := s.db.WithTx(ctx, func(tx *ent.Tx) error {
-		ok, err := tx.User.Query().Where(user.ID(req.UserID), user.TenantID(req.TenantID)).Exist(ctx)
+		owner, err := tx.User.Query().Where(user.ID(req.UserID), user.TenantID(req.TenantID)).Only(ctx)
+		if ent.IsNotFound(err) {
+			return fmt.Errorf("%w: user not found in tenant", identity.ErrNotFound)
+		}
 		if err != nil {
 			return fmt.Errorf("failed to look up user: %w", err)
-		}
-		if !ok {
-			return fmt.Errorf("%w: user not found in tenant", identity.ErrNotFound)
 		}
 
 		create := tx.AuthToken.Create().
@@ -122,6 +133,18 @@ func (s *Store) Issue(ctx context.Context, req IssueReq) (*Issued, error) {
 			return fmt.Errorf("failed to create token: %w", err)
 		}
 		out.ID = row.ID
+		details := audit.Details{}
+		if req.Device != nil {
+			details["platform"], details["app_version"] = req.Device.Platform, req.Device.AppVersion
+		}
+		if req.ExpiresAt != nil {
+			details["expires_at"] = req.ExpiresAt.UTC().Format(time.RFC3339)
+		}
+		// A device that signs in has no credential yet, so the request doesn't say who it is.
+		audit.InTx(ctx, tx, audit.Event{
+			Action: audit.CredentialCreated, TenantID: req.TenantID, Actor: audit.User(owner.ID, owner.Email),
+			Item: Credential(row.ID, out.DeviceID, row.Name), Details: details,
+		})
 		return nil
 	})
 	if err != nil {
@@ -157,7 +180,7 @@ func (s *Store) Validate(ctx context.Context, secret string) (*Principal, error)
 		return nil, ErrInvalidToken
 	}
 
-	p := &Principal{TokenID: row.ID, TenantID: row.TenantID, UserID: row.UserID, IssuedAt: row.CreatedAt}
+	p := &Principal{TokenID: row.ID, TenantID: row.TenantID, UserID: row.UserID, Name: row.Name, IssuedAt: row.CreatedAt}
 	if row.DeviceID != nil {
 		p.DeviceID = *row.DeviceID
 	}
@@ -226,6 +249,11 @@ func (s *Store) Delete(ctx context.Context, tenantID, userID, tokenID string) er
 		if err != nil {
 			return fmt.Errorf("failed to look up token: %w", err)
 		}
+		deviceID := ""
+		if row.DeviceID != nil {
+			deviceID = *row.DeviceID
+		}
+		audit.InTx(ctx, tx, audit.Event{Action: audit.CredentialRevoked, Item: Credential(row.ID, deviceID, row.Name)})
 		if row.DeviceID != nil {
 			// The foreign key cascades to the token.
 			return tx.Device.DeleteOneID(*row.DeviceID).Exec(ctx)

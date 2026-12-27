@@ -2,7 +2,6 @@ package queue
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -217,26 +216,11 @@ func (c *Controller) openKeys(r Registration) (map[string]string, error) {
 	if r.sealed == "" {
 		return r.Keys, nil
 	}
-	var keys map[string]string
-	plain, err := c.keys.Open(r.sealed, r.boundTo())
-	if err == nil {
-		err = json.Unmarshal([]byte(plain), &keys)
-	}
+	keys, err := c.keys.OpenValues(r.sealed, r.boundTo())
 	if err != nil {
 		return nil, fmt.Errorf("the keys of the queue %s can't be read", r.Name())
 	}
 	return keys, nil
-}
-
-func (c *Controller) sealKeys(r Registration) (string, error) {
-	if len(r.Keys) == 0 {
-		return "", nil
-	}
-	raw, err := json.Marshal(r.Keys)
-	if err != nil {
-		return "", err
-	}
-	return c.keys.Seal(string(raw), r.boundTo())
 }
 
 // Register makes sure that a queue exists, and that workers read it. It may be
@@ -297,7 +281,7 @@ func (c *Controller) complete(r Registration) (Registration, error) {
 
 // save writes the row of a queue, and says whether that changed anything.
 func (c *Controller) save(ctx context.Context, r Registration) (changed bool, err error) {
-	sealed, err := c.sealKeys(r)
+	sealed, err := c.keys.SealValues(r.Keys, r.boundTo())
 	if err != nil {
 		return false, err
 	}
@@ -525,7 +509,7 @@ func (c *Controller) ChangeKeys(ctx context.Context, id string, keys map[string]
 	if err := c.Check(ctx, r.Registration); err != nil {
 		return r, fmt.Errorf("%w: the queue can't be reached with these keys: %w", apperr.ErrInvalid, err)
 	}
-	if r.sealed, err = c.sealKeys(r.Registration); err != nil {
+	if r.sealed, err = c.keys.SealValues(r.Keys, r.boundTo()); err != nil {
 		return r, err
 	}
 	r.Keys = nil

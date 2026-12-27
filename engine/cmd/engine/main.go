@@ -61,7 +61,8 @@ import (
 // @BasePath        /
 func main() {
 	cfg := app.Settings()
-	a, err := app.Start(context.Background(), cfg, "platrium-engine")
+	var edition edition
+	a, err := app.Start(context.Background(), cfg, "platrium-engine", edition.extend)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -141,6 +142,7 @@ func main() {
 	router := chi.NewRouter()
 	router.Use(api.TokenFromAddress) // before the log
 	router.Use(telemetry.HTTP)
+	router.Use(a.Audit.Middleware(clients.Of))
 	router.Use(middleware.Logger)
 	router.Use(middleware.Recoverer)
 
@@ -174,7 +176,7 @@ func main() {
 		Searcher:     search.New(a.DB, a.FSOps, a.Authz),
 		IdpAdmin:     orchestrator.NewIdpAdmin(userStore, idpStore, oidcStore, oidcClient, oidcEndpoints),
 	}
-	graphqlSrv := newGraphQLServer(tokenStore, addEdition(gqlResolver, a.DB, tenantOrchestrator))
+	graphqlSrv := newGraphQLServer(tokenStore, edition.schema(gqlResolver, a.DB, tenantOrchestrator))
 
 	graphqlSrv.SetErrorPresenter(graphql.ErrorPresenter)
 	graphql.Measure(graphqlSrv)
@@ -240,7 +242,7 @@ func main() {
 	working, stopWorking := context.WithCancel(context.Background())
 	var worked sync.WaitGroup
 	if cfg.Deployment == config.Standalone {
-		worked.Go(func() { worker.New(a.Jobs).Run(working) })
+		worked.Go(func() { worker.New(a.Jobs).Run(a.Audit.Background(working)) })
 	}
 
 	stopMeasuring := a.MeasureInstallation()

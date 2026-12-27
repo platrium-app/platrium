@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"platrium/internal/audit"
 	"platrium/internal/auth/actor"
 	"platrium/internal/auth/session"
 	"platrium/internal/auth/token"
@@ -330,6 +331,9 @@ func (a *RestAPI) AuthLogout(ctx context.Context, request AuthLogoutRequestObjec
 	}
 	if err := a.SessionManager.Destroy(ctx); err != nil {
 		return AuthLogout500JSONResponse{Debuginfo: internalErr("failed to destroy session", err)}, nil
+	}
+	if sess, ok := session.FromContext(ctx); ok {
+		audit.Note(ctx, audit.Event{Action: audit.SignOut, Item: audit.User(sess.UserID, sess.Email)})
 	}
 	return AuthLogout204Response{}, nil
 }

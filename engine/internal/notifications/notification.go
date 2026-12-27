@@ -39,9 +39,10 @@ type Pushable interface {
 
 // types makes an empty notification of every type, to read one into.
 var types = map[Type]func() Notification{
-	TypeDriveChanged:   func() Notification { return &DriveChanged{} },
-	TypeStorageChanged: func() Notification { return &StorageChanged{} },
-	TypeTest:           func() Notification { return &Test{} },
+	TypeDriveChanged:    func() Notification { return &DriveChanged{} },
+	TypeStorageChanged:  func() Notification { return &StorageChanged{} },
+	TypeAuditLogChanged: func() Notification { return &AuditLogChanged{} },
+	TypeTest:            func() Notification { return &Test{} },
 }
 
 // Message is a notification on its way. It is also what the job push_notifications is

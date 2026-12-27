@@ -82,6 +82,16 @@ func (c *JobController) RequestAndWait(ctx context.Context, args Args) error {
 	return c.request(ctx, args, c.queues.PublishAndWait)
 }
 
+// Prepare makes sure that the queue of a job is there. After that, Request needs no database
+// for a job without set times, so it can be called in the middle of a transaction.
+func (c *JobController) Prepare(ctx context.Context, job string) error {
+	h, err := c.job(job)
+	if err != nil {
+		return err
+	}
+	return c.queues.Register(ctx, h.group.queue())
+}
+
 type publish func(context.Context, queue.Registration, []byte) error
 
 func (c *JobController) request(ctx context.Context, args Args, publish publish) error {
