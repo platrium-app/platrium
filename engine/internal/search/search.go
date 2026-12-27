@@ -20,7 +20,7 @@ import (
 	"platrium/internal/infra/db"
 	"platrium/internal/infra/db/ent/drive"
 	"platrium/internal/infra/db/ent/driveitem"
-	"platrium/internal/searchname"
+	"platrium/pkg/names"
 )
 
 const (
@@ -246,7 +246,7 @@ func (s *Search) search(ctx context.Context, p authz.Principal, q Query) (*Resul
 // simplify turns what was typed into what search_name has, and splits it into words, the
 // longest first.
 func simplify(text string) (string, []string) {
-	text = searchname.Of(strings.Map(func(r rune) rune {
+	text = names.Normalize(strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) {
 			return ' '
 		}

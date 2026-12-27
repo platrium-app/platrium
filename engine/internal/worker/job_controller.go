@@ -17,6 +17,7 @@ import (
 	"platrium/internal/infra/db/ent/predicate"
 	"platrium/internal/infra/db/ent/scheduledjob"
 	"platrium/internal/infra/queue"
+	"platrium/internal/infra/telemetry"
 )
 
 // validName is what a job or a group may be called. That of a group is part of the
@@ -106,6 +107,7 @@ func (c *JobController) request(ctx context.Context, args Args, publish publish)
 
 // send puts a run in the queue of the job's group.
 func (c *JobController) send(ctx context.Context, h listed, m message, publish publish) error {
+	m.Trace = telemetry.Link(ctx)
 	raw, err := json.Marshal(m)
 	if err == nil {
 		err = publish(ctx, h.group.queue(), raw)

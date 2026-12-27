@@ -22,3 +22,6 @@
 
 
 <!-- nx configuration end-->
+# Telemetry
+
+- When you add or change something in the engine, the worker or Conduit that crosses a boundary (storage, queues, databases, other services, file transfers) or runs in the background, use the `telemetry` skill. Most changes need no new metric.

@@ -29,6 +29,7 @@ import (
 	"platrium/internal/graphql"
 	"platrium/internal/identity"
 	"platrium/internal/infra/storage"
+	"platrium/internal/infra/telemetry"
 	"platrium/internal/notifications"
 	"platrium/internal/orchestrator"
 	"platrium/internal/ratelimit"
@@ -59,7 +60,7 @@ import (
 // @BasePath        /
 func main() {
 	cfg := app.Settings()
-	a, err := app.Start(context.Background(), cfg)
+	a, err := app.Start(context.Background(), cfg, "platrium-engine")
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -137,6 +138,7 @@ func main() {
 
 	router := chi.NewRouter()
 	router.Use(api.TokenFromAddress) // before the log
+	router.Use(telemetry.HTTP)
 	router.Use(middleware.Logger)
 	router.Use(middleware.Recoverer)
 
@@ -173,6 +175,7 @@ func main() {
 	graphqlSrv := newGraphQLServer(tokenStore, addEdition(gqlResolver, a.DB, tenantOrchestrator))
 
 	graphqlSrv.SetErrorPresenter(graphql.ErrorPresenter)
+	graphql.Measure(graphqlSrv)
 
 	// GraphQL Routes
 	router.Route("/graphql", func(r chi.Router) {
@@ -238,6 +241,8 @@ func main() {
 		worked.Go(func() { worker.New(a.Jobs).Run(working) })
 	}
 
+	stopMeasuring := a.MeasureInstallation()
+
 	server := &http.Server{Handler: router}
 	answered := make(chan struct{})
 	go func() {
@@ -259,6 +264,7 @@ func main() {
 	// An upload may wait for a job, so the jobs stop after the requests. They write how
 	// far they came, so the stores close last.
 	<-answered
+	stopMeasuring()
 	stopWorking()
 	worked.Wait()
 }

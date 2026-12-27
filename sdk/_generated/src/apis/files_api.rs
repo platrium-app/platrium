@@ -139,7 +139,7 @@ pub async fn download_session_chunks(configuration: &configuration::Configuratio
     let p_body_files_download_session_chunks_request = files_download_session_chunks_request;
 
     let uri_str = format!("{}/files/downloadsession/chunks", configuration.base_path);
-    let mut req_builder = configuration.client.request(reqwest::Method::POST, &uri_str);
+    let mut req_builder = configuration.client.request(reqwest::Method::POST, &uri_str).headers(configuration.headers.clone());
 
     if let Some(ref user_agent) = configuration.user_agent {
         req_builder = req_builder.header(reqwest::header::USER_AGENT, user_agent.clone());
@@ -180,7 +180,7 @@ pub async fn download_session_initialize(configuration: &configuration::Configur
     let p_body_files_download_session_init_request = files_download_session_init_request;
 
     let uri_str = format!("{}/files/downloadsession/init", configuration.base_path);
-    let mut req_builder = configuration.client.request(reqwest::Method::POST, &uri_str);
+    let mut req_builder = configuration.client.request(reqwest::Method::POST, &uri_str).headers(configuration.headers.clone());
 
     if let Some(ref user_agent) = configuration.user_agent {
         req_builder = req_builder.header(reqwest::header::USER_AGENT, user_agent.clone());
@@ -221,7 +221,7 @@ pub async fn download_session_refresh(configuration: &configuration::Configurati
     let p_body_files_download_refresh_request = files_download_refresh_request;
 
     let uri_str = format!("{}/files/downloadsession/refresh", configuration.base_path);
-    let mut req_builder = configuration.client.request(reqwest::Method::POST, &uri_str);
+    let mut req_builder = configuration.client.request(reqwest::Method::POST, &uri_str).headers(configuration.headers.clone());
 
     if let Some(ref user_agent) = configuration.user_agent {
         req_builder = req_builder.header(reqwest::header::USER_AGENT, user_agent.clone());
@@ -262,7 +262,7 @@ pub async fn file_locks_read(configuration: &configuration::Configuration, file_
     let p_query_file_id = file_id;
 
     let uri_str = format!("{}/files/lock", configuration.base_path);
-    let mut req_builder = configuration.client.request(reqwest::Method::GET, &uri_str);
+    let mut req_builder = configuration.client.request(reqwest::Method::GET, &uri_str).headers(configuration.headers.clone());
 
     req_builder = req_builder.query(&[("file_id", &p_query_file_id.to_string())]);
     if let Some(ref user_agent) = configuration.user_agent {
@@ -304,7 +304,7 @@ pub async fn file_locks_release(configuration: &configuration::Configuration, fi
     let p_query_lock_id = lock_id;
 
     let uri_str = format!("{}/files/lock", configuration.base_path);
-    let mut req_builder = configuration.client.request(reqwest::Method::DELETE, &uri_str);
+    let mut req_builder = configuration.client.request(reqwest::Method::DELETE, &uri_str).headers(configuration.headers.clone());
 
     req_builder = req_builder.query(&[("file_id", &p_query_file_id.to_string())]);
     req_builder = req_builder.query(&[("lock_id", &p_query_lock_id.to_string())]);
@@ -335,7 +335,7 @@ pub async fn file_locks_take(configuration: &configuration::Configuration, files
     let p_body_files_file_lock_request = files_file_lock_request;
 
     let uri_str = format!("{}/files/lock", configuration.base_path);
-    let mut req_builder = configuration.client.request(reqwest::Method::POST, &uri_str);
+    let mut req_builder = configuration.client.request(reqwest::Method::POST, &uri_str).headers(configuration.headers.clone());
 
     if let Some(ref user_agent) = configuration.user_agent {
         req_builder = req_builder.header(reqwest::header::USER_AGENT, user_agent.clone());
@@ -376,7 +376,7 @@ pub async fn file_token_create(configuration: &configuration::Configuration, fil
     let p_body_files_file_token_request = files_file_token_request;
 
     let uri_str = format!("{}/files/token", configuration.base_path);
-    let mut req_builder = configuration.client.request(reqwest::Method::POST, &uri_str);
+    let mut req_builder = configuration.client.request(reqwest::Method::POST, &uri_str).headers(configuration.headers.clone());
 
     if let Some(ref user_agent) = configuration.user_agent {
         req_builder = req_builder.header(reqwest::header::USER_AGENT, user_agent.clone());
@@ -415,7 +415,7 @@ pub async fn file_token_create(configuration: &configuration::Configuration, fil
 pub async fn file_token_describe(configuration: &configuration::Configuration, ) -> Result<models::FilesFileTokenInfo, Error<FileTokenDescribeError>> {
 
     let uri_str = format!("{}/files/token", configuration.base_path);
-    let mut req_builder = configuration.client.request(reqwest::Method::GET, &uri_str);
+    let mut req_builder = configuration.client.request(reqwest::Method::GET, &uri_str).headers(configuration.headers.clone());
 
     if let Some(ref user_agent) = configuration.user_agent {
         req_builder = req_builder.header(reqwest::header::USER_AGENT, user_agent.clone());
@@ -455,7 +455,7 @@ pub async fn upload_session_chunks(configuration: &configuration::Configuration,
     let p_body_files_upload_session_chunks_request = files_upload_session_chunks_request;
 
     let uri_str = format!("{}/files/uploadsession/chunks", configuration.base_path);
-    let mut req_builder = configuration.client.request(reqwest::Method::POST, &uri_str);
+    let mut req_builder = configuration.client.request(reqwest::Method::POST, &uri_str).headers(configuration.headers.clone());
 
     if let Some(ref user_agent) = configuration.user_agent {
         req_builder = req_builder.header(reqwest::header::USER_AGENT, user_agent.clone());
@@ -496,7 +496,7 @@ pub async fn upload_session_commit(configuration: &configuration::Configuration,
     let p_body_files_upload_session_commit_request = files_upload_session_commit_request;
 
     let uri_str = format!("{}/files/uploadsession/commit", configuration.base_path);
-    let mut req_builder = configuration.client.request(reqwest::Method::POST, &uri_str);
+    let mut req_builder = configuration.client.request(reqwest::Method::POST, &uri_str).headers(configuration.headers.clone());
 
     if let Some(ref user_agent) = configuration.user_agent {
         req_builder = req_builder.header(reqwest::header::USER_AGENT, user_agent.clone());
@@ -537,7 +537,7 @@ pub async fn upload_session_initialize(configuration: &configuration::Configurat
     let p_body_files_upload_session_init_request = files_upload_session_init_request;
 
     let uri_str = format!("{}/files/uploadsession/init", configuration.base_path);
-    let mut req_builder = configuration.client.request(reqwest::Method::POST, &uri_str);
+    let mut req_builder = configuration.client.request(reqwest::Method::POST, &uri_str).headers(configuration.headers.clone());
 
     if let Some(ref user_agent) = configuration.user_agent {
         req_builder = req_builder.header(reqwest::header::USER_AGENT, user_agent.clone());

@@ -281,7 +281,7 @@ func TestDynamoDB(t *testing.T) {
 	table := "platrium-test-" + rand.Text()
 	// Engines that start together find one table.
 	var wg sync.WaitGroup
-	s := openDynamo(t, table).(*DynamoDBStore)
+	s := openDynamo(t, table).(measured).KVStore.(*DynamoDBStore)
 	for range 3 {
 		wg.Go(func() {
 			if err := s.prepare(t.Context()); err != nil {

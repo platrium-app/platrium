@@ -44,6 +44,8 @@ jobs:
               - *ci
               - "engine/**"
               - "api/**"
+              - "telemetry/**" # Its dashboards are compared with the metrics.
+              - "conduit/src/telemetry.rs"
             web:
               - *ci
               - "web/**"

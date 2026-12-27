@@ -11,6 +11,7 @@ import (
 
 	"platrium/internal/apperr"
 	"platrium/internal/infra/queue"
+	"platrium/internal/infra/telemetry"
 )
 
 const (
@@ -169,6 +170,8 @@ type batch struct {
 	msgs []queue.Message
 	args []Args
 	run  string // of a job that runs at set times, which has just one message
+	// trace is that of the first message.
+	trace string
 }
 
 // read takes messages whenever there is room for a run, until receiving is done. What
@@ -205,6 +208,11 @@ func (r reader) read(ctx, receiving context.Context) {
 			continue
 		}
 		wait, said = r.minRetry, ""
+		for _, m := range msgs {
+			if m.Attempt == 1 && !m.Sent.IsZero() {
+				telemetry.QueueWait.Since(ctx, m.Sent, r.from.Kind())
+			}
+		}
 		room := true
 		for _, b := range r.sort(ctx, msgs) {
 			if !room {
@@ -237,6 +245,7 @@ func (r reader) read(ctx, receiving context.Context) {
 
 // begin returns the work that a batch asks for, or nothing if there is none.
 func (r reader) begin(ctx context.Context, b batch) func() {
+	ctx = telemetry.Follow(ctx, b.trace)
 	if b.run == "" {
 		return func() { r.handle(ctx, b) }
 	}
@@ -351,7 +360,7 @@ func (r reader) understand(ctx context.Context, m queue.Message) (b batch, err e
 		return b, err
 	}
 	args, err := b.job.parse(asked.Args)
-	b.args, b.run = []Args{args}, asked.Run
+	b.args, b.run, b.trace = []Args{args}, asked.Run, asked.Trace
 	return b, err
 }
 
@@ -359,7 +368,9 @@ func (r reader) done(ctx context.Context, b batch) {
 	// If this fails, the messages come back and are handled once more.
 	if err := r.queue.Done(ctx, b.msgs); err != nil {
 		log.Printf("worker: %s could not finish %d messages: %v", b.job.name, len(b.msgs), err)
+		return
 	}
+	telemetry.QueueMessages.Add(ctx, len(b.msgs), r.from.Kind(), "done")
 }
 
 // putBack has messages come back after a while, a longer one after each attempt.
@@ -367,6 +378,11 @@ func (r reader) putBack(ctx context.Context, b batch, reason error) {
 	attempt := 0
 	for _, m := range b.msgs {
 		attempt = max(attempt, m.Attempt)
+		result := "again"
+		if m.Attempt >= queue.MaxAttempts {
+			result = "given_up"
+		}
+		telemetry.QueueMessages.Add(ctx, 1, r.from.Kind(), result)
 	}
 	wait := r.minRetry
 	for i := 1; i < attempt && wait < maxRetry; i++ {

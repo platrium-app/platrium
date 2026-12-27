@@ -1,5 +1,5 @@
-// Package searchname simplifies names for searching.
-package searchname
+// Package names has helpers for the names of files, folders and drives.
+package names
 
 import (
 	"strings"
@@ -16,10 +16,10 @@ var letters = strings.NewReplacer(
 	"ł", "l", "ø", "o", "đ", "d", "ð", "d", "ħ", "h", "ı", "i", "æ", "ae", "œ", "oe", "þ", "th",
 )
 
-// Of returns a name without what people don't type when they search: case, accents, and
+// Normalize returns a name without what people don't type when they search: case, accents, and
 // how a character is encoded. "Résumé.PDF" becomes "resume.pdf", and "Łódź" "lodz". Marks that make another
 // letter, as in Japanese and Hindi, stay.
-func Of(name string) string {
+func Normalize(name string) string {
 	simple := norm.NFKD.String(cases.Fold().String(norm.NFKD.String(name)))
 	simple = strings.Map(func(r rune) rune {
 		if r >= 0x300 && r <= 0x36f {

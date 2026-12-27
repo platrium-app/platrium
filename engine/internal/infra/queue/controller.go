@@ -76,6 +76,14 @@ func (r Registration) OwnKeys() bool { return r.sealed != "" }
 // Controller refuses one that somebody else has.
 func (r Registration) Name() string { return r.Owner.Kind + "_" + r.Owner.ID }
 
+// Kind is what metrics call the queue. All queues for the same purpose share one.
+func (r Registration) Kind() string {
+	if r.Owner.ID == r.JobGroup {
+		return r.JobGroup
+	}
+	return r.Owner.Kind
+}
+
 // Equal says whether two registrations are the same in everything.
 func (r Registration) Equal(other Registration) bool {
 	return r.Owner == other.Owner && r.External == other.External &&
@@ -616,17 +624,47 @@ func (c *Controller) RemoveReplaced(ctx context.Context, id string, force bool) 
 	looking, cancel := context.WithTimeout(ctx, checkTimeout)
 	defer cancel()
 	q, err := c.find(looking, r.Registration)
-	empty := false
+	var has Stats
 	if err == nil {
-		empty, err = q.Empty(looking)
+		has, err = q.Stats(looking)
 	}
 	switch {
 	case err != nil && !force:
 		return fmt.Errorf("%w: the queue can't be reached, so nobody knows whether work is left in it: %w", apperr.ErrConflict, err)
-	case err == nil && !empty:
+	case err == nil && !has.Empty():
 		return fmt.Errorf("%w: there is still work in this queue. The workers do it first, so try again later", apperr.ErrConflict)
 	}
 	return c.remove(ctx, r, force)
+}
+
+// Stats counts the messages in all queues, by their Kind. After an error it goes on, and
+// returns what it knows.
+func (c *Controller) Stats(ctx context.Context) (map[string]Stats, error) {
+	list, err := c.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]Stats{}
+	unknown := map[string]bool{}
+	var failed []error
+	for _, r := range list {
+		var s Stats
+		q, err := c.find(ctx, r.Registration)
+		if err == nil {
+			s, err = q.Stats(ctx)
+		}
+		if err != nil {
+			unknown[r.Kind()] = true
+			failed = append(failed, fmt.Errorf("the queue %s: %w", r.Name(), err))
+			continue
+		}
+		has := out[r.Kind()]
+		out[r.Kind()] = Stats{has.Waiting + s.Waiting, has.Hidden + s.Hidden}
+	}
+	for kind := range unknown {
+		delete(out, kind) // a part of it would look like all
+	}
+	return out, errors.Join(failed...)
 }
 
 // Own is the driver of our own queues.

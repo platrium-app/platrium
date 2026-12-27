@@ -25,12 +25,16 @@ var hide string
 //go:embed done.lua
 var done string
 
+//go:embed stats.lua
+var stats string
+
 // The comment at the top of each file says what it takes and returns.
 var (
 	Publish = redis.NewScript(publish)
 	Receive = redis.NewScript(receive)
 	Hide    = redis.NewScript(hide)
 	Done    = redis.NewScript(done)
+	Stats   = redis.NewScript(stats)
 )
 
 // Keys are those of one queue.

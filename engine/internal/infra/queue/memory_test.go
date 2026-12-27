@@ -85,7 +85,7 @@ func TestAMessageThatKeepsFailingIsGivenUpOn(t *testing.T) {
 	q := open(t)
 	sent := make(chan error, 1)
 	go func() { sent <- q.PublishAndWait(context.Background(), []byte("bad")) }()
-	for i := range maxAttempts {
+	for i := range MaxAttempts {
 		msgs := receive(t, q, 1, time.Minute)
 		if msgs[0].Attempt != i+1 {
 			t.Fatalf("attempt %d, want %d", msgs[0].Attempt, i+1)

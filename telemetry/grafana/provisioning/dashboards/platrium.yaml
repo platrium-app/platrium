@@ -1,0 +1,9 @@
+# Has Grafana load the dashboards by itself. See ../../../README.md.
+apiVersion: 1
+providers:
+  - name: Platrium
+    folder: Platrium
+    type: file
+    allowUiUpdates: false
+    options:
+      path: /etc/grafana/dashboards/platrium

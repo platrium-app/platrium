@@ -7,6 +7,7 @@ import (
 
 	"platrium/internal/fsops"
 	"platrium/internal/infra/storage"
+	"platrium/internal/infra/telemetry"
 )
 
 // StorageEvents makes chunks usable once storage reports that it has them. Until
@@ -49,6 +50,9 @@ func (j *StorageEvents) RunBatch(ctx context.Context, args []storage.StorageEven
 		if err := j.Storage.DeleteChunks(ctx, unused); err != nil {
 			// Only wasted space: nothing points at these.
 			log.Printf("storage_events: some duplicate chunks could not be deleted: %v", err)
+		}
+		for _, c := range copies[:n] {
+			telemetry.UploadChunks.Add(ctx, 1, j.Storage.Kind(c.BackendID), telemetry.Confirmed)
 		}
 		// After a crash, this is reached again with the same chunks.
 		hashes := make([]string, n)

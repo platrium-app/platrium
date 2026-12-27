@@ -132,19 +132,21 @@
     "test": {
       "executor": "nx:run-commands",
       "options": {
-        "command": "go test -tags ee ./...",
+        "command": "go test -tags ee -count=1 ./internal/infra/telemetry && go test -tags ee ./...",
         "cwd": "engine"
       },
       "configurations": {
         "ce": {
-          "command": "go test ./..."
+          "command": "go test -count=1 ./internal/infra/telemetry && go test ./..."
         }
       },
       "cache": true,
       "inputs": [
         "{projectRoot}/**/*.go",
         "{projectRoot}/go.mod",
-        "{projectRoot}/go.sum"
+        "{projectRoot}/go.sum",
+        "{workspaceRoot}/telemetry/**/*",
+        "{workspaceRoot}/conduit/src/telemetry.rs"
       ],
       "dependsOn": [
         "_generate_ent"

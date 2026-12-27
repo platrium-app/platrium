@@ -12,7 +12,7 @@ import (
 	nanoid "github.com/matoous/go-nanoid/v2"
 
 	"platrium/internal/infra/db/ent"
-	"platrium/internal/searchname"
+	"platrium/pkg/names"
 )
 
 // emptyDatabase returns the settings of a new database without tables.
@@ -64,7 +64,7 @@ func indexable(t *testing.T, d *DB) bool {
 
 func (d *DB) countNamed(t *testing.T, word string) int {
 	t.Helper()
-	cond, args := d.NameContains(searchname.Of(word))
+	cond, args := d.NameContains(names.Normalize(word))
 	var n int
 	if err := d.sqlDB.QueryRow(d.Rebind("SELECT COUNT(*) FROM drive_items i WHERE "+cond), args...).Scan(&n); err != nil {
 		t.Fatal(err)

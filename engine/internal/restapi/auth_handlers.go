@@ -10,10 +10,23 @@ import (
 	"platrium/internal/auth/actor"
 	"platrium/internal/auth/protocol/local"
 	"platrium/internal/auth/session"
+	"platrium/internal/infra/telemetry"
 )
 
 // AuthLocalUserLogin implements the POST /auth/login endpoint
 func (a *RestAPI) AuthLocalUserLogin(ctx context.Context, request AuthLocalUserLoginRequestObject) (AuthLocalUserLoginResponseObject, error) {
+	res, err := a.localLogin(ctx, request)
+	result := "ok"
+	if _, refused := res.(AuthLocalUserLogin401JSONResponse); refused {
+		result = "refused"
+	} else if err != nil {
+		result = "error"
+	}
+	telemetry.SignIns.Add(ctx, 1, "password", result)
+	return res, err
+}
+
+func (a *RestAPI) localLogin(ctx context.Context, request AuthLocalUserLoginRequestObject) (AuthLocalUserLoginResponseObject, error) {
 	idp, err := a.IdpStore.GetIdpById(ctx, request.Body.IdpId)
 	if err != nil {
 		msg := "Invalid Identity Provider"

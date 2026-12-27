@@ -11,9 +11,6 @@ import (
 	"time"
 )
 
-// maxAttempts is how often a message is handed out before it is given up on.
-const maxAttempts = 20
-
 // memoryDriver keeps queues in this process.
 type memoryDriver struct{}
 
@@ -68,6 +65,7 @@ type memoryItem struct {
 	attempts int
 	from     time.Time // hidden until then
 	at       int       // its place in the heap
+	sent     time.Time
 	ended    chan error
 }
 
@@ -96,6 +94,7 @@ func (q *memoryQueue) push(body []byte) *memoryItem {
 		id: strconv.FormatUint(q.sent, 10), seq: q.sent, body: bytes.Clone(body),
 		from: time.Now(), ended: make(chan error, 1),
 	}
+	item.sent = item.from
 	heap.Push(&q.order, item)
 	q.byID[item.id] = item
 	q.wake()
@@ -137,15 +136,15 @@ func (q *memoryQueue) take(limit int, hide time.Duration) (msgs []Message, next 
 		if wait := item.from.Sub(now); wait > 0 {
 			return msgs, wait, q.changed
 		}
-		if item.attempts == maxAttempts {
-			log.Printf("queue %s: giving up on message %s after %d attempts", q.name, item.id, maxAttempts)
+		if item.attempts == MaxAttempts {
+			log.Printf("queue %s: giving up on message %s after %d attempts", q.name, item.id, MaxAttempts)
 			q.end(item, ErrDropped)
 			continue
 		}
 		item.attempts++
 		item.from = now.Add(hide)
 		heap.Fix(&q.order, item.at)
-		msgs = append(msgs, Message{ID: item.id, Body: bytes.Clone(item.body), Attempt: item.attempts})
+		msgs = append(msgs, Message{ID: item.id, Body: bytes.Clone(item.body), Attempt: item.attempts, Sent: item.sent})
 	}
 	return msgs, 0, q.changed
 }
@@ -177,11 +176,20 @@ func (q *memoryQueue) Done(_ context.Context, msgs []Message) error {
 
 func (q *memoryQueue) Check(context.Context) error { return nil }
 
-// Empty implements Queue.
-func (q *memoryQueue) Empty(context.Context) (bool, error) {
+// Stats implements Queue.
+func (q *memoryQueue) Stats(context.Context) (Stats, error) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	return len(q.order) == 0, nil
+	var s Stats
+	now := time.Now()
+	for _, item := range q.order {
+		if item.from.After(now) {
+			s.Hidden++
+		} else {
+			s.Waiting++
+		}
+	}
+	return s, nil
 }
 
 func (q *memoryQueue) Delete(context.Context) error {

@@ -11,13 +11,14 @@ import (
 
 	"platrium/internal/apperr"
 	"platrium/internal/fsops"
+	"platrium/internal/infra/telemetry"
 	"platrium/pkg/syncx"
 )
 
 // Manager has the backends that are open in this process, and says which one a chunk
 // is in or goes to. Which backends there are is up to Backends.
 type Manager struct {
-	activeBackends *syncx.Map[string, Backend]
+	activeBackends *syncx.Map[string, running]
 	uploads        atomic.Pointer[string] // the ID of the backend that new files go to
 	chunkStore     *fsops.ChunkStore
 	queues         Queues
@@ -34,14 +35,14 @@ type Manager struct {
 // NewManager returns a Manager without backends. What arrives in one is reported in a
 // queue, which is registered in queues.
 func NewManager(chunkStore *fsops.ChunkStore, queues Queues) *Manager {
-	return &Manager{activeBackends: syncx.NewMap[string, Backend](), chunkStore: chunkStore, queues: queues}
+	return &Manager{activeBackends: syncx.NewMap[string, running](), chunkStore: chunkStore, queues: queues}
 }
 
 // StartBackend makes a backend usable, in place of one with the same ID.
 func (m *Manager) StartBackend(ctx context.Context, backendType, backendID string, backend Backend) error {
 	before, had := m.activeBackends.Load(backendID)
 	// Before its queue, because a worker reads that right away.
-	m.activeBackends.Store(backendID, backend)
+	m.activeBackends.Store(backendID, running{backend, backendType})
 	if err := m.registerEvents(ctx, backendType, backendID, backend.UploadEvents()); err != nil {
 		if had {
 			m.activeBackends.Store(backendID, before)
@@ -62,19 +63,19 @@ func (m *Manager) StopBackend(backendID string) { m.activeBackends.Delete(backen
 func (m *Manager) UploadTo(backendID string) { m.uploads.Store(&backendID) }
 
 // backend returns an open backend. If there is none, another process may have added it.
-func (m *Manager) backend(ctx context.Context, id string) (Backend, error) {
+func (m *Manager) backend(ctx context.Context, id string) (running, error) {
 	if b, ok := m.activeBackends.Load(id); ok {
 		return b, nil
 	}
 	if m.Look != nil {
 		if err := m.Look(ctx); err != nil {
-			return nil, err
+			return running{}, err
 		}
 		if b, ok := m.activeBackends.Load(id); ok {
 			return b, nil
 		}
 	}
-	return nil, fmt.Errorf("storage backend %q is not active", id)
+	return running{}, fmt.Errorf("storage backend %q is not active", id)
 }
 
 // ErrNoStorage says that there is nowhere to put new files.
@@ -102,9 +103,9 @@ func (m *Manager) takes() string {
 }
 
 // uploadBackend chooses the backend for an upload. Nothing else does.
-func (m *Manager) uploadBackend(ctx context.Context) (Backend, error) {
+func (m *Manager) uploadBackend(ctx context.Context) (running, error) {
 	if err := m.TakesUploads(ctx); err != nil {
-		return nil, err
+		return running{}, err
 	}
 	id := m.takes()
 	b, err := m.backend(ctx, id)
@@ -117,7 +118,8 @@ func (m *Manager) uploadBackend(ctx context.Context) (Backend, error) {
 // GetActiveBackend retrieves an active StorageBackend instance by its unique backend ID.
 // Primarily used by AttachedFS to fetch the backend instance for commit operations.
 func (m *Manager) GetActiveBackend(backendId string) (Backend, bool) {
-	return m.activeBackends.Load(backendId)
+	r, ok := m.activeBackends.Load(backendId)
+	return r.Backend, ok
 }
 
 // GenerateChunkUploadURLs routes a set of missing chunks to the backend for new files and returns presigned write targets.
@@ -143,7 +145,15 @@ func (m *Manager) GenerateChunkUploadURLs(ctx context.Context, sizes map[string]
 		}
 	}
 
-	return chosenBackend.GenerateChunkUploadURLs(ctx, chunks)
+	urls, err := chosenBackend.GenerateChunkUploadURLs(ctx, chunks)
+	if err != nil {
+		return nil, err
+	}
+	telemetry.UploadChunks.Add(ctx, len(urls), chosenBackend.kind, telemetry.LinkGiven)
+	for hash := range urls {
+		telemetry.UploadBytes.Add(ctx, int(sizes[hash]))
+	}
+	return urls, nil
 }
 
 // GenerateChunkDownloadURLs routes a set of requested chunk hashes to their respective backends
@@ -229,7 +239,7 @@ func (m *Manager) FindChunks(ctx context.Context, hashes []string) ([]fsops.Chun
 	if m.Look != nil {
 		failed = append(failed, m.Look(ctx))
 	}
-	m.activeBackends.Range(func(id string, b Backend) bool {
+	m.activeBackends.Range(func(id string, b running) bool {
 		found, err := b.FindChunks(ctx, hashes)
 		if err != nil {
 			failed = append(failed, fmt.Errorf("storage backend %q: %w", id, err))

@@ -37,7 +37,11 @@ func Open(ctx context.Context, c Config) (KVStore, error) {
 	if !ok {
 		return nil, fmt.Errorf("unknown kv backend: %q", c.Backend)
 	}
-	return build(c).Open(ctx)
+	store, err := build(c).Open(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return measured{store, c.Driver()}, nil
 }
 
 // Ping asks a store for an answer.

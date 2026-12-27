@@ -46,7 +46,7 @@ pub async fn sync_changes(configuration: &configuration::Configuration, root_id:
     let p_query_limit = limit;
 
     let uri_str = format!("{}/sync/roots/{root_id}/changes", configuration.base_path, root_id=crate::apis::urlencode(p_path_root_id));
-    let mut req_builder = configuration.client.request(reqwest::Method::GET, &uri_str);
+    let mut req_builder = configuration.client.request(reqwest::Method::GET, &uri_str).headers(configuration.headers.clone());
 
     req_builder = req_builder.query(&[("since", &p_query_since.to_string())]);
     if let Some(ref param_value) = p_query_limit {
@@ -88,7 +88,7 @@ pub async fn sync_changes(configuration: &configuration::Configuration, root_id:
 pub async fn sync_roots(configuration: &configuration::Configuration, ) -> Result<models::SyncRootsResponse, Error<SyncRootsError>> {
 
     let uri_str = format!("{}/sync/roots", configuration.base_path);
-    let mut req_builder = configuration.client.request(reqwest::Method::GET, &uri_str);
+    let mut req_builder = configuration.client.request(reqwest::Method::GET, &uri_str).headers(configuration.headers.clone());
 
     if let Some(ref user_agent) = configuration.user_agent {
         req_builder = req_builder.header(reqwest::header::USER_AGENT, user_agent.clone());

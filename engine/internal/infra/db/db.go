@@ -94,7 +94,7 @@ func (s source) connect(ctx context.Context, driverName, dialectName string) (*D
 		return nil, fmt.Errorf("failed to connect to %s database: %w", s.Driver, err)
 	}
 
-	var drv dialect.Driver = entsql.OpenDB(dialectName, sqlDB)
+	drv := measure(entsql.OpenDB(dialectName, sqlDB))
 	if s.wrap != nil {
 		drv = s.wrap(drv)
 	}

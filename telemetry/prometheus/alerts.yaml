@@ -1,0 +1,88 @@
+# Alerts for Prometheus, and for anything that takes its rules. See ../README.md.
+groups:
+  - name: platrium
+    rules:
+      - alert: PlatriumEngineGone
+        expr: absent(go_goroutine_count{job="platrium-engine"})
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: No engine reports anything
+          description: The engine is down, or it can't reach the OpenTelemetry collector.
+
+      - alert: PlatriumRequestsFail
+        expr: |
+          sum by (job) (rate(http_server_request_duration_seconds_count{http_response_status_code=~"5.."}[10m]))
+            / sum by (job) (rate(http_server_request_duration_seconds_count[10m])) > 0.05
+        for: 10m
+        labels: { severity: critical }
+        annotations:
+          summary: "{{ $value | humanizePercentage }} of the requests to {{ $labels.job }} fail"
+          description: See "Where things fail" on the overview.
+
+      - alert: PlatriumStorageFails
+        expr: |
+          sum by (storage) (rate(platrium_storage_operation_duration_seconds_count{outcome=~"error|timeout"}[10m]))
+            / sum by (storage) (rate(platrium_storage_operation_duration_seconds_count[10m])) > 0.1
+        for: 10m
+        labels: { severity: critical }
+        annotations:
+          summary: "{{ $value | humanizePercentage }} of the requests to {{ $labels.storage }} storage fail"
+          description: Storage is down or full, or its keys don't work any more.
+
+      - alert: PlatriumFilesStuckProcessing
+        expr: max(platrium_upload_oldest_processing_age_seconds) > 1800
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "A file has been processing for {{ $value | humanizeDuration }}"
+          description: Storage doesn't report what arrives, the worker doesn't run, or a client never finished an upload.
+
+      - alert: PlatriumQueueStuck
+        expr: |
+          max by (queue) (platrium_queue_depth{state="waiting"}) > 0
+            unless on (queue) sum by (queue) (increase(platrium_queue_messages_total[30m])) > 0
+        for: 30m
+        labels: { severity: critical }
+        annotations:
+          summary: "Nobody handles the messages in the queue {{ $labels.queue }}"
+          description: "{{ $value }} messages wait, and none was finished for 30 minutes. The worker is down or can't reach the queue."
+
+      - alert: PlatriumWorkGivenUp
+        expr: sum by (queue) (increase(platrium_queue_messages_total{result="given_up"}[15m])) > 0
+        labels: { severity: warning }
+        annotations:
+          summary: "Work from the queue {{ $labels.queue }} was given up on"
+          description: It failed as often as it may. The log of the worker says why.
+
+      - alert: PlatriumJobFails
+        expr: max by (job_name) (platrium_job_last_run_age_seconds{outcome="error"}) >= 0
+        for: 15m
+        labels: { severity: warning }
+        annotations:
+          summary: "The latest run of the job {{ $labels.job_name }} failed"
+          description: The Jobs page in the administration has the error.
+
+      - alert: PlatriumDatabaseConnectionsUsedUp
+        expr: |
+          max by (job, service_instance_id) (db_client_connection_count{state="used"})
+            / (max by (job, service_instance_id) (db_client_connection_max) > 1) > 0.9
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $labels.job }} uses {{ $value | humanizePercentage }} of its database connections"
+          description: Requests wait for a free one. Raise DB_MAX_OPEN_CONNS, or look for slow queries.
+
+      - alert: PlatriumWebhookRefused
+        expr: sum(increase(platrium_storage_webhook_events_total{result="wrong_token"}[15m])) > 10
+        labels: { severity: warning }
+        annotations:
+          summary: Reports from storage come with a wrong token
+          description: The storage was set up with an old token, or somebody else sends them.
+
+      - alert: PlatriumConduitTurnsAway
+        expr: sum(increase(platrium_conduit_transfers_total{result="too_many"}[15m])) > 10
+        labels: { severity: warning }
+        annotations:
+          summary: Conduit has too many requests at once
+          description: Start another Conduit, or raise MAX_REQUESTS if there is memory for it.

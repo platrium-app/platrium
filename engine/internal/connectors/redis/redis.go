@@ -44,6 +44,7 @@ func Open(ctx context.Context, address string) (redis.UniversalClient, error) {
 			mu.Unlock()
 			return nil, err
 		}
+		client.AddHook(measured{})
 		clients[address] = client
 	}
 	mu.Unlock()

@@ -120,8 +120,12 @@ impl PlatriumClient {
     }
 
     /// The same client for another token. It shares the connections and the limits, and nothing else.
-    pub fn for_token(&self, token: &str) -> Result<PlatriumClient, crate::errors::PlatriumError> {
+    /// `trace` is the `traceparent` that the engine gets, and storage doesn't.
+    pub fn for_token(&self, token: &str, trace: Option<&str>) -> Result<PlatriumClient, crate::errors::PlatriumError> {
         let mut api_config = (*self.0.api_config).clone();
+        if let Some(trace) = trace.and_then(|t| t.parse().ok()) {
+            api_config.headers.insert("traceparent", trace);
+        }
         api_config.bearer_access_token = Some(check_token(token)?);
         Ok(Self(Arc::new(PlatriumClientInner {
             api_config: Arc::new(api_config),

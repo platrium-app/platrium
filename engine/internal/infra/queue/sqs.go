@@ -252,8 +252,8 @@ func SQSPolicy(queueARN, bucket string) (string, error) {
 	return string(raw), err
 }
 
-// Empty implements Queue.
-func (q *sqsQueue) Empty(ctx context.Context) (bool, error) {
+// Stats implements Queue.
+func (q *sqsQueue) Stats(ctx context.Context) (Stats, error) {
 	address, err := q.address(ctx)
 	var out *sqs.GetQueueAttributesOutput
 	if err == nil {
@@ -263,17 +263,24 @@ func (q *sqsQueue) Empty(ctx context.Context) (bool, error) {
 		}})
 	}
 	if gone(err) {
-		return true, nil
+		return Stats{}, nil
 	}
 	if err != nil {
-		return false, awscloud.Explain(err)
+		return Stats{}, awscloud.Explain(err)
 	}
-	for _, n := range out.Attributes {
-		if n != "0" {
-			return false, nil
+	var s Stats
+	for name, value := range out.Attributes {
+		n, err := strconv.ParseInt(value, 10, 64)
+		if err != nil {
+			return Stats{}, fmt.Errorf("SQS says that %s is %q", name, value)
+		}
+		if name == string(types.QueueAttributeNameApproximateNumberOfMessages) {
+			s.Waiting += n
+		} else {
+			s.Hidden += n
 		}
 	}
-	return true, nil
+	return s, nil
 }
 
 // Delete implements Queue.
@@ -370,7 +377,7 @@ func (q *sqsQueue) receive(ctx context.Context, limit int, hide, wait time.Durat
 	out, err := q.client.ReceiveMessage(ctx, &sqs.ReceiveMessageInput{
 		QueueUrl: address, MaxNumberOfMessages: int32(min(limit, sqsBatch)), WaitTimeSeconds: int32(wait / time.Second),
 		VisibilityTimeout:           max(hideSeconds(hide), 1),
-		MessageSystemAttributeNames: []types.MessageSystemAttributeName{types.MessageSystemAttributeNameApproximateReceiveCount},
+		MessageSystemAttributeNames: []types.MessageSystemAttributeName{types.MessageSystemAttributeNameApproximateReceiveCount, types.MessageSystemAttributeNameSentTimestamp},
 	})
 	if err != nil {
 		return nil, err
@@ -379,6 +386,9 @@ func (q *sqsQueue) receive(ctx context.Context, limit int, hide, wait time.Durat
 	for i, m := range out.Messages {
 		attempt, _ := strconv.Atoi(m.Attributes[string(types.MessageSystemAttributeNameApproximateReceiveCount)])
 		msgs[i] = Message{ID: aws.ToString(m.MessageId), Body: []byte(aws.ToString(m.Body)), Attempt: max(attempt, 1), receipt: aws.ToString(m.ReceiptHandle)}
+		if ms, err := strconv.ParseInt(m.Attributes[string(types.MessageSystemAttributeNameSentTimestamp)], 10, 64); err == nil {
+			msgs[i].Sent = time.UnixMilli(ms)
+		}
 	}
 	return msgs, nil
 }
@@ -416,14 +426,14 @@ func (q *sqsQueue) giveUp(ctx context.Context, msgs []Message) []Message {
 	}
 	var bad []Message
 	msgs = slices.DeleteFunc(msgs, func(m Message) bool {
-		if m.Attempt <= maxAttempts {
+		if m.Attempt <= MaxAttempts {
 			return false
 		}
 		bad = append(bad, m)
 		return true
 	})
 	if len(bad) > 0 {
-		log.Printf("queue: giving up on %d messages in %s after %d attempts", len(bad), q.name, maxAttempts)
+		log.Printf("queue: giving up on %d messages in %s after %d attempts", len(bad), q.name, MaxAttempts)
 		if err := q.Done(ctx, bad); err != nil {
 			log.Printf("queue: %v", err)
 		}

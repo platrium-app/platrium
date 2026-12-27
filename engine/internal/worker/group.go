@@ -71,6 +71,8 @@ type message struct {
 	Args json.RawMessage `json:"args"`
 	// Run is the ID that the run has in the database, if the job runs at set times.
 	Run string `json:"run,omitempty"`
+	// Trace links the run to what asked for it.
+	Trace string `json:"trace,omitempty"`
 }
 
 // group returns the group with this name, if there still is one.

@@ -164,7 +164,7 @@ pub async fn auth_authorize(configuration: &configuration::Configuration, auth_a
     let p_body_auth_authorize_request = auth_authorize_request;
 
     let uri_str = format!("{}/auth/authorize", configuration.base_path);
-    let mut req_builder = configuration.client.request(reqwest::Method::POST, &uri_str);
+    let mut req_builder = configuration.client.request(reqwest::Method::POST, &uri_str).headers(configuration.headers.clone());
 
     if let Some(ref user_agent) = configuration.user_agent {
         req_builder = req_builder.header(reqwest::header::USER_AGENT, user_agent.clone());
@@ -203,7 +203,7 @@ pub async fn auth_authorize(configuration: &configuration::Configuration, auth_a
 pub async fn auth_clear_push(configuration: &configuration::Configuration, ) -> Result<(), Error<AuthClearPushError>> {
 
     let uri_str = format!("{}/auth/device/push", configuration.base_path);
-    let mut req_builder = configuration.client.request(reqwest::Method::DELETE, &uri_str);
+    let mut req_builder = configuration.client.request(reqwest::Method::DELETE, &uri_str).headers(configuration.headers.clone());
 
     if let Some(ref user_agent) = configuration.user_agent {
         req_builder = req_builder.header(reqwest::header::USER_AGENT, user_agent.clone());
@@ -232,7 +232,7 @@ pub async fn auth_create_client(configuration: &configuration::Configuration, au
     let p_body_auth_create_client_request = auth_create_client_request;
 
     let uri_str = format!("{}/auth/clients", configuration.base_path);
-    let mut req_builder = configuration.client.request(reqwest::Method::POST, &uri_str);
+    let mut req_builder = configuration.client.request(reqwest::Method::POST, &uri_str).headers(configuration.headers.clone());
 
     if let Some(ref user_agent) = configuration.user_agent {
         req_builder = req_builder.header(reqwest::header::USER_AGENT, user_agent.clone());
@@ -273,7 +273,7 @@ pub async fn auth_delete_client(configuration: &configuration::Configuration, id
     let p_path_id = id;
 
     let uri_str = format!("{}/auth/clients/{id}", configuration.base_path, id=crate::apis::urlencode(p_path_id));
-    let mut req_builder = configuration.client.request(reqwest::Method::DELETE, &uri_str);
+    let mut req_builder = configuration.client.request(reqwest::Method::DELETE, &uri_str).headers(configuration.headers.clone());
 
     if let Some(ref user_agent) = configuration.user_agent {
         req_builder = req_builder.header(reqwest::header::USER_AGENT, user_agent.clone());
@@ -303,7 +303,7 @@ pub async fn auth_idp_redirect(configuration: &configuration::Configuration, idp
     let p_query_return_to = return_to;
 
     let uri_str = format!("{}/auth/login", configuration.base_path);
-    let mut req_builder = configuration.client.request(reqwest::Method::GET, &uri_str);
+    let mut req_builder = configuration.client.request(reqwest::Method::GET, &uri_str).headers(configuration.headers.clone());
 
     req_builder = req_builder.query(&[("idp", &p_query_idp.to_string())]);
     if let Some(ref param_value) = p_query_return_to {
@@ -334,7 +334,7 @@ pub async fn auth_idp_redirect(configuration: &configuration::Configuration, idp
 pub async fn auth_list_clients(configuration: &configuration::Configuration, ) -> Result<models::AuthClientListResponse, Error<AuthListClientsError>> {
 
     let uri_str = format!("{}/auth/clients", configuration.base_path);
-    let mut req_builder = configuration.client.request(reqwest::Method::GET, &uri_str);
+    let mut req_builder = configuration.client.request(reqwest::Method::GET, &uri_str).headers(configuration.headers.clone());
 
     if let Some(ref user_agent) = configuration.user_agent {
         req_builder = req_builder.header(reqwest::header::USER_AGENT, user_agent.clone());
@@ -374,7 +374,7 @@ pub async fn auth_local_user_login(configuration: &configuration::Configuration,
     let p_body_auth_login_request = auth_login_request;
 
     let uri_str = format!("{}/auth/login", configuration.base_path);
-    let mut req_builder = configuration.client.request(reqwest::Method::POST, &uri_str);
+    let mut req_builder = configuration.client.request(reqwest::Method::POST, &uri_str).headers(configuration.headers.clone());
 
     if let Some(ref user_agent) = configuration.user_agent {
         req_builder = req_builder.header(reqwest::header::USER_AGENT, user_agent.clone());
@@ -413,7 +413,7 @@ pub async fn auth_local_user_login(configuration: &configuration::Configuration,
 pub async fn auth_logout(configuration: &configuration::Configuration, ) -> Result<(), Error<AuthLogoutError>> {
 
     let uri_str = format!("{}/auth/logout", configuration.base_path);
-    let mut req_builder = configuration.client.request(reqwest::Method::POST, &uri_str);
+    let mut req_builder = configuration.client.request(reqwest::Method::POST, &uri_str).headers(configuration.headers.clone());
 
     if let Some(ref user_agent) = configuration.user_agent {
         req_builder = req_builder.header(reqwest::header::USER_AGENT, user_agent.clone());
@@ -440,7 +440,7 @@ pub async fn auth_logout(configuration: &configuration::Configuration, ) -> Resu
 pub async fn auth_me(configuration: &configuration::Configuration, ) -> Result<models::AuthAuthMeResponse, Error<AuthMeError>> {
 
     let uri_str = format!("{}/auth/me", configuration.base_path);
-    let mut req_builder = configuration.client.request(reqwest::Method::GET, &uri_str);
+    let mut req_builder = configuration.client.request(reqwest::Method::GET, &uri_str).headers(configuration.headers.clone());
 
     if let Some(ref user_agent) = configuration.user_agent {
         req_builder = req_builder.header(reqwest::header::USER_AGENT, user_agent.clone());
@@ -480,7 +480,7 @@ pub async fn auth_set_push(configuration: &configuration::Configuration, auth_pu
     let p_body_auth_push_request = auth_push_request;
 
     let uri_str = format!("{}/auth/device/push", configuration.base_path);
-    let mut req_builder = configuration.client.request(reqwest::Method::PUT, &uri_str);
+    let mut req_builder = configuration.client.request(reqwest::Method::PUT, &uri_str).headers(configuration.headers.clone());
 
     if let Some(ref user_agent) = configuration.user_agent {
         req_builder = req_builder.header(reqwest::header::USER_AGENT, user_agent.clone());
@@ -510,7 +510,7 @@ pub async fn auth_test_push(configuration: &configuration::Configuration, id: &s
     let p_path_id = id;
 
     let uri_str = format!("{}/auth/clients/{id}/test_push", configuration.base_path, id=crate::apis::urlencode(p_path_id));
-    let mut req_builder = configuration.client.request(reqwest::Method::POST, &uri_str);
+    let mut req_builder = configuration.client.request(reqwest::Method::POST, &uri_str).headers(configuration.headers.clone());
 
     if let Some(ref user_agent) = configuration.user_agent {
         req_builder = req_builder.header(reqwest::header::USER_AGENT, user_agent.clone());
@@ -539,7 +539,7 @@ pub async fn auth_token(configuration: &configuration::Configuration, auth_token
     let p_body_auth_token_request = auth_token_request;
 
     let uri_str = format!("{}/auth/token", configuration.base_path);
-    let mut req_builder = configuration.client.request(reqwest::Method::POST, &uri_str);
+    let mut req_builder = configuration.client.request(reqwest::Method::POST, &uri_str).headers(configuration.headers.clone());
 
     if let Some(ref user_agent) = configuration.user_agent {
         req_builder = req_builder.header(reqwest::header::USER_AGENT, user_agent.clone());
@@ -580,7 +580,7 @@ pub async fn auth_verify(configuration: &configuration::Configuration, auth_mfa_
     let p_body_auth_mfa_verify_request = auth_mfa_verify_request;
 
     let uri_str = format!("{}/auth/mfa/verify", configuration.base_path);
-    let mut req_builder = configuration.client.request(reqwest::Method::POST, &uri_str);
+    let mut req_builder = configuration.client.request(reqwest::Method::POST, &uri_str).headers(configuration.headers.clone());
 
     if let Some(ref user_agent) = configuration.user_agent {
         req_builder = req_builder.header(reqwest::header::USER_AGENT, user_agent.clone());
@@ -621,7 +621,7 @@ pub async fn setup_complete(configuration: &configuration::Configuration, setup_
     let p_body_setup_setup_request = setup_setup_request;
 
     let uri_str = format!("{}/setup", configuration.base_path);
-    let mut req_builder = configuration.client.request(reqwest::Method::POST, &uri_str);
+    let mut req_builder = configuration.client.request(reqwest::Method::POST, &uri_str).headers(configuration.headers.clone());
 
     if let Some(ref user_agent) = configuration.user_agent {
         req_builder = req_builder.header(reqwest::header::USER_AGENT, user_agent.clone());
@@ -649,7 +649,7 @@ pub async fn setup_complete(configuration: &configuration::Configuration, setup_
 pub async fn setup_state(configuration: &configuration::Configuration, ) -> Result<models::SetupSetupState, Error<SetupStateError>> {
 
     let uri_str = format!("{}/setup", configuration.base_path);
-    let mut req_builder = configuration.client.request(reqwest::Method::GET, &uri_str);
+    let mut req_builder = configuration.client.request(reqwest::Method::GET, &uri_str).headers(configuration.headers.clone());
 
     if let Some(ref user_agent) = configuration.user_agent {
         req_builder = req_builder.header(reqwest::header::USER_AGENT, user_agent.clone());

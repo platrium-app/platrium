@@ -27,6 +27,7 @@ import (
 	"platrium/internal/infra/livebus"
 	"platrium/internal/infra/queue"
 	"platrium/internal/infra/storage"
+	"platrium/internal/infra/telemetry"
 	"platrium/internal/notifications"
 	"platrium/internal/secrets"
 	"platrium/internal/worker"
@@ -52,6 +53,8 @@ type App struct {
 	Authz     authz.Authorizer
 	FSOps     *fsops.FSOps
 	Jobs      *worker.JobController
+
+	stopReporting func()
 }
 
 // Settings reads the settings. If they are wrong, or somebody only asked for --help, it
@@ -73,9 +76,9 @@ func Settings() config.Config {
 	return cfg
 }
 
-// Start connects to the stores, joins the installation, and opens its storage. After an
-// error, the process has to end.
-func Start(ctx context.Context, cfg config.Config) (*App, error) {
+// Start connects to the stores, joins the installation, and opens its storage. service is
+// what kind of process this is. After an error, the process has to end.
+func Start(ctx context.Context, cfg config.Config, service string) (*App, error) {
 	a := &App{Config: cfg, Keys: secrets.New(cfg.Secrets.Key)}
 	var err error
 	if a.KV, err = kvstore.Open(ctx, cfg.KV); err != nil {
@@ -98,6 +101,11 @@ func Start(ctx context.Context, cfg config.Config) (*App, error) {
 	if err != nil {
 		return nil, fmt.Errorf("this process can't join the installation: %w", err)
 	}
+
+	if a.stopReporting, err = telemetry.Start(ctx, cfg.Telemetry, service, a.Installation.ID); err != nil {
+		return nil, fmt.Errorf("failed to set up OpenTelemetry: %w", err)
+	}
+	a.measureProcess()
 
 	clustered := cfg.Deployment == config.Cluster
 	if a.Queues, err = queue.NewController(ctx, a.DB, a.Keys, a.Installation.ID, cfg.Queue.Backends(clustered)); err != nil {
@@ -181,6 +189,7 @@ func Start(ctx context.Context, cfg config.Config) (*App, error) {
 
 // Close closes the stores.
 func (a *App) Close() {
+	defer a.stopReporting() // last, so that everything is in the last report
 	if err := errors.Join(a.DB.Close(), a.KV.Close()); err != nil {
 		log.Printf("failed to close the stores: %v", err)
 	}

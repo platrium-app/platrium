@@ -14,6 +14,7 @@ import (
 
 	"platrium/internal/apperr"
 	"platrium/internal/auth"
+	"platrium/internal/infra/telemetry"
 )
 
 // Handler serves the OIDC specific parts of signing in.
@@ -104,11 +105,14 @@ func loginError(w http.ResponseWriter, r *http.Request, code string) {
 // IdpAuthHandoff and gives it to the session layer.
 func (h *Handler) Callback(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
+	result := "refused"
+	defer func() { telemetry.SignIns.Add(ctx, 1, "oidc", result) }()
 	idpID := chi.URLParam(r, "idpId")
 
 	_, cfg, err := h.provider(ctx, idpID)
 	if err != nil {
 		log.Printf("oidc callback: provider %q: %v", idpID, err)
+		result = "error"
 		loginError(w, r, errFailed)
 		return
 	}
@@ -133,6 +137,7 @@ func (h *Handler) Callback(w http.ResponseWriter, r *http.Request) {
 		case errors.Is(err, ErrFlowInvalid):
 			loginError(w, r, errExpired)
 		default:
+			result = "error"
 			loginError(w, r, errFailed)
 		}
 		return
@@ -146,9 +151,11 @@ func (h *Handler) Callback(w http.ResponseWriter, r *http.Request) {
 		case errors.Is(err, auth.ErrUserDisabled), errors.Is(err, auth.ErrProviderDisabled):
 			loginError(w, r, errDisabled)
 		default:
+			result = "error"
 			loginError(w, r, errFailed)
 		}
 		return
 	}
+	result = "ok"
 	http.Redirect(w, r, res.ReturnTo, http.StatusFound)
 }
