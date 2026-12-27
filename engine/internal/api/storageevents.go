@@ -10,9 +10,12 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"platrium/internal/apperr"
-	"platrium/internal/infra/queue"
 	"platrium/internal/infra/storage"
 )
+
+// MaxStorageEvents is how many bytes one report may have. SeaweedFS sends up to 100 events
+// at once, with at most 1 MiB. Only the paths in it go into the queue, which are far shorter.
+const MaxStorageEvents = 2 << 20
 
 // StorageEventsRoute is where storage reports what arrived.
 const StorageEventsRoute = storage.WebhookPath + "{backendId}"
@@ -43,7 +46,7 @@ func StorageEvents(backends *storage.Backends) http.HandlerFunc {
 			answer(http.StatusUnauthorized)
 			return
 		}
-		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, queue.MaxBody))
+		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, MaxStorageEvents))
 		if err != nil {
 			status := http.StatusBadRequest
 			if tooBig := (*http.MaxBytesError)(nil); errors.As(err, &tooBig) {

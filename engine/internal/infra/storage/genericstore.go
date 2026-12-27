@@ -24,7 +24,7 @@ type GenericStoreConfig struct {
 	Endpoint string `json:"endpoint" label:"Address" help:"Where the storage takes S3 requests. Browsers and apps have to reach it too, not only this server." example:"https://storage.example.com" role:"place"`
 	Bucket   string `json:"bucket" label:"Bucket" help:"The name of a bucket that you created. Only Platrium should use it." example:"my-company-files" role:"place"`
 	Region   string `json:"region,omitempty" label:"Region" help:"Leave it empty if you didn't set one in the storage." example:"us-east-1" role:"place"`
-	Style    string `json:"bucket_in" label:"Bucket in addresses" help:"Most storage that you run yourself has it in the path." kind:"choice" choices:"path=In the path,host=In front of the host name" role:"place"`
+	Style    string `json:"bucket_in" label:"Address of the bucket" help:"The first one is right for most storage that you run yourself. Take the second one only if each bucket has a subdomain." kind:"choice" choices:"path=storage.example.com/bucket,host=bucket.storage.example.com" role:"place"`
 	KeyID    string `json:"access_key" label:"Access key" help:"The ID of an access key that has the permissions above." role:"key"`
 	Secret   string `json:"secret_key" label:"Secret key" help:"The secret that belongs to the access key." kind:"secret" role:"key"`
 }
@@ -51,7 +51,7 @@ func (g GenericStore) Type() Type { return Describe[GenericStoreConfig](g) }
 func (GenericStore) About() About {
 	return About{
 		Name: GenericStoreType, Title: "Generic Remote Storage", UploadsLast: uploadsLast, NeedsHand: true,
-		Description: "A bucket in any storage with an S3-compatible API, such as MinIO or Ceph. It reports new files to a webhook of this server, which puts them into a queue.",
+		Description: "A bucket in any storage with an S3-compatible API, such as MinIO, SeaweedFS or Ceph. It reports new files to a webhook of this server, which puts them into a queue.",
 		Before: []Instruction{
 			{Text: "In the storage, create a bucket and an access key. The key needs no more than these permissions.", Code: pretty(map[string]any{
 				"Version": "2012-10-17", "Statement": []any{
@@ -59,7 +59,7 @@ func (GenericStore) About() About {
 					map[string]any{"Effect": "Allow", "Action": []string{"s3:GetObject", "s3:PutObject", "s3:DeleteObject"}, "Resource": "arn:aws:s3:::{bucket}/*"},
 				},
 			})},
-			{Text: "The storage has to check the SHA-256 hash that is sent with an upload. Ceph does that from version 20 on. The setup tests it."},
+			{Text: "The storage has to check the keys, and the SHA-256 hash that is sent with an upload. Ceph does the latter from version 20 on. The setup tests both."},
 		},
 	}
 }
@@ -188,7 +188,8 @@ func (g GenericStore) checkBucket(ctx context.Context, w *Work[GenericStoreConfi
 }
 
 func (g GenericStore) eventsByHand(on On[GenericStoreConfig]) []Instruction {
-	const minio, ceph, other = "MinIO", "Ceph", "Other"
+	const minio, seaweed, ceph, other = "MinIO", "SeaweedFS", "Ceph", "Other"
+	const awsTool = "is set up with the command line tool of AWS, because it has the same API. The commands go only to your own storage, and you need no AWS account."
 	address, name, bucket := webhookURL(g.AppURL, on.ID), ruleID(on.ID), on.Settings.Bucket
 	aws := "aws --endpoint-url " + on.Settings.Endpoint + " "
 	return []Instruction{
@@ -196,7 +197,14 @@ func (g GenericStore) eventsByHand(on On[GenericStoreConfig]) []Instruction {
 			Code: fmt.Sprintf("mc admin config set ALIAS notify_webhook:%s endpoint=%q auth_token=\"{token}\" queue_dir=\"/var/lib/minio-events\"", name, address)},
 		{For: minio, Text: "Restart MinIO, so that it knows the webhook.", Code: "mc admin service restart ALIAS"},
 		{For: minio, Text: "Have the bucket use it.", Code: fmt.Sprintf("mc event add ALIAS/%s arn:minio:sqs::%s:webhook --event put", bucket, name)},
-		{For: ceph, Text: "Ceph is set up with the command line tool of AWS, because it has the same API. The commands go only to your own storage, and you need no AWS account. Give the tool the keys of the owner of the bucket."},
+		{For: seaweed, Text: "Save this as targets.json. If SeaweedFS has other targets already, add this one to them. It takes version 4.57 or later, with its message broker running: if you use weed server, start it with -mq.broker.",
+			Code: pretty(map[string]any{"targets": []any{map[string]any{
+				"name": name, "type": "webhook", "enabled": true, "allowed_buckets": []string{bucket}, "endpoint": address, "bearer_token": "{token}",
+			}}})},
+		{For: seaweed, Text: "Give the file to SeaweedFS. Replace FILER with the address of its filer.", Code: "curl -F file=@targets.json http://FILER:8888/etc/s3/notification/"},
+		{For: seaweed, Text: "Have the bucket use it. This part " + awsTool + " It replaces other notifications of the bucket.",
+			Code: fmt.Sprintf(`%ss3api put-bucket-notification-configuration --bucket %s --notification-configuration '{"QueueConfigurations":[{"Id":"%s","QueueArn":"arn:aws:sqs:us-east-1:000000000000:%s","Events":["s3:ObjectCreated:*"]}]}'`, aws, bucket, name, name)},
+		{For: ceph, Text: "Ceph " + awsTool + " Give the tool the keys of the owner of the bucket."},
 		{For: ceph, Text: "Tell Ceph the address of the webhook, which it calls a topic. It is persistent, so Ceph keeps events while it can't reach this server. The answer has the ARN of the topic, which is its name.",
 			Code: fmt.Sprintf(`%ssns create-topic --name %s --attributes '{"push-endpoint":"%s/{token}","persistent":"true"}'`, aws, name, address)},
 		{For: ceph, Text: "Have the bucket report to it. Replace TOPIC-ARN with that ARN. This replaces other notifications of the bucket.",

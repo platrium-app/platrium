@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
+	"platrium/internal/api"
 	"platrium/internal/apperr"
 	"platrium/internal/connectors/awscloud/awstest"
-	"platrium/internal/infra/queue"
 	"platrium/internal/infra/storage"
 )
 
@@ -100,7 +100,7 @@ func TestAGenericStore(t *testing.T) {
 	address := s.url + storage.WebhookPath + id
 	shown, _ := json.Marshal(step(got, "events").Instructions)
 	if got.Webhook == nil || got.Webhook.URL != address || got.Webhook.TokenCreatedAt != nil ||
-		strings.Count(string(shown), address) != 4 || strings.Count(string(shown), "{token}") != 4 || strings.Contains(string(shown), awstest.Keys.Secret) {
+		strings.Count(string(shown), address) != 5 || strings.Count(string(shown), "{token}") != 5 || strings.Contains(string(shown), awstest.Keys.Secret) {
 		t.Errorf("shows %+v and %s", got.Webhook, shown)
 	}
 	if err := s.b.CompleteStep(ctx, id, "events", nil); !errors.Is(err, apperr.ErrInvalid) {
@@ -159,8 +159,10 @@ func TestAGenericStore(t *testing.T) {
 		"a wrong token in it":   {address + "/plw_wrong", "", event, 401},
 		"another bucket":        {address, first, event, 200},
 		"a token in the path":   {address + "/" + first, "", event, 200},
+		"many at once":          {address, first, `{"Records":[` + strings.Repeat(`{"eventName":"ObjectCreated:Put","requestParameters":{"sourceIPAddress":"`+strings.Repeat("1", 3000)+`"},"s3":{"bucket":{"name":"files"},"object":{"key":"test/x"}}},`, 99) + `{}]}`, 200},
+		"a test event":          {address, first, `{"Service":"SeaweedFS","Event":"s3:TestEvent","Bucket":"files"}`, 200},
 		"no event":              {address, first, "hello", 400},
-		"something far too big": {address, first, strings.Repeat("a", queue.MaxBody+1), 413},
+		"something far too big": {address, first, strings.Repeat("a", api.MaxStorageEvents+1), 413},
 	} {
 		if status := post(t, c.url, c.token, c.body); status != c.want {
 			t.Errorf("%s: %d, want %d", what, status, c.want)

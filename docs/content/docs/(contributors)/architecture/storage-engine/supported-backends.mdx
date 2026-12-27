@@ -135,7 +135,7 @@ The setup has five steps:
 
 ## Generic Remote Storage
 
-The type `genericstore` is a bucket in any storage with an S3-compatible API, such as MinIO or Ceph. Nothing in it needs Amazon. Signing, deleting, reading sizes and the test are the same code as for [Amazon S3](#amazon-s3), in `bucket.go`. Only the way of the events is different: every such product can send them over HTTP, so they come to a **webhook** of the engine.
+The type `genericstore` is a bucket in any storage with an S3-compatible API, such as MinIO, SeaweedFS or Ceph. Nothing in it needs Amazon. Signing, deleting, reading sizes and the test are the same code as for [Amazon S3](#amazon-s3), in `bucket.go`. Only the way of the events is different: every such product can send them over HTTP, so they come to a **webhook** of the engine.
 
 ```mermaid
 flowchart TD
