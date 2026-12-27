@@ -106,7 +106,7 @@ func TestCreateFileRejectsWrongGeometry(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
-	if items, _ := e.fs.GetFolderContents(ctx, w.p, w.drive.ID, 10, ""); len(items) != 0 {
+	if items, _ := e.fs.GetFolderContents(ctx, w.p, w.drive.ID, fsops.Listing{Limit: 10}); len(items) != 0 {
 		t.Errorf("a rejected file left %d rows behind", len(items))
 	}
 }

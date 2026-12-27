@@ -31,11 +31,11 @@ func TestAnonymousReadsPublicItems(t *testing.T) {
 	if item, err := e.fs.GetItem(ctx, anon, s.file); err != nil || item.Name != "a.txt" {
 		t.Fatalf("GetItem: %+v %v", item, err)
 	}
-	items, err := e.fs.GetFolderContents(ctx, anon, s.docs, 10, "")
+	items, err := e.fs.GetFolderContents(ctx, anon, s.docs, fsops.Listing{Limit: 10})
 	if err != nil || len(items) != 2 {
 		t.Fatalf("GetFolderContents: %d items, %v", len(items), err)
 	}
-	if n, err := e.fs.GetFolderContentsTotalCount(ctx, anon, s.docs); err != nil || n != 2 {
+	if n, err := e.fs.GetFolderContentsTotalCount(ctx, anon, s.docs, ""); err != nil || n != 2 {
 		t.Fatalf("count: %d %v", n, err)
 	}
 	if f, err := e.fs.GetFileForDownload(ctx, anon, s.file, ""); err != nil || f.Manifest.Chunks() != 1 {
@@ -102,7 +102,7 @@ func TestRecordsCarryTheCallersCapabilities(t *testing.T) {
 	if err != nil || item.Caps != contributor {
 		t.Fatalf("GetItem caps = %s, %v", item.Caps, err)
 	}
-	items, _ := e.fs.GetFolderContents(ctx, s.bob, s.docs, 10, "")
+	items, _ := e.fs.GetFolderContents(ctx, s.bob, s.docs, fsops.Listing{Limit: 10})
 	for _, it := range items {
 		if it.Caps != contributor {
 			t.Errorf("%s caps = %s", it.Name, it.Caps)

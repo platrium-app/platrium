@@ -1,4 +1,5 @@
 import type React from "react"
+import type { Next } from "@/components/custom/NextPage"
 import type { Tag } from "@/components/custom/ConfidentialityBadge"
 import type { ItemColor } from "@/graphql/graphql"
 
@@ -36,6 +37,8 @@ export type ViewMode = "list" | "grid"
 
 export interface FolderViewProps {
   items: DriveItemNode[]
+  /** Reads more items, if these aren't all. */
+  next?: Next
   selectedIds: Set<string>
   onSelectionChange: (selectedIds: Set<string>) => void
   onItemClick: (item: DriveItemNode, e: React.MouseEvent) => void

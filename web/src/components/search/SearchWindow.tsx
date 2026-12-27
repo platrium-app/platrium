@@ -16,6 +16,7 @@ import {
   CommandItem,
   CommandList,
 } from "@/components/ui/command"
+import { NextPage } from "@/components/custom/NextPage"
 import { Spinner } from "@/components/ui/spinner"
 import { useBreadcrumbs } from "@/contexts/BreadcrumbContext"
 import type { ItemColor, SearchQuery } from "@/graphql/graphql"
@@ -220,7 +221,7 @@ export function SearchWindow({
               </CommandGroup>
             )}
             {shown?.search.pageInfo.hasNextPage && !outdated && (
-              <More
+              <NextPage
                 key={shown.search.pageInfo.endCursor}
                 load={() =>
                   fetchMore({
@@ -382,37 +383,6 @@ function CommandRow({
         </span>
       )}
     </CommandItem>
-  )
-}
-
-/** The end of the list. Loads more results once it can be seen. */
-function More({ load }: { load: () => Promise<unknown> }) {
-  const end = React.useRef<HTMLDivElement>(null)
-  const [failed, setFailed] = React.useState(false)
-  const run = React.useEffectEvent(() => {
-    load().catch(() => setFailed(true))
-  })
-  React.useEffect(() => {
-    if (failed || !end.current) return
-    const observer = new IntersectionObserver(([entry]) => {
-      if (!entry.isIntersecting) return
-      observer.disconnect()
-      run()
-    })
-    observer.observe(end.current)
-    return () => observer.disconnect()
-  }, [failed])
-
-  return (
-    <div ref={end} className="flex justify-center py-3">
-      {failed ? (
-        <Button variant="outline" size="sm" onClick={() => setFailed(false)}>
-          Couldn’t load more. Try again
-        </Button>
-      ) : (
-        <Spinner className="size-4 text-muted-foreground" />
-      )}
-    </div>
   )
 }
 

@@ -1,10 +1,26 @@
 import * as React from "react"
 import type { DriveItemNode, SortDirection, SortField } from "./FolderViewTypes"
 
-/** Sorting for a list of drive items: folders always first, then by the chosen column. */
-export function useItemSort(rawItems: DriveItemNode[]) {
+/** What a list of drive items is sorted by, and how its columns change that. */
+export function useSortOrder() {
   const [sortField, setSortField] = React.useState<SortField>("name")
   const [sortDirection, setSortDirection] = React.useState<SortDirection>("asc")
+
+  const handleSortChange = (field: SortField) => {
+    if (sortField === field) {
+      setSortDirection((prev) => (prev === "asc" ? "desc" : "asc"))
+    } else {
+      setSortField(field)
+      setSortDirection("asc")
+    }
+  }
+  return { sortField, sortDirection, handleSortChange }
+}
+
+/** Sorting for a list that was read whole: folders always first, then by the chosen column. */
+export function useItemSort(rawItems: DriveItemNode[]) {
+  const order = useSortOrder()
+  const { sortField, sortDirection } = order
 
   const items = React.useMemo(() => {
     const sorted = [...rawItems]
@@ -26,16 +42,7 @@ export function useItemSort(rawItems: DriveItemNode[]) {
     return sorted
   }, [rawItems, sortField, sortDirection])
 
-  const handleSortChange = (field: SortField) => {
-    if (sortField === field) {
-      setSortDirection((prev) => (prev === "asc" ? "desc" : "asc"))
-    } else {
-      setSortField(field)
-      setSortDirection("asc")
-    }
-  }
-
-  return { items, sortField, sortDirection, handleSortChange }
+  return { items, ...order }
 }
 
 /** Click, ctrl/cmd-click and shift-click selection over a list of items in display order. */

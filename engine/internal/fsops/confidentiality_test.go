@@ -56,7 +56,7 @@ func (e *env) expectLabels(t *testing.T, p authz.Principal, itemID, want string)
 	if item.ParentID == nil {
 		return
 	}
-	listed, err := e.fs.GetFolderContents(t.Context(), p, *item.ParentID, 100, "")
+	listed, err := e.fs.GetFolderContents(t.Context(), p, *item.ParentID, fsops.Listing{Limit: 100})
 	if errors.Is(err, fsops.ErrNotFound) {
 		return // the folder isn't shared
 	}

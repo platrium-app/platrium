@@ -54,10 +54,10 @@ func TestViewerCanReadButNotWrite(t *testing.T) {
 	if _, err := e.fs.GetItem(ctx, s.bob, s.file); err != nil {
 		t.Errorf("GetItem: %v", err)
 	}
-	if items, err := e.fs.GetFolderContents(ctx, s.bob, s.docs, 10, ""); err != nil || len(items) != 2 {
+	if items, err := e.fs.GetFolderContents(ctx, s.bob, s.docs, fsops.Listing{Limit: 10}); err != nil || len(items) != 2 {
 		t.Errorf("GetFolderContents: %d items, %v", len(items), err)
 	}
-	if n, err := e.fs.GetFolderContentsTotalCount(ctx, s.bob, s.docs); err != nil || n != 2 {
+	if n, err := e.fs.GetFolderContentsTotalCount(ctx, s.bob, s.docs, ""); err != nil || n != 2 {
 		t.Errorf("GetFolderContentsTotalCount: %d, %v", n, err)
 	}
 	if _, err := e.fs.GetFile(ctx, s.bob, s.file); err != nil {
@@ -79,7 +79,7 @@ func TestViewerCanReadButNotWrite(t *testing.T) {
 		}
 	}
 	// Nothing was written by the refused calls.
-	if n, _ := e.fs.GetFolderContentsTotalCount(ctx, s.w.p, s.docs); n != 2 {
+	if n, _ := e.fs.GetFolderContentsTotalCount(ctx, s.w.p, s.docs, ""); n != 2 {
 		t.Errorf("refused writes must change nothing, docs has %d children", n)
 	}
 }
@@ -158,7 +158,7 @@ func TestInvisibleLooksLikeMissing(t *testing.T) {
 	// exactly as it would for an ID that does not exist.
 	for _, id := range []string{s.docs, s.file, "does-not-exist"} {
 		_, e1 := e.fs.GetItem(ctx, s.carol, id)
-		_, e2 := e.fs.GetFolderContents(ctx, s.carol, id, 10, "")
+		_, e2 := e.fs.GetFolderContents(ctx, s.carol, id, fsops.Listing{Limit: 10})
 		_, e3 := e.fs.CreateFolder(ctx, s.carol, id, "x")
 		_, e4 := e.fs.RenameItem(ctx, s.carol, id, "x")
 		_, e5 := e.fs.GetItemPath(ctx, s.carol, id)
@@ -200,7 +200,7 @@ func TestAnonymousCallersCannotWriteOrSeePrivateItems(t *testing.T) {
 	s := newScene(t, e)
 	for _, p := range []authz.Principal{authz.Anonymous(), {TenantID: s.w.tenantID}} {
 		_, r1 := e.fs.GetItem(ctx, p, s.docs)
-		_, r2 := e.fs.GetFolderContents(ctx, p, s.docs, 10, "")
+		_, r2 := e.fs.GetFolderContents(ctx, p, s.docs, fsops.Listing{Limit: 10})
 		_, r3 := e.fs.GetFile(ctx, p, s.file)
 		_, r4 := e.fs.GetFileForDownload(ctx, p, s.file, "")
 		_, r5 := e.fs.GetItemPath(ctx, p, s.file)
@@ -268,7 +268,7 @@ func TestRestrictedChildrenAreHiddenFromListings(t *testing.T) {
 		want[id] = true
 	}
 
-	total, err := e.fs.GetFolderContentsTotalCount(ctx, s.bob, s.docs)
+	total, err := e.fs.GetFolderContentsTotalCount(ctx, s.bob, s.docs, "")
 	if err != nil || total != len(want) {
 		t.Fatalf("count = %d, want %d (%v)", total, len(want), err)
 	}
@@ -279,7 +279,7 @@ func TestRestrictedChildrenAreHiddenFromListings(t *testing.T) {
 		if pages > 20 {
 			t.Fatal("the cursor does not advance")
 		}
-		page, err := e.fs.GetFolderContents(ctx, s.bob, s.docs, 4, after)
+		page, err := e.fs.GetFolderContents(ctx, s.bob, s.docs, fsops.Listing{Limit: 4, After: after})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -302,7 +302,7 @@ func TestRestrictedChildrenAreHiddenFromListings(t *testing.T) {
 	}
 
 	// The owner sees everything, and a hidden item cannot be fetched directly.
-	if n, _ := e.fs.GetFolderContentsTotalCount(ctx, s.w.p, s.docs); n != len(want)+len(restricted)-1 {
+	if n, _ := e.fs.GetFolderContentsTotalCount(ctx, s.w.p, s.docs, ""); n != len(want)+len(restricted)-1 {
 		t.Errorf("owner count = %d", n)
 	}
 	if _, err := e.fs.GetItem(ctx, s.bob, restricted[1]); !isNotFound(err) {

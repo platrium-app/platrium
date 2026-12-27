@@ -179,6 +179,8 @@ func (DriveItem) Indexes() []ent.Index {
 	return []ent.Index{
 		// Folder listing and keyset pagination.
 		index.Fields("tenant_id", "parent_id", "id"),
+		// The same by name, folders first, as people see it.
+		index.Fields("parent_id", "kind", "search_name", "id"),
 		// The change feed.
 		index.Fields("drive_id", "generation", "id"),
 		// A drive's trash.

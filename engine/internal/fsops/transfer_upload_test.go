@@ -172,7 +172,7 @@ func TestSameNameCanBeUploadedTwice(t *testing.T) {
 			t.Fatalf("commit %s: %v", r.Ref, r.Err)
 		}
 	}
-	items, _ := e.fs.GetFolderContents(context.Background(), w.p, w.drive.ID, 10, "")
+	items, _ := e.fs.GetFolderContents(context.Background(), w.p, w.drive.ID, fsops.Listing{Limit: 10})
 	if len(items) != 5 {
 		t.Errorf("all five must exist side by side: %d", len(items))
 	}

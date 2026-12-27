@@ -56,7 +56,7 @@ func (m *mirror) list(ctx context.Context, items map[string]*fsops.DriveItemReco
 		if err != nil {
 			return err
 		}
-		page, err := m.e.fs.GetFolderContents(ctx, p, folderID, 100, after)
+		page, err := m.e.fs.GetFolderContents(ctx, p, folderID, fsops.Listing{Limit: 100, After: after})
 		if isNotFound(err) || isForbidden(err) {
 			return nil // since just now, and the feed will say so
 		}

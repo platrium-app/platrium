@@ -43,7 +43,7 @@ func TestCreateFolderTenantIsolation(t *testing.T) {
 	if _, err := e.fs.CreateFolder(ctx, b.p, a.drive.ID, "intruder"); !errors.Is(err, fsops.ErrNotFound) {
 		t.Fatalf("creating under another tenant's folder must fail, got %v", err)
 	}
-	if n, _ := e.fs.GetFolderContentsTotalCount(ctx, a.p, a.drive.ID); n != 0 {
+	if n, _ := e.fs.GetFolderContentsTotalCount(ctx, a.p, a.drive.ID, ""); n != 0 {
 		t.Fatalf("victim folder was modified: %d children", n)
 	}
 }

@@ -216,7 +216,7 @@ func (r *queryResolver) Item(ctx context.Context, id string) (DriveItem, error) 
 }
 
 // FolderContents is the resolver for the folderContents field.
-func (r *queryResolver) FolderContents(ctx context.Context, folderID string, first *int, after *string) (*DriveItemConnection, error) {
+func (r *queryResolver) FolderContents(ctx context.Context, folderID string, typeArg *DriveItemType, sort *ItemSort, first *int, after *string) (*DriveItemConnection, error) {
 	p, err := r.Actors.PrincipalOrAnonymous(ctx)
 	if err != nil {
 		return nil, err
@@ -226,14 +226,18 @@ func (r *queryResolver) FolderContents(ctx context.Context, folderID string, fir
 	if first != nil && *first > 0 {
 		limit = *first
 	}
-
-	afterCursor := ""
-	if after != nil {
-		afterCursor = *after
+	// One more tells whether there's a next page.
+	page := fsops.Listing{Limit: limit + 1}
+	if typeArg != nil {
+		page.Kind = string(*typeArg)
 	}
-
-	// We fetch limit + 1 to determine if there's a next page
-	items, err := r.FSOps.GetFolderContents(ctx, p, folderID, limit+1, afterCursor)
+	if sort != nil {
+		page.Sort, page.Descending = sort.Field, sort.Descending
+	}
+	if after != nil {
+		page.After = *after
+	}
+	items, err := r.FSOps.GetFolderContents(ctx, p, folderID, page)
 	if err != nil {
 		return nil, err
 	}
@@ -246,7 +250,7 @@ func (r *queryResolver) FolderContents(ctx context.Context, folderID string, fir
 	var edges []*DriveItemEdge
 	for _, item := range items {
 		edges = append(edges, &DriveItemEdge{
-			Cursor: item.ID,
+			Cursor: page.Cursor(item),
 			Node:   mapDriveItemRecord(item),
 		})
 	}
@@ -257,7 +261,7 @@ func (r *queryResolver) FolderContents(ctx context.Context, folderID string, fir
 		endCursor = &c
 	}
 
-	total, err := r.FSOps.GetFolderContentsTotalCount(ctx, p, folderID)
+	total, err := r.FSOps.GetFolderContentsTotalCount(ctx, p, folderID, page.Kind)
 	if err != nil {
 		return nil, err
 	}

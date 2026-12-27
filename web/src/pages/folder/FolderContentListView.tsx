@@ -12,6 +12,7 @@ import { cn } from "@/lib/utils"
 import { ConfidentialityBadge } from "@/components/custom/ConfidentialityBadge"
 import { ItemIcon } from "@/components/custom/ItemIcon"
 import { ProcessingText } from "@/components/custom/ProcessingText"
+import { NextPage } from "@/components/custom/NextPage"
 import { formatBytes } from "@/lib/format"
 import { ItemName } from "@/components/custom/ItemName"
 
@@ -31,6 +32,7 @@ function formatDate(dateStr?: string): string {
 
 export function FolderContentListView({
     items,
+    next,
     selectedIds,
     onItemClick,
     onItemDoubleClick,
@@ -183,6 +185,7 @@ export function FolderContentListView({
                         )
                     })}
                 </div>
+                {next && <NextPage key={next.cursor} load={next.load} />}
             </div>
         </div>
     )
