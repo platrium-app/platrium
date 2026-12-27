@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	gqlgraphql "github.com/99designs/gqlgen/graphql"
@@ -30,13 +31,20 @@ func (r *Resolver) Requires(ctx context.Context, _ any, next gqlgraphql.Resolver
 	if err != nil {
 		return nil, err
 	}
+	field := gqlgraphql.GetFieldContext(ctx)
 	if !c.Perms.Has(permission) {
-		return nil, fmt.Errorf("%w: requires the %s permission", authz.ErrForbidden, permission)
+		err := fmt.Errorf("%w: requires the %s permission", authz.ErrForbidden, permission)
+		audit.RefuseAdmin(ctx, field.Field.Name, err)
+		return nil, err
 	}
-	if f := gqlgraphql.GetFieldContext(ctx); f != nil && f.Object == "Query" {
-		audit.Viewed(ctx, f.Field.Name)
+	if field.Object == "Query" {
+		audit.Viewed(ctx, field.Field.Name)
 	}
-	return next(ctx)
+	result, err := next(ctx)
+	if errors.Is(err, authz.ErrForbidden) { // a rule about whom or what they may administer
+		audit.RefuseAdmin(ctx, field.Field.Name, err)
+	}
+	return result, err
 }
 
 // Directives wires the schema's directives to their implementations.

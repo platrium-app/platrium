@@ -6,6 +6,7 @@ import (
 	"slices"
 	"time"
 
+	"platrium/internal/audit"
 	"platrium/internal/authz"
 	"platrium/internal/infra/db/ent"
 	"platrium/internal/infra/db/ent/driveitem"
@@ -305,6 +306,11 @@ func (f *FSOps) GetFolderContentsTotalCount(ctx context.Context, p authz.Princip
 	return inheriting + len(visible), nil
 }
 
+// inFolder says in an event where something is.
+func inFolder(folder *ent.DriveItem) audit.Details {
+	return audit.Details{"folder.id": folder.ID, "folder.name": folder.Name}
+}
+
 // RenameItem renames a file or folder. Requires EDIT.
 func (f *FSOps) RenameItem(ctx context.Context, p authz.Principal, itemID string, newName string) (*DriveItemRecord, error) {
 	newName, err := CleanName(newName)
@@ -317,6 +323,9 @@ func (f *FSOps) RenameItem(ctx context.Context, p authz.Principal, itemID string
 
 	// updated_at is bumped by the schema on every update.
 	err = f.changeItem(ctx, p.TenantID, itemID, func(ctx context.Context, tx *ent.Tx, item *ent.DriveItem) error {
+		if err := audit.Change(ctx, tx, audit.ItemRenamed, "name", item.Name, newName, item); err != nil {
+			return err
+		}
 		return tx.DriveItem.UpdateOne(item).SetName(newName).Exec(ctx)
 	})
 	if err != nil {
@@ -343,10 +352,10 @@ func (f *FSOps) MoveItem(ctx context.Context, p authz.Principal, itemID string, 
 	if err != nil {
 		return nil, err
 	}
-	if err := DenyUnless(caps[itemID], authz.CapMove, "item"); err != nil {
+	if err := f.Deny(ctx, itemID, caps[itemID], authz.CapMove, "item"); err != nil {
 		return nil, err
 	}
-	if err := DenyUnless(caps[newParentID], authz.CapCreate, "new parent"); err != nil {
+	if err := f.Deny(ctx, newParentID, caps[newParentID], authz.CapCreate, "new parent"); err != nil {
 		return nil, err
 	}
 	tenantID := p.TenantID
@@ -391,6 +400,14 @@ func (f *FSOps) MoveItem(ctx context.Context, p authz.Principal, itemID string, 
 			return fmt.Errorf("%w: item or destination not found", ErrNotFound)
 		}
 
+		was, err := tx.DriveItem.Get(ctx, *item.ParentID)
+		if err != nil {
+			return err
+		}
+		details := audit.Details{"folder.id.old": was.ID, "folder.id.new": dest.ID, "folder.old": was.Name, "folder.new": dest.Name}
+		if err := audit.Items(ctx, tx, audit.ItemMoved, details, item); err != nil {
+			return err
+		}
 		keep, err := f.tagToKeep(ctx, tx, tenantID, item.ID, dest.ID)
 		if err != nil {
 			return err

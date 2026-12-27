@@ -67,6 +67,17 @@ func (a *Authorizer) SetGeneralAccess(ctx context.Context, actor authz.Principal
 			return err
 		}
 
+		before, err := granted(ctx, tx, grant.ResourceID(item.ID), grant.SubjectTypeIn(kinds...))
+		if err != nil {
+			return err
+		}
+		var after *authz.Grant
+		if def.Stored() {
+			after = &authz.Grant{Subject: def.SubjectFor(actor.TenantID), Role: in.Role, Caps: caps, ExpiresAt: in.ExpiresAt}
+		}
+		if err := recordGeneralAccess(ctx, tx, item, before, after); err != nil {
+			return err
+		}
 		if _, err := tx.Grant.Delete().Where(grant.ResourceID(item.ID), grant.SubjectTypeIn(kinds...)).Exec(ctx); err != nil {
 			return err
 		}

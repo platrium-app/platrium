@@ -31,7 +31,7 @@ import (
 
 // otlpSettings is what an administrator fills in.
 type otlpSettings struct {
-	Endpoint string `json:"endpoint" label:"Address" role:"place" example:"https://otlp.example.com/v1/logs" help:"Where it takes logs over HTTP. This usually ends in /v1/logs." info:"With http instead of https, the events and the secret aren't encrypted on their way."`
+	Endpoint string `json:"endpoint" label:"Address" role:"place" example:"https://otlp.platrium.org/v1/logs" help:"Where it takes logs over HTTP. This usually ends in /v1/logs." info:"With http instead of https, the events and the secret aren't encrypted on their way."`
 	Auth     string `json:"auth" label:"Authentication" kind:"choice" choices:"header=With a header,none=None" help:"How it knows that the events are from you."`
 	Header   string `json:"header" label:"Header" if:"auth=header" example:"Authorization" help:"The name of the header."`
 	Secret   string `json:"secret" label:"Value" kind:"secret" if:"auth=header" example:"Bearer abc123" help:"All of it, also a word such as Bearer or Basic in front."`
@@ -44,7 +44,7 @@ var otlpType = Type{
 		s := form.Into[otlpSettings](values)
 		u, err := url.Parse(s.Endpoint)
 		if err != nil || u.Host == "" || u.Scheme != "https" && u.Scheme != "http" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
-			return nil, fmt.Errorf("%w: the address must look like https://otlp.example.com/v1/logs", apperr.ErrInvalid)
+			return nil, fmt.Errorf("%w: the address must look like https://otlp.platrium.org/v1/logs", apperr.ErrInvalid)
 		}
 		if s.Auth == "header" && (!httpguts.ValidHeaderFieldName(s.Header) || !httpguts.ValidHeaderFieldValue(s.Secret) || taken[http.CanonicalHeaderKey(s.Header)]) {
 			return nil, fmt.Errorf("%w: this can't be sent as a header", apperr.ErrInvalid)
@@ -119,7 +119,7 @@ func otlpRecord(e audit.Event) *logs.LogRecord {
 	r := &logs.LogRecord{
 		TimeUnixNano: uint64(e.Time.UnixNano()), ObservedTimeUnixNano: uint64(time.Now().UnixNano()),
 		SeverityNumber: logs.SeverityNumber_SEVERITY_NUMBER_INFO, SeverityText: "INFO",
-		EventName: string(e.Action), Body: text(e.Action.Title()),
+		EventName: string(e.Action), Body: text(e.Line()),
 	}
 	if e.Outcome == audit.Refused || e.Outcome == audit.Failed {
 		r.SeverityNumber, r.SeverityText = logs.SeverityNumber_SEVERITY_NUMBER_WARN, "WARN"

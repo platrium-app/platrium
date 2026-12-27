@@ -1,7 +1,9 @@
 package audit
 
 import (
+	"cmp"
 	"maps"
+	"regexp"
 	"slices"
 )
 
@@ -71,6 +73,45 @@ const (
 
 	AdminViewed Action = "admin.viewed"
 
+	FolderCreated   Action = "folder.created"
+	FolderColored   Action = "folder.color_changed"
+	FileCreated     Action = "file.created"
+	FileSaved       Action = "file.saved"
+	FileCopied      Action = "file.copied"
+	FileOpened      Action = "file.opened"
+	FileOpenedInApp Action = "file.opened_in_app"
+	FileLocked      Action = "file.locked"
+	FileUnlocked    Action = "file.unlocked"
+	FileTokenMade   Action = "file.token_created"
+	ItemRenamed     Action = "item.renamed"
+	ItemMoved       Action = "item.moved"
+	ItemTagged      Action = "item.tag_changed"
+	ItemTrashed     Action = "item.trashed"
+	ItemRestored    Action = "item.restored"
+	ItemDeleted     Action = "item.deleted"
+	TrashExpired    Action = "drive.trash_expired"
+	VersionNamed    Action = "version.renamed"
+	VersionRestored Action = "version.restored"
+	VersionDeleted  Action = "version.deleted"
+	VersionsThinned Action = "version.thinned"
+
+	DriveCreated         Action = "drive.created"
+	ItemShared           Action = "sharing.added"
+	ShareChanged         Action = "sharing.changed"
+	ShareRevoked         Action = "sharing.revoked"
+	GeneralAccessChanged Action = "sharing.general_access_changed"
+	PublicLinkOn         Action = "sharing.public_link_on"
+	PublicLinkOff        Action = "sharing.public_link_off"
+	InheritanceChanged   Action = "sharing.inheritance_changed"
+
+	// These are only ever refused.
+	ItemRefused  Action = "refused.item"
+	AdminRefused Action = "refused.administration"
+	TokenRefused Action = "refused.token"
+
+	ServerStarted Action = "server.started"
+	ServerStopped Action = "server.stopped"
+
 	DestinationChanged  Action = "audit_log.destination_changed"
 	DestinationEnabled  Action = "audit_log.enabled"
 	DestinationDisabled Action = "audit_log.disabled"
@@ -79,40 +120,101 @@ const (
 	DestinationWorks    Action = "audit_log.works_again"
 )
 
-// titles says what each action is, for people who read an event.
-var titles = map[Action]string{
-	SignIn: "Signed in", SignOut: "Signed out",
-	CredentialCreated: "Created a token or signed in a device", CredentialRevoked: "Revoked a token or signed out a device",
-	PushChanged: "Changed where push notifications of a device go",
-	UserCreated: "Created a user", UserRenamed: "Changed the name or email of a user", UserRoleChanged: "Changed the role of a user",
-	UserPasswordReset: "Reset the password of a user", UserDisabled: "Disabled a user", UserEnabled: "Enabled a user",
-	DriveCreatorsChanged: "Changed who may create shared drives", StorageLimitsChanged: "Changed the storage limits of the organization",
-	DriveLimitChanged: "Changed the storage limit of a drive",
-	TagCreated:        "Created a confidentiality tag", TagChanged: "Changed a confidentiality tag",
-	TagsReordered: "Reordered the confidentiality tags", TagDeleted: "Deleted a confidentiality tag",
-	IdpCreated: "Added an identity provider", IdpChanged: "Changed an identity provider", IdpEnabled: "Enabled an identity provider",
-	IdpDisabled: "Disabled an identity provider", IdpDeleted: "Deleted an identity provider",
-	AppCreated: "Added a WorkSpace app", AppChanged: "Changed a WorkSpace app", AppEnabled: "Enabled a WorkSpace app",
-	AppDisabled: "Disabled a WorkSpace app", AppDeleted: "Deleted a WorkSpace app",
-	TenantCreated: "Added an organization", TenantChanged: "Changed an organization",
-	StorageAdded: "Added a storage backend", StorageRenamed: "Renamed a storage backend",
-	StorageReconfigured: "Changed the settings of a storage backend", StorageStep: "Did a step of setting up or removing a storage backend",
-	StorageRetried: "Started the setup of a storage backend again", StorageConnected: "Connected a storage backend",
-	StorageKeysChanged: "Changed the keys of a storage backend", StorageTokenCreated: "Created a webhook token for a storage backend",
-	StorageEnabled: "Enabled a storage backend", StorageDisabled: "Disabled a storage backend",
-	StorageRemovalStarted: "Started to remove a storage backend", StorageRemoved: "Removed a storage backend",
-	MoveStarted: "Started to move the files of a storage backend", MovePaused: "Paused moving the files of a storage backend",
-	MoveResumed: "Went on moving the files of a storage backend", MoveStopped: "Stopped moving the files of a storage backend",
-	MoveEnded:        "Moved the files of a storage backend",
-	QueueKeysChanged: "Changed the keys of a queue", QueueRemoved: "Removed a queue", JobRequested: "Started a background job",
-	AdminViewed:        "Viewed administration data",
-	DestinationChanged: "Changed where the audit log goes", DestinationEnabled: "Switched the audit log on",
-	DestinationDisabled: "Switched the audit log off", DestinationDeleted: "Deleted where the audit log goes",
-	DestinationTested: "Tested the audit log", DestinationWorks: "The audit log can be sent again",
+// lines says what somebody did, after who it was. {item} is the item, and anything else in
+// braces is a detail.
+var lines = map[Action]string{
+	SignIn: "signed in with {item}", SignOut: "signed out",
+	CredentialCreated: "signed in the device or created the token “{item}”", CredentialRevoked: "signed out the device or revoked the token “{item}”",
+	PushChanged: "turned push notifications of a device {push}",
+	UserCreated: "created the user {item}", UserRenamed: "changed the name or email of {item}",
+	UserRoleChanged:   "changed the role of {item} from {role.old} to {role.new}",
+	UserPasswordReset: "reset the password of {item}", UserDisabled: "disabled {item}", UserEnabled: "enabled {item}",
+	DriveCreatorsChanged: "changed who may create shared drives", StorageLimitsChanged: "changed the storage limits of {item}",
+	DriveLimitChanged: "changed the storage limit of the drive “{item}”",
+	TagCreated:        "created the confidentiality tag “{item}”", TagChanged: "changed the confidentiality tag “{item}”",
+	TagsReordered: "changed the order of the confidentiality tags", TagDeleted: "deleted the confidentiality tag “{item}”",
+	IdpCreated: "added the identity provider “{item}”", IdpChanged: "changed the identity provider “{item}”",
+	IdpEnabled: "enabled the identity provider “{item}”", IdpDisabled: "disabled the identity provider “{item}”",
+	IdpDeleted: "deleted the identity provider “{item}”",
+	AppCreated: "added the WorkSpace app “{item}”", AppChanged: "changed the WorkSpace app “{item}”",
+	AppEnabled: "enabled the WorkSpace app “{item}”", AppDisabled: "disabled the WorkSpace app “{item}”", AppDeleted: "deleted the WorkSpace app “{item}”",
+	TenantCreated: "added the organization “{item}”", TenantChanged: "changed the organization “{item}”",
+	StorageAdded: "added the storage backend “{item}”", StorageRenamed: "renamed the storage backend “{item}”",
+	StorageReconfigured: "changed the settings of the storage backend “{item}”", StorageStep: "did a step of setting up or removing the storage backend “{item}”",
+	StorageRetried: "started the setup of the storage backend “{item}” again", StorageConnected: "connected the storage backend “{item}”",
+	StorageKeysChanged: "changed the keys of the storage backend “{item}”", StorageTokenCreated: "created a webhook token for the storage backend “{item}”",
+	StorageEnabled: "enabled the storage backend “{item}”", StorageDisabled: "disabled the storage backend “{item}”",
+	StorageRemovalStarted: "started to remove the storage backend “{item}”", StorageRemoved: "removed the storage backend “{item}”",
+	MoveStarted: "started to move the files of the storage backend “{item}”", MovePaused: "paused moving the files of the storage backend “{item}”",
+	MoveResumed: "went on moving the files of the storage backend “{item}”", MoveStopped: "stopped moving the files of the storage backend “{item}”",
+	MoveEnded:        "moved the files of the storage backend “{item}”",
+	QueueKeysChanged: "changed the keys of the queue {item}", QueueRemoved: "removed the queue {item}", JobRequested: "started the background job {item}",
+	AdminViewed:        "viewed {item}",
+	DestinationChanged: "changed where the audit log goes, to {item}", DestinationEnabled: "switched the audit log on",
+	DestinationDisabled: "switched the audit log off", DestinationDeleted: "deleted where the audit log goes",
+	DestinationTested: "tested the audit log", DestinationWorks: "can send the audit log again",
+
+	FolderCreated: "created the folder “{item}”", FolderColored: "changed the color of the folder “{item}”",
+	FileCreated: "added the file “{item}”", FileSaved: "saved a new version of “{item}”", FileCopied: "copied “{source.name}” to “{item}”",
+	FileOpened: "opened “{item}”", FileOpenedInApp: "opened “{item}” in {app}",
+	FileLocked: "locked “{item}”", FileUnlocked: "took the lock off “{item}”", FileTokenMade: "created a token for the file “{item}”",
+	ItemRenamed: "renamed “{name.old}” to “{name.new}”", ItemMoved: "moved “{item}” from “{folder.old}” to “{folder.new}”",
+	ItemTagged:  "changed the confidentiality tag of “{item}”",
+	ItemTrashed: "put “{item}” in the trash", ItemRestored: "took “{item}” out of the trash", ItemDeleted: "deleted “{item}” for good",
+	TrashExpired: "emptied what was in the trash of “{item}” for too long",
+	VersionNamed: "changed the name of a version of “{item}”", VersionRestored: "restored an old version of “{item}”",
+	VersionDeleted: "deleted a version of “{item}”", VersionsThinned: "deleted {versions} old versions of “{item}”",
+
+	DriveCreated: "created the shared drive “{item}”",
+	ItemShared:   "shared “{item}” with {with.name} as {role.new}", ShareChanged: "changed the access of {with.name} to “{item}”",
+	ShareRevoked: "removed the access of {with.name} to “{item}”", GeneralAccessChanged: "changed the general access to “{item}”",
+	PublicLinkOn: "opened “{item}” to everybody with the link", PublicLinkOff: "closed “{item}” to people who only have the link",
+	InheritanceChanged: "changed whether “{item}” has the access of its folder",
+
+	ItemRefused: "tried to use “{item}”", AdminRefused: "tried to use {item}", TokenRefused: "used a token that doesn't work",
+
+	ServerStarted: "started {item}", ServerStopped: "stopped {item}",
 }
 
-// Title says what the action is.
-func (a Action) Title() string { return titles[a] }
+// adminData names what Viewed and RefuseAdmin are told of, by the name of the query.
+var adminData = map[string]string{
+	"adminUsers": "the list of users", "adminIdentitySources": "where users come from", "sharedDriveCreators": "who may create shared drives",
+	"identityProviders": "the identity providers", "identityProvider": "an identity provider",
+	"storageSettings": "the storage limits", "adminDrives": "the drives of the organization",
+	"storageBackends": "the storage backends", "storageBackendTypes": "the kinds of storage backends", "storageBackendsChanged": "the storage backends",
+	"workerQueues": "the queues", "backgroundJobs": "the background jobs",
+	"workspaceReady": "the settings of WorkSpace apps", "workspaceApps": "the WorkSpace apps",
+	"tenants": "the organizations", "auditLog": "the settings of the audit log", "auditLogChanged": "the settings of the audit log",
+}
+
+var placeholder = regexp.MustCompile(`{[a-z._]+}`)
+
+// Line says who did what, for people who read the event.
+func (e Event) Line() string {
+	said := placeholder.ReplaceAllStringFunc(lines[e.Action], func(name string) string {
+		if name = name[1 : len(name)-1]; name == "item" {
+			return cmp.Or(e.Item.Name, e.Item.ID)
+		}
+		return e.Details[name]
+	})
+	who := cmp.Or(e.Actor.Name, e.Actor.ID, "Somebody")
+	switch e.Actor.Type {
+	case System.Type:
+		who = "Platrium"
+	case visitor.Type:
+		who = "A visitor"
+	}
+	switch line := who + " " + said; e.Outcome {
+	case Refused:
+		return "Refused: " + line
+	case Failed:
+		return "Failed: " + line
+	case Started:
+		return "Started: " + line
+	default:
+		return line
+	}
+}
 
 // Actions lists every action.
-func Actions() []Action { return slices.Sorted(maps.Keys(titles)) }
+func Actions() []Action { return slices.Sorted(maps.Keys(lines)) }

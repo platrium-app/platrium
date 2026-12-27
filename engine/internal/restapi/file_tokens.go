@@ -3,6 +3,7 @@ package restapi
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -47,6 +48,11 @@ func (g *fileGrant) covers(tenantID, fileID string) bool {
 	return tenantID == g.TenantID && fileID == g.FileID
 }
 
+var (
+	errOtherFile = fmt.Errorf("%w: the token is for another file", apperr.ErrForbidden)
+	errReadOnly  = fmt.Errorf("%w: the token is only for reading", apperr.ErrForbidden)
+)
+
 type fileGrantKey struct{}
 
 func fileGrantFrom(ctx context.Context) (*fileGrant, bool) {
@@ -71,7 +77,7 @@ func (a *RestAPI) AcceptFileTokens(prefix string) func(http.Handler) http.Handle
 				session.RejectBearer(w, err)
 				return
 			}
-			r = r.Clone(context.WithValue(r.Context(), fileGrantKey{}, grant))
+			r = r.Clone(context.WithValue(grant.As(r.Context()), fileGrantKey{}, grant))
 			r.Header.Del("Authorization")
 			r.Header.Del("Cookie")
 			next.ServeHTTP(w, r)
@@ -86,6 +92,7 @@ func (a *RestAPI) resolveFileToken(ctx context.Context, secret string) (*fileGra
 	}
 	user, err := a.Actors.ForCredential(ctx, g.TenantID, g.UserID, g.IssuedAt)
 	if errors.Is(err, actor.ErrUnauthenticated) {
+		g.Refused(ctx, "its user is disabled or was signed out")
 		return nil, token.ErrInvalidToken
 	}
 	if err != nil {

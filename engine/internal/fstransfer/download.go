@@ -255,11 +255,12 @@ func (f *Transfers) listRoot(ctx context.Context, p authz.Principal, sel []Downl
 		row := byID[s.ID]
 		if row == nil || caps[s.ID] == 0 {
 			out.Skipped++ // not there, or not visible: indistinguishable on purpose
+			_ = f.files.Deny(ctx, s.ID, 0, authz.CapView, "item")
 			continue
 		}
 		switch row.Kind {
 		case driveitem.KindFILE:
-			if !caps[s.ID].Has(authz.CapDownload) {
+			if f.files.Deny(ctx, s.ID, caps[s.ID], authz.CapDownload, "item") != nil {
 				out.Skipped++
 				continue
 			}
@@ -282,7 +283,7 @@ func (f *Transfers) listRoot(ctx context.Context, p authz.Principal, sel []Downl
 			}
 			out.Entries = append(out.Entries, DownloadEntry{Kind: EntryFile, Path: row.Name, File: file})
 		case driveitem.KindFOLDER:
-			if !caps[s.ID].Has(authz.CapList) {
+			if f.files.Deny(ctx, s.ID, caps[s.ID], authz.CapList, "item") != nil {
 				out.Skipped++
 				continue
 			}

@@ -1,6 +1,7 @@
 package restapi
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"platrium/internal/apperr"
+	"platrium/internal/audit"
 	"platrium/internal/auth/actor"
 	"platrium/internal/authz"
 	"platrium/internal/fsops"
@@ -107,13 +109,14 @@ func (api *RestAPI) UploadSessionInitialize(ctx context.Context, request UploadS
 		// Only a new version of the token's file.
 		refused := UploadSessionInitialize200JSONResponse{Entries: []FilesUploadEntryPlan{}}
 		for _, e := range body.Entries {
-			code, msg := NotFound, "the token is for another file"
+			code, msg, why := NotFound, "the token is for another file", errOtherFile
 			if len(body.Entries) == 1 && e.Kind == FilesUploadEntryKindFile && deref(e.FileId) == g.FileID {
 				if g.MayWrite {
 					continue
 				}
-				code, msg = Forbidden, "the token is only for reading"
+				code, msg, why = Forbidden, "the token is only for reading", errReadOnly
 			}
+			api.FSOps.Refused(ctx, cmp.Or(deref(e.FileId), deref(e.ParentId)), why)
 			refused.Entries = append(refused.Entries, FilesUploadEntryPlan{Ref: e.Ref, Kind: e.Kind, Status: Error, ErrorCode: &code, Error: &msg})
 		}
 		if len(refused.Entries) > 0 {
@@ -343,7 +346,7 @@ func (api *RestAPI) UploadSessionCommit(ctx context.Context, request UploadSessi
 	}
 
 	if len(commits) > 0 {
-		res, err := api.Transfers.CommitUploads(ctx, *holder, commits)
+		res, err := api.Transfers.CommitUploads(api.asTicketHolder(ctx, *holder), *holder, commits)
 		if err != nil {
 			telemetry.UploadFiles.Add(ctx, len(commits), telemetry.Outcome(err))
 			if errors.Is(err, apperr.ErrInvalid) {
@@ -368,6 +371,18 @@ func (api *RestAPI) UploadSessionCommit(ctx context.Context, request UploadSessi
 	return UploadSessionCommit200JSONResponse{Results: results}, nil
 }
 
+// asTicketHolder says for the audit log whose ticket a request without a sign-in has.
+func (api *RestAPI) asTicketHolder(ctx context.Context, p authz.Principal) context.Context {
+	if audit.By(ctx, p.UserID) || !audit.Wanted(ctx, p.TenantID) {
+		return ctx
+	}
+	who := audit.User(p.UserID, "")
+	if u, err := api.UserStore.Get(ctx, p.TenantID, p.UserID); err == nil {
+		who.Name = u.Email
+	}
+	return audit.As(ctx, p.TenantID, who, audit.Party{Type: "upload_ticket"})
+}
+
 // DownloadSessionInitialize handles POST /files/downloadsession/init: list a download and issue tickets.
 func (api *RestAPI) DownloadSessionInitialize(ctx context.Context, request DownloadSessionInitializeRequestObject) (DownloadSessionInitializeResponseObject, error) {
 	body := request.Body
@@ -378,6 +393,9 @@ func (api *RestAPI) DownloadSessionInitialize(ctx context.Context, request Downl
 	if g, ok := fileGrantFrom(ctx); ok {
 		// Only the token's file, as it is now. Not what anyone may open either.
 		if len(body.Items) != 1 || body.Items[0].Id != g.FileID || body.Items[0].VersionId != nil || body.Cursor != nil {
+			if len(body.Items) == 1 {
+				api.FSOps.Refused(ctx, body.Items[0].Id, errOtherFile)
+			}
 			return DownloadSessionInitialize404JSONResponse{}, nil
 		}
 		principal = g.principal
@@ -413,6 +431,7 @@ func (api *RestAPI) DownloadSessionInitialize(ctx context.Context, request Downl
 	if listing.NextCursor != "" {
 		resp.NextCursor = &listing.NextCursor
 	}
+	var opened []*fsops.File
 	for i, en := range listing.Entries {
 		out := FilesDownloadEntry{Kind: FilesDownloadEntryKind(en.Kind), Path: en.Path}
 		if en.File != nil {
@@ -420,13 +439,14 @@ func (api *RestAPI) DownloadSessionInitialize(ctx context.Context, request Downl
 			if err != nil {
 				return nil, err
 			}
+			opened = append(opened, en.File)
 			out.FileId, out.VersionId = ptr(en.File.ID), ptr(en.File.VersionID)
 			telemetry.DownloadFiles.Add(ctx, 1, "ok")
 			out.Size, out.MimeType, out.Ticket = ptr(en.File.Size), ptr(en.File.MimeType), &tok
 		}
 		resp.Entries[i] = out
 	}
-
+	api.FSOps.Opened(ctx, opened...)
 	return resp, nil
 }
 

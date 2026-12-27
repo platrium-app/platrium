@@ -10,6 +10,7 @@ import (
 	"entgo.io/ent/dialect/sql"
 	nanoid "github.com/matoous/go-nanoid/v2"
 
+	"platrium/internal/audit"
 	"platrium/internal/authz"
 	"platrium/internal/infra/db"
 	"platrium/internal/infra/db/ent"
@@ -176,7 +177,7 @@ type NewFile struct {
 
 // CreateFilesTx inserts files and their first versions, however many, in two
 // statements. The caller has made room for them with Storage.AddFile.
-func CreateFilesTx(ctx context.Context, tx *ent.Tx, tenantID, createdBy string, files []NewFile) error {
+func CreateFilesTx(ctx context.Context, tx *ent.Tx, tenantID, createdBy string, files []NewFile) ([]*ent.DriveItem, error) {
 	items := make([]*ent.DriveItemCreate, len(files))
 	versions := make([]*ent.FileVersionCreate, len(files))
 	for i, nf := range files {
@@ -193,17 +194,18 @@ func CreateFilesTx(ctx context.Context, tx *ent.Tx, tenantID, createdBy string, 
 			SetProcessing(nf.C.WaitsFor != nil)
 		versions[i] = versionCreate(tx, tenantID, nf.FileID, nf.VersionID, nf.C, createdBy)
 	}
-	if err := tx.DriveItem.CreateBulk(items...).Exec(ctx); err != nil {
-		return fmt.Errorf("failed to create files: %w", err)
+	created, err := tx.DriveItem.CreateBulk(items...).Save(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create files: %w", err)
 	}
 	if err := tx.FileVersion.CreateBulk(versions...).Exec(ctx); err != nil {
-		return fmt.Errorf("failed to create file versions: %w", err)
+		return nil, fmt.Errorf("failed to create file versions: %w", err)
 	}
-	return nil
+	return created, nil
 }
 
 // appendVersion adds a version to a file and makes it current.
-func (f *FSOps) appendVersion(ctx context.Context, actor authz.Principal, fileID string, c Content) (*FileVersion, error) {
+func (f *FSOps) appendVersion(ctx context.Context, actor authz.Principal, fileID string, c Content, details audit.Details) (*FileVersion, error) {
 	var created *ent.FileVersion
 	err := f.changeItem(ctx, actor.TenantID, fileID, func(ctx context.Context, tx *ent.Tx, item *ent.DriveItem) error {
 		st, err := f.Storage(ctx, tx.Client(), actor.TenantID, item.DriveID)
@@ -211,6 +213,10 @@ func (f *FSOps) appendVersion(ctx context.Context, actor authz.Principal, fileID
 			return err
 		}
 		if created, _, err = AppendVersionTx(ctx, tx, st, actor.TenantID, actor.UserID, NewVersion{FileID: fileID, VersionID: nanoid.Must(), Force: true, C: c}); err != nil {
+			return err
+		}
+		details["version.id"] = created.ID
+		if err := audit.Items(ctx, tx, audit.VersionRestored, details, item); err != nil {
 			return err
 		}
 		return st.Save(ctx, tx)
@@ -245,48 +251,48 @@ type NewVersion struct {
 	C      Content
 }
 
-// AppendVersionTx makes a new version current. It returns the version and the file's
-// folder. Without Force or LockID it fails with ErrConflict unless Base is still current,
+// AppendVersionTx makes a new version current. It returns the version and the file as it
+// was. Without Force or LockID it fails with ErrConflict unless Base is still current,
 // and with ErrStorageFull if st has no room.
-func AppendVersionTx(ctx context.Context, tx *ent.Tx, st *Storage, tenantID, userID string, nv NewVersion) (*ent.FileVersion, string, error) {
+func AppendVersionTx(ctx context.Context, tx *ent.Tx, st *Storage, tenantID, userID string, nv NewVersion) (*ent.FileVersion, *ent.DriveItem, error) {
 	// Under the drive's lock, commits to one file happen one at a time, and their
 	// versions' creation times follow commit order.
 	item, err := tx.DriveItem.Query().
 		Where(driveitem.ID(nv.FileID), driveitem.TenantID(tenantID), driveitem.KindEQ(driveitem.KindFILE)).
 		Only(ctx)
 	if ent.IsNotFound(err) {
-		return nil, "", fmt.Errorf("%w: file not found", ErrNotFound)
+		return nil, nil, fmt.Errorf("%w: file not found", ErrNotFound)
 	}
 	if err != nil {
-		return nil, "", err
+		return nil, nil, err
 	}
 	var lock *ent.FileLock
 	if nv.LockID != "" {
 		if lock, err = savedWithTx(ctx, tx, nv.FileID, nv.LockID); err != nil {
-			return nil, "", err
+			return nil, nil, err
 		}
 		nv.Base = lock.BaseVersionID
 	} else if current := item.CurrentVersionID; !nv.Force && current != nil && *current != nv.Base {
-		return nil, "", fmt.Errorf("%w: the file changed since version %s", ErrConflict, nv.Base)
+		return nil, nil, fmt.Errorf("%w: the file changed since version %s", ErrConflict, nv.Base)
 	}
 	var size int64
 	if item.Size != nil {
 		size = *item.Size
 	}
 	if err := st.AddVersion(item.DriveID, size, nv.C.Size); err != nil {
-		return nil, "", err
+		return nil, nil, err
 	}
 
 	// Nothing is written before this, so that the caller can go on with other files if
 	// this one is refused.
 	if lock != nil {
 		if err := tx.FileLock.UpdateOne(lock).SetBaseVersionID(nv.VersionID).Exec(ctx); err != nil {
-			return nil, "", fmt.Errorf("failed to move the lock to the new version: %w", err)
+			return nil, nil, fmt.Errorf("failed to move the lock to the new version: %w", err)
 		}
 	}
 	if current := item.CurrentVersionID; current != nil && *current != nv.Base && nv.Base != "" {
 		if err := tx.FileVersion.UpdateOneID(*current).SetReplacedUnseen(true).Exec(ctx); err != nil {
-			return nil, "", fmt.Errorf("failed to mark the replaced version: %w", err)
+			return nil, nil, fmt.Errorf("failed to mark the replaced version: %w", err)
 		}
 	}
 	if err := tx.DriveItem.UpdateOne(item).
@@ -295,14 +301,10 @@ func AppendVersionTx(ctx context.Context, tx *ent.Tx, st *Storage, tenantID, use
 		SetCurrentVersionID(nv.VersionID).
 		SetProcessing(nv.C.WaitsFor != nil).
 		Exec(ctx); err != nil {
-		return nil, "", err
+		return nil, nil, err
 	}
 	created, err := versionCreate(tx, tenantID, nv.FileID, nv.VersionID, nv.C, userID).Save(ctx)
-	parent := ""
-	if item.ParentID != nil {
-		parent = *item.ParentID
-	}
-	return created, parent, err
+	return created, item, err
 }
 
 func FileFromEnt(i *ent.DriveItem, v *ent.FileVersion, caps authz.Capability) (*File, error) {
@@ -402,6 +404,24 @@ func (f *FSOps) getFile(ctx context.Context, p authz.Principal, fileId, versionI
 	return FileFromEnt(i, v, caps)
 }
 
+// Opened tells the audit log that the caller gets the contents of files.
+func (f *FSOps) Opened(ctx context.Context, files ...*File) {
+	if len(files) == 0 {
+		return
+	}
+	versions := make([]audit.Version, len(files))
+	for i, file := range files {
+		versions[i] = audit.Version{FileID: file.ID, VersionID: file.VersionID}
+	}
+	audit.Opened(ctx, f.db.Client, files[0].TenantID, versions...)
+}
+
+// Refused tells the audit log that the caller was kept from an item by something else than
+// their access to it.
+func (f *FSOps) Refused(ctx context.Context, itemID string, err error) {
+	audit.RefuseItem(ctx, f.db.Client, itemID, err)
+}
+
 // OwnerOf returns whose drive a file is in: a user, or the drive itself if it is a shared
 // one. The caller has checked the access to the file.
 func (f *FSOps) OwnerOf(ctx context.Context, tenantID, fileID string) (string, error) {
@@ -471,6 +491,11 @@ func (f *FSOps) RenameFileVersion(ctx context.Context, p authz.Principal, fileID
 		} else {
 			upd.SetName(*label)
 		}
+		details := audit.Details{"version.id": v.ID}
+		details.Change("version.name", deref(v.Name), deref(label))
+		if err := audit.Items(ctx, tx, audit.VersionNamed, details, item); err != nil {
+			return err
+		}
 		if out, err = upd.Save(ctx); err != nil {
 			return err
 		}
@@ -507,7 +532,8 @@ func (f *FSOps) RestoreFileVersion(ctx context.Context, p authz.Principal, fileI
 	if err != nil {
 		return nil, err
 	}
-	return f.appendVersion(ctx, p, fileID, Content{Size: src.Size, MimeType: src.MimeType, Ref: ref, Name: label, WaitsFor: awaitedBy(src)})
+	return f.appendVersion(ctx, p, fileID, Content{Size: src.Size, MimeType: src.MimeType, Ref: ref, Name: label, WaitsFor: awaitedBy(src)},
+		audit.Details{"restored.version.id": src.ID})
 }
 
 // DeleteFileVersion permanently removes one version from a file's history.
@@ -535,6 +561,10 @@ func (f *FSOps) DeleteFileVersion(ctx context.Context, p authz.Principal, fileID
 			}
 			return err
 		}
+		details := audit.Details{"version.id": version.ID, "version.name": deref(version.Name)}
+		if err := audit.Items(ctx, tx, audit.VersionDeleted, details, item); err != nil {
+			return err
+		}
 		return purgeVersions(ctx, tx, []*ent.FileVersion{version})
 	})
 }
@@ -553,10 +583,10 @@ func (f *FSOps) CopyFile(ctx context.Context, p authz.Principal, fileID, version
 	if err != nil {
 		return nil, err
 	}
-	if err := DenyUnless(caps[fileID], authz.CapDownload, "source file"); err != nil {
+	if err := f.Deny(ctx, fileID, caps[fileID], authz.CapDownload, "source file"); err != nil {
 		return nil, err
 	}
-	if err := DenyUnless(caps[newParentID], authz.CapCreate, "destination folder"); err != nil {
+	if err := f.Deny(ctx, newParentID, caps[newParentID], authz.CapCreate, "destination folder"); err != nil {
 		return nil, err
 	}
 
@@ -623,7 +653,7 @@ func (f *FSOps) CopyFile(ctx context.Context, p authz.Principal, fileID, version
 			return err
 		}
 		fileID, newVersionID := nanoid.Must(), nanoid.Must()
-		if err := CreateFilesTx(ctx, tx, dest.TenantID, p.UserID, []NewFile{{
+		if _, err := CreateFilesTx(ctx, tx, dest.TenantID, p.UserID, []NewFile{{
 			FileID: fileID, VersionID: newVersionID, DriveID: dest.DriveID, ParentID: dest.ID, Name: name,
 			C: Content{Size: sv.Size, MimeType: sv.MimeType, Ref: ref, WaitsFor: waitsFor},
 		}}); err != nil {
@@ -644,6 +674,11 @@ func (f *FSOps) CopyFile(ctx context.Context, p authz.Principal, fileID, version
 		}
 		v, err := tx.FileVersion.Get(ctx, newVersionID)
 		if err != nil {
+			return err
+		}
+		details := inFolder(dest)
+		details["source.id"], details["source.name"], details["source.version.id"] = src.ID, src.Name, sv.ID
+		if err := audit.Items(ctx, tx, audit.FileCopied, details, item); err != nil {
 			return err
 		}
 		ownTag = item.TagID

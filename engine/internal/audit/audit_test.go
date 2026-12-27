@@ -17,8 +17,8 @@ var ada = audit.User("u1", "ada@example.com")
 
 func TestEveryActionHasATitleAndGoodName(t *testing.T) {
 	for _, a := range audit.Actions() {
-		if a.Title() == "" || !strings.Contains(string(a), ".") || strings.ToLower(string(a)) != string(a) {
-			t.Errorf("%q: %q", a, a.Title())
+		if (audit.Event{Action: a, Item: audit.Party{ID: "x"}}).Line() == "Somebody " || !strings.Contains(string(a), ".") || strings.ToLower(string(a)) != string(a) {
+			t.Errorf("%q: %q", a, (audit.Event{Action: a}).Line())
 		}
 	}
 }

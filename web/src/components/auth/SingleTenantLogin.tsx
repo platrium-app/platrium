@@ -179,7 +179,7 @@ export function LoginForm({ config }: { config: GetAuthConfigQuery["tenantAuthCo
                         <Input
                           id="email"
                           type="email"
-                          placeholder="name@example.com"
+                          placeholder="name@platrium.org"
                           required
                           value={email}
                           onChange={(e) => setEmail(e.target.value)}

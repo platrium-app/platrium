@@ -206,7 +206,7 @@ func (s *server) record(what string, want ...audit.Action) {
 			continue
 		}
 		got = append(got, e.Action)
-		if e.Address != "127.0.0.1" || e.Client != "a test" || e.ID == "" || e.TenantID == "" || e.Action.Title() == "" ||
+		if e.Address != "127.0.0.1" || e.Client != "a test" || e.ID == "" || e.TenantID == "" || strings.Contains(e.Line(), "“”") || strings.Contains(e.Line(), "  ") ||
 			e.Outcome == audit.OK && (e.Actor.Type != "user" || e.Actor.ID == "" || e.Item.Type == "") {
 			s.t.Errorf("%s recorded %+v", what, e)
 		}

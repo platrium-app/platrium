@@ -3,8 +3,10 @@ package fsops
 import (
 	"context"
 	"slices"
+	"strconv"
 	"time"
 
+	"platrium/internal/audit"
 	"platrium/internal/infra/db/ent"
 	"platrium/internal/infra/db/ent/driveitem"
 	"platrium/internal/infra/db/ent/fileversion"
@@ -55,6 +57,9 @@ func (f *FSOps) ThinVersions(ctx context.Context, fileID string) (int, error) {
 				return err
 			}
 			n = len(versions)
+			if err := audit.Items(ctx, tx, audit.VersionsThinned, audit.Details{"versions": strconv.Itoa(n)}, item); err != nil {
+				return err
+			}
 			return purgeVersions(ctx, tx, versions)
 		})
 		if err != nil {

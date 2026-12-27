@@ -3,12 +3,14 @@ package fsops
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
 	"strings"
 	"time"
 
+	"platrium/internal/audit"
 	"platrium/internal/authz"
 	"platrium/internal/infra/db/ent"
 	"platrium/internal/infra/db/ent/driveitem"
@@ -72,7 +74,11 @@ func (f *FSOps) changeAt(ctx context.Context, tenantID, itemID string, fn func(c
 	if err != nil {
 		return err
 	}
-	return f.db.ChangeDrive(ctx, row.DriveID, fn)
+	err = f.db.ChangeDrive(ctx, row.DriveID, fn)
+	if errors.Is(err, ErrForbidden) {
+		audit.RefuseItem(ctx, f.db.Client, itemID, err)
+	}
+	return err
 }
 
 // changeItem is changeAt for a change to the item itself. fn gets the item as it is
@@ -111,8 +117,8 @@ func (f *FSOps) TrashItems(ctx context.Context, p authz.Principal, itemIDs []str
 		return nil, nil, err
 	}
 	parents = make(map[string]string, len(itemIDs))
-	failed, err = f.updateByDrive(ctx, p, itemIDs,
-		func(id string) error { return DenyUnless(caps[id], authz.CapTrash, "item") },
+	failed, err = f.updateByDrive(ctx, p, audit.ItemTrashed, itemIDs,
+		func(id string) error { return f.Deny(ctx, id, caps[id], authz.CapTrash, "item") },
 		func(item *ent.DriveItem) error {
 			if item.ParentID == nil {
 				return fmt.Errorf("%w: a drive cannot be put in the trash", ErrInvalid)
@@ -197,16 +203,18 @@ func (f *FSOps) requireTrashed(ctx context.Context, p authz.Principal, itemID st
 	if err != nil {
 		return err
 	}
-	return denyUnlessTrashed(caps[itemID], need)
+	return f.denyTrashed(ctx, itemID, caps[itemID], need)
 }
 
-// denyUnlessTrashed is DenyUnless for what TrashCapsMany returned.
-func denyUnlessTrashed(caps, need authz.Capability) error {
+// denyTrashed is Deny for what TrashCapsMany returned.
+func (f *FSOps) denyTrashed(ctx context.Context, itemID string, caps, need authz.Capability) error {
 	// Without TRASH the item isn't in their trash at all, so don't confirm it exists.
 	if !caps.Has(authz.CapTrash) {
-		return fmt.Errorf("%w: item is not in the trash", ErrNotFound)
+		err := fmt.Errorf("%w: item is not in the trash", ErrNotFound)
+		audit.RefuseItem(ctx, f.db.Client, itemID, err)
+		return err
 	}
-	return DenyUnless(caps, need, "item")
+	return f.Deny(ctx, itemID, caps, need, "item")
 }
 
 // restoreTarget is where a trashed item goes back to.
@@ -317,6 +325,13 @@ func (f *FSOps) RestoreItem(ctx context.Context, p authz.Principal, itemID strin
 		}
 		if target.restricted {
 			upd.SetInheritPerms(false)
+		}
+		folder, err := tx.DriveItem.Get(ctx, target.parentID)
+		if err != nil {
+			return err
+		}
+		if err := audit.Items(ctx, tx, audit.ItemRestored, inFolder(folder), item); err != nil {
+			return err
 		}
 		return upd.Exec(ctx)
 	})

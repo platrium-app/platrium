@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"platrium/internal/audit"
 	"platrium/internal/authz"
 	"platrium/internal/infra/db/ent"
 	"platrium/internal/infra/db/ent/driveitem"
@@ -76,7 +77,7 @@ func (f *FSOps) CreateFolder(ctx context.Context, p authz.Principal, parentID st
 			return fmt.Errorf("failed to create folder: %w", err)
 		}
 		folder = folderFromEnt(created, parentCaps) // a new folder inherits exactly its parent's access
-		return nil
+		return audit.Items(ctx, tx, audit.FolderCreated, inFolder(parent), created)
 	})
 	if err != nil {
 		return nil, err

@@ -57,6 +57,7 @@ type App struct {
 	// Audit records what people do. It is nil if the edition has no audit log.
 	Audit *audit.Log
 
+	service       string
 	stopReporting func()
 }
 
@@ -92,7 +93,7 @@ func Settings() config.Config {
 // what kind of process this is, and extend is what the edition adds, or nil. It is called once
 // the stores and queues are there. After an error, the process has to end.
 func Start(ctx context.Context, cfg config.Config, service string, extend func(*App) Extension) (*App, error) {
-	a := &App{Config: cfg, Keys: secrets.New(cfg.Secrets.Key)}
+	a := &App{Config: cfg, Keys: secrets.New(cfg.Secrets.Key), service: service}
 	var err error
 	if a.KV, err = kvstore.Open(ctx, cfg.KV); err != nil {
 		return nil, fmt.Errorf("failed to open the key-value store: %w", err)
@@ -211,12 +212,14 @@ func Start(ctx context.Context, cfg config.Config, service string, extend func(*
 	if err := a.Backends.Start(ctx, a.Broker.Follow([]string{notifications.StorageTopic}).Changed()); err != nil {
 		return nil, fmt.Errorf("failed to open the storage: %w", err)
 	}
+	a.recordStart(ctx)
 	return a, nil
 }
 
 // Close closes the stores.
 func (a *App) Close() {
 	defer a.stopReporting() // last, so that everything is in the last report
+	audit.Note(a.Audit.Background(context.Background()), a.lifecycle(audit.ServerStopped))
 	if err := errors.Join(a.DB.Close(), a.KV.Close()); err != nil {
 		log.Printf("failed to close the stores: %v", err)
 	}

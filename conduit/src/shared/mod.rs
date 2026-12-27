@@ -20,7 +20,6 @@ use platrium_sdk::client::{Limits, PlatriumClient};
 use tokio::sync::Semaphore;
 
 use crate::settings::Settings;
-use crate::telemetry::TRACEPARENT;
 use error::Error;
 
 /// A client that takes or sends nothing for this long is given up on.
@@ -50,9 +49,10 @@ impl Shared {
     /// The engine, as whoever sent the request, on the one file of their token.
     pub fn engine(&self, headers: &HeaderMap, query: Option<&str>) -> Result<Engine, Error> {
         let token = token::file_token(headers, query).ok_or(Error::Unauthorized)?;
-        // It is the one of this request here, see `admission`.
-        let trace = headers.get(TRACEPARENT).and_then(|v| v.to_str().ok());
-        let client = self.client.for_token(&token, trace).map_err(|_| Error::Unauthorized)?;
+        // `admission` has put them there.
+        let passed_on: Vec<_> =
+            admission::PASSED_ON.iter().filter_map(|&name| Some((name, headers.get(name)?.to_str().ok()?))).collect();
+        let client = self.client.for_token(&token, &passed_on).map_err(|_| Error::Unauthorized)?;
         Ok(Engine(client.files()))
     }
 }

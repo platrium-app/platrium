@@ -9,6 +9,7 @@ import (
 
 	nanoid "github.com/matoous/go-nanoid/v2"
 
+	"platrium/internal/audit"
 	"platrium/internal/authz"
 	"platrium/internal/fsops"
 	"platrium/internal/infra/db/ent"
@@ -258,14 +259,14 @@ func (f *Transfers) PlanUploads(ctx context.Context, params PlanParams) ([]*Plan
 		var d *dest
 		switch {
 		case e.FileID != "":
-			if err := fsops.DenyUnless(caps[e.FileID], authz.CapEdit, "file"); err != nil {
+			if err := f.files.Deny(ctx, e.FileID, caps[e.FileID], authz.CapEdit, "file"); err != nil {
 				pe.Err = err
 				continue
 			}
 			explicit = append(explicit, i)
 			continue
 		case e.ParentID != "":
-			if err := fsops.DenyUnless(caps[e.ParentID], authz.CapCreate, "destination folder"); err != nil {
+			if err := f.files.Deny(ctx, e.ParentID, caps[e.ParentID], authz.CapCreate, "destination folder"); err != nil {
 				pe.Err = err
 				continue
 			}
@@ -338,7 +339,11 @@ func (f *Transfers) PlanUploads(ctx context.Context, params PlanParams) ([]*Plan
 				if len(builders) == 0 {
 					continue
 				}
-				if err := tx.DriveItem.CreateBulk(builders...).Exec(ctx); err != nil {
+				folders, err := tx.DriveItem.CreateBulk(builders...).Save(ctx)
+				if err != nil {
+					return err
+				}
+				if err := recordCreated(ctx, tx, audit.FolderCreated, folders); err != nil {
 					return err
 				}
 			}

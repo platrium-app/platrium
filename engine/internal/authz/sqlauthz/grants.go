@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"platrium/internal/audit"
 	"platrium/internal/authz"
 	"platrium/internal/infra/db"
 	"platrium/internal/infra/db/ent"
@@ -12,6 +13,7 @@ import (
 	"platrium/internal/infra/db/ent/driveitem"
 	"platrium/internal/infra/db/ent/grant"
 	"platrium/internal/infra/db/ent/group"
+	"platrium/internal/infra/db/ent/predicate"
 	"platrium/internal/infra/db/ent/user"
 )
 
@@ -27,10 +29,13 @@ func (a *Authorizer) require(ctx context.Context, actor authz.Principal, itemID 
 		return 0, err
 	}
 	if caps == 0 {
-		return 0, fmt.Errorf("%w: item", authz.ErrNotFound)
+		err = fmt.Errorf("%w: item", authz.ErrNotFound)
+	} else if !caps.Has(need) {
+		err = fmt.Errorf("%w: requires %s", authz.ErrForbidden, need)
 	}
-	if !caps.Has(need) {
-		return 0, fmt.Errorf("%w: requires %s", authz.ErrForbidden, need)
+	if err != nil {
+		audit.RefuseItem(ctx, a.db.Client, itemID, err)
+		return 0, err
 	}
 	return caps, nil
 }
@@ -82,6 +87,13 @@ func (a *Authorizer) Grant(ctx context.Context, actor authz.Principal, in authz.
 			},
 		})
 		if err != nil {
+			return err
+		}
+		before, err := granted(ctx, tx, toSubject(item.ID, in.Subject))
+		if err != nil {
+			return err
+		}
+		if err := recordShare(ctx, tx, item, before, &authz.Grant{Subject: in.Subject, Role: in.Role, Caps: caps, ExpiresAt: in.ExpiresAt}); err != nil {
 			return err
 		}
 		result, err = upsertGrant(ctx, tx, item, in.Subject, in.Role, caps, in.ExpiresAt, actor.UserID)
@@ -144,11 +156,16 @@ func (a *Authorizer) validateSubject(ctx context.Context, tx *ent.Tx, tenantID s
 	return nil
 }
 
+// toSubject matches the grant of an item to a subject.
+func toSubject(itemID string, s authz.Subject) predicate.Grant {
+	return grant.And(grant.ResourceID(itemID), grant.SubjectType(string(s.Type)), grant.SubjectID(s.ID))
+}
+
 // upsertGrant writes the single grant for (item, subject), replacing any
 // existing one.
 func upsertGrant(ctx context.Context, tx *ent.Tx, item *ent.DriveItem, s authz.Subject, role authz.Role, caps authz.Capability, expires *time.Time, createdBy string) (*ent.Grant, error) {
 	existing, err := tx.Grant.Query().
-		Where(grant.ResourceID(item.ID), grant.SubjectType(string(s.Type)), grant.SubjectID(s.ID)).
+		Where(toSubject(item.ID, s)).
 		Only(ctx)
 	if err != nil && !ent.IsNotFound(err) {
 		return nil, err
@@ -211,6 +228,9 @@ func (a *Authorizer) Revoke(ctx context.Context, actor authz.Principal, grantID 
 			after: func(before []authz.Grant) []authz.Grant { return withoutSubject(before, gone) },
 		})
 		if err != nil {
+			return err
+		}
+		if err := recordShare(ctx, tx, item, grantFromEnt(g), nil); err != nil {
 			return err
 		}
 		err = tx.Grant.DeleteOneID(g.ID).Exec(ctx)
@@ -320,6 +340,9 @@ func (a *Authorizer) SetInheritance(ctx context.Context, actor authz.Principal, 
 			after: func(before []authz.Grant) []authz.Grant { return before },
 		})
 		if err != nil {
+			return err
+		}
+		if err := audit.Change(ctx, tx, audit.InheritanceChanged, "inherits", item.InheritPerms, inherit, item); err != nil {
 			return err
 		}
 		return tx.DriveItem.UpdateOne(item).SetInheritPerms(inherit).Exec(ctx)

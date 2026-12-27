@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	"platrium/internal/audit"
 	"platrium/internal/authz"
 	"platrium/internal/fsops"
 	"platrium/internal/identity"
@@ -45,6 +46,10 @@ func (o *DriveOrchestrator) CanCreateSharedDrive(ctx context.Context, p authz.Pr
 	return o.policies.AppliesTo(ctx, p.TenantID, identity.PolicySharedDriveCreators, p.GroupIDs)
 }
 
+func driveCreated(d *fsops.Drive) audit.Event {
+	return audit.Event{Action: audit.DriveCreated, Item: audit.Party{Type: "drive", ID: d.ID, Name: d.Name}}
+}
+
 // CreateSharedDrive creates a shared drive owned by the tenant and makes the
 // creator its Drive Admin, so someone can open it and add the others.
 //
@@ -60,7 +65,9 @@ func (o *DriveOrchestrator) CreateSharedDrive(ctx context.Context, p authz.Princ
 		return nil, err
 	}
 	if !allowed {
-		return nil, fmt.Errorf("%w: you are not allowed to create shared drives", authz.ErrForbidden)
+		err := fmt.Errorf("%w: you are not allowed to create shared drives", authz.ErrForbidden)
+		audit.RefuseAdmin(ctx, "createSharedDrive", err)
+		return nil, err
 	}
 
 	var created *fsops.Drive
@@ -71,6 +78,9 @@ func (o *DriveOrchestrator) CreateSharedDrive(ctx context.Context, p authz.Princ
 			Name:     name,
 			Type:     fsops.DriveTypeShared,
 		})
+		if err == nil {
+			audit.InTx(ctx, tx, driveCreated(created))
+		}
 		return err
 	})
 	if err != nil {
@@ -82,6 +92,9 @@ func (o *DriveOrchestrator) CreateSharedDrive(ctx context.Context, p authz.Princ
 		if discardErr := o.fsOps.DiscardNewDrive(ctx, p.TenantID, created.ID); discardErr != nil {
 			err = errors.Join(err, fmt.Errorf("also failed to remove the new drive: %w", discardErr))
 		}
+		e := driveCreated(created)
+		e.Outcome, e.Reason = audit.Failed, "it was removed again, because nobody could be made its admin"
+		audit.Note(ctx, e)
 		return nil, fmt.Errorf("failed to make you the drive's admin: %w", err)
 	}
 

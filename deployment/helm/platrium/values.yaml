@@ -15,7 +15,7 @@ imagePullSecrets: []
 # Settings of the engines and workers. All that exist are listed by the engine: --help
 # A value is text, or a map such as {valueFrom: {secretKeyRef: {name: platrium, key: dsn}}}.
 env:
-  # The public address, such as https://files.example.com.
+  # The public address, such as https://files.platrium.org.
   # APP_URL: ""
   DB_DRIVER: postgres
   KV_BACKEND: dynamodb
