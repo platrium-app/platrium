@@ -124,7 +124,7 @@ func RefuseItem(ctx context.Context, client *ent.Client, itemID string, err erro
 		}
 		e := itemEvent(ItemRefused, i, i.Edges.Drive, nil)
 		if e.Reason = err.Error(); hidden {
-			e.Reason = "it isn't shared with them, or is in the trash"
+			e.Reason = "it isn't shared with them, or isn't where they looked for it"
 		}
 		return e, true
 	})

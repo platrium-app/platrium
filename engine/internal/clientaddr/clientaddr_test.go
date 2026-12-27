@@ -47,3 +47,22 @@ func TestProxiesThatMakeNoSense(t *testing.T) {
 		}
 	}
 }
+
+func TestProgramBehindProxies(t *testing.T) {
+	f := New(Config{TrustedProxies: []string{"10.0.0.0/8"}})
+	for _, test := range []struct{ from, passedOn, want string }{
+		{"10.1.2.3:1", "Word", "Word"},
+		{"10.1.2.3:1", "", "conduit"},
+		{"203.0.113.9:1", "Word", "conduit"}, // forged
+	} {
+		r := httptest.NewRequest(http.MethodGet, "/", nil)
+		r.RemoteAddr = test.from
+		r.Header.Set("User-Agent", "conduit")
+		if test.passedOn != "" {
+			r.Header.Set(forwardedProgram, test.passedOn)
+		}
+		if got := f.Program(r); got != test.want {
+			t.Errorf("%+v: %s", test, got)
+		}
+	}
+}
