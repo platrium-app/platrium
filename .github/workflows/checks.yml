@@ -421,7 +421,7 @@ jobs:
           - platform: arm64
             runner: ubuntu-24.04-arm
     env:
-      COMPOSE_FILE: deployment/compose/compose.yaml:deployment/compose/compose.build.yaml
+      COMPOSE_FILE: deployment/compose/compose.yaml
       APP_URL: http://localhost:3000
       PLATRIUM_SECRET_KEY: only-for-this-test
       POSTGRES_PASSWORD: only-for-this-test

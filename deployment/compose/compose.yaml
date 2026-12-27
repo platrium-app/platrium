@@ -1,8 +1,7 @@
 # Platrium on one server: the engine, Conduit and a Postgres database.
 #
-#   docker compose up -d
-#
-# It needs only this file and an .env, for which .env.example has the settings.
+#   cp .env.example .env          and fill it in
+#   docker compose up -d --build
 #
 # Files and the database are in the volumes "data" and "database". Back up both, and
 # PLATRIUM_SECRET_KEY.
@@ -12,6 +11,10 @@ name: platrium
 services:
   engine:
     image: platrium/engine:${PLATRIUM_VERSION:-latest}
+    build: &build
+      context: ../..
+      dockerfile: deployment/docker/Dockerfile
+      target: engine
     restart: unless-stopped
     # Requests that are running get 30 seconds to finish.
     stop_grace_period: 40s
@@ -34,6 +37,9 @@ services:
 
   conduit:
     image: platrium/conduit:${PLATRIUM_VERSION:-latest}
+    build:
+      <<: *build
+      target: conduit
     restart: unless-stopped
     stop_grace_period: 40s
     environment:
