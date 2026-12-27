@@ -28,7 +28,7 @@ var ErrDropped = errors.New("queue: the message was given up on")
 // again makes it again.
 var ErrGone = errors.New("queue: somebody deleted the queue")
 
-// MaxAttempts is how often a message is handed out before it is given up on.
+// MaxAttempts is how often a message is usually handed out before it is given up on.
 const MaxAttempts = 20
 
 // Message is something a Queue handed out.
@@ -86,8 +86,9 @@ type Queue interface {
 	// ctx ends first, the message stays in the queue.
 	PublishAndWait(ctx context.Context, body []byte) error
 	// Receive waits until there are messages and returns up to limit of them. Nobody
-	// else gets them for as long as hide says. It returns early only with an error.
-	Receive(ctx context.Context, limit int, hide time.Duration) ([]Message, error)
+	// else gets them for as long as hide says. One that was handed out so many times is
+	// given up on, or never with 0. It returns early only with an error.
+	Receive(ctx context.Context, limit int, hide time.Duration, attempts int) ([]Message, error)
 	// Hide changes how long received messages stay hidden, counted from now: longer
 	// when the work takes a while, shorter to have them handed out again.
 	Hide(ctx context.Context, msgs []Message, d time.Duration) error

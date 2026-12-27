@@ -23,7 +23,18 @@ type Group struct {
 	// Limit is how many runs, or batches, one worker works on at once for each queue
 	// of the group. A job that takes long holds up the others if this is 1.
 	Limit int
-	Jobs  []Handler
+	// Endless says that requests are tried until they succeed, and not queue.MaxAttempts
+	// times. Its jobs give up by themselves, on what is too old for example.
+	Endless bool
+	Jobs    []Handler
+}
+
+// attempts is how often a request is tried, or 0 for any number of times.
+func (g Group) attempts() int {
+	if g.Endless {
+		return 0
+	}
+	return queue.MaxAttempts
 }
 
 // check returns why a group can't be used like this.

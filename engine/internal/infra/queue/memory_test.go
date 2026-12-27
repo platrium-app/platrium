@@ -25,7 +25,7 @@ func receive(t *testing.T, q Queue, limit int, hide time.Duration) []Message {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
-	msgs, err := q.Receive(ctx, limit, hide)
+	msgs, err := q.Receive(ctx, limit, hide, MaxAttempts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,7 +45,7 @@ func empty(t *testing.T, q Queue) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
 	defer cancel()
-	if msgs, err := q.Receive(ctx, 10, time.Minute); !errors.Is(err, context.DeadlineExceeded) {
+	if msgs, err := q.Receive(ctx, 10, time.Minute, MaxAttempts); !errors.Is(err, context.DeadlineExceeded) {
 		t.Errorf("received %v, %v", bodies(msgs), err)
 	}
 }
@@ -114,7 +114,7 @@ func TestManyReadersShareTheWork(t *testing.T) {
 	for range 8 {
 		readers.Go(func() {
 			for {
-				msgs, err := q.Receive(ctx, 7, time.Minute)
+				msgs, err := q.Receive(ctx, 7, time.Minute, MaxAttempts)
 				if err != nil {
 					return
 				}

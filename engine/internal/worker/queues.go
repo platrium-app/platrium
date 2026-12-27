@@ -143,7 +143,7 @@ func (f *follower) read(ctx context.Context, r queue.Registered) error {
 		}
 	}
 	f.reading[r.ID] = reading{r.Registration, stop, gone}
-	rd := reader{Worker: f.w, lost: lost, from: r.Registration, queue: q, batch: g.batch(), room: make(chan struct{}, g.Limit)}
+	rd := reader{Worker: f.w, lost: lost, from: r.Registration, queue: q, batch: g.batch(), room: make(chan struct{}, g.Limit), attempts: g.attempts()}
 	if !own {
 		rd.reads = &listed{*g.reads(), g}
 	}
@@ -162,6 +162,8 @@ type reader struct {
 	reads *listed
 	// room has something in it for each run that goes on.
 	room chan struct{}
+	// attempts is how often a message is tried, or 0 for any number of times.
+	attempts int
 }
 
 // batch is messages for one job that are done together.
@@ -186,7 +188,7 @@ func (r reader) read(ctx, receiving context.Context) {
 			return
 		case r.room <- struct{}{}:
 		}
-		msgs, err := r.queue.Receive(receiving, r.batch, r.messageLease)
+		msgs, err := r.queue.Receive(receiving, r.batch, r.messageLease, r.attempts)
 		if err != nil {
 			<-r.room
 			if receiving.Err() != nil {
@@ -290,11 +292,34 @@ func (r reader) handle(ctx context.Context, b batch) {
 	stop()
 	<-hidden
 
-	if err != nil {
+	var later *Later
+	switch {
+	case errors.As(err, &later) && len(b.msgs) == len(b.args):
+		r.putSomeBack(ctx, b, later)
+	case err != nil:
 		r.putBack(ctx, b, err)
-		return
+	default:
+		r.done(ctx, b)
 	}
-	r.done(ctx, b)
+}
+
+// putSomeBack finishes the messages that are done, and has the others come back.
+func (r reader) putSomeBack(ctx context.Context, b batch, later *Later) {
+	done := batch{job: b.job}
+	after := map[time.Duration][]queue.Message{}
+	for i, m := range b.msgs {
+		if wait, failed := later.Which[i]; failed {
+			after[wait] = append(after[wait], m)
+		} else {
+			done.msgs = append(done.msgs, m)
+		}
+	}
+	if len(done.msgs) > 0 {
+		r.done(ctx, done)
+	}
+	for wait, msgs := range after {
+		r.hide(ctx, batch{job: b.job, msgs: msgs}, wait)
+	}
 }
 
 // do starts the job. One message can ask for more runs than the job wants at once.
@@ -378,11 +403,6 @@ func (r reader) putBack(ctx context.Context, b batch, reason error) {
 	attempt := 0
 	for _, m := range b.msgs {
 		attempt = max(attempt, m.Attempt)
-		result := "again"
-		if m.Attempt >= queue.MaxAttempts {
-			result = "given_up"
-		}
-		telemetry.QueueMessages.Add(ctx, 1, r.from.Kind(), result)
 	}
 	wait := r.minRetry
 	for i := 1; i < attempt && wait < maxRetry; i++ {
@@ -390,6 +410,18 @@ func (r reader) putBack(ctx context.Context, b batch, reason error) {
 	}
 	wait = min(wait, maxRetry)
 	log.Printf("worker: %s failed for %d messages of the queue %s, trying again in %s: %v", b.job.name, len(b.msgs), r.from.Name(), wait, reason)
+	r.hide(ctx, b, wait)
+}
+
+// hide has messages come back after a while.
+func (r reader) hide(ctx context.Context, b batch, wait time.Duration) {
+	for _, m := range b.msgs {
+		result := "again"
+		if r.attempts > 0 && m.Attempt >= r.attempts {
+			result = "given_up"
+		}
+		telemetry.QueueMessages.Add(ctx, 1, r.from.Kind(), result)
+	}
 	if err := r.queue.Hide(ctx, b.msgs, wait); err != nil {
 		log.Printf("worker: %s could not put %d messages back: %v", b.job.name, len(b.msgs), err)
 	}

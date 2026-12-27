@@ -181,7 +181,7 @@ func Run(t *testing.T, open func(t *testing.T) queue.Broker) {
 		publish(t, q, "bad")
 		for i := 1; ; i++ {
 			ctx, cancel := context.WithTimeout(t.Context(), time.Second)
-			msgs, err := q.Receive(ctx, 1, short)
+			msgs, err := q.Receive(ctx, 1, short, queue.MaxAttempts)
 			cancel()
 			if errors.Is(err, context.DeadlineExceeded) {
 				break
@@ -202,6 +202,22 @@ func Run(t *testing.T, open func(t *testing.T) queue.Broker) {
 		}
 	})
 
+	t.Run("never giving up", func(t *testing.T) {
+		q := created(t)
+		publish(t, q, "a")
+		for i := range queue.MaxAttempts + 2 {
+			ctx, cancel := context.WithTimeout(t.Context(), patience)
+			msgs, err := q.Receive(ctx, 1, short, 0)
+			cancel()
+			if err != nil || msgs[0].Attempt != i+1 {
+				t.Fatalf("attempt %d: %+v, %v", i+1, msgs, err)
+			}
+			if err := q.Hide(t.Context(), msgs, 0); err != nil {
+				t.Fatal(err)
+			}
+		}
+	})
+
 	t.Run("checking and deleting", func(t *testing.T) {
 		q := created(t)
 		if err := q.Check(t.Context()); err != nil {
@@ -216,7 +232,7 @@ func Run(t *testing.T, open func(t *testing.T) queue.Broker) {
 		counts(queue.Stats{})
 		publish(t, q, "a", "b")
 		counts(queue.Stats{Waiting: 2})
-		msgs, err := q.Receive(t.Context(), 1, time.Minute)
+		msgs, err := q.Receive(t.Context(), 1, time.Minute, queue.MaxAttempts)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -260,7 +276,7 @@ func receive(t *testing.T, q queue.Queue, limit int, hide time.Duration) []queue
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), patience)
 	defer cancel()
-	msgs, err := q.Receive(ctx, limit, hide)
+	msgs, err := q.Receive(ctx, limit, hide, queue.MaxAttempts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -291,7 +307,7 @@ func empty(t *testing.T, q queue.Queue) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
 	defer cancel()
-	if msgs, err := q.Receive(ctx, 10, short); !errors.Is(err, context.DeadlineExceeded) {
+	if msgs, err := q.Receive(ctx, 10, short, queue.MaxAttempts); !errors.Is(err, context.DeadlineExceeded) {
 		t.Errorf("received %d messages, %v", len(msgs), err)
 	}
 }

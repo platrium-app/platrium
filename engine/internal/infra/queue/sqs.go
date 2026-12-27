@@ -342,7 +342,7 @@ func (q *sqsQueue) PublishAndWait(ctx context.Context, body []byte) error {
 }
 
 // Receive implements Queue.
-func (q *sqsQueue) Receive(ctx context.Context, limit int, hide time.Duration) ([]Message, error) {
+func (q *sqsQueue) Receive(ctx context.Context, limit int, hide time.Duration, attempts int) ([]Message, error) {
 	for {
 		msgs, err := q.receive(ctx, limit, hide, sqsPoll)
 		if ctx.Err() != nil {
@@ -359,7 +359,7 @@ func (q *sqsQueue) Receive(ctx context.Context, limit int, hide time.Duration) (
 		if more := min((limit-len(msgs)+sqsBatch-1)/sqsBatch, sqsParallel); len(msgs) == sqsBatch && more > 0 {
 			msgs = append(msgs, q.collect(ctx, more, limit-len(msgs), hide)...)
 		}
-		if msgs = q.giveUp(ctx, msgs); len(msgs) > 0 {
+		if msgs = q.giveUp(ctx, msgs, attempts); len(msgs) > 0 {
 			return msgs, nil
 		}
 	}
@@ -420,20 +420,20 @@ func (q *sqsQueue) collect(ctx context.Context, requests, limit int, hide time.D
 }
 
 // giveUp removes messages of ours that failed too often.
-func (q *sqsQueue) giveUp(ctx context.Context, msgs []Message) []Message {
-	if q.feeds() {
+func (q *sqsQueue) giveUp(ctx context.Context, msgs []Message, attempts int) []Message {
+	if attempts == 0 || q.feeds() {
 		return msgs
 	}
 	var bad []Message
 	msgs = slices.DeleteFunc(msgs, func(m Message) bool {
-		if m.Attempt <= MaxAttempts {
+		if m.Attempt <= attempts {
 			return false
 		}
 		bad = append(bad, m)
 		return true
 	})
 	if len(bad) > 0 {
-		log.Printf("queue: giving up on %d messages in %s after %d attempts", len(bad), q.name, MaxAttempts)
+		log.Printf("queue: giving up on %d messages in %s after %d attempts", len(bad), q.name, attempts)
 		if err := q.Done(ctx, bad); err != nil {
 			log.Printf("queue: %v", err)
 		}

@@ -35,18 +35,18 @@ func TestRedisLateWorker(t *testing.T) {
 	if err := q.Publish(t.Context(), []byte("a")); err != nil {
 		t.Fatal(err)
 	}
-	late, err := q.Receive(t.Context(), 1, 50*time.Millisecond)
+	late, err := q.Receive(t.Context(), 1, 50*time.Millisecond, queue.MaxAttempts)
 	if err != nil {
 		t.Fatal(err)
 	}
-	now, err := q.Receive(t.Context(), 1, 300*time.Millisecond)
+	now, err := q.Receive(t.Context(), 1, 300*time.Millisecond, queue.MaxAttempts)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := errors.Join(q.Hide(t.Context(), late, time.Hour), q.Done(t.Context(), late)); err != nil {
 		t.Fatal(err)
 	}
-	again, err := q.Receive(t.Context(), 1, time.Minute)
+	again, err := q.Receive(t.Context(), 1, time.Minute, queue.MaxAttempts)
 	if err != nil || again[0].Attempt != now[0].Attempt+1 {
 		t.Errorf("got %v, %v", again, err)
 	}
@@ -76,7 +76,7 @@ func TestRedisManyWorkers(t *testing.T) {
 					return
 				default:
 				}
-				msgs, err := q.Receive(t.Context(), 7, time.Minute)
+				msgs, err := q.Receive(t.Context(), 7, time.Minute, queue.MaxAttempts)
 				if err != nil {
 					return // it was deleted
 				}
@@ -125,7 +125,7 @@ func TestRedisLostTheQueue(t *testing.T) {
 	}
 	got := make(chan error, 1)
 	go func() {
-		_, err := q.Receive(t.Context(), 1, time.Minute)
+		_, err := q.Receive(t.Context(), 1, time.Minute, queue.MaxAttempts)
 		got <- err
 	}()
 	time.Sleep(50 * time.Millisecond)
@@ -142,7 +142,7 @@ func TestRedisLostTheQueue(t *testing.T) {
 	if err := q.Publish(t.Context(), []byte("a")); err != nil {
 		t.Fatal(err)
 	}
-	if msgs, err := q.Receive(t.Context(), 1, time.Minute); err != nil || len(msgs) != 1 {
+	if msgs, err := q.Receive(t.Context(), 1, time.Minute, queue.MaxAttempts); err != nil || len(msgs) != 1 {
 		t.Errorf("%v, %v", msgs, err)
 	}
 }
