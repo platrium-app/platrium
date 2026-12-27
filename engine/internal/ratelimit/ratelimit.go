@@ -18,20 +18,22 @@ import (
 type Limiter struct {
 	client redis.UniversalClient
 	prefix string
+	from   *addresses
 }
 
 // New returns the limiter of an installation. client is nil without Redis.
-func New(client redis.UniversalClient, installation string) *Limiter {
-	return &Limiter{client: client, prefix: "platrium:" + installation + ":limit:"}
+func New(c Config, client redis.UniversalClient, installation string) *Limiter {
+	proxies, _ := c.proxies()
+	return &Limiter{client: client, prefix: "platrium:" + installation + ":limit:", from: &addresses{proxies: proxies}}
 }
 
 // ByIP lets each address through so many times in a period. Limits with another name
 // count apart.
 func (l *Limiter) ByIP(name string, requests int, period time.Duration) func(http.Handler) http.Handler {
 	if l.client == nil {
-		return httprate.LimitByIP(requests, period)
+		return httprate.LimitBy(requests, period, l.from.key)
 	}
-	return httprate.Limit(requests, period, httprate.WithKeyByIP(),
+	return httprate.Limit(requests, period, httprate.WithKeyFuncs(l.from.key),
 		httprate.WithLimitCounter(&counter{Limiter: l, name: name, period: period}),
 		httprate.WithErrorHandler(func(w http.ResponseWriter, _ *http.Request, err error) {
 			log.Printf("ratelimit: could not count a request: %v", err)
