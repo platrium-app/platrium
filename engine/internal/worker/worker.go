@@ -232,7 +232,7 @@ func (w *Worker) renew(ctx context.Context, cancel context.CancelCauseFunc, job,
 // it runs in.
 func protect(ctx context.Context, job string, work func(context.Context) (string, error)) (result string, err error) {
 	start := time.Now()
-	ctx, end := telemetry.Trace(ctx, "job "+job, "job", job)
+	ctx, end := telemetry.Trace(ctx, "job "+job, "job_name", job)
 	defer func() {
 		end(telemetry.Outcome(err))
 		telemetry.Jobs.Since(ctx, start, job, telemetry.Outcome(err))

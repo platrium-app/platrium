@@ -43,7 +43,9 @@ func report(t *testing.T, part float64) (metrics func() string, spans func() tra
 			for _, a := range set.ToSlice() {
 				line += fmt.Sprintf(" %s=%s", a.Key, a.Value.String())
 			}
-			lines = append(lines, fmt.Sprintf("%s: %v", line, value))
+			if value != int64(0) { // counters start with those
+				lines = append(lines, fmt.Sprintf("%s: %v", line, value))
+			}
 		}
 		for _, s := range got.ScopeMetrics {
 			for _, m := range s.Metrics {
@@ -88,6 +90,34 @@ func TestAttributesHaveOnlyTheValuesInTheList(t *testing.T) {
 	}
 }
 
+func TestCountersStartAtZero(t *testing.T) {
+	reader := metric.NewManualReader()
+	if _, err := newReporter(metric.NewMeterProvider(metric.WithReader(reader)).Meter("test"), nil); err != nil {
+		t.Fatal(err)
+	}
+	var got metricdata.ResourceMetrics
+	if err := reader.Collect(t.Context(), &got); err != nil {
+		t.Fatal(err)
+	}
+	points := map[string]int{}
+	for _, m := range got.ScopeMetrics[0].Metrics {
+		points[m.Name] = len(m.Data.(metricdata.Sum[int64]).DataPoints)
+	}
+	if points[SignIns.Name] != 2*3 || points[UploadBytes.Name] != 1 || points[UploadChunks.Name] != 0 {
+		t.Errorf("got %v", points)
+	}
+}
+
+// instrumentsOf returns what a process reports with, by the index of the metric.
+func instrumentsOf(t *testing.T) *instruments {
+	t.Helper()
+	r, err := newReporter(metric.NewMeterProvider().Meter("test"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &r.instruments
+}
+
 func TestTheListIsSound(t *testing.T) {
 	names := map[string]bool{}
 	for _, m := range all {
@@ -95,6 +125,11 @@ func TestTheListIsSound(t *testing.T) {
 			t.Errorf("%s is there twice, or not complete", m.Name)
 		}
 		names[m.Name] = true
+		for _, a := range m.attrs {
+			if a.key == "job" || a.key == "instance" {
+				t.Errorf("%s has an attribute that Prometheus replaces", m.Name)
+			}
+		}
 	}
 	if len(all) > len(sources) {
 		t.Error("there is no room for all metrics in sources")

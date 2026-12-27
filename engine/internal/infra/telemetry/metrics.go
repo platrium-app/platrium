@@ -43,8 +43,8 @@ var (
 	// Not every driver knows what it gave up on. SQS does that by itself.
 	QueueMessages = counter("platrium.queue.messages", "{message}", "What became of messages that workers got.", open("queue"), of("result", "done", "again", "given_up"))
 
-	Jobs    = timer("platrium.job.duration", "How long jobs took.", open("job"), outcome)
-	JobAges = gauge("platrium.job.last_run_age", "s", "How long ago the latest run of a job with set times ended, and whether it worked. The same from every engine.", open("job"), of("outcome", "ok", "error"))
+	Jobs    = timer("platrium.job.duration", "How long jobs took.", open("job_name"), outcome)
+	JobAges = gauge("platrium.job.last_run_age", "s", "How long ago the latest run of a job with set times ended, and whether it worked. The same from every engine.", open("job_name"), of("outcome", "ok", "error"))
 
 	Stores      = timer("db.client.operation.duration", "How long the database, the key-value store and Redis took.", open("db.system.name"), open("db.operation.name"), outcome)
 	Connections = gauge("db.client.connection.count", "{connection}", "Connections of this process to the database.", of("state", "used", "idle"))
@@ -104,6 +104,8 @@ type attr struct {
 	values []string
 }
 
+// open is an attribute whose values come from the code. It must not be called job or
+// instance: Prometheus has its own labels with these names.
 func open(key string) attr                 { return attr{key: key} }
 func of(key string, values ...string) attr { return attr{key, values} }
 
@@ -153,11 +155,35 @@ type Counter struct{ *Metric }
 
 func counter(name, unit, help string, attrs ...attr) Counter {
 	m := list(name, unit, help, attrs)
-	m.make = func(meter metric.Meter, in *instruments) (err error) {
-		in.counters[m.index], err = meter.Int64Counter(name, metric.WithUnit(unit), metric.WithDescription(help))
-		return err
+	m.make = func(meter metric.Meter, in *instruments) error {
+		c, err := meter.Int64Counter(name, metric.WithUnit(unit), metric.WithDescription(help))
+		if err != nil {
+			return err
+		}
+		in.counters[m.index] = c
+		// Start at 0, so that the first failure of its kind shows as a change.
+		for _, values := range combinations(attrs) {
+			c.Add(context.Background(), 0, m.with(values))
+		}
+		return nil
 	}
 	return Counter{m}
+}
+
+// combinations are all values that the attributes can have together, or none if that isn't
+// known.
+func combinations(attrs []attr) [][]string {
+	out := [][]string{nil}
+	for _, a := range attrs {
+		var longer [][]string
+		for _, values := range out {
+			for _, v := range a.values {
+				longer = append(longer, append(slices.Clip(values), v))
+			}
+		}
+		out = longer
+	}
+	return out
 }
 
 // Add counts n more. values are those of the attributes, in their order.

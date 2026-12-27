@@ -40,6 +40,7 @@ Don't add one for a step inside a function, for a helper, for what a log line sa
 ## When you added one
 
 - Update the table in `telemetry.mdx`.
+- Add it to a dashboard in `telemetry/grafana/dashboards` if it answers its question there, or to `telemetry/prometheus/alerts.yaml` if somebody has to act on it at once.
 - If it is part of uploading, downloading or signing in, add it to `engine/e2e/telemetry_test.go`. For Conduit, that is the test about reports in `conduit/tests/e2e.rs`.
 - If the change handles a new kind of secret, add it to the ones that these tests look for.
 - Run `go test ./internal/infra/telemetry ./e2e -run 'Telemetry|List|Attributes'` in `engine`.

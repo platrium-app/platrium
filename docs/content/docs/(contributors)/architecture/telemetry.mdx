@@ -80,6 +80,8 @@ telemetry.Goroutines.From(func() []telemetry.Reading {
 })
 ```
 
+No attribute can be called `job` or `instance`, because Prometheus has its own labels with these names.
+
 An attribute is made with `of` if its values are known, and with `open` if they come from the code, such as the names of jobs. **A value never comes from a request**: it could be a secret, and every new value is another series that the backend has to store.
 
 Nobody has to check whether telemetry is on. The calls only change numbers in memory, and the library sends those to the collector once a minute.
@@ -103,8 +105,8 @@ Nobody has to check whether telemetry is on. The calls only change numbers in me
 | `platrium.queue.depth` | queue, state | Messages in a queue. |
 | `platrium.queue.wait_time` | queue | How long messages waited for a worker. |
 | `platrium.queue.messages` | queue, result | Messages that were done, tried again or given up on. |
-| `platrium.job.duration` | job, outcome | How long jobs took. |
-| `platrium.job.last_run_age` | job, outcome | How long ago a job with set times last ended. |
+| `platrium.job.duration` | job_name, outcome | How long jobs took. |
+| `platrium.job.last_run_age` | job_name, outcome | How long ago a job with set times last ended. |
 | `db.client.operation.duration` | system, operation, outcome | SQL, the key-value store and Redis. |
 | `db.client.connection.count`, `db.client.connection.max` | state | Connections to the database. |
 | `platrium.auth.sign_ins` | method, result | Attempts to sign in on the web. |
@@ -134,6 +136,14 @@ Conduit starts a trace and passes it to the engine in `traceparent`. The engine 
 Names and IDs of files and people, tokens, addresses, SQL, GraphQL variables and the texts of errors. Only the **pattern** of a route is reported, such as `/file/{id}`, because an address can hold a token or a signature. A GraphQL request is called by its first field, since clients can give it any name.
 
 The tests in `engine/e2e` and `conduit/tests` run the real programs with a collector that keeps everything, and look for the secrets in it.
+
+## Dashboards and Alerts
+
+`telemetry` in the root of the repository has dashboards for Grafana and alerts for Prometheus. The overview says whether something is wrong and where, and the others show uploads and storage, the worker with its queues and jobs, databases, and Conduit.
+
+Prometheus has other names for the metrics: dots become underscores, and the unit comes at the end. `platrium.upload.bytes` is `platrium_upload_bytes_total` there. A test in `internal/infra/telemetry` compares every query with the list, so a metric can't get another name without the dashboards.
+
+A counter whose values are all known starts at 0. Prometheus only sees a change between two values, so it would miss the first failure otherwise.
 
 ## A Collector That Is Down
 

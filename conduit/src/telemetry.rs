@@ -88,7 +88,7 @@ pub fn start() -> Result<Telemetry, String> {
         .build();
 
     let meter = metrics.meter("platrium");
-    let _ = METRICS.set(Metrics {
+    let reported_with = Metrics {
         tracer: traces.tracer("platrium"),
         requests: meter
             .f64_histogram("http.server.request.duration")
@@ -99,7 +99,17 @@ pub fn start() -> Result<Telemetry, String> {
         transfers: meter.u64_counter("platrium.conduit.transfers").with_unit("{file}").with_description("What became of files that went through Conduit.").build(),
         bytes: meter.u64_counter("platrium.conduit.transfer.bytes").with_unit("By").with_description("What went through Conduit.").build(),
         wopi: meter.u64_counter("platrium.wopi.operations").with_unit("{operation}").with_description("What editors did.").build(),
-    });
+    };
+    // Start at 0, so that an idle Conduit shows, and the first failure is a change.
+    for (direction, via) in [("in", "http"), ("in", "wopi"), ("out", "http"), ("out", "wopi")] {
+        let what = [KeyValue::new("direction", direction), KeyValue::new("via", via)];
+        reported_with.bytes.add(0, &what);
+        for result in ["ok", "failed"] {
+            let [direction, via] = what.clone();
+            reported_with.transfers.add(0, &[direction, via, KeyValue::new("result", result)]);
+        }
+    }
+    let _ = METRICS.set(reported_with);
     Ok(Telemetry(Some((metrics, traces))))
 }
 

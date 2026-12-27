@@ -111,7 +111,7 @@ func TestTelemetry(t *testing.T) {
 		"platrium.queue.messages queue=attachedfs result=done",
 		"platrium.queue.wait_time queue=attachedfs",
 		"platrium.queue.depth queue=attachedfs state=waiting",
-		"platrium.job.duration job=storage_events outcome=ok",
+		"platrium.job.duration job_name=storage_events outcome=ok",
 		"platrium.auth.sign_ins method=password result=ok",
 		"platrium.auth.sign_ins method=password result=refused",
 		"db.client.operation.duration db.operation.name=INSERT db.system.name=sqlite outcome=ok",
