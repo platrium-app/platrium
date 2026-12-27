@@ -31,6 +31,8 @@ services:
     ports:
       - ${LISTEN:-127.0.0.1}:3000:3000
     volumes:
+      # The image keeps the key-value store in /data/kv (KV_BADGER_PATH) and files in
+      # /data/files (STORAGE_ATTACHEDFS_PATH).
       - data:/data
 
   conduit:
