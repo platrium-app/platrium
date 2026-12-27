@@ -142,6 +142,17 @@ export const STORAGE_BACKENDS = graphql(`
       }
       leaves
       stays
+      move {
+        to
+        state
+        progress
+        waitsUntil
+        size
+        unreadable
+        problem
+        retryAt
+        startedAt
+      }
       createdAt
     }
   }
@@ -222,6 +233,38 @@ export const SET_STORAGE_BACKEND_ENABLED = graphql(`
     setStorageBackendEnabled(id: $id, enabled: $enabled) {
       id
       state
+    }
+  }
+`)
+
+export const MOVE_STORAGE_BACKEND_FILES = graphql(`
+  mutation MoveStorageBackendFiles($id: ID!, $to: ID!) {
+    moveStorageBackendFiles(id: $id, to: $to) {
+      id
+    }
+  }
+`)
+
+export const PAUSE_STORAGE_MOVE = graphql(`
+  mutation PauseStorageMove($id: ID!) {
+    pauseStorageMove(id: $id) {
+      id
+    }
+  }
+`)
+
+export const RESUME_STORAGE_MOVE = graphql(`
+  mutation ResumeStorageMove($id: ID!) {
+    resumeStorageMove(id: $id) {
+      id
+    }
+  }
+`)
+
+export const STOP_STORAGE_MOVE = graphql(`
+  mutation StopStorageMove($id: ID!) {
+    stopStorageMove(id: $id) {
+      id
     }
   }
 `)

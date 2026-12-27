@@ -179,16 +179,20 @@ func (j *ChunkGC) delete(ctx context.Context, deleted *chunkTotal, unused map[st
 func copiesOf(chunks map[string]*fsops.ChunkMetadata) []fsops.ChunkCopy {
 	out := make([]fsops.ChunkCopy, 0, len(chunks))
 	for hash, meta := range chunks {
-		out = append(out, meta.Copy(hash))
+		out = append(out, meta.Copies(hash)...)
 	}
 	return out
 }
 
 // add counts chunks and looks up their size.
-func (j *ChunkGC) add(ctx context.Context, t *chunkTotal, chunks []fsops.ChunkCopy) error {
-	sizes, err := j.Storage.ChunkSizes(ctx, chunks)
+func (j *ChunkGC) add(ctx context.Context, t *chunkTotal, copies []fsops.ChunkCopy) error {
+	sizes, err := j.Storage.ChunkSizes(ctx, copies)
 	if err != nil {
 		return fmt.Errorf("failed to look up the size of chunks: %w", err)
+	}
+	chunks := map[string]bool{} // one that moves to other storage has two copies
+	for _, c := range copies {
+		chunks[c.Hash] = true
 	}
 	t.Chunks += len(chunks)
 	for _, size := range sizes {

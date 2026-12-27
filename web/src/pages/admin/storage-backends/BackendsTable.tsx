@@ -1,4 +1,5 @@
 import {
+  ArrowRightLeftIcon,
   BanIcon,
   InfoIcon,
   KeyRound,
@@ -18,11 +19,15 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { cn } from "@/lib/utils"
+import { formatBytes } from "@/lib/format"
 import { BackendStateBadge } from "./BackendStateBadge"
 import {
   currentStep,
   inSetup,
+  isMoving,
   isRemoving,
+  moveStage,
+  moveTargets,
   nameOf,
   type BackendNode,
 } from "./types"
@@ -43,14 +48,17 @@ export type BackendAction =
   | "webhook"
   | "disable"
   | "enable"
+  | "move"
   | "remove"
 
 function RowMenu({
   backend,
+  canMove,
   hasKeys,
   onAction,
 }: {
   backend: BackendNode
+  canMove: boolean
   hasKeys: boolean
   onAction: (action: BackendAction, backend: BackendNode) => void
 }) {
@@ -69,6 +77,8 @@ function RowMenu({
     </DropdownMenuItem>
   )
   const setUp = !inSetup(backend) && !isRemoving(backend)
+  const moves = isMoving(backend)
+  const off = backend.state === "DISABLED" || backend.state === "MIGRATING"
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
@@ -95,11 +105,18 @@ function RowMenu({
         {setUp &&
           backend.webhook &&
           item("webhook", WebhookIcon, "Webhook token")}
-        {backend.state === "DISABLED" && item("enable", PlayIcon, "Enable")}
         {setUp &&
-          backend.state !== "DISABLED" &&
-          item("disable", BanIcon, "Disable")}
-        {(inSetup(backend) || backend.state === "DISABLED") && (
+          moves &&
+          item("move", ArrowRightLeftIcon, "Migration progress")}
+        {setUp &&
+          !moves &&
+          canMove &&
+          item("move", ArrowRightLeftIcon, "Migrate files")}
+        {backend.state === "DISABLED" &&
+          !moves &&
+          item("enable", PlayIcon, "Enable")}
+        {setUp && !off && !moves && item("disable", BanIcon, "Disable")}
+        {(inSetup(backend) || (backend.state === "DISABLED" && !moves)) && (
           <>
             <DropdownMenuSeparator />
             {item("remove", Trash2, "Remove", true)}
@@ -113,6 +130,15 @@ function RowMenu({
 /** What there is to say about the state, in one line. */
 function detail(b: BackendNode): string | null | undefined {
   if (b.state === "UNREACHABLE") return b.problem
+  if (b.move && isMoving(b)) {
+    const { state, problem, size } = b.move
+    if (problem && state === "RUNNING") return problem
+    return `${moveStage(b.move)}, ${formatBytes(Number(size))} migrated`
+  }
+  if (b.move && b.state === "DISABLED")
+    return b.move.unreadable.length > 0
+      ? "Migrated, except for unreadable contents"
+      : "All files migrated"
   if (!inSetup(b) && !isRemoving(b)) return null
   const step = currentStep(b)
   if (!step) return null
@@ -171,7 +197,12 @@ export function BackendsTable({
               )}
             </div>
             <div className={COL.menu}>
-              <RowMenu backend={b} hasKeys={hasKeys(b)} onAction={onAction} />
+              <RowMenu
+                backend={b}
+                canMove={moveTargets(b, backends).length > 0}
+                hasKeys={hasKeys(b)}
+                onAction={onAction}
+              />
             </div>
           </div>
         ))}

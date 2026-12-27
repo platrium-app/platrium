@@ -240,7 +240,8 @@ impl SeqWriter {
 
 /// Why a chunk fetch failed.
 enum FetchError {
-    /// The presigned URL was refused: it has expired or is no longer valid.
+    /// The presigned URL doesn't work any more: it has expired, or the chunk moved to other
+    /// storage.
     UrlExpired,
     Other(PlatriumError),
 }
@@ -254,7 +255,7 @@ async fn fetch_range(client: &reqwest::Client, url: &str, start: u64, end: u64) 
         .await
         .map_err(|e| FetchError::Other(PlatriumError::ApiError(format!("Chunk GET failed: {:?}", e.without_url()))))?;
     let status = res.status();
-    if status == reqwest::StatusCode::UNAUTHORIZED || status == reqwest::StatusCode::FORBIDDEN {
+    if matches!(status, reqwest::StatusCode::UNAUTHORIZED | reqwest::StatusCode::FORBIDDEN | reqwest::StatusCode::NOT_FOUND) {
         return Err(FetchError::UrlExpired);
     }
     let body = res
@@ -315,7 +316,7 @@ where
             let url = fresh().await?;
             match fetch_range(client, &url, start, end).await {
                 Ok(b) => Ok(b),
-                Err(FetchError::UrlExpired) => Err(PlatriumError::ApiError("chunk URL refused twice".into())),
+                Err(FetchError::UrlExpired) => Err(PlatriumError::ApiError("the storage doesn't have a chunk, or refused its URL twice".into())),
                 Err(FetchError::Other(e)) => Err(e),
             }
         }

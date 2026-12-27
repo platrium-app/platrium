@@ -693,8 +693,10 @@ type StorageBackend struct {
 	// What the server made at the provider and hasn't undone yet.
 	Leaves []string `json:"leaves"`
 	// What the server never touches, so it is still there once the storage backend is gone.
-	Stays     []string  `json:"stays"`
-	CreatedAt time.Time `json:"createdAt"`
+	Stays []string `json:"stays"`
+	// It is null if nobody moved its files, or the move was stopped.
+	Move      *StorageMove `json:"move,omitempty"`
+	CreatedAt time.Time    `json:"createdAt"`
 }
 
 // A kind of storage that can be added. It says itself what it needs, so clients know no type.
@@ -720,6 +722,28 @@ type StorageInstruction struct {
 	Code *string `json:"code,omitempty"`
 	// The product that it is for, or null if it is for all of them.
 	For *string `json:"for,omitempty"`
+}
+
+// How far moving the files of a storage backend to another one is.
+type StorageMove struct {
+	// The ID of the storage backend that the files go to.
+	To    string            `json:"to"`
+	State storage.MoveState `json:"state"`
+	// From 0 to 1.
+	Progress float64 `json:"progress"`
+	// Set once everything moved, but uploads that began before may still end: until then at the latest. Null otherwise.
+	WaitsUntil *time.Time `json:"waitsUntil,omitempty"`
+	// How many parts of files were copied. A part has up to 4 MiB.
+	Chunks int `json:"chunks"`
+	// How many bytes that were.
+	Size int64 `json:"size"`
+	// The parts that are missing or damaged, by their SHA-256 hashes, up to 100. They stay where they are.
+	Unreadable []string `json:"unreadable"`
+	// Why it doesn't go on right now. It tries again by itself.
+	Problem   *string    `json:"problem,omitempty"`
+	RetryAt   *time.Time `json:"retryAt,omitempty"`
+	StartedAt time.Time  `json:"startedAt"`
+	EndedAt   *time.Time `json:"endedAt,omitempty"`
 }
 
 // The limits that an organization sets for its drives, and what all of them hold together.

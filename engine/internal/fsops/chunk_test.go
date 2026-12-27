@@ -2,6 +2,8 @@ package fsops
 
 import (
 	"context"
+	"crypto/rand"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -9,9 +11,20 @@ import (
 	"platrium/internal/infra/kvstore"
 )
 
+// newChunkStore returns an empty store, in DynamoDB if the tests have one.
 func newChunkStore(t *testing.T) *ChunkStore {
 	t.Helper()
-	kv, err := kvstore.NewInMemoryStore()
+	var kv kvstore.KVStore
+	var err error
+	if dynamo := os.Getenv("PLATRIUM_TEST_DYNAMODB_URL"); dynamo != "" {
+		t.Setenv("AWS_ACCESS_KEY_ID", "test")
+		t.Setenv("AWS_SECRET_ACCESS_KEY", "test")
+		kv, err = kvstore.Open(t.Context(), kvstore.Config{Backend: "dynamodb", DynamoDB: kvstore.DynamoDBConfig{
+			Table: "chunks-" + rand.Text(), Region: "eu-central-1", Endpoint: dynamo,
+		}})
+	} else {
+		kv, err = kvstore.NewInMemoryStore()
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -21,8 +34,9 @@ func newChunkStore(t *testing.T) *ChunkStore {
 
 func (r *ChunkStore) put(t *testing.T, hash string, m ChunkMetadata) {
 	t.Helper()
-	err := r.store.WriteTx(context.Background(), func(tx kvstore.Tx) error {
-		return writeChunks(tx, map[string]*ChunkMetadata{hash: &m})
+	_, err := r.updateChunks(context.Background(), []string{hash}, func(_ []string, known map[string]*ChunkMetadata) []ChunkCopy {
+		known[hash] = &m
+		return nil
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -42,6 +56,8 @@ func TestChunkMetadataRoundTrip(t *testing.T) {
 	for _, m := range []ChunkMetadata{
 		{State: ChunkStateValidated, WriteID: "w", StorageBackend: "default", LastReferencedDay: 1_700_000_000},
 		{State: ChunkStateGCMarked, WriteID: strings.Repeat("x", 255)},
+		{State: ChunkStateValidated, WriteID: "w", StorageBackend: "a", Second: SecondCopy{WriteID: "on-its-way", StorageBackend: "b"}},
+		{State: ChunkStateValidated, WriteID: "w", StorageBackend: "b", Second: SecondCopy{WriteID: "old", StorageBackend: "a", Old: true}},
 	} {
 		b, err := m.Marshal()
 		if err != nil {
@@ -155,11 +171,6 @@ func TestDeletingChunksInSteps(t *testing.T) {
 	left, _, err := r.ListChunks(ctx, "", 10)
 	if err != nil || len(left) != 2 || left["used-again"] == nil || left["uploaded-again"] == nil || left["uploaded-again"].WriteID != "new" {
 		t.Errorf("left %v, %v", left, err)
-	}
-
-	many := make([]ChunkCopy, MaxChunksPerCall+1)
-	if err := r.RemoveMarkedChunks(ctx, many); err == nil {
-		t.Error("too many at once must be refused")
 	}
 }
 

@@ -28,7 +28,8 @@
             },
             "inputs": [
                 "{workspaceRoot}/api/rest/_generated/openapi.yaml",
-                "{workspaceRoot}/api/rest/_generated/openapi_ee.yaml"
+                "{workspaceRoot}/api/rest/_generated/openapi_ee.yaml",
+                "{projectRoot}/scripts/gen_restapi_bindings.sh"
             ],
             "outputs": [
                 "{projectRoot}/_generated"

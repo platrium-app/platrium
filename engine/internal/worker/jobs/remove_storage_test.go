@@ -25,11 +25,12 @@ func (s *setup) addS3(t *testing.T, byHand bool) string {
 	return id
 }
 
-// forgetChunk does as if a chunk had been deleted.
-func (s *setup) forgetChunk(t *testing.T, hash string) {
+// forgetChunk does as if a chunk in a backend had been deleted, also if its record is broken.
+func (s *setup) forgetChunk(t *testing.T, id, hash string) {
 	t.Helper()
 	if err := s.kv.WriteTx(t.Context(), func(tx kvstore.Tx) error {
-		return tx.Delete(kvstore.Key{Namespace: kvstore.NSChunkMetadata, ID: hash})
+		return errors.Join(tx.Delete(kvstore.Key{Namespace: kvstore.NSChunkMetadata, ID: hash}),
+			tx.Delete(kvstore.Key{Namespace: kvstore.NSChunksByBackend, ID: hash[:1] + id + ":" + hash}))
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +103,7 @@ func TestABucketOfS3(t *testing.T) {
 	if err := s.b.Remove(ctx, id); err == nil {
 		t.Error("removed, although nobody knows what is in it")
 	}
-	s.forgetChunk(t, hashOf(data))
+	s.forgetChunk(t, id, hashOf(data))
 	if err := s.b.Remove(ctx, id); !errors.Is(err, apperr.ErrConflict) || !strings.Contains(err.Error(), "hours") {
 		t.Errorf("an upload could still come: %v", err)
 	}

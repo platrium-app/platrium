@@ -44,12 +44,12 @@ func (j *StorageEvents) RunBatch(ctx context.Context, args []storage.StorageEven
 	for len(copies) > 0 {
 		n := min(len(copies), fsops.MaxChunksPerCall)
 		unused, err := j.Chunks.AddValidatedChunks(ctx, copies[:n])
-		if err != nil {
-			return fmt.Errorf("failed to record %d chunks: %w", n, err)
-		}
 		if err := j.Storage.DeleteChunks(ctx, unused); err != nil {
 			// Only wasted space: nothing points at these.
 			log.Printf("storage_events: some duplicate chunks could not be deleted: %v", err)
+		}
+		if err != nil {
+			return fmt.Errorf("failed to record %d chunks: %w", n, err)
 		}
 		for _, c := range copies[:n] {
 			telemetry.UploadChunks.Add(ctx, 1, j.Storage.Kind(c.BackendID), telemetry.Confirmed)

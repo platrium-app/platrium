@@ -53,6 +53,7 @@ func All(d Deps) []worker.Group {
 		// More than one at once, because a step can take minutes.
 		{Name: "provisioning", Limit: 3, Jobs: []worker.Handler{
 			worker.Handle(&ProvisionStorage{Backends: d.Backends}),
+			worker.Handle(&MoveStorage{Backends: d.Backends}),
 		}},
 		// Every storage backend has a queue of its own for this one.
 		{Name: storage.EventsGroup, Limit: 1, Jobs: []worker.Handler{
