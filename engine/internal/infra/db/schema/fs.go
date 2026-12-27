@@ -10,7 +10,7 @@ import (
 	"entgo.io/ent/schema/field"
 	"entgo.io/ent/schema/index"
 
-	"platrium/internal/searchname"
+	"platrium/pkg/names"
 )
 
 // Drive is the root container of a file tree. Its root folder is a DriveItem
@@ -99,7 +99,7 @@ func (DriveItem) Fields() []ent.Field {
 		field.String("parent_id").MaxLen(idLen).SchemaType(idType).Optional().Nillable(),
 		field.Enum("kind").Values("FOLDER", "FILE").Immutable(),
 		field.String("name").MaxLen(nameLen).NotEmpty(),
-		// The name as a search looks for it (see package searchname). A hook sets it.
+		// The name as a search looks for it (see names.Normalize). A hook sets it.
 		field.String("search_name").SchemaType(binaryType(nameLen)).Default(""),
 		// When false, grants on ancestors stop applying here: the item is
 		// restricted to its own grants and the owner.
@@ -145,7 +145,7 @@ func (DriveItem) Hooks() []ent.Hook {
 	return []ent.Hook{func(next ent.Mutator) ent.Mutator {
 		return ent.MutateFunc(func(ctx context.Context, m ent.Mutation) (ent.Value, error) {
 			if name, ok := m.Field("name"); ok {
-				if err := m.SetField("search_name", searchname.Of(name.(string))); err != nil {
+				if err := m.SetField("search_name", names.Normalize(name.(string))); err != nil {
 					return nil, err
 				}
 			}
