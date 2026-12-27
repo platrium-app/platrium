@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"platrium/internal/safehttp"
 	"platrium/internal/secrets"
 )
 
@@ -29,7 +30,7 @@ func newTestFlow(t *testing.T) (*fakeIdP, *Client, *Config) {
 		EmailClaim: "email", NameClaim: "name", PictureClaim: "picture",
 		RequireEmailVerified: true,
 	}
-	return idp, NewClient(ep, testSealer()), cfg
+	return idp, NewClient(ep, testSealer(), onThisMachine), cfg
 }
 
 // start begins a sign-in and plays the user approving it at the provider. It
@@ -178,7 +179,7 @@ func TestSealedStateFromAnotherKeyIsRefused(t *testing.T) {
 	idp, c, cfg := newTestFlow(t)
 	code, state, sealed := start(t, idp, c, cfg, "/")
 
-	otherKey := NewClient(c.endpoints, secrets.New("another-key").Sealer(secrets.PurposeAuthFlow))
+	otherKey := NewClient(c.endpoints, secrets.New("another-key").Sealer(secrets.PurposeAuthFlow), onThisMachine)
 	if _, err := otherKey.Complete(context.Background(), cfg, state, code, "", sealed); !errors.Is(err, ErrFlowInvalid) {
 		t.Fatalf("err = %v", err)
 	}
@@ -420,3 +421,6 @@ func mustQuery(t *testing.T, raw string) url.Values {
 	}
 	return u.Query()
 }
+
+// onThisMachine lets a client reach the fake provider.
+var onThisMachine = safehttp.Config{PrivateNetworks: []string{"127.0.0.1"}}

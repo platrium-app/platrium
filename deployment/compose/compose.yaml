@@ -28,6 +28,7 @@ services:
       DB_DSN: postgres://platrium:${POSTGRES_PASSWORD:?is missing in .env}@database:5432/platrium?sslmode=disable
       PLATRIUM_CONDUIT_URL: ${PLATRIUM_CONDUIT_URL:-}
       TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
+      OUTBOUND_PRIVATE_NETWORKS: ${OUTBOUND_PRIVATE_NETWORKS:-}
     ports:
       - ${LISTEN:-127.0.0.1}:3000:3000
     volumes:

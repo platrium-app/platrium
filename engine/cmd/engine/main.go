@@ -24,6 +24,7 @@ import (
 	"platrium/internal/auth/protocol/oidc"
 	"platrium/internal/auth/session"
 	"platrium/internal/auth/token"
+	"platrium/internal/clientaddr"
 	"platrium/internal/config"
 	"platrium/internal/fstransfer"
 	"platrium/internal/graphql"
@@ -108,7 +109,8 @@ func main() {
 	if a.Redis != nil {
 		sessionManager.Store = session.NewRedisStore(a.Redis, a.Installation.ID)
 	}
-	limits := ratelimit.New(cfg.RateLimit, a.Redis, a.Installation.ID)
+	clients := clientaddr.New(cfg.Clients)
+	limits := ratelimit.New(clients, a.Redis, a.Installation.ID)
 
 	// Setup HTTP Routers
 	attachedFsHandler := api.NewAttachedFSHandler(a.Storage)
@@ -130,7 +132,7 @@ func main() {
 	}
 	authManager := auth.NewManager(a.DB, idpStore, userStore, userOrchestrator, sessionManager)
 	oidcStore := oidc.NewStore(a.DB, idpStore, a.Keys)
-	oidcClient := oidc.NewClient(oidcEndpoints, a.Keys.Sealer(secrets.PurposeAuthFlow))
+	oidcClient := oidc.NewClient(oidcEndpoints, a.Keys.Sealer(secrets.PurposeAuthFlow), cfg.Outbound)
 	oidcHandler := oidc.NewHandler(idpStore, oidcStore, oidcClient, authManager)
 	restAPI.OIDC = oidcHandler
 
@@ -168,7 +170,7 @@ func main() {
 		Jobs:         a.Jobs,
 		Queues:       a.Queues,
 		Backends:     a.Backends,
-		Workspace:    workspace.New(cfg.Workspace, a.DB, a.FSOps, restAPI.FileTokens),
+		Workspace:    workspace.New(cfg.Workspace, cfg.Outbound, a.DB, a.FSOps, restAPI.FileTokens),
 		Searcher:     search.New(a.DB, a.FSOps, a.Authz),
 		IdpAdmin:     orchestrator.NewIdpAdmin(userStore, idpStore, oidcStore, oidcClient, oidcEndpoints),
 	}

@@ -12,33 +12,40 @@ import (
 
 	"github.com/go-chi/httprate"
 	"github.com/redis/go-redis/v9"
+
+	"platrium/internal/clientaddr"
 )
 
 // Limiter counts requests: in Redis, for all engines together, or in this process.
 type Limiter struct {
 	client redis.UniversalClient
 	prefix string
-	from   *addresses
+	from   *clientaddr.Finder
 }
 
 // New returns the limiter of an installation. client is nil without Redis.
-func New(c Config, client redis.UniversalClient, installation string) *Limiter {
-	proxies, _ := c.proxies()
-	return &Limiter{client: client, prefix: "platrium:" + installation + ":limit:", from: &addresses{proxies: proxies}}
+func New(from *clientaddr.Finder, client redis.UniversalClient, installation string) *Limiter {
+	return &Limiter{client: client, prefix: "platrium:" + installation + ":limit:", from: from}
 }
 
 // ByIP lets each address through so many times in a period. Limits with another name
 // count apart.
 func (l *Limiter) ByIP(name string, requests int, period time.Duration) func(http.Handler) http.Handler {
 	if l.client == nil {
-		return httprate.LimitBy(requests, period, l.from.key)
+		return httprate.LimitBy(requests, period, l.key)
 	}
-	return httprate.Limit(requests, period, httprate.WithKeyFuncs(l.from.key),
+	return httprate.Limit(requests, period, httprate.WithKeyFuncs(l.key),
 		httprate.WithLimitCounter(&counter{Limiter: l, name: name, period: period}),
 		httprate.WithErrorHandler(func(w http.ResponseWriter, _ *http.Request, err error) {
 			log.Printf("ratelimit: could not count a request: %v", err)
 			http.Error(w, http.StatusText(http.StatusServiceUnavailable), http.StatusServiceUnavailable)
 		}))
+}
+
+// key is what requests are counted by. Of an IPv6 address it is the network, since one
+// person has all of it.
+func (l *Limiter) key(r *http.Request) (string, error) {
+	return httprate.CanonicalizeIP(l.from.Of(r).String()), nil
 }
 
 // counter is an httprate.LimitCounter in Redis, with one number for each key and period.

@@ -16,6 +16,7 @@ import (
 	"platrium/internal/identity"
 	"platrium/internal/infra/db/ent/idpprovider"
 	"platrium/internal/orchestrator"
+	"platrium/internal/safehttp"
 	"platrium/internal/secrets"
 )
 
@@ -40,7 +41,7 @@ func newIdpEnv(t *testing.T) *idpEnv {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h.r.IdpAdmin = orchestrator.NewIdpAdmin(identity.NewUserStore(h.db), idps, store, oidc.NewClient(ep, nil), ep)
+	h.r.IdpAdmin = orchestrator.NewIdpAdmin(identity.NewUserStore(h.db), idps, store, oidc.NewClient(ep, nil, safehttp.Config{PrivateNetworks: []string{"127.0.0.1"}}), ep)
 
 	local := h.db.IdpProvider.Query().Where(idpprovider.TenantID(h.tenant)).OnlyX(context.Background())
 	sue := h.db.User.Create().SetTenantID(h.tenant).SetIdpID(local.ID).SetExternalID("sue").

@@ -25,27 +25,14 @@ const (
 	discoveryTimeout = 5 * time.Second
 	maxDiscovery     = 2 << 20
 	maxFileTypes     = 2000
-	maxRedirects     = 3
 )
 
 // The administrator who typed the address sees these, and nothing of what it answered. The
 // reason is in the log.
 var (
-	errNoAnswer = fmt.Errorf("%w: nothing answers at this address. Platrium's server has to reach it", apperr.ErrInvalid)
+	errNoAnswer = fmt.Errorf("%w: nothing answers at this address. Platrium's server has to reach it, and only reaches private addresses that its settings allow", apperr.ErrInvalid)
 	errNoWOPI   = fmt.Errorf("%w: what answers at this address isn't a WOPI server", apperr.ErrInvalid)
 )
-
-func newHTTPClient() *http.Client {
-	return &http.Client{
-		Timeout: discoveryTimeout,
-		CheckRedirect: func(_ *http.Request, via []*http.Request) error {
-			if len(via) > maxRedirects {
-				return errors.New("too many redirects")
-			}
-			return nil
-		},
-	}
-}
 
 // readFileTypes asks a WOPI server what it opens.
 func (w *Workspace) readFileTypes(ctx context.Context, address string) ([]FileType, error) {

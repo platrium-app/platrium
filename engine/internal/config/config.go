@@ -17,6 +17,7 @@ import (
 	"github.com/caarlos0/env/v11"
 
 	"platrium/internal/auth/protocol/oidc"
+	"platrium/internal/clientaddr"
 	"platrium/internal/cluster"
 	"platrium/internal/connectors/redis"
 	"platrium/internal/fsops"
@@ -27,8 +28,8 @@ import (
 	"platrium/internal/infra/queue"
 	"platrium/internal/infra/storage"
 	"platrium/internal/infra/telemetry"
-	"platrium/internal/ratelimit"
 	"platrium/internal/restapi"
+	"platrium/internal/safehttp"
 	"platrium/internal/secrets"
 	"platrium/internal/setup"
 	"platrium/internal/workspace"
@@ -63,7 +64,8 @@ type Config struct {
 	Auth    restapi.AuthConfig
 	Setup   setup.Config
 
-	RateLimit ratelimit.Config
+	Clients   clientaddr.Config
+	Outbound  safehttp.Config
 	Workspace workspace.Config
 	Telemetry telemetry.Config
 }
@@ -121,7 +123,8 @@ func load(environment map[string]string) (Config, error) {
 	problems = append(problems, c.Live.Check()...)
 	problems = append(problems, c.Push.Check()...)
 	problems = append(problems, c.Trash.Check()...)
-	problems = append(problems, c.RateLimit.Check()...)
+	problems = append(problems, c.Clients.Check()...)
+	problems = append(problems, c.Outbound.Check()...)
 	problems = append(problems, c.Workspace.Check()...)
 	problems = append(problems, c.Telemetry.Check()...)
 	problems = append(problems, c.checkDeployment(parts(c))...)

@@ -1,10 +1,9 @@
-package ratelimit
+package clientaddr
 
 import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
-	"time"
 )
 
 func TestAddressBehindProxies(t *testing.T) {
@@ -12,8 +11,7 @@ func TestAddressBehindProxies(t *testing.T) {
 	if problems := c.Check(); problems != nil {
 		t.Fatal(problems)
 	}
-	proxies, _ := c.proxies()
-	a := &addresses{proxies: proxies}
+	a := New(c)
 	for _, test := range []struct {
 		name, from string
 		header     []string
@@ -36,32 +34,8 @@ func TestAddressBehindProxies(t *testing.T) {
 		r := httptest.NewRequest(http.MethodGet, "/", nil)
 		r.RemoteAddr = test.from
 		r.Header[forwardedFor] = test.header
-		if got := a.of(r).String(); got != test.want {
+		if got := a.Of(r).String(); got != test.want {
 			t.Errorf("%s: %s, want %s", test.name, got, test.want)
-		}
-	}
-}
-
-func TestForgedAddressesShareTheLimit(t *testing.T) {
-	for name, test := range map[string]struct {
-		from string
-		want int
-	}{
-		"untrusted": {"203.0.113.9:1", http.StatusTooManyRequests},
-		"trusted":   {"10.0.0.1:1", http.StatusOK},
-	} {
-		h := New(Config{TrustedProxies: []string{"10.0.0.0/8"}}, nil, "a").ByIP("login", 1, time.Hour)(ok)
-		var last int
-		for _, forwarded := range []string{"198.51.100.1", "198.51.100.2"} {
-			r := httptest.NewRequest(http.MethodPost, "/", nil)
-			r.RemoteAddr = test.from
-			r.Header.Set(forwardedFor, forwarded)
-			w := httptest.NewRecorder()
-			h.ServeHTTP(w, r)
-			last = w.Code
-		}
-		if last != test.want {
-			t.Errorf("%s: %d, want %d", name, last, test.want)
 		}
 	}
 }

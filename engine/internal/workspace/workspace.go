@@ -11,6 +11,7 @@ import (
 	"platrium/internal/auth/token"
 	"platrium/internal/fsops"
 	"platrium/internal/infra/db"
+	"platrium/internal/safehttp"
 )
 
 // Config is where the apps find the files.
@@ -39,9 +40,9 @@ type Workspace struct {
 }
 
 // New expects a config that passed its Check.
-func New(cfg Config, d *db.DB, files *fsops.FSOps, tokens *token.FileStore) *Workspace {
+func New(cfg Config, outbound safehttp.Config, d *db.DB, files *fsops.FSOps, tokens *token.FileStore) *Workspace {
 	w := &Workspace{
-		db: d, files: files, tokens: tokens, http: newHTTPClient(),
+		db: d, files: files, tokens: tokens, http: outbound.Client(discoveryTimeout),
 		now: func() time.Time { return time.Now().UTC() },
 	}
 	if cfg.ConduitURL != "" {

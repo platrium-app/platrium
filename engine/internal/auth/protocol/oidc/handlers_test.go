@@ -48,7 +48,7 @@ func newHandlerEnv(t *testing.T) *handlerEnv {
 	e.idpID = idp.ID
 
 	ep, _ := NewEndpoints(testAppURL)
-	h := NewHandler(e.store.idps, e.store.store, NewClient(ep, testSealer()), e.manager)
+	h := NewHandler(e.store.idps, e.store.store, NewClient(ep, testSealer(), onThisMachine), e.manager)
 
 	r := chi.NewRouter()
 	r.Get("/api/auth/start", func(w http.ResponseWriter, r *http.Request) {
