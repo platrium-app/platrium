@@ -13,6 +13,7 @@ import (
 	nanoid "github.com/matoous/go-nanoid/v2"
 
 	"platrium/internal/apperr"
+	"platrium/internal/audit"
 	"platrium/internal/framework/form"
 	"platrium/internal/infra/db/ent"
 	"platrium/internal/infra/db/ent/predicate"
@@ -115,14 +116,14 @@ func (b *Backends) renew(ctx context.Context, cancel context.CancelCauseFunc, id
 }
 
 // mine is update for the run that is in charge.
-func (b *Backends) mine(ctx context.Context, id, run string, change func(*ent.StorageBackend, *ent.StorageBackendUpdate)) error {
+func (b *Backends) mine(ctx context.Context, id, run string, change func(*ent.StorageBackend, *ent.StorageBackendUpdate), events ...*audit.Event) error {
 	return b.update(ctx, id, func(r *ent.StorageBackend, u *ent.StorageBackendUpdate) error {
 		if r.RunID == nil || *r.RunID != run {
 			return errTakenOver
 		}
 		change(r, u)
 		return nil
-	})
+	}, events...)
 }
 
 // step does the next step, and says whether there may be more to do right away.
@@ -141,11 +142,13 @@ func (b *Backends) step(ctx context.Context, id, run string) (more bool, err err
 	if !known {
 		return false, b.mine(ctx, id, run, func(_ *ent.StorageBackend, u *ent.StorageBackendUpdate) { release(u) })
 	}
+	var e audit.Event
 	i := current(t, r)
 	if i < 0 {
-		return false, b.mine(ctx, id, run, func(_ *ent.StorageBackend, u *ent.StorageBackendUpdate) {
+		return false, b.mine(ctx, id, run, func(r *ent.StorageBackend, u *ent.StorageBackendUpdate) {
+			e = event(audit.StorageConnected, r)
 			release(u.SetState(string(StateConnected)).SetProblem("").SetArrived(nil).SetCheckedAt(b.now().UTC()))
-		})
+		}, &e)
 	}
 	step := t.Steps[i]
 	if r.ByHand && step.byHand != nil {
@@ -189,6 +192,7 @@ func (b *Backends) step(ctx context.Context, id, run string) (more bool, err err
 		switch {
 		case err == nil:
 			s.State, s.EndedAt = string(StepDone), &ended
+			e = stepped(r, step.Title, "")
 			more = !stopped
 			if stopped {
 				release(u)
@@ -209,15 +213,27 @@ func (b *Backends) step(ctx context.Context, id, run string) (more bool, err err
 		default:
 			s.State, s.EndedAt = string(StepFailed), &ended
 			s.Message, s.Results = clean(err, secretsIn(t.Fields, w.Settings)), nil
+			e = stepped(r, step.Title, s.Message)
 			release(u.SetState(string(StateProvisioningFailed)))
 			log.Printf("storage: setting up the backend %s failed at the step %q: %s", id, step.Title, s.Message)
 		}
 		u.SetSteps(withStep(r.Steps, s))
-	})
+	}, &e)
 	if saved == nil && stopped {
 		saved = context.Cause(ctx)
 	}
 	return more, saved
+}
+
+// stepped is a step of setting up or removing a backend that ended, with what went wrong if
+// something did.
+func stepped(r *ent.StorageBackend, title, problem string) audit.Event {
+	e := event(audit.StorageStep, r)
+	e.Details["step"] = title
+	if problem != "" {
+		e.Outcome, e.Reason = audit.Failed, problem
+	}
+	return e
 }
 
 // toUndo returns the steps of the teardown that have something to undo: what a worker
@@ -255,16 +271,19 @@ func (b *Backends) undo(ctx context.Context, t Type, known bool, r *ent.StorageB
 	stopped := ctx.Err() != nil
 	saving, cancel := context.WithTimeout(context.WithoutCancel(ctx), saveTimeout)
 	defer cancel()
+	var e audit.Event
 	saved := b.mine(saving, r.ID, run, func(r *ent.StorageBackend, u *ent.StorageBackendUpdate) {
 		s, ended := stepOf(r.Teardown, todo[i].ID), b.now().UTC()
 		more = err == nil && !stopped
 		switch {
 		case err == nil:
 			s.State, s.EndedAt = string(StepDone), &ended
+			e = stepped(r, todo[i].Title, "")
 		case stopped:
 			s.State = string(StepPending)
 		default:
 			s.State, s.EndedAt, s.Message = string(StepFailed), &ended, clean(err, secretsIn(t.Fields, on.Settings))
+			e = stepped(r, todo[i].Title, s.Message)
 			u.SetState(string(StateDeprovisioningFailed)).SetProblem("")
 			log.Printf("storage: removing the backend %s failed at the step %q: %s", r.ID, todo[i].Title, s.Message)
 		}
@@ -272,7 +291,7 @@ func (b *Backends) undo(ctx context.Context, t Type, known bool, r *ent.StorageB
 			release(u)
 		}
 		u.SetTeardown(withStep(r.Teardown, s))
-	})
+	}, &e)
 	if saved == nil && stopped {
 		saved = context.Cause(ctx)
 	}
@@ -285,10 +304,14 @@ func (b *Backends) forget(ctx context.Context, r *ent.StorageBackend, still ...p
 	if err := b.manager.queues.Unregister(ctx, queue.Owner{Kind: r.Type, ID: r.ID}); err != nil {
 		return err
 	}
-	n, err := b.db.StorageBackend.Delete().Where(append(still, storagebackend.ID(r.ID))...).Exec(ctx)
-	if err == nil && n == 0 {
-		return errChanged
-	}
+	err := b.db.WithTx(ctx, func(tx *ent.Tx) error {
+		n, err := tx.StorageBackend.Delete().Where(append(still, storagebackend.ID(r.ID))...).Exec(ctx)
+		if err == nil && n == 0 {
+			return errChanged
+		}
+		audit.InTx(ctx, tx, event(audit.StorageRemoved, r))
+		return err
+	})
 	if err == nil {
 		b.Changed()
 	}
@@ -299,6 +322,7 @@ func (b *Backends) forget(ctx context.Context, r *ent.StorageBackend, still ...p
 // provider is undone first.
 func (b *Backends) Remove(ctx context.Context, id string) error {
 	nothing := false
+	var e audit.Event
 	err := b.update(ctx, id, func(r *ent.StorageBackend, u *ent.StorageBackendUpdate) error {
 		t, _ := b.typeOf(r.Type)
 		if ready(r) {
@@ -314,8 +338,9 @@ func (b *Backends) Remove(ctx context.Context, id string) error {
 		}
 		nothing = len(teardown) == 0
 		u.SetTeardown(teardown).SetArrived(nil).SetProblem("").SetState(string(StateDeprovisioning))
+		e = event(audit.StorageRemovalStarted, r)
 		return nil
-	})
+	}, &e)
 	if err != nil {
 		return err
 	}
@@ -454,6 +479,7 @@ func (b *Backends) CompleteStep(ctx context.Context, id, stepID string, entered 
 			return fmt.Errorf("%w: %s", apperr.ErrInvalid, clean(err, secret))
 		}
 	}
+	var e audit.Event
 	err = b.update(ctx, id, func(r *ent.StorageBackend, u *ent.StorageBackendUpdate) error {
 		if _, _, err := waiting(r); err != nil {
 			return err
@@ -461,8 +487,9 @@ func (b *Backends) CompleteStep(ctx context.Context, id, stepID string, entered 
 		s, now := stepOf(r.Steps, stepID), b.now().UTC()
 		s.State, s.EndedAt, s.Results, s.Entered, s.Warnings = string(StepDone), &now, w.own, shown, *w.warnings
 		u.SetSteps(withStep(r.Steps, s))
+		e = stepped(r, t.Steps[i].Title, "")
 		return nil
-	})
+	}, &e)
 	if err == nil {
 		b.request(ctx, id)
 	}
@@ -472,8 +499,10 @@ func (b *Backends) CompleteStep(ctx context.Context, id, stepID string, entered 
 // Retry goes on with the setup from a step: the one that failed or waits, which is also
 // meant if it is empty, or one before that. A removal that failed goes on where it was.
 func (b *Backends) Retry(ctx context.Context, id, stepID string) error {
+	var e audit.Event
 	err := b.update(ctx, id, func(r *ent.StorageBackend, u *ent.StorageBackendUpdate) error {
 		t, _ := b.typeOf(r.Type)
+		e = event(audit.StorageRetried, r)
 		if State(r.State) == StateDeprovisioningFailed && stepID == "" {
 			u.SetState(string(StateDeprovisioning)).SetProblem("")
 			return nil
@@ -489,6 +518,7 @@ func (b *Backends) Retry(ctx context.Context, id, stepID string) error {
 		if from < 0 || from > at {
 			return fmt.Errorf("%w: the setup can't start again there", apperr.ErrInvalid)
 		}
+		e.Details["step"] = t.Steps[from].Title
 		steps := slices.Clone(r.Steps)
 		for _, step := range t.Steps[from:] {
 			for i := range steps {
@@ -500,7 +530,7 @@ func (b *Backends) Retry(ctx context.Context, id, stepID string) error {
 		}
 		u.SetSteps(steps).SetArrived(nil).SetState(string(StateProvisioning))
 		return nil
-	})
+	}, &e)
 	if err == nil {
 		b.request(ctx, id)
 	}
@@ -511,6 +541,7 @@ func (b *Backends) Retry(ctx context.Context, id, stepID string) error {
 // the first step. A secret that is left empty stays what it was. What was already made
 // at the provider has to stay in reach, so that it can be undone.
 func (b *Backends) Reconfigure(ctx context.Context, id string, settings map[string]string, byHand bool) error {
+	var e audit.Event
 	err := b.update(ctx, id, func(r *ent.StorageBackend, u *ent.StorageBackendUpdate) error {
 		t, _ := b.typeOf(r.Type)
 		if err := b.standsStill(t, r); err != nil {
@@ -547,8 +578,10 @@ func (b *Backends) Reconfigure(ctx context.Context, id string, settings map[stri
 		}
 		u.SetSettings(shown).SetSecrets(sealed).SetByHand(byHand).
 			SetSteps(steps).SetArrived(nil).SetState(string(StateProvisioning))
+		e = event(audit.StorageReconfigured, r)
+		changes(e.Details, t.Fields, r.Settings, shown, settings)
 		return nil
-	})
+	}, &e)
 	if err == nil {
 		b.request(ctx, id)
 	}
@@ -596,6 +629,7 @@ func (b *Backends) unstick(ctx context.Context, r *ent.StorageBackend) time.Dura
 				}
 				return s.WaitUntil.Sub(now) + 10*time.Millisecond
 			}
+			var e audit.Event
 			err := b.update(ctx, r.ID, func(r *ent.StorageBackend, u *ent.StorageBackendUpdate) error {
 				s, ended := stepOf(r.Steps, s.ID), now.UTC()
 				if StepState(s.State) != StepWaiting || s.WaitUntil == nil || now.Before(*s.WaitUntil) {
@@ -603,8 +637,9 @@ func (b *Backends) unstick(ctx context.Context, r *ent.StorageBackend) time.Dura
 				}
 				s.State, s.EndedAt, s.WaitUntil, s.Message, s.Results = string(StepFailed), &ended, nil, s.Otherwise, nil
 				u.SetSteps(withStep(r.Steps, s)).SetState(string(StateProvisioningFailed))
+				e = stepped(r, t.Steps[i].Title, s.Message)
 				return nil
-			})
+			}, &e)
 			if err != nil && !errors.Is(err, errNothing) && ctx.Err() == nil {
 				log.Printf("storage: %v", err)
 			}

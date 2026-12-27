@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"platrium/internal/apperr"
+	"platrium/internal/audit"
 	"platrium/internal/framework/driver"
 	"platrium/internal/framework/form"
 	"platrium/internal/infra/db"
@@ -513,7 +514,11 @@ func (c *Controller) ChangeKeys(ctx context.Context, id string, keys map[string]
 		return r, err
 	}
 	r.Keys = nil
-	if err := c.db.Queue.UpdateOneID(id).SetSecrets(r.sealed).Exec(ctx); err != nil {
+	err = c.db.WithTx(ctx, func(tx *ent.Tx) error {
+		audit.InTx(ctx, tx, r.event(audit.QueueKeysChanged))
+		return tx.Queue.UpdateOneID(id).SetSecrets(r.sealed).Exec(ctx)
+	})
+	if err != nil {
 		if ent.IsNotFound(err) {
 			err = fmt.Errorf("%w: queue %q", apperr.ErrNotFound, id)
 		}
@@ -618,7 +623,12 @@ func (c *Controller) RemoveReplaced(ctx context.Context, id string, force bool) 
 	case err == nil && !has.Empty():
 		return fmt.Errorf("%w: there is still work in this queue. The workers do it first, so try again later", apperr.ErrConflict)
 	}
-	return c.remove(ctx, r, force)
+	return audit.Around(ctx, r.event(audit.QueueRemoved), func() error { return c.remove(ctx, r, force) })
+}
+
+// event is something that was done with a queue. They belong to whoever runs the server.
+func (r Registered) event(action audit.Action) audit.Event {
+	return audit.Event{Action: action, TenantID: audit.Native, Item: audit.Party{Type: "queue", ID: r.ID, Name: r.Name()}, Details: audit.Details{"driver": r.Driver}}
 }
 
 // Stats counts the messages in all queues, by their Kind. After an error it goes on, and

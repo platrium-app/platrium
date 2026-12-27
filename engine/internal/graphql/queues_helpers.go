@@ -16,7 +16,7 @@ func (r *Resolver) mapQueue(q queue.Registered) *WorkerQueue {
 		Backend:    q.Driver,
 		External:   q.External,
 		Attributes: []*QueueAttribute{},
-		KeyFields:  mapFormFields(r.Queues.KeyFields(q.Registration)),
+		KeyFields:  MapFormFields(r.Queues.KeyFields(q.Registration)),
 		Replaced:   q.Replaced,
 		Registered: q,
 		CreatedAt:  q.CreatedAt,

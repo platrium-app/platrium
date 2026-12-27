@@ -15,7 +15,8 @@ import (
 type Resolver struct {
 	Core        *core.Resolver
 	TenantAdmin *tenants.Admin
-	AuditLog    *auditlog.Admin
+	// AuditLogAdmin is where audit logs are set up.
+	AuditLogAdmin *auditlog.Admin
 }
 
 // NewSchema returns the enterprise GraphQL API.
@@ -23,12 +24,14 @@ func NewSchema(r *Resolver) graphql.ExecutableSchema {
 	return NewExecutableSchema(Config{Resolvers: r, Directives: DirectiveRoot{Requires: r.Core.Requires}})
 }
 
-func (r *Resolver) File() FileResolver                 { return r.Core.File() }
-func (r *Resolver) Folder() FolderResolver             { return r.Core.Folder() }
-func (r *Resolver) WorkerQueue() WorkerQueueResolver   { return r.Core.WorkerQueue() }
-func (r *Resolver) Subscription() SubscriptionResolver { return r.Core.Subscription() }
-func (r *Resolver) Query() QueryResolver               { return &queryResolver{r.Core.Query(), r} }
-func (r *Resolver) Mutation() MutationResolver         { return &mutationResolver{r.Core.Mutation(), r} }
+func (r *Resolver) File() FileResolver               { return r.Core.File() }
+func (r *Resolver) Folder() FolderResolver           { return r.Core.Folder() }
+func (r *Resolver) WorkerQueue() WorkerQueueResolver { return r.Core.WorkerQueue() }
+func (r *Resolver) Subscription() SubscriptionResolver {
+	return &subscriptionResolver{r.Core.Subscription(), r}
+}
+func (r *Resolver) Query() QueryResolver       { return &queryResolver{r.Core.Query(), r} }
+func (r *Resolver) Mutation() MutationResolver { return &mutationResolver{r.Core.Mutation(), r} }
 
 type queryResolver struct {
 	core.QueryResolver
@@ -37,5 +40,10 @@ type queryResolver struct {
 
 type mutationResolver struct {
 	core.MutationResolver
+	*Resolver
+}
+
+type subscriptionResolver struct {
+	core.SubscriptionResolver
 	*Resolver
 }

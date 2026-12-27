@@ -7,12 +7,14 @@ package graphql
 
 import (
 	"context"
+	"platrium/internal/authz"
 	"platrium/internal/infra/storage"
+	"platrium/internal/notifications"
 )
 
 // AddStorageBackend is the resolver for the addStorageBackend field.
 func (r *mutationResolver) AddStorageBackend(ctx context.Context, input AddStorageBackendInput) (*StorageBackend, error) {
-	settings, err := formValues(input.Settings)
+	settings, err := FormValues(input.Settings)
 	if err != nil {
 		return nil, err
 	}
@@ -27,7 +29,7 @@ func (r *mutationResolver) RenameStorageBackend(ctx context.Context, id string, 
 
 // ReconfigureStorageBackend is the resolver for the reconfigureStorageBackend field.
 func (r *mutationResolver) ReconfigureStorageBackend(ctx context.Context, id string, settings []*FormValueInput, byHand bool) (*StorageBackend, error) {
-	values, err := formValues(settings)
+	values, err := FormValues(settings)
 	if err != nil {
 		return nil, err
 	}
@@ -36,7 +38,7 @@ func (r *mutationResolver) ReconfigureStorageBackend(ctx context.Context, id str
 
 // CompleteStorageStep is the resolver for the completeStorageStep field.
 func (r *mutationResolver) CompleteStorageStep(ctx context.Context, id string, step string, values []*FormValueInput) (*StorageBackend, error) {
-	entered, err := formValues(values)
+	entered, err := FormValues(values)
 	if err != nil {
 		return nil, err
 	}
@@ -45,7 +47,7 @@ func (r *mutationResolver) CompleteStorageStep(ctx context.Context, id string, s
 
 // ChangeStorageBackendKeys is the resolver for the changeStorageBackendKeys field.
 func (r *mutationResolver) ChangeStorageBackendKeys(ctx context.Context, id string, keys []*FormValueInput) (*StorageBackend, error) {
-	values, err := formValues(keys)
+	values, err := FormValues(keys)
 	if err != nil {
 		return nil, err
 	}
@@ -119,5 +121,5 @@ func (r *queryResolver) StorageBackends(ctx context.Context) ([]*StorageBackend,
 
 // StorageBackendsChanged is the resolver for the storageBackendsChanged field.
 func (r *subscriptionResolver) StorageBackendsChanged(ctx context.Context) (<-chan bool, error) {
-	return r.followStorage(ctx), nil
+	return r.Follow(ctx, notifications.StorageTopic, authz.PermStorageBackendsManage), nil
 }

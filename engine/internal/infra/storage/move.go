@@ -20,6 +20,7 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	"platrium/internal/apperr"
+	"platrium/internal/audit"
 	"platrium/internal/fsops"
 	"platrium/internal/infra/db/ent"
 	"platrium/internal/infra/db/ent/storagebackend"
@@ -130,11 +131,12 @@ func movesTo(all []*ent.StorageBackend, id string) bool {
 // Move starts to move all files of a backend to another one. From then on it gets no new
 // ones. Nobody else notices: every chunk can be read at any time, in one place or the other.
 func (b *Backends) Move(ctx context.Context, id, to string) error {
-	err := b.update(ctx, id, func(r *ent.StorageBackend, u *ent.StorageBackendUpdate) error {
-		all, err := b.rows(ctx)
-		if err != nil {
-			return err
-		}
+	all, err := b.rows(ctx)
+	if err != nil {
+		return err
+	}
+	var e audit.Event
+	err = b.update(ctx, id, func(r *ent.StorageBackend, u *ent.StorageBackendUpdate) error {
 		i := slices.IndexFunc(all, func(o *ent.StorageBackend) bool { return o.ID == to })
 		switch {
 		case !ready(r):
@@ -150,8 +152,10 @@ func (b *Backends) Move(ctx context.Context, id, to string) error {
 		u.SetEnabled(false).SetMove(&schema.StorageMove{
 			To: to, State: string(MoveRunning), Pass: 1, Passed: now, Next: now, StartedAt: now,
 		})
+		e = event(audit.MoveStarted, r)
+		e.Details["to"], e.Details["to_name"] = to, all[i].Name
 		return nil
-	})
+	}, &e)
 	if err == nil {
 		b.requestMove(ctx, id)
 	}
@@ -160,7 +164,7 @@ func (b *Backends) Move(ctx context.Context, id, to string) error {
 
 // PauseMove lets a move wait until ResumeMove. A run that is copying finishes its part.
 func (b *Backends) PauseMove(ctx context.Context, id string) error {
-	return b.changeMove(ctx, id, func(m *schema.StorageMove) bool {
+	return b.changeMove(ctx, id, audit.MovePaused, func(m *schema.StorageMove) bool {
 		ok := MoveState(m.State) == MoveRunning
 		m.State = string(MovePaused)
 		return ok
@@ -169,7 +173,7 @@ func (b *Backends) PauseMove(ctx context.Context, id string) error {
 
 // ResumeMove goes on with a move that is paused, or that waits after a problem.
 func (b *Backends) ResumeMove(ctx context.Context, id string) error {
-	err := b.changeMove(ctx, id, func(m *schema.StorageMove) bool {
+	err := b.changeMove(ctx, id, audit.MoveResumed, func(m *schema.StorageMove) bool {
 		ok := MoveState(m.State) == MovePaused || MoveState(m.State) == MoveRunning && m.Problem != ""
 		m.State = string(MoveRunning)
 		if m.Problem != "" {
@@ -185,7 +189,7 @@ func (b *Backends) ResumeMove(ctx context.Context, id string) error {
 
 // StopMove gives up a move. The files that moved stay in the other storage.
 func (b *Backends) StopMove(ctx context.Context, id string) error {
-	err := b.changeMove(ctx, id, func(m *schema.StorageMove) bool {
+	err := b.changeMove(ctx, id, audit.MoveStopped, func(m *schema.StorageMove) bool {
 		ok := MoveState(m.State) == MoveRunning || MoveState(m.State) == MovePaused
 		m.State, m.Problem, m.Failures = string(MoveStopping), "", 0
 		nextPass(m, b.now().UTC())
@@ -197,14 +201,17 @@ func (b *Backends) StopMove(ctx context.Context, id string) error {
 	return err
 }
 
-func (b *Backends) changeMove(ctx context.Context, id string, change func(*schema.StorageMove) bool) error {
+func (b *Backends) changeMove(ctx context.Context, id string, action audit.Action, change func(*schema.StorageMove) bool) error {
+	var e audit.Event
 	return b.update(ctx, id, func(r *ent.StorageBackend, u *ent.StorageBackendUpdate) error {
 		if r.Move == nil || !change(r.Move) {
 			return errChanged
 		}
 		u.SetMove(r.Move)
+		e = event(action, r)
+		e.Details["to"] = r.Move.To
 		return nil
-	})
+	}, &e)
 }
 
 // nextPass goes back to the first chunk, at a time.
@@ -265,7 +272,7 @@ func (b *Backends) moveLate(ctx context.Context, r *ent.StorageBackend) error {
 	if err != nil {
 		return err
 	}
-	err = b.changeMove(ctx, r.ID, func(m *schema.StorageMove) bool {
+	err = b.changeMove(ctx, r.ID, audit.MoveResumed, func(m *schema.StorageMove) bool {
 		ok := MoveState(m.State) == MoveDone
 		m.State, m.EndedAt = string(MoveRunning), nil
 		nextPass(m, b.now().UTC())
@@ -314,6 +321,7 @@ func (b *Backends) MoveFiles(ctx context.Context, id string) error {
 	saving, stopSaving := context.WithTimeout(context.WithoutCancel(ctx), saveTimeout)
 	defer stopSaving()
 	again := false
+	var e audit.Event
 	saved := b.mine(saving, id, run, func(now *ent.StorageBackend, u *ent.StorageBackendUpdate) {
 		release(u)
 		again = false
@@ -323,7 +331,16 @@ func (b *Backends) MoveFiles(ctx context.Context, id string) error {
 		}
 		did.count(m, r.Move.Pass)
 		if m.Pass == r.Move.Pass && !stopped {
+			worked := m.Problem == ""
 			b.advance(now, m, did, problem)
+			if m.EndedAt != nil || worked && problem != "" {
+				e = event(audit.MoveEnded, now)
+				e.Details["to"], e.Details["chunks"], e.Details["bytes"] = m.To, strconv.Itoa(m.Moved), strconv.FormatInt(m.Bytes, 10)
+				e.Details["unreadable"] = strconv.Itoa(len(m.Bad))
+				if problem != "" {
+					e.Outcome, e.Reason = audit.Failed, problem
+				}
+			}
 		}
 		if again = runsMove(now) && !m.Next.After(b.now()); stopped {
 			again = false // the message comes again
@@ -333,7 +350,7 @@ func (b *Backends) MoveFiles(ctx context.Context, id string) error {
 			return
 		}
 		u.SetMove(m)
-	})
+	}, &e)
 	switch {
 	case errors.Is(saved, errTakenOver) || errors.Is(saved, apperr.ErrNotFound):
 		return nil

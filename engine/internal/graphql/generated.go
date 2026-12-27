@@ -4459,6 +4459,7 @@ enum Permission {
   WORKSPACE_MANAGE
   STORAGE_MANAGE
   IDP_MANAGE
+  AUDIT_MANAGE
   TENANTS_MANAGE
   JOBS_MANAGE
   QUEUES_READ
@@ -29169,6 +29170,7 @@ var (
 		"WORKSPACE_MANAGE":        authz.PermWorkspaceManage,
 		"STORAGE_MANAGE":          authz.PermStorageManage,
 		"IDP_MANAGE":              authz.PermIdpManage,
+		"AUDIT_MANAGE":            authz.PermAuditManage,
 		"TENANTS_MANAGE":          authz.PermTenantsManage,
 		"JOBS_MANAGE":             authz.PermJobsManage,
 		"QUEUES_READ":             authz.PermQueuesRead,
@@ -29187,6 +29189,7 @@ var (
 		authz.PermWorkspaceManage:       "WORKSPACE_MANAGE",
 		authz.PermStorageManage:         "STORAGE_MANAGE",
 		authz.PermIdpManage:             "IDP_MANAGE",
+		authz.PermAuditManage:           "AUDIT_MANAGE",
 		authz.PermTenantsManage:         "TENANTS_MANAGE",
 		authz.PermJobsManage:            "JOBS_MANAGE",
 		authz.PermQueuesRead:            "QUEUES_READ",

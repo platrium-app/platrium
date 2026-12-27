@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"platrium/internal/authz"
 	"platrium/internal/infra/storage"
 	"platrium/internal/infra/storage/storagetest"
 	"platrium/internal/notifications"
@@ -72,7 +73,7 @@ func TestStorageBackends(t *testing.T) {
 
 	watching, stop := context.WithCancel(ctx)
 	defer stop()
-	changes := h.r.followStorage(watching)
+	changes := h.r.Follow(watching, notifications.StorageTopic, authz.PermStorageBackendsManage)
 	<-changes // right away
 
 	added, err := do(h.admin, add)

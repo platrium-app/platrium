@@ -27,6 +27,6 @@ func (e *edition) schema(core *graphql.Resolver, database *db.DB, setup *orchest
 	core.FSOps.TenantLimit = tenants.Limit
 	return eegraphql.NewSchema(&eegraphql.Resolver{
 		Core: core, TenantAdmin: tenants.NewAdmin(database, core.UserStore, setup),
-		AuditLog: auditlog.NewAdmin(e.auditLog, core.UserStore),
+		AuditLogAdmin: auditlog.NewAdmin(e.auditLog, core.UserStore),
 	})
 }

@@ -114,6 +114,32 @@ type ComplexityRoot struct {
 		Node   func(childComplexity int) int
 	}
 
+	AuditDestination struct {
+		Dropped       func(childComplexity int) int
+		DroppedFrom   func(childComplexity int) int
+		DroppedTo     func(childComplexity int) int
+		Enabled       func(childComplexity int) int
+		FailingSince  func(childComplexity int) int
+		LastSuccessAt func(childComplexity int) int
+		Problem       func(childComplexity int) int
+		SecretsSet    func(childComplexity int) int
+		Settings      func(childComplexity int) int
+		Type          func(childComplexity int) int
+	}
+
+	AuditDestinationType struct {
+		Description func(childComplexity int) int
+		Fields      func(childComplexity int) int
+		ID          func(childComplexity int) int
+		Name        func(childComplexity int) int
+	}
+
+	AuditLog struct {
+		Destination func(childComplexity int) int
+		Possible    func(childComplexity int) int
+		Types       func(childComplexity int) int
+	}
+
 	AuthParam struct {
 		Name  func(childComplexity int) int
 		Value func(childComplexity int) int
@@ -328,6 +354,7 @@ type ComplexityRoot struct {
 		CreateStorageWebhookToken  func(childComplexity int, id string) int
 		CreateTenant               func(childComplexity int, input tenants.New) int
 		CreateWorkspaceApp         func(childComplexity int, input graphql1.WorkspaceAppInput) int
+		DeleteAuditDestination     func(childComplexity int) int
 		DeleteConfidentialityTag   func(childComplexity int, id string) int
 		DeleteFileVersion          func(childComplexity int, fileID string, versionID string) int
 		DeleteForever              func(childComplexity int, ids []string) int
@@ -354,6 +381,8 @@ type ComplexityRoot struct {
 		ResumeStorageMove          func(childComplexity int, id string) int
 		RetryStorageBackend        func(childComplexity int, id string, fromStep *string) int
 		RevokeAccess               func(childComplexity int, grantID string) int
+		SaveAuditDestination       func(childComplexity int, typeArg string, settings []*graphql1.FormValueInput) int
+		SetAuditLogEnabled         func(childComplexity int, enabled bool) int
 		SetConfidentiality         func(childComplexity int, itemID string, tagID *string) int
 		SetDriveLimit              func(childComplexity int, driveID string, kind orchestrator.DriveLimitKind, bytes *int64) int
 		SetFolderColor             func(childComplexity int, id string, color *fsops.Color) int
@@ -366,6 +395,7 @@ type ComplexityRoot struct {
 		SetWorkspaceAppEnabled     func(childComplexity int, id string, enabled bool) int
 		ShareItem                  func(childComplexity int, input graphql1.ShareInput) int
 		StopStorageMove            func(childComplexity int, id string) int
+		TestAuditLog               func(childComplexity int) int
 		TestOidcDiscovery          func(childComplexity int, issuer string) int
 		UpdateConfidentialityTag   func(childComplexity int, id string, input graphql1.ConfidentialityTagInput) int
 		UpdateIdentityProvider     func(childComplexity int, id string, input graphql1.UpdateIdentityProviderInput) int
@@ -415,6 +445,7 @@ type ComplexityRoot struct {
 		AdminDrives             func(childComplexity int, first *int, after *string, search *string, driveType *graphql1.DriveType) int
 		AdminIdentitySources    func(childComplexity int) int
 		AdminUsers              func(childComplexity int, first *int, after *string, search *string, sourceID *string, status *graphql1.UserStatus) int
+		AuditLog                func(childComplexity int) int
 		BackgroundJobs          func(childComplexity int) int
 		CanCreateSharedDrive    func(childComplexity int) int
 		ConfidentialityTags     func(childComplexity int) int
@@ -602,6 +633,7 @@ type ComplexityRoot struct {
 	}
 
 	Subscription struct {
+		AuditLogChanged        func(childComplexity int) int
 		RootsChanged           func(childComplexity int, rootIds []string) int
 		StorageBackendsChanged func(childComplexity int) int
 	}
@@ -746,6 +778,10 @@ type MutationResolver interface {
 	SetWorkspaceAppEnabled(ctx context.Context, id string, enabled bool) (*graphql1.WorkspaceApp, error)
 	CheckWorkspaceApp(ctx context.Context, id string) (*graphql1.WorkspaceApp, error)
 	DeleteWorkspaceApp(ctx context.Context, id string) (bool, error)
+	SaveAuditDestination(ctx context.Context, typeArg string, settings []*graphql1.FormValueInput) (*AuditDestination, error)
+	SetAuditLogEnabled(ctx context.Context, enabled bool) (*AuditDestination, error)
+	TestAuditLog(ctx context.Context) (bool, error)
+	DeleteAuditDestination(ctx context.Context) (bool, error)
 	CreateTenant(ctx context.Context, input tenants.New) (*tenants.Tenant, error)
 	UpdateTenant(ctx context.Context, id string, name string, storageLimit *int64) (*tenants.Tenant, error)
 }
@@ -780,12 +816,14 @@ type QueryResolver interface {
 	TenantAuthConfig(ctx context.Context) (*graphql1.TenantAuthConfig, error)
 	WorkspaceReady(ctx context.Context) (bool, error)
 	WorkspaceApps(ctx context.Context) ([]*graphql1.WorkspaceApp, error)
+	AuditLog(ctx context.Context) (*AuditLog, error)
 	TenantAuthConfigByAlias(ctx context.Context, alias string) (*graphql1.TenantAuthConfig, error)
 	Tenants(ctx context.Context) ([]*tenants.Tenant, error)
 }
 type SubscriptionResolver interface {
 	RootsChanged(ctx context.Context, rootIds []string) (<-chan []string, error)
 	StorageBackendsChanged(ctx context.Context) (<-chan bool, error)
+	AuditLogChanged(ctx context.Context) (<-chan bool, error)
 }
 type WorkerQueueResolver interface {
 	Problem(ctx context.Context, obj *graphql1.WorkerQueue) (*string, error)
@@ -1063,6 +1101,111 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.AdminUserEdge.Node(childComplexity), true
+
+	case "AuditDestination.dropped":
+		if e.ComplexityRoot.AuditDestination.Dropped == nil {
+			break
+		}
+
+		return e.ComplexityRoot.AuditDestination.Dropped(childComplexity), true
+	case "AuditDestination.droppedFrom":
+		if e.ComplexityRoot.AuditDestination.DroppedFrom == nil {
+			break
+		}
+
+		return e.ComplexityRoot.AuditDestination.DroppedFrom(childComplexity), true
+	case "AuditDestination.droppedTo":
+		if e.ComplexityRoot.AuditDestination.DroppedTo == nil {
+			break
+		}
+
+		return e.ComplexityRoot.AuditDestination.DroppedTo(childComplexity), true
+	case "AuditDestination.enabled":
+		if e.ComplexityRoot.AuditDestination.Enabled == nil {
+			break
+		}
+
+		return e.ComplexityRoot.AuditDestination.Enabled(childComplexity), true
+	case "AuditDestination.failingSince":
+		if e.ComplexityRoot.AuditDestination.FailingSince == nil {
+			break
+		}
+
+		return e.ComplexityRoot.AuditDestination.FailingSince(childComplexity), true
+	case "AuditDestination.lastSuccessAt":
+		if e.ComplexityRoot.AuditDestination.LastSuccessAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.AuditDestination.LastSuccessAt(childComplexity), true
+	case "AuditDestination.problem":
+		if e.ComplexityRoot.AuditDestination.Problem == nil {
+			break
+		}
+
+		return e.ComplexityRoot.AuditDestination.Problem(childComplexity), true
+	case "AuditDestination.secretsSet":
+		if e.ComplexityRoot.AuditDestination.SecretsSet == nil {
+			break
+		}
+
+		return e.ComplexityRoot.AuditDestination.SecretsSet(childComplexity), true
+	case "AuditDestination.settings":
+		if e.ComplexityRoot.AuditDestination.Settings == nil {
+			break
+		}
+
+		return e.ComplexityRoot.AuditDestination.Settings(childComplexity), true
+	case "AuditDestination.type":
+		if e.ComplexityRoot.AuditDestination.Type == nil {
+			break
+		}
+
+		return e.ComplexityRoot.AuditDestination.Type(childComplexity), true
+
+	case "AuditDestinationType.description":
+		if e.ComplexityRoot.AuditDestinationType.Description == nil {
+			break
+		}
+
+		return e.ComplexityRoot.AuditDestinationType.Description(childComplexity), true
+	case "AuditDestinationType.fields":
+		if e.ComplexityRoot.AuditDestinationType.Fields == nil {
+			break
+		}
+
+		return e.ComplexityRoot.AuditDestinationType.Fields(childComplexity), true
+	case "AuditDestinationType.id":
+		if e.ComplexityRoot.AuditDestinationType.ID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.AuditDestinationType.ID(childComplexity), true
+	case "AuditDestinationType.name":
+		if e.ComplexityRoot.AuditDestinationType.Name == nil {
+			break
+		}
+
+		return e.ComplexityRoot.AuditDestinationType.Name(childComplexity), true
+
+	case "AuditLog.destination":
+		if e.ComplexityRoot.AuditLog.Destination == nil {
+			break
+		}
+
+		return e.ComplexityRoot.AuditLog.Destination(childComplexity), true
+	case "AuditLog.possible":
+		if e.ComplexityRoot.AuditLog.Possible == nil {
+			break
+		}
+
+		return e.ComplexityRoot.AuditLog.Possible(childComplexity), true
+	case "AuditLog.types":
+		if e.ComplexityRoot.AuditLog.Types == nil {
+			break
+		}
+
+		return e.ComplexityRoot.AuditLog.Types(childComplexity), true
 
 	case "AuthParam.name":
 		if e.ComplexityRoot.AuthParam.Name == nil {
@@ -2021,6 +2164,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.CreateWorkspaceApp(childComplexity, args["input"].(graphql1.WorkspaceAppInput)), true
+	case "Mutation.deleteAuditDestination":
+		if e.ComplexityRoot.Mutation.DeleteAuditDestination == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Mutation.DeleteAuditDestination(childComplexity), true
 	case "Mutation.deleteConfidentialityTag":
 		if e.ComplexityRoot.Mutation.DeleteConfidentialityTag == nil {
 			break
@@ -2307,6 +2456,28 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.RevokeAccess(childComplexity, args["grantId"].(string)), true
+	case "Mutation.saveAuditDestination":
+		if e.ComplexityRoot.Mutation.SaveAuditDestination == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_saveAuditDestination_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.SaveAuditDestination(childComplexity, args["type"].(string), args["settings"].([]*graphql1.FormValueInput)), true
+	case "Mutation.setAuditLogEnabled":
+		if e.ComplexityRoot.Mutation.SetAuditLogEnabled == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_setAuditLogEnabled_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.SetAuditLogEnabled(childComplexity, args["enabled"].(bool)), true
 	case "Mutation.setConfidentiality":
 		if e.ComplexityRoot.Mutation.SetConfidentiality == nil {
 			break
@@ -2439,6 +2610,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.StopStorageMove(childComplexity, args["id"].(string)), true
+	case "Mutation.testAuditLog":
+		if e.ComplexityRoot.Mutation.TestAuditLog == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Mutation.TestAuditLog(childComplexity), true
 	case "Mutation.testOidcDiscovery":
 		if e.ComplexityRoot.Mutation.TestOidcDiscovery == nil {
 			break
@@ -2698,6 +2875,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Query.AdminUsers(childComplexity, args["first"].(*int), args["after"].(*string), args["search"].(*string), args["sourceId"].(*string), args["status"].(*graphql1.UserStatus)), true
+	case "Query.auditLog":
+		if e.ComplexityRoot.Query.AuditLog == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Query.AuditLog(childComplexity), true
 	case "Query.backgroundJobs":
 		if e.ComplexityRoot.Query.BackgroundJobs == nil {
 			break
@@ -3529,6 +3712,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.StorageWebhook.URL(childComplexity), true
 
+	case "Subscription.auditLogChanged":
+		if e.ComplexityRoot.Subscription.AuditLogChanged == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Subscription.AuditLogChanged(childComplexity), true
 	case "Subscription.rootsChanged":
 		if e.ComplexityRoot.Subscription.RootsChanged == nil {
 			break
@@ -4569,6 +4758,7 @@ enum Permission {
   WORKSPACE_MANAGE
   STORAGE_MANAGE
   IDP_MANAGE
+  AUDIT_MANAGE
   TENANTS_MANAGE
   JOBS_MANAGE
   QUEUES_READ
@@ -5289,6 +5479,62 @@ extend type Mutation {
   deleteWorkspaceApp(id: ID!): Boolean! @requires(permission: WORKSPACE_MANAGE)
 }
 `, BuiltIn: false},
+	{Name: "../../../../api/graphql/ee/audit.graphql", Input: `"Where the audit log of an organization goes. Platrium doesn't keep it itself."
+type AuditLog {
+  "Whether this server can send audit logs. Its queues have to be in Redis or SQS for that, where a crash doesn't empty them."
+  possible: Boolean!
+  "What it can go to."
+  types: [AuditDestinationType!]!
+  "Null until an administrator chose one."
+  destination: AuditDestination
+}
+
+type AuditDestinationType {
+  "What to give to saveAuditDestination."
+  id: String!
+  name: String!
+  description: String!
+  fields: [FormField!]!
+}
+
+type AuditDestination {
+  type: String!
+  "Without the secrets."
+  settings: [FormValue!]!
+  "The names of the secrets that are set."
+  secretsSet: [String!]!
+  enabled: Boolean!
+  lastSuccessAt: DateTime
+  "Since when nothing gets through, or null."
+  failingSince: DateTime
+  "Why nothing gets through."
+  problem: String
+  "How many events were lost since it last began to fail, and when those happened."
+  dropped: Int!
+  droppedFrom: DateTime
+  droppedTo: DateTime
+}
+
+extend type Query {
+  auditLog: AuditLog! @requires(permission: AUDIT_MANAGE)
+}
+
+extend type Mutation {
+  "Sends a test event, and saves the settings if it arrives. A new destination is on right away. A secret that is left empty stays what it was, unless the address is another one."
+  saveAuditDestination(type: String!, settings: [FormValueInput!]!): AuditDestination! @requires(permission: AUDIT_MANAGE)
+  "Switches the audit log on, if a test event arrives, or off."
+  setAuditLogEnabled(enabled: Boolean!): AuditDestination! @requires(permission: AUDIT_MANAGE)
+  "Sends a test event, and fails if it doesn't arrive."
+  testAuditLog: Boolean! @requires(permission: AUDIT_MANAGE)
+  "Deletes a destination that is off. What still waits for it is lost."
+  deleteAuditDestination: Boolean! @requires(permission: AUDIT_MANAGE)
+}
+
+extend type Subscription {
+  "Says true at the start, and whenever there may be something new in auditLog."
+  auditLogChanged: Boolean! @requires(permission: AUDIT_MANAGE)
+}
+`, BuiltIn: false},
 	{Name: "../../../../api/graphql/ee/tenant.graphql", Input: `"An organization on this server: how large it is, and nothing that is in it."
 type Tenant {
   id: ID!
@@ -5464,6 +5710,58 @@ func (ec *executionContext) childFields_AdminUserEdge(ctx context.Context, field
 		return ec.fieldContext_AdminUserEdge_node(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type AdminUserEdge", field.Name)
+}
+
+func (ec *executionContext) childFields_AuditDestination(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "type":
+		return ec.fieldContext_AuditDestination_type(ctx, field)
+	case "settings":
+		return ec.fieldContext_AuditDestination_settings(ctx, field)
+	case "secretsSet":
+		return ec.fieldContext_AuditDestination_secretsSet(ctx, field)
+	case "enabled":
+		return ec.fieldContext_AuditDestination_enabled(ctx, field)
+	case "lastSuccessAt":
+		return ec.fieldContext_AuditDestination_lastSuccessAt(ctx, field)
+	case "failingSince":
+		return ec.fieldContext_AuditDestination_failingSince(ctx, field)
+	case "problem":
+		return ec.fieldContext_AuditDestination_problem(ctx, field)
+	case "dropped":
+		return ec.fieldContext_AuditDestination_dropped(ctx, field)
+	case "droppedFrom":
+		return ec.fieldContext_AuditDestination_droppedFrom(ctx, field)
+	case "droppedTo":
+		return ec.fieldContext_AuditDestination_droppedTo(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type AuditDestination", field.Name)
+}
+
+func (ec *executionContext) childFields_AuditDestinationType(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "id":
+		return ec.fieldContext_AuditDestinationType_id(ctx, field)
+	case "name":
+		return ec.fieldContext_AuditDestinationType_name(ctx, field)
+	case "description":
+		return ec.fieldContext_AuditDestinationType_description(ctx, field)
+	case "fields":
+		return ec.fieldContext_AuditDestinationType_fields(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type AuditDestinationType", field.Name)
+}
+
+func (ec *executionContext) childFields_AuditLog(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "possible":
+		return ec.fieldContext_AuditLog_possible(ctx, field)
+	case "types":
+		return ec.fieldContext_AuditLog_types(ctx, field)
+	case "destination":
+		return ec.fieldContext_AuditLog_destination(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type AuditLog", field.Name)
 }
 
 func (ec *executionContext) childFields_AuthParam(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
@@ -7225,6 +7523,42 @@ func (ec *executionContext) field_Mutation_revokeAccess_args(ctx context.Context
 		return nil, err
 	}
 	args["grantId"] = arg0
+	return args, nil
+}
+
+func (ec *executionContext) field_Mutation_saveAuditDestination_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "type",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNString2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["type"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "settings",
+		func(ctx context.Context, v any) ([]*graphql1.FormValueInput, error) {
+			return ec.unmarshalNFormValueInput2ᚕᚖplatriumᚋinternalᚋgraphqlᚐFormValueInputᚄ(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["settings"] = arg1
+	return args, nil
+}
+
+func (ec *executionContext) field_Mutation_setAuditLogEnabled_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "enabled",
+		func(ctx context.Context, v any) (bool, error) {
+			return ec.unmarshalNBoolean2bool(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["enabled"] = arg0
 	return args, nil
 }
 
@@ -9138,6 +9472,433 @@ func (ec *executionContext) fieldContext_AdminUserEdge_node(_ context.Context, f
 		IsResolver: false,
 		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 			return ec.childFields_AdminUser(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _AuditDestination_type(ctx context.Context, field graphql.CollectedField, obj *AuditDestination) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_AuditDestination_type(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Type, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_AuditDestination_type(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("AuditDestination", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _AuditDestination_settings(ctx context.Context, field graphql.CollectedField, obj *AuditDestination) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_AuditDestination_settings(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Settings, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*graphql1.FormValue) graphql.Marshaler {
+			return ec.marshalNFormValue2ᚕᚖplatriumᚋinternalᚋgraphqlᚐFormValueᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_AuditDestination_settings(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "AuditDestination",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_FormValue(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _AuditDestination_secretsSet(ctx context.Context, field graphql.CollectedField, obj *AuditDestination) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_AuditDestination_secretsSet(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.SecretsSet, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []string) graphql.Marshaler {
+			return ec.marshalNString2ᚕstringᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_AuditDestination_secretsSet(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("AuditDestination", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _AuditDestination_enabled(ctx context.Context, field graphql.CollectedField, obj *AuditDestination) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_AuditDestination_enabled(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Enabled, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_AuditDestination_enabled(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("AuditDestination", field, false, false, errors.New("field of type Boolean does not have child fields"))
+}
+
+func (ec *executionContext) _AuditDestination_lastSuccessAt(ctx context.Context, field graphql.CollectedField, obj *AuditDestination) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_AuditDestination_lastSuccessAt(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.LastSuccessAt, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *time.Time) graphql.Marshaler {
+			return ec.marshalODateTime2ᚖtimeᚐTime(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_AuditDestination_lastSuccessAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("AuditDestination", field, false, false, errors.New("field of type DateTime does not have child fields"))
+}
+
+func (ec *executionContext) _AuditDestination_failingSince(ctx context.Context, field graphql.CollectedField, obj *AuditDestination) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_AuditDestination_failingSince(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.FailingSince, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *time.Time) graphql.Marshaler {
+			return ec.marshalODateTime2ᚖtimeᚐTime(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_AuditDestination_failingSince(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("AuditDestination", field, false, false, errors.New("field of type DateTime does not have child fields"))
+}
+
+func (ec *executionContext) _AuditDestination_problem(ctx context.Context, field graphql.CollectedField, obj *AuditDestination) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_AuditDestination_problem(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Problem, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOString2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_AuditDestination_problem(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("AuditDestination", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _AuditDestination_dropped(ctx context.Context, field graphql.CollectedField, obj *AuditDestination) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_AuditDestination_dropped(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Dropped, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_AuditDestination_dropped(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("AuditDestination", field, false, false, errors.New("field of type Int does not have child fields"))
+}
+
+func (ec *executionContext) _AuditDestination_droppedFrom(ctx context.Context, field graphql.CollectedField, obj *AuditDestination) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_AuditDestination_droppedFrom(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.DroppedFrom, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *time.Time) graphql.Marshaler {
+			return ec.marshalODateTime2ᚖtimeᚐTime(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_AuditDestination_droppedFrom(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("AuditDestination", field, false, false, errors.New("field of type DateTime does not have child fields"))
+}
+
+func (ec *executionContext) _AuditDestination_droppedTo(ctx context.Context, field graphql.CollectedField, obj *AuditDestination) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_AuditDestination_droppedTo(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.DroppedTo, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *time.Time) graphql.Marshaler {
+			return ec.marshalODateTime2ᚖtimeᚐTime(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_AuditDestination_droppedTo(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("AuditDestination", field, false, false, errors.New("field of type DateTime does not have child fields"))
+}
+
+func (ec *executionContext) _AuditDestinationType_id(ctx context.Context, field graphql.CollectedField, obj *AuditDestinationType) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_AuditDestinationType_id(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_AuditDestinationType_id(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("AuditDestinationType", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _AuditDestinationType_name(ctx context.Context, field graphql.CollectedField, obj *AuditDestinationType) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_AuditDestinationType_name(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Name, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_AuditDestinationType_name(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("AuditDestinationType", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _AuditDestinationType_description(ctx context.Context, field graphql.CollectedField, obj *AuditDestinationType) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_AuditDestinationType_description(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Description, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_AuditDestinationType_description(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("AuditDestinationType", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _AuditDestinationType_fields(ctx context.Context, field graphql.CollectedField, obj *AuditDestinationType) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_AuditDestinationType_fields(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Fields, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*graphql1.FormField) graphql.Marshaler {
+			return ec.marshalNFormField2ᚕᚖplatriumᚋinternalᚋgraphqlᚐFormFieldᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_AuditDestinationType_fields(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "AuditDestinationType",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_FormField(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _AuditLog_possible(ctx context.Context, field graphql.CollectedField, obj *AuditLog) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_AuditLog_possible(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Possible, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_AuditLog_possible(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("AuditLog", field, false, false, errors.New("field of type Boolean does not have child fields"))
+}
+
+func (ec *executionContext) _AuditLog_types(ctx context.Context, field graphql.CollectedField, obj *AuditLog) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_AuditLog_types(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Types, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*AuditDestinationType) graphql.Marshaler {
+			return ec.marshalNAuditDestinationType2ᚕᚖplatriumᚋinternalᚋeeᚋgraphqlᚐAuditDestinationTypeᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_AuditLog_types(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "AuditLog",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_AuditDestinationType(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _AuditLog_destination(ctx context.Context, field graphql.CollectedField, obj *AuditLog) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_AuditLog_destination(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Destination, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *AuditDestination) graphql.Marshaler {
+			return ec.marshalOAuditDestination2ᚖplatriumᚋinternalᚋeeᚋgraphqlᚐAuditDestination(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_AuditLog_destination(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "AuditLog",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_AuditDestination(ctx, field)
 		},
 	}
 	return fc, nil
@@ -15558,6 +16319,212 @@ func (ec *executionContext) fieldContext_Mutation_deleteWorkspaceApp(ctx context
 	return fc, nil
 }
 
+func (ec *executionContext) _Mutation_saveAuditDestination(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_saveAuditDestination(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().SaveAuditDestination(ctx, fc.Args["type"].(string), fc.Args["settings"].([]*graphql1.FormValueInput))
+		},
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				permission, err := ec.unmarshalNPermission2platriumᚋinternalᚋauthzᚐPermission(ctx, "AUDIT_MANAGE")
+				if err != nil {
+					var zeroVal *AuditDestination
+					return zeroVal, err
+				}
+				if ec.Directives.Requires == nil {
+					var zeroVal *AuditDestination
+					return zeroVal, errors.New("directive requires is not implemented")
+				}
+				return ec.Directives.Requires(ctx, nil, directive0, permission)
+			}
+
+			next = directive1
+			return next
+		},
+		func(ctx context.Context, selections ast.SelectionSet, v *AuditDestination) graphql.Marshaler {
+			return ec.marshalNAuditDestination2ᚖplatriumᚋinternalᚋeeᚋgraphqlᚐAuditDestination(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_saveAuditDestination(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_AuditDestination(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_saveAuditDestination_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_setAuditLogEnabled(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_setAuditLogEnabled(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().SetAuditLogEnabled(ctx, fc.Args["enabled"].(bool))
+		},
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				permission, err := ec.unmarshalNPermission2platriumᚋinternalᚋauthzᚐPermission(ctx, "AUDIT_MANAGE")
+				if err != nil {
+					var zeroVal *AuditDestination
+					return zeroVal, err
+				}
+				if ec.Directives.Requires == nil {
+					var zeroVal *AuditDestination
+					return zeroVal, errors.New("directive requires is not implemented")
+				}
+				return ec.Directives.Requires(ctx, nil, directive0, permission)
+			}
+
+			next = directive1
+			return next
+		},
+		func(ctx context.Context, selections ast.SelectionSet, v *AuditDestination) graphql.Marshaler {
+			return ec.marshalNAuditDestination2ᚖplatriumᚋinternalᚋeeᚋgraphqlᚐAuditDestination(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_setAuditLogEnabled(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_AuditDestination(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_setAuditLogEnabled_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_testAuditLog(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_testAuditLog(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.Mutation().TestAuditLog(ctx)
+		},
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				permission, err := ec.unmarshalNPermission2platriumᚋinternalᚋauthzᚐPermission(ctx, "AUDIT_MANAGE")
+				if err != nil {
+					var zeroVal bool
+					return zeroVal, err
+				}
+				if ec.Directives.Requires == nil {
+					var zeroVal bool
+					return zeroVal, errors.New("directive requires is not implemented")
+				}
+				return ec.Directives.Requires(ctx, nil, directive0, permission)
+			}
+
+			next = directive1
+			return next
+		},
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_testAuditLog(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("Mutation", field, true, true, errors.New("field of type Boolean does not have child fields"))
+}
+
+func (ec *executionContext) _Mutation_deleteAuditDestination(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_deleteAuditDestination(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.Mutation().DeleteAuditDestination(ctx)
+		},
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				permission, err := ec.unmarshalNPermission2platriumᚋinternalᚋauthzᚐPermission(ctx, "AUDIT_MANAGE")
+				if err != nil {
+					var zeroVal bool
+					return zeroVal, err
+				}
+				if ec.Directives.Requires == nil {
+					var zeroVal bool
+					return zeroVal, errors.New("directive requires is not implemented")
+				}
+				return ec.Directives.Requires(ctx, nil, directive0, permission)
+			}
+
+			next = directive1
+			return next
+		},
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_deleteAuditDestination(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("Mutation", field, true, true, errors.New("field of type Boolean does not have child fields"))
+}
+
 func (ec *executionContext) _Mutation_createTenant(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -17568,6 +18535,56 @@ func (ec *executionContext) fieldContext_Query_workspaceApps(_ context.Context, 
 		IsResolver: true,
 		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 			return ec.childFields_WorkspaceApp(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Query_auditLog(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Query_auditLog(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.Query().AuditLog(ctx)
+		},
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				permission, err := ec.unmarshalNPermission2platriumᚋinternalᚋauthzᚐPermission(ctx, "AUDIT_MANAGE")
+				if err != nil {
+					var zeroVal *AuditLog
+					return zeroVal, err
+				}
+				if ec.Directives.Requires == nil {
+					var zeroVal *AuditLog
+					return zeroVal, errors.New("directive requires is not implemented")
+				}
+				return ec.Directives.Requires(ctx, nil, directive0, permission)
+			}
+
+			next = directive1
+			return next
+		},
+		func(ctx context.Context, selections ast.SelectionSet, v *AuditLog) graphql.Marshaler {
+			return ec.marshalNAuditLog2ᚖplatriumᚋinternalᚋeeᚋgraphqlᚐAuditLog(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Query_auditLog(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_AuditLog(ctx, field)
 		},
 	}
 	return fc, nil
@@ -20235,6 +21252,47 @@ func (ec *executionContext) _Subscription_storageBackendsChanged(ctx context.Con
 	)
 }
 func (ec *executionContext) fieldContext_Subscription_storageBackendsChanged(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("Subscription", field, true, true, errors.New("field of type Boolean does not have child fields"))
+}
+
+func (ec *executionContext) _Subscription_auditLogChanged(ctx context.Context, field graphql.CollectedField) (ret func(ctx context.Context) graphql.Marshaler) {
+	return graphql.ResolveFieldStream(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Subscription_auditLogChanged(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.Subscription().AuditLogChanged(ctx)
+		},
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				permission, err := ec.unmarshalNPermission2platriumᚋinternalᚋauthzᚐPermission(ctx, "AUDIT_MANAGE")
+				if err != nil {
+					var zeroVal bool
+					return zeroVal, err
+				}
+				if ec.Directives.Requires == nil {
+					var zeroVal bool
+					return zeroVal, errors.New("directive requires is not implemented")
+				}
+				return ec.Directives.Requires(ctx, nil, directive0, permission)
+			}
+
+			next = directive1
+			return next
+		},
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Subscription_auditLogChanged(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("Subscription", field, true, true, errors.New("field of type Boolean does not have child fields"))
 }
 
@@ -23829,6 +24887,190 @@ func (ec *executionContext) _AdminUserEdge(ctx context.Context, sel ast.Selectio
 	return out
 }
 
+var auditDestinationImplementors = []string{"AuditDestination"}
+
+func (ec *executionContext) _AuditDestination(ctx context.Context, sel ast.SelectionSet, obj *AuditDestination) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, auditDestinationImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferredFieldSet := graphql.NewFieldSet(nil)
+	deferLabelToView := make(map[string]*graphql.FieldSetView)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("AuditDestination")
+		case "type":
+			out.Values[i] = ec._AuditDestination_type(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "settings":
+			out.Values[i] = ec._AuditDestination_settings(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "secretsSet":
+			out.Values[i] = ec._AuditDestination_secretsSet(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "enabled":
+			out.Values[i] = ec._AuditDestination_enabled(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "lastSuccessAt":
+			out.Values[i] = ec._AuditDestination_lastSuccessAt(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "failingSince":
+			out.Values[i] = ec._AuditDestination_failingSince(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "problem":
+			out.Values[i] = ec._AuditDestination_problem(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "dropped":
+			out.Values[i] = ec._AuditDestination_dropped(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "droppedFrom":
+			out.Values[i] = ec._AuditDestination_droppedFrom(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "droppedTo":
+			out.Values[i] = ec._AuditDestination_droppedTo(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferLabelToView), math.MaxInt32)))
+
+	ec.ProcessDeferredGroup(graphql.DeferredGroup{
+		Defers:   deferLabelToView,
+		Path:     graphql.GetPath(ctx),
+		FieldSet: deferredFieldSet,
+		Context:  ctx,
+	})
+
+	return out
+}
+
+var auditDestinationTypeImplementors = []string{"AuditDestinationType"}
+
+func (ec *executionContext) _AuditDestinationType(ctx context.Context, sel ast.SelectionSet, obj *AuditDestinationType) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, auditDestinationTypeImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferredFieldSet := graphql.NewFieldSet(nil)
+	deferLabelToView := make(map[string]*graphql.FieldSetView)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("AuditDestinationType")
+		case "id":
+			out.Values[i] = ec._AuditDestinationType_id(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "name":
+			out.Values[i] = ec._AuditDestinationType_name(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "description":
+			out.Values[i] = ec._AuditDestinationType_description(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "fields":
+			out.Values[i] = ec._AuditDestinationType_fields(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferLabelToView), math.MaxInt32)))
+
+	ec.ProcessDeferredGroup(graphql.DeferredGroup{
+		Defers:   deferLabelToView,
+		Path:     graphql.GetPath(ctx),
+		FieldSet: deferredFieldSet,
+		Context:  ctx,
+	})
+
+	return out
+}
+
+var auditLogImplementors = []string{"AuditLog"}
+
+func (ec *executionContext) _AuditLog(ctx context.Context, sel ast.SelectionSet, obj *AuditLog) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, auditLogImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferredFieldSet := graphql.NewFieldSet(nil)
+	deferLabelToView := make(map[string]*graphql.FieldSetView)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("AuditLog")
+		case "possible":
+			out.Values[i] = ec._AuditLog_possible(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "types":
+			out.Values[i] = ec._AuditLog_types(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "destination":
+			out.Values[i] = ec._AuditLog_destination(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferLabelToView), math.MaxInt32)))
+
+	ec.ProcessDeferredGroup(graphql.DeferredGroup{
+		Defers:   deferLabelToView,
+		Path:     graphql.GetPath(ctx),
+		FieldSet: deferredFieldSet,
+		Context:  ctx,
+	})
+
+	return out
+}
+
 var authParamImplementors = []string{"AuthParam"}
 
 func (ec *executionContext) _AuthParam(ctx context.Context, sel ast.SelectionSet, obj *graphql1.AuthParam) graphql.Marshaler {
@@ -25796,6 +27038,34 @@ func (ec *executionContext) _Mutation(ctx context.Context, sel ast.SelectionSet)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
+		case "saveAuditDestination":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_saveAuditDestination(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "setAuditLogEnabled":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_setAuditLogEnabled(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "testAuditLog":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_testAuditLog(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "deleteAuditDestination":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_deleteAuditDestination(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
 		case "createTenant":
 			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
 				return ec._Mutation_createTenant(ctx, field)
@@ -26746,6 +28016,28 @@ func (ec *executionContext) _Query(ctx context.Context, sel ast.SelectionSet) gr
 					}
 				}()
 				res = ec._Query_workspaceApps(ctx, field)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			rrm := func(ctx context.Context) graphql.Marshaler {
+				return ec.OperationContext.RootResolverMiddleware(ctx,
+					func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
+		case "auditLog":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Query_auditLog(ctx, field)
 				if res == graphql.Null {
 					atomic.AddUint32(&fs.Invalids, 1)
 				}
@@ -27989,6 +29281,8 @@ func (ec *executionContext) _Subscription(ctx context.Context, sel ast.Selection
 		return ec._Subscription_rootsChanged(ctx, fields[0])
 	case "storageBackendsChanged":
 		return ec._Subscription_storageBackendsChanged(ctx, fields[0])
+	case "auditLogChanged":
+		return ec._Subscription_auditLogChanged(ctx, fields[0])
 	default:
 		panic("unknown field " + strconv.Quote(fields[0].Name))
 	}
@@ -29080,6 +30374,52 @@ func (ec *executionContext) marshalNAdminUserEdge2ᚖplatriumᚋinternalᚋgraph
 	return ec._AdminUserEdge(ctx, sel, v)
 }
 
+func (ec *executionContext) marshalNAuditDestination2ᚖplatriumᚋinternalᚋeeᚋgraphqlᚐAuditDestination(ctx context.Context, sel ast.SelectionSet, v *AuditDestination) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._AuditDestination(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNAuditDestinationType2ᚕᚖplatriumᚋinternalᚋeeᚋgraphqlᚐAuditDestinationTypeᚄ(ctx context.Context, sel ast.SelectionSet, v []*AuditDestinationType) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNAuditDestinationType2ᚖplatriumᚋinternalᚋeeᚋgraphqlᚐAuditDestinationType(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNAuditDestinationType2ᚖplatriumᚋinternalᚋeeᚋgraphqlᚐAuditDestinationType(ctx context.Context, sel ast.SelectionSet, v *AuditDestinationType) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._AuditDestinationType(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNAuditLog2ᚖplatriumᚋinternalᚋeeᚋgraphqlᚐAuditLog(ctx context.Context, sel ast.SelectionSet, v *AuditLog) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._AuditLog(ctx, sel, v)
+}
+
 func (ec *executionContext) marshalNAuthParam2ᚕᚖplatriumᚋinternalᚋgraphqlᚐAuthParamᚄ(ctx context.Context, sel ast.SelectionSet, v []*graphql1.AuthParam) graphql.Marshaler {
 	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
 		fc := graphql.GetFieldContext(ctx)
@@ -30002,6 +31342,7 @@ var (
 		"WORKSPACE_MANAGE":        authz.PermWorkspaceManage,
 		"STORAGE_MANAGE":          authz.PermStorageManage,
 		"IDP_MANAGE":              authz.PermIdpManage,
+		"AUDIT_MANAGE":            authz.PermAuditManage,
 		"TENANTS_MANAGE":          authz.PermTenantsManage,
 		"JOBS_MANAGE":             authz.PermJobsManage,
 		"QUEUES_READ":             authz.PermQueuesRead,
@@ -30020,6 +31361,7 @@ var (
 		authz.PermWorkspaceManage:       "WORKSPACE_MANAGE",
 		authz.PermStorageManage:         "STORAGE_MANAGE",
 		authz.PermIdpManage:             "IDP_MANAGE",
+		authz.PermAuditManage:           "AUDIT_MANAGE",
 		authz.PermTenantsManage:         "TENANTS_MANAGE",
 		authz.PermJobsManage:            "JOBS_MANAGE",
 		authz.PermQueuesRead:            "QUEUES_READ",
@@ -31000,6 +32342,13 @@ func (ec *executionContext) marshalN__TypeKind2string(ctx context.Context, sel a
 		}
 	}
 	return res
+}
+
+func (ec *executionContext) marshalOAuditDestination2ᚖplatriumᚋinternalᚋeeᚋgraphqlᚐAuditDestination(ctx context.Context, sel ast.SelectionSet, v *AuditDestination) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return ec._AuditDestination(ctx, sel, v)
 }
 
 func (ec *executionContext) unmarshalOAuthParamInput2ᚕᚖplatriumᚋinternalᚋgraphqlᚐAuthParamInputᚄ(ctx context.Context, v any) ([]*graphql1.AuthParamInput, error) {

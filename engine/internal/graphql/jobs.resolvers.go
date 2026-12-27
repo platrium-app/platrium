@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"platrium/internal/audit"
 	"platrium/internal/authz"
 )
 
@@ -21,7 +22,8 @@ func (r *mutationResolver) RequestJob(ctx context.Context, id string, args map[s
 	if err != nil {
 		return nil, err
 	}
-	if err := r.Jobs.RequestJSON(ctx, id, raw); err != nil {
+	e := audit.Event{Action: audit.JobRequested, TenantID: audit.Native, Item: audit.Party{Type: "job", ID: id}, Details: audit.Details{"args": string(raw)}}
+	if err := audit.Around(ctx, e, func() error { return r.Jobs.RequestJSON(ctx, id, raw) }); err != nil {
 		return nil, err
 	}
 	jobs, err := r.Jobs.Jobs(ctx)

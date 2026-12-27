@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 
+	"platrium/internal/audit"
 	"platrium/internal/auth"
 	"platrium/internal/auth/actor"
 	"platrium/internal/auth/protocol/local"
@@ -254,7 +255,11 @@ func (a *UserAdmin) CreateLocalUser(ctx context.Context, p authz.Principal, in C
 			DisplayName: name,
 			Role:        role,
 		}, hash)
-		return err
+		if err != nil {
+			return err
+		}
+		audit.InTx(ctx, tx, audit.Event{Action: audit.UserCreated, Item: audit.User(created.ID, email), Details: audit.Details{"role": role}})
+		return nil
 	})
 	if errors.Is(err, identity.ErrConflict) {
 		return nil, fmt.Errorf("%w: a user with the email %s already exists", identity.ErrConflict, email)
@@ -313,6 +318,16 @@ func (a *UserAdmin) UpdateUser(ctx context.Context, p authz.Principal, id string
 		} else {
 			role = nil
 		}
+		if displayName != nil && *displayName != target.DisplayName {
+			e := audit.Event{Action: audit.UserRenamed, Item: audit.User(id, target.Email), Details: audit.Details{}}
+			e.Details.Change("name", target.DisplayName, *displayName)
+			audit.InTx(ctx, tx, e)
+		}
+		if role != nil && *role != target.Role {
+			e := audit.Event{Action: audit.UserRoleChanged, Item: audit.User(id, target.Email), Details: audit.Details{}}
+			e.Details.Change("role", target.Role, *role)
+			audit.InTx(ctx, tx, e)
+		}
 		if err := a.users.UpdateProfileTx(ctx, tx, ac.TenantID, id, displayName, role); err != nil {
 			return err
 		}
@@ -362,9 +377,11 @@ func (a *UserAdmin) ResetLocalUserPassword(ctx context.Context, p authz.Principa
 		if err != nil {
 			return err
 		}
-		if _, err := a.localTarget(ctx, tx, ac, id); err != nil {
+		target, err := a.localTarget(ctx, tx, ac, id)
+		if err != nil {
 			return err
 		}
+		audit.InTx(ctx, tx, audit.Event{Action: audit.UserPasswordReset, Item: audit.User(id, target.Email)})
 		if err := a.local.SetPasswordHashTx(ctx, tx, id, hash); err != nil {
 			return err
 		}
@@ -394,6 +411,13 @@ func (a *UserAdmin) SetUserDisabled(ctx context.Context, p authz.Principal, id s
 			if err := a.keepAnAdmin(ctx, tx, ac, target, authz.NewPermissionSet()); err != nil {
 				return err
 			}
+		}
+		if disabled != target.Disabled() {
+			action := audit.UserEnabled
+			if disabled {
+				action = audit.UserDisabled
+			}
+			audit.InTx(ctx, tx, audit.Event{Action: action, Item: audit.User(id, target.Email)})
 		}
 		if err := a.users.SetDisabledTx(ctx, tx, ac.TenantID, id, disabled); err != nil {
 			return err

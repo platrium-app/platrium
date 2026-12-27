@@ -3,6 +3,7 @@ package oidc
 import (
 	"context"
 	"fmt"
+	"maps"
 	"net/url"
 	"slices"
 	"strings"
@@ -10,6 +11,7 @@ import (
 	nanoid "github.com/matoous/go-nanoid/v2"
 
 	"platrium/internal/apperr"
+	"platrium/internal/audit"
 	"platrium/internal/auth"
 	"platrium/internal/infra/db"
 	"platrium/internal/infra/db/ent"
@@ -144,6 +146,7 @@ func (s *Store) Create(ctx context.Context, p CreateParams) (*auth.IdpProvider, 
 		idp, err = s.idps.CreateTx(ctx, tx, auth.CreateIdpParams{
 			ID: p.ID, TenantID: p.TenantID, Type: auth.IdpTypeOIDC,
 			Name: p.Name, ProvisioningPolicy: p.ProvisioningPolicy,
+			Details: audit.Details{"issuer": cfg.Issuer, "client_id": cfg.ClientID},
 		})
 		if err != nil {
 			return err
@@ -236,6 +239,22 @@ func (s *Store) Update(ctx context.Context, tenantID, idpID string, p UpdatePara
 		}
 		if err := c.normalize(); err != nil {
 			return err
+		}
+		e := audit.Event{Action: audit.IdpChanged, Item: idp.Party(), Details: audit.Details{}}
+		e.Details.Change("client_id", row.ClientID, c.ClientID)
+		e.Details.Change("scopes", row.Scopes, c.Scopes)
+		e.Details.Change("email_claim", row.EmailClaim, c.EmailClaim)
+		e.Details.Change("name_claim", row.NameClaim, c.NameClaim)
+		e.Details.Change("picture_claim", row.PictureClaim, c.PictureClaim)
+		e.Details.Change("require_email_verified", row.RequireEmailVerified, c.RequireEmailVerified)
+		if !maps.Equal(row.ExtraAuthParams, c.ExtraAuthParams) {
+			e.Details["extra_auth_params"] = "changed" // an administrator may have put a secret there
+		}
+		if p.ClientSecret != nil {
+			e.Details["client_secret"] = "changed"
+		}
+		if len(e.Details) > 0 {
+			audit.InTx(ctx, tx, e)
 		}
 
 		upd := tx.IdpOIDCConfig.UpdateOne(row).

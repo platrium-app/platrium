@@ -5,8 +5,10 @@ package tenants
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"time"
 
+	"platrium/internal/audit"
 	"platrium/internal/authz"
 	"platrium/internal/fsops"
 	"platrium/internal/identity"
@@ -81,10 +83,23 @@ func (a *Admin) Create(ctx context.Context, p authz.Principal, n New) (*Tenant, 
 	}
 	withLimit := func(ctx context.Context, provision func(*ent.Tx) error) error {
 		return a.db.WithTx(ctx, func(tx *ent.Tx) error {
-			if err := provision(tx); err != nil || n.StorageLimit == nil {
+			if err := provision(tx); err != nil {
 				return err
 			}
-			return tx.Tenant.Update().Where(tenant.Alias(identity.NormalizeAlias(n.Alias))).SetStorageLimit(*n.StorageLimit).Exec(ctx)
+			created, err := tx.Tenant.Query().Where(tenant.Alias(identity.NormalizeAlias(n.Alias))).Only(ctx)
+			if err != nil {
+				return err
+			}
+			e := event(audit.TenantCreated, created)
+			e.Details["alias"], e.Details["administrator"] = created.Alias, n.AdminEmail
+			if n.StorageLimit != nil {
+				e.Details["storage_limit"] = strconv.FormatInt(*n.StorageLimit, 10)
+				if err := tx.Tenant.UpdateOne(created).SetStorageLimit(*n.StorageLimit).Exec(ctx); err != nil {
+					return err
+				}
+			}
+			audit.InTx(ctx, tx, e) // the new organization has no audit log yet
+			return nil
 		})
 	}
 	t, err := a.setup.ProvisionNewTenant(ctx, withLimit, orchestrator.NewTenant{
@@ -108,23 +123,58 @@ func (a *Admin) Update(ctx context.Context, p authz.Principal, id, name string, 
 	if err := orchestrator.CheckLimit(limit); err != nil {
 		return nil, err
 	}
-	upd := a.db.Tenant.Update().Where(tenant.ID(id)).SetName(name).ClearStorageLimit()
-	if limit != nil {
-		upd.SetStorageLimit(*limit)
-	}
-	if err := upd.Exec(ctx); err != nil {
-		return nil, fmt.Errorf("failed to save a tenant: %w", err)
+	err = a.db.WithTx(ctx, func(tx *ent.Tx) error {
+		t, err := load(ctx, tx.Client(), id)
+		if err != nil {
+			return err
+		}
+		e := event(audit.TenantChanged, t)
+		e.Details.Change("name", t.Name, name)
+		e.Details.Change("storage_limit", t.StorageLimit, limit)
+		if len(e.Details) > 0 {
+			audit.InTx(ctx, tx, e)
+			if t.NativeSlot == nil {
+				e.TenantID = t.ID // it should know as well
+				audit.InTx(ctx, tx, e)
+			}
+		}
+		upd := tx.Tenant.UpdateOne(t).SetName(name).ClearStorageLimit()
+		if limit != nil {
+			upd.SetStorageLimit(*limit)
+		}
+		if err := upd.Exec(ctx); err != nil {
+			return fmt.Errorf("failed to save a tenant: %w", err)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	return a.get(ctx, id)
 }
 
-func (a *Admin) get(ctx context.Context, id string) (*Tenant, error) {
-	t, err := a.db.Tenant.Get(ctx, id)
+// event is something that an administrator of the server did with an organization.
+func event(action audit.Action, t *ent.Tenant) audit.Event {
+	return audit.Event{
+		Action: action, TenantID: audit.Native, Item: audit.Party{Type: "organization", ID: t.ID, Name: t.Name}, Details: audit.Details{},
+	}
+}
+
+func load(ctx context.Context, c *ent.Client, id string) (*ent.Tenant, error) {
+	t, err := c.Tenant.Get(ctx, id)
 	if ent.IsNotFound(err) {
 		return nil, fmt.Errorf("%w: tenant", authz.ErrNotFound)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("failed to read a tenant: %w", err)
+	}
+	return t, nil
+}
+
+func (a *Admin) get(ctx context.Context, id string) (*Tenant, error) {
+	t, err := load(ctx, a.db.Client, id)
+	if err != nil {
+		return nil, err
 	}
 	out, err := a.describe(ctx, t)
 	if err != nil {
