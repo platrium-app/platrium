@@ -11,6 +11,7 @@ export const STORAGE_BACKEND_TYPES = graphql(`
         name
         label
         help
+        info
         kind
         required
         example
@@ -82,6 +83,7 @@ export const STORAGE_BACKENDS = graphql(`
           name
           label
           help
+          info
           kind
           required
           example
@@ -119,6 +121,7 @@ export const STORAGE_BACKENDS = graphql(`
           name
           label
           help
+          info
           kind
           required
           example

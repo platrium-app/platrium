@@ -226,6 +226,7 @@ type ComplexityRoot struct {
 		Choices  func(childComplexity int) int
 		Example  func(childComplexity int) int
 		Help     func(childComplexity int) int
+		Info     func(childComplexity int) int
 		IsKey    func(childComplexity int) int
 		Kind     func(childComplexity int) int
 		Label    func(childComplexity int) int
@@ -1493,6 +1494,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.FormField.Help(childComplexity), true
+	case "FormField.info":
+		if e.ComplexityRoot.FormField.Info == nil {
+			break
+		}
+
+		return e.ComplexityRoot.FormField.Info(childComplexity), true
 	case "FormField.isKey":
 		if e.ComplexityRoot.FormField.IsKey == nil {
 			break
@@ -3851,6 +3858,8 @@ type FormField {
   name: String!
   label: String!
   help: String!
+  "Explains more to those who ask, in several lines. It is null if there is no need."
+  info: String
   kind: FormFieldKind!
   required: Boolean!
   "What a value looks like."
@@ -5335,6 +5344,8 @@ func (ec *executionContext) childFields_FormField(ctx context.Context, field gra
 		return ec.fieldContext_FormField_label(ctx, field)
 	case "help":
 		return ec.fieldContext_FormField_help(ctx, field)
+	case "info":
+		return ec.fieldContext_FormField_info(ctx, field)
 	case "kind":
 		return ec.fieldContext_FormField_kind(ctx, field)
 	case "required":
@@ -10477,6 +10488,29 @@ func (ec *executionContext) _FormField_help(ctx context.Context, field graphql.C
 	)
 }
 func (ec *executionContext) fieldContext_FormField_help(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("FormField", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _FormField_info(ctx context.Context, field graphql.CollectedField, obj *FormField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_FormField_info(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Info, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOString2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_FormField_info(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("FormField", field, false, false, errors.New("field of type String does not have child fields"))
 }
 
@@ -23137,6 +23171,11 @@ func (ec *executionContext) _FormField(ctx context.Context, sel ast.SelectionSet
 		case "help":
 			out.Values[i] = ec._FormField_help(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "info":
+			out.Values[i] = ec._FormField_info(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
 				out.Invalids++
 			}
 		case "kind":

@@ -18,6 +18,8 @@ type FormField {
   name: String!
   label: String!
   help: String!
+  "Explains more to those who ask, in several lines. It is null if there is no need."
+  info: String
   kind: FormFieldKind!
   required: Boolean!
   "What a value looks like."

@@ -370,9 +370,11 @@ type FormChoice struct {
 }
 
 type FormField struct {
-	Name     string    `json:"name"`
-	Label    string    `json:"label"`
-	Help     string    `json:"help"`
+	Name  string `json:"name"`
+	Label string `json:"label"`
+	Help  string `json:"help"`
+	// Explains more to those who ask, in several lines. It is null if there is no need.
+	Info     *string   `json:"info,omitempty"`
 	Kind     form.Kind `json:"kind"`
 	Required bool      `json:"required"`
 	// What a value looks like.

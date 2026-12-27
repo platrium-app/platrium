@@ -24,7 +24,7 @@ type GenericStoreConfig struct {
 	Endpoint string `json:"endpoint" label:"Address" help:"Where the storage takes S3 requests. Browsers and apps have to reach it too, not only this server." example:"https://storage.example.com" role:"place"`
 	Bucket   string `json:"bucket" label:"Bucket" help:"The name of a bucket that you created. Only Platrium should use it." example:"my-company-files" role:"place"`
 	Region   string `json:"region,omitempty" label:"Region" help:"Leave it empty if you didn't set one in the storage." example:"us-east-1" role:"place"`
-	Style    string `json:"bucket_in" label:"Address of the bucket" help:"The first one is right for most storage that you run yourself. Take the second one only if each bucket has a subdomain." kind:"choice" choices:"path=storage.example.com/bucket,host=bucket.storage.example.com" role:"place"`
+	Style    string `json:"bucket_in" label:"Address of the bucket" help:"The first one is right for most storage that you run yourself." info:"Every file in the storage has an address, and the name of the bucket is part of it. There are two ways to write it.\n\nstorage.example.com/bucket: the name comes after the host. MinIO, SeaweedFS and Ceph do this unless you set up something else.\n\nbucket.storage.example.com: the name is a subdomain. It needs a DNS entry and a certificate for all subdomains. Choose it only if the documentation of your storage asks for it." kind:"choice" choices:"path=storage.example.com/bucket,host=bucket.storage.example.com" role:"place"`
 	KeyID    string `json:"access_key" label:"Access key" help:"The ID of an access key that has the permissions above." role:"key"`
 	Secret   string `json:"secret_key" label:"Secret key" help:"The secret that belongs to the access key." kind:"secret" role:"key"`
 }
@@ -192,12 +192,14 @@ func (g GenericStore) eventsByHand(on On[GenericStoreConfig]) []Instruction {
 	const awsTool = "is set up with the command line tool of AWS, because it has the same API. The commands go only to your own storage, and you need no AWS account."
 	address, name, bucket := webhookURL(g.AppURL, on.ID), ruleID(on.ID), on.Settings.Bucket
 	aws := "aws --endpoint-url " + on.Settings.Endpoint + " "
-	return []Instruction{
+	instructions := []Instruction{
 		{For: minio, Text: "Add the webhook. Replace ALIAS with the name of your MinIO in mc, and the folder with one where MinIO can keep events while it can't reach this server.",
 			Code: fmt.Sprintf("mc admin config set ALIAS notify_webhook:%s endpoint=%q auth_token=\"{token}\" queue_dir=\"/var/lib/minio-events\"", name, address)},
 		{For: minio, Text: "Restart MinIO, so that it knows the webhook.", Code: "mc admin service restart ALIAS"},
 		{For: minio, Text: "Have the bucket use it.", Code: fmt.Sprintf("mc event add ALIAS/%s arn:minio:sqs::%s:webhook --event put", bucket, name)},
-		{For: seaweed, Text: "Save this as targets.json. If SeaweedFS has other targets already, add this one to them. It takes version 4.57 or later, with its message broker running: if you use weed server, start it with -mq.broker.",
+		{For: seaweed, Text: "Run SeaweedFS 4.57 or later, with S3 keys and with its message broker. The keys have it check uploads, and the broker sends the events. With weed server, these options turn both on. The file s3.json has the keys.",
+			Code: "weed server -s3 -s3.config=s3.json -mq.broker"},
+		{For: seaweed, Text: "Save this as targets.json. If SeaweedFS has other targets already, add this one to them.",
 			Code: pretty(map[string]any{"targets": []any{map[string]any{
 				"name": name, "type": "webhook", "enabled": true, "allowed_buckets": []string{bucket}, "endpoint": address, "bearer_token": "{token}",
 			}}})},
@@ -213,6 +215,10 @@ func (g GenericStore) eventsByHand(on On[GenericStoreConfig]) []Instruction {
 		{For: other, Text: "Have it send this header.", Code: "Authorization: Bearer {token}"},
 		{For: other, Text: "If it can't send a header, use this address instead.", Code: address + "/{token}"},
 	}
+	if u, err := url.Parse(address); err == nil && slices.Contains([]string{"localhost", "127.0.0.1", "::1"}, u.Hostname()) {
+		instructions = slices.Insert(instructions, 0, Instruction{Text: "This server has the address " + u.Hostname() + ". If the storage runs in Docker, that means its own container, so write host.docker.internal instead wherever it is below."})
+	}
+	return instructions
 }
 
 func (g GenericStore) webAppByHand(on On[GenericStoreConfig]) []Instruction {

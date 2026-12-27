@@ -19,6 +19,7 @@ export const WORKER_QUEUES = graphql(`
         name
         label
         help
+        info
         kind
         required
         example
