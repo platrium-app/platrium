@@ -59,6 +59,7 @@ These are all the jobs:
 | `thin_versions` | Every saved file | Deletes old [versions](../storage-engine/versions.mdx#thinning-out) that are close to newer ones. |
 | `storage_events` | Uploads | Records the chunks that storage has received. |
 | `provision_storage` | Adding a storage backend | [Sets it up](../storage-engine/storage-backends#how-the-setup-runs). |
+| `move_storage` | Moving the files of a storage backend | [Moves them](../storage-engine/storage-backends#how-files-move) to another one. |
 | `push_notifications` | Changes in a drive | Wakes devices whose app isn't open. See [Push Notifications](../notifications-broker/push-notifications.mdx). |
 
 ## Job Groups
@@ -69,7 +70,7 @@ Every job is in a **Job Group**, and each group has one queue. All runs go throu
 |---|---|---|
 | `notifications` | 1 | `push_notifications` |
 | `maintenance` | 3 | `purge_expired_trash`, `find_lost_chunks`, `chunkgc`, `thin_versions`, `trim_change_feed`, `delete_ended_file_tokens`, `delete_ended_file_locks` |
-| `provisioning` | 3 | `provision_storage` |
+| `provisioning` | 3 | `provision_storage`, `move_storage` |
 | `storage_events` | 1 for each storage backend | `storage_events` |
 
 - **Groups don't hold each other up.** A worker takes from each queue only what it has room for, so whatever it can't do right now goes to another worker.

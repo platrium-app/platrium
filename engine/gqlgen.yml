@@ -90,6 +90,14 @@ models:
       DISABLED: { value: platrium/internal/infra/storage.StateDisabled }
       DEPROVISIONING: { value: platrium/internal/infra/storage.StateDeprovisioning }
       DEPROVISIONING_FAILED: { value: platrium/internal/infra/storage.StateDeprovisioningFailed }
+      MIGRATING: { value: platrium/internal/infra/storage.StateMigrating }
+  StorageMoveState:
+    model: platrium/internal/infra/storage.MoveState
+    enum_values:
+      RUNNING: { value: platrium/internal/infra/storage.MoveRunning }
+      PAUSED: { value: platrium/internal/infra/storage.MovePaused }
+      STOPPING: { value: platrium/internal/infra/storage.MoveStopping }
+      DONE: { value: platrium/internal/infra/storage.MoveDone }
   StorageStepState:
     model: platrium/internal/infra/storage.StepState
     enum_values:

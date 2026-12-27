@@ -332,6 +332,9 @@ func (b *Backends) isEmpty(ctx context.Context, r *ent.StorageBackend) error {
 	if r.Enabled {
 		return fmt.Errorf("%w: disable it first", apperr.ErrConflict)
 	}
+	if active(r) {
+		return fmt.Errorf("%w: its files are still being moved", apperr.ErrConflict)
+	}
 	holds, err := b.manager.chunkStore.AnyIn(ctx, r.ID)
 	if err != nil {
 		return fmt.Errorf("failed to look for files in the storage backend: %w", err)
@@ -573,6 +576,9 @@ func (b *Backends) standsStill(t Type, r *ent.StorageBackend) error {
 // unstick ends a step that waited for too long, and asks for a run if there should be one
 // and isn't. It returns when to look again at the latest.
 func (b *Backends) unstick(ctx context.Context, r *ent.StorageBackend) time.Duration {
+	if ready(r) {
+		return b.unstickMove(ctx, r)
+	}
 	t, known := b.typeOf(r.Type)
 	removing := State(r.State) == StateDeprovisioning
 	if !removing && (!known || State(r.State) != StateProvisioning) {

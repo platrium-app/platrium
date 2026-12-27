@@ -41,6 +41,13 @@ func mapStorageBackend(b storage.Status) *StorageBackend {
 	if h := b.Webhook; h != nil {
 		out.Webhook = &StorageWebhook{URL: h.URL, TokenCreatedAt: h.TokenCreatedAt, Replacing: h.Replacing}
 	}
+	if m := b.Move; m != nil {
+		out.Move = &StorageMove{
+			To: m.To, State: m.State, Progress: m.Progress, WaitsUntil: m.WaitsUntil, Chunks: m.Moved, Size: m.Bytes,
+			Unreadable: append([]string{}, m.Unreadable...), Problem: orNil(m.Problem), RetryAt: m.RetryAt,
+			StartedAt: m.StartedAt, EndedAt: m.EndedAt,
+		}
+	}
 	return out
 }
 

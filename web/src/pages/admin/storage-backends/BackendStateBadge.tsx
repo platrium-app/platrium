@@ -4,6 +4,8 @@ import { needsSomebody, type BackendNode } from "./types"
 
 /** How a storage backend is doing, in a word or two. */
 export function BackendStateBadge({ backend }: { backend: BackendNode }) {
+  if (backend.move?.state === "PAUSED")
+    return <span className="font-medium">Migration paused</span>
   switch (backend.state) {
     case "PROVISIONING":
       return needsSomebody(backend) ? (
@@ -29,6 +31,13 @@ export function BackendStateBadge({ backend }: { backend: BackendNode }) {
       )
     case "DEPROVISIONING_FAILED":
       return <Badge variant="destructive">Removal failed</Badge>
+    case "MIGRATING":
+      return (
+        <span className="flex items-center gap-1.5 font-medium">
+          <Spinner className="size-3.5" />
+          Migrating
+        </span>
+      )
     case "DISABLED":
       return <Badge variant="outline">Disabled</Badge>
   }

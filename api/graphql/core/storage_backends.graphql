@@ -38,6 +38,39 @@ enum StorageBackendState {
   DEPROVISIONING
   "Removing it failed. It can be tried again, or removed anyway."
   DEPROVISIONING_FAILED
+  "Its files are moving to another storage backend. The move says how far that is."
+  MIGRATING
+}
+
+enum StorageMoveState {
+  RUNNING
+  "It waits until somebody goes on with it."
+  PAUSED
+  "Somebody stopped it. What moved stays where it is now, and copies that were on their way are deleted."
+  STOPPING
+  DONE
+}
+
+"How far moving the files of a storage backend to another one is."
+type StorageMove {
+  "The ID of the storage backend that the files go to."
+  to: ID!
+  state: StorageMoveState!
+  "From 0 to 1."
+  progress: Float!
+  "Set once everything moved, but uploads that began before may still end: until then at the latest. Null otherwise."
+  waitsUntil: DateTime
+  "How many parts of files were copied. A part has up to 4 MiB."
+  chunks: Int!
+  "How many bytes that were."
+  size: Int64!
+  "The parts that are missing or damaged, by their SHA-256 hashes, up to 100. They stay where they are."
+  unreadable: [String!]!
+  "Why it doesn't go on right now. It tries again by itself."
+  problem: String
+  retryAt: DateTime
+  startedAt: DateTime!
+  endedAt: DateTime
 }
 
 enum StorageStepState {
@@ -118,6 +151,8 @@ type StorageBackend {
   leaves: [String!]!
   "What the server never touches, so it is still there once the storage backend is gone."
   stays: [String!]!
+  "It is null if nobody moved its files, or the move was stopped."
+  move: StorageMove
   createdAt: DateTime!
 }
 
@@ -151,6 +186,16 @@ extend type Mutation {
   retryStorageBackend(id: ID!, fromStep: String): StorageBackend! @requires(permission: STORAGE_BACKENDS_MANAGE)
   "Turns a storage backend off or on. It is a CONFLICT to turn off the last one that new files can go to."
   setStorageBackendEnabled(id: ID!, enabled: Boolean!): StorageBackend! @requires(permission: STORAGE_BACKENDS_MANAGE)
+  """
+  Starts to move all files of a storage backend to another one, and turns it off for new files. Every file can be used meanwhile.
+  To move them again after that is DONE also finds what couldn't be read before.
+  """
+  moveStorageBackendFiles(id: ID!, to: ID!): StorageBackend! @requires(permission: STORAGE_BACKENDS_MANAGE)
+  pauseStorageMove(id: ID!): StorageBackend! @requires(permission: STORAGE_BACKENDS_MANAGE)
+  "Goes on with a move that is PAUSED, or tries again right away after a problem."
+  resumeStorageMove(id: ID!): StorageBackend! @requires(permission: STORAGE_BACKENDS_MANAGE)
+  "Gives up a move. The files that moved stay in the other storage backend."
+  stopStorageMove(id: ID!): StorageBackend! @requires(permission: STORAGE_BACKENDS_MANAGE)
   "Starts to remove a storage backend. One that is still on or holds files is a CONFLICT."
   removeStorageBackend(id: ID!): Boolean! @requires(permission: STORAGE_BACKENDS_MANAGE)
   "Removes a storage backend after that failed. What it leaves stays at the provider."

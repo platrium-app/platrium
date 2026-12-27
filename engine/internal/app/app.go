@@ -174,6 +174,7 @@ func Start(ctx context.Context, cfg config.Config, service string) (*App, error)
 	}
 	a.Backends.Changed = func() { a.Broker.Publish(notifications.StorageChanged{}) }
 	a.Backends.Request = func(ctx context.Context, args storage.ProvisionArgs) error { return a.Jobs.Request(ctx, args) }
+	a.Backends.RequestMove = func(ctx context.Context, args storage.MoveArgs) error { return a.Jobs.Request(ctx, args) }
 
 	if !clustered {
 		// A cluster has no disk that all of it could use, so an administrator adds storage.

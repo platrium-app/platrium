@@ -3,7 +3,7 @@ title: Storage Backends
 description: The table that says where files are, the job that sets a storage backend up, and how a type describes itself.
 ---
 
-The bytes of files are in one or more **storage backends**, such as an attached disk or an S3 bucket. New files go to one that works. Files that are there already stay where they are, because the record of each [chunk](./chunks) names its backend.
+The bytes of files are in one or more **storage backends**, such as an attached disk or an S3 bucket. New files go to one that works. Files that are there already stay where they are, because the record of each [chunk](./chunks) names its backend, until an administrator [moves them](#how-files-move).
 
 ## The `storage_backends` Table
 
@@ -24,7 +24,8 @@ Each backend is a row:
 | `webhook_tokens` | Hashes of the tokens with which the storage [reports over HTTP](./supported-backends#generic-remote-storage). |
 | `arrived` | The [test objects](#testing-uploads) that the storage reported. |
 | `uploads_until` | Until when an upload may still arrive that was allowed before. |
-| `run_id`, `running_until` | Which run of the setup or removal is in charge, and until when it counts as alive. |
+| `move` | How far [moving its files](#how-files-move) is. |
+| `run_id`, `running_until` | Which run of the setup, removal or move is in charge, and until when it counts as alive. |
 | `version` | Counts the changes, so that two at once don't undo each other. |
 | `checked_at` | When somebody last looked whether it can be reached. |
 
@@ -45,11 +46,12 @@ Only this first start uses the setting. After that, the table says where files a
 | **Connected** | It works. |
 | **Unreachable** | It worked before and doesn't now. Once a minute, one of the servers looks whether it does again. |
 | **Disabled** | An administrator turned it off. It gets no new files, and those in it still open. |
+| **Migrating** | Its files are [moving](#how-files-move) to another backend. |
 | **Deprovisioning** | It is being removed. |
 | **Deprovisioning failed** | A step of the removal didn't work, and says why. |
 
 - **New files go to the oldest backend that is connected.** If it is unreachable or disabled, they go to the next one. The last one that they can go to can't be disabled.
-- **Only an empty backend can be removed.** One that was set up has to be disabled first, and is then searched for chunks. In a bucket, all upload URLs have to be over too, which takes up to 14 hours after the last one: until then, something could still arrive.
+- **Only an empty backend can be removed.** One that was set up has to be disabled first, and the [index of its chunks](./chunks#which-chunks-a-backend-has) has to be empty. In a bucket, all upload URLs have to be over too, which takes up to 14 hours after the last one: until then, something could still arrive.
 - **Every process notices changes.** A change is announced on the [live bus](../notifications-broker/live-updates.mdx), and every process also looks at the table every 30 seconds, and whenever it meets a backend it doesn't know. Nothing has to be restarted.
 
 ## How the Setup Runs
@@ -94,6 +96,42 @@ A backend is taken down by the same job, step by step, in the state **Deprovisio
 - **A step that fails can be tried again.** The keys can be changed first, in case they are the reason.
 - **After a failure, a backend can be removed anyway.** The server then forgets it without cleaning up. The API returns what stays behind at the provider, before and after.
 - **The row goes last**, together with the registration of the queue.
+
+## How Files Move
+
+An administrator can move all files of a backend to another one. It gets no new files from then on, and can be removed afterwards. The job `move_storage` does the work. It knows no type of storage: it reads and writes chunks with the same [presigned URLs](./supported-backends#the-backend-contract) as any client, so the new storage checks the hash and the size of each.
+
+Nobody has to stop working. Chunks never change, and each one can be read at any time, in one place or the other:
+
+```mermaid
+flowchart TD
+    classDef core fill:#10b981,stroke:#059669,stroke-width:2px,color:#fff,rx:6px,ry:6px;
+    classDef worker fill:#8b5cf6,stroke:#7c3aed,stroke-width:2px,color:#fff,rx:6px,ry:6px;
+
+    N["Note the New Copy\n in the Record"]:::core
+    C["Copy the Chunk"]:::worker
+    S["Switch the Record\n to the New Copy"]:::core
+    D["Delete the Old Copy"]:::worker
+    F["Forget the Old Copy"]:::core
+
+    N --> C
+    C -->|"The new storage\n has it"| S
+    S --> D
+    D --> F
+```
+
+- **The record knows both copies.** So a report about the new one doesn't look like a [duplicate](./chunks#every-upload-writes-its-own-object), and `chunkgc` deletes both if no file uses the chunk any more.
+- **The switch is one transaction.** It only happens if the record still names the copy that was announced.
+- **The old copy goes right after the switch.** A client that still has a link to it gets a `404`, asks for a new link and reads the new copy.
+- **A run moves up to 100 chunks** and then asks for the next run. So a move never holds up the setup of other storage for long.
+- **A crash loses nothing.** How far a move is, is saved after each run. Chunks that were on their way are copied again, to the same name.
+- **There are several passes.** Later ones find chunks that arrived meanwhile. The move is done after a pass that finds nothing, and that began once no old upload URL worked any more.
+- **An upload to a disk that ends even later** is found within half a minute, and the move goes on by itself.
+- **After a problem, it tries again** by itself, after 10 seconds at first and half an hour at most.
+- **Chunks that are missing or damaged stay where they are.** The move lists up to 100 of them. Their backend can't be removed as long as it has any.
+- **A move can be paused or stopped.** After a stop, what moved stays where it is now, and copies that were on their way are deleted.
+
+Progress needs no counting. Hashes are spread evenly and chunks move in their order, so the hash that a move is at says how much is behind it.
 
 ## Testing Uploads
 

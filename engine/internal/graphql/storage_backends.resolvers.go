@@ -71,6 +71,26 @@ func (r *mutationResolver) SetStorageBackendEnabled(ctx context.Context, id stri
 	return r.storageBackend(ctx, id, r.Backends.SetEnabled(ctx, id, enabled))
 }
 
+// MoveStorageBackendFiles is the resolver for the moveStorageBackendFiles field.
+func (r *mutationResolver) MoveStorageBackendFiles(ctx context.Context, id string, to string) (*StorageBackend, error) {
+	return r.storageBackend(ctx, id, r.Backends.Move(ctx, id, to))
+}
+
+// PauseStorageMove is the resolver for the pauseStorageMove field.
+func (r *mutationResolver) PauseStorageMove(ctx context.Context, id string) (*StorageBackend, error) {
+	return r.storageBackend(ctx, id, r.Backends.PauseMove(ctx, id))
+}
+
+// ResumeStorageMove is the resolver for the resumeStorageMove field.
+func (r *mutationResolver) ResumeStorageMove(ctx context.Context, id string) (*StorageBackend, error) {
+	return r.storageBackend(ctx, id, r.Backends.ResumeMove(ctx, id))
+}
+
+// StopStorageMove is the resolver for the stopStorageMove field.
+func (r *mutationResolver) StopStorageMove(ctx context.Context, id string) (*StorageBackend, error) {
+	return r.storageBackend(ctx, id, r.Backends.StopMove(ctx, id))
+}
+
 // RemoveStorageBackend is the resolver for the removeStorageBackend field.
 func (r *mutationResolver) RemoveStorageBackend(ctx context.Context, id string) (bool, error) {
 	err := r.Backends.Remove(ctx, id)

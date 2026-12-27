@@ -53,6 +53,7 @@ func (s *setup) serve(t *testing.T) {
 		})
 	})
 	r.Post(api.StorageEventsRoute, func(w http.ResponseWriter, r *http.Request) { api.StorageEvents(s.b)(w, r) })
+	r.Mount("/api/attachedfs", api.NewAttachedFSHandler(s.Storage).Routes())
 	srv := httptest.NewServer(r)
 	t.Cleanup(srv.Close)
 	s.url = srv.URL
@@ -70,7 +71,7 @@ func newSetup(t *testing.T) *setup {
 	s.serve(t)
 	keys := secrets.New("k")
 	disks := storage.AttachedFS{
-		Store: storage.NewAttachedFSStore(s.kv), Queues: s.queues, AppURL: "http://localhost:3000", Keys: keys,
+		Store: storage.NewAttachedFSStore(s.kv), Queues: s.queues, AppURL: s.url, Keys: keys,
 		Disks: storagetest.Disks{Problem: func() error {
 			if s.unmounted.Load() {
 				return errors.New("the disk isn't mounted")
@@ -84,7 +85,7 @@ func newSetup(t *testing.T) *setup {
 	s.b.AppURL = s.url
 	s.Backends = s.b
 	jobs, err := worker.NewJobController(s.DB, s.queues, []worker.Group{
-		{Name: "provisioning", Limit: 3, Jobs: []worker.Handler{worker.Handle(&ProvisionStorage{Backends: s.b})}},
+		{Name: "provisioning", Limit: 3, Jobs: []worker.Handler{worker.Handle(&ProvisionStorage{Backends: s.b}), worker.Handle(&MoveStorage{Backends: s.b})}},
 		{Name: storage.EventsGroup, Limit: 1, Jobs: []worker.Handler{
 			worker.Handle(&StorageEvents{Chunks: s.Chunks, FSOps: s.FSOps, Storage: s.Storage}, worker.Batch(eventBatch), worker.From(s.Storage.ReadStorageEvent)),
 		}},
@@ -101,6 +102,7 @@ func newSetup(t *testing.T) *setup {
 		}
 	}
 	s.b.Request = func(ctx context.Context, args storage.ProvisionArgs) error { return jobs.Request(ctx, args) }
+	s.b.RequestMove = func(ctx context.Context, args storage.MoveArgs) error { return jobs.Request(ctx, args) }
 	if err := s.b.EnsureFirst(t.Context(), storage.Config{AttachedPath: s.disk}); err != nil {
 		t.Fatal(err)
 	}

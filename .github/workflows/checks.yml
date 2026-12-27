@@ -215,7 +215,7 @@ jobs:
           docker run -d --name redis --network host ${{ matrix.image }} sh -c "$START"
           timeout 60 sh -c "until docker exec redis sh -c '$READY'; do sleep 1; done"
       - run: ./nx _generate_ent engine
-      - run: go test -tags ee -p=1 ./e2e ./internal/auth/session ./internal/ratelimit ./internal/infra/queue/... ./internal/infra/livebus ./internal/infra/kvstore
+      - run: go test -tags ee -p=1 ./e2e ./internal/auth/session ./internal/ratelimit ./internal/infra/queue/... ./internal/infra/livebus ./internal/infra/kvstore ./internal/fsops
         working-directory: engine
         env:
           TEST_DB_DRIVER: postgres

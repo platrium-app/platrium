@@ -46,6 +46,9 @@ func (StorageBackend) Fields() []ent.Field {
 		field.String("run_id").MaxLen(idLen).Optional().Nillable().SchemaType(idType),
 		field.Time("running_until").Optional().Nillable().SchemaType(timestampType),
 
+		// How far moving its files to another backend is.
+		field.JSON("move", &StorageMove{}).Optional(),
+
 		// Counts the changes, so that two that happen at once don't undo each other.
 		field.Int("version").Default(0),
 		// Until when something may still arrive in the storage that no server knows about,
@@ -54,6 +57,37 @@ func (StorageBackend) Fields() []ent.Field {
 		// When a worker or engine last looked whether the backend can be reached.
 		field.Time("checked_at").Optional().Nillable().SchemaType(timestampType),
 	}
+}
+
+// StorageMove is how far moving the files of a backend to another one is. A run goes through
+// its chunks up to Cursor, about 100 at a time. There are several passes: later ones find what
+// arrived meanwhile.
+type StorageMove struct {
+	To    string `json:"to"`
+	State string `json:"state"`
+	// Pass counts from 1. Passed is when it began.
+	Pass   int       `json:"pass"`
+	Passed time.Time `json:"passed"`
+	Cursor string    `json:"cursor,omitempty"`
+	// Next is when the next run may start.
+	Next time.Time `json:"next"`
+
+	// Moved and Bytes are what was copied so far.
+	Moved int   `json:"moved,omitempty"`
+	Bytes int64 `json:"bytes,omitempty"`
+	// Busy says that this pass copied something, or has to come back for something.
+	Busy bool `json:"busy,omitempty"`
+	// Bad has some of the chunks that this pass found missing or damaged, and Unreadable
+	// those of the pass before.
+	Bad        []string `json:"bad,omitempty"`
+	Unreadable []string `json:"unreadable,omitempty"`
+
+	// Problem is why the last run failed, and Failures how many did in a row.
+	Problem  string `json:"problem,omitempty"`
+	Failures int    `json:"failures,omitempty"`
+
+	StartedAt time.Time  `json:"started_at"`
+	EndedAt   *time.Time `json:"ended_at,omitempty"`
 }
 
 // WebhookToken is a token that a storage sends with what it reports. There are two while

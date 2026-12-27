@@ -42,6 +42,9 @@ const (
 	// StateDeprovisioning is one that is being removed.
 	StateDeprovisioning       State = "DEPROVISIONING"
 	StateDeprovisioningFailed State = "DEPROVISIONING_FAILED"
+	// StateMigrating is one whose files are moving to another backend. Like StateDisabled, it
+	// is never stored.
+	StateMigrating State = "MIGRATING"
 )
 
 const (
@@ -76,6 +79,8 @@ type Backends struct {
 	Changed func()
 	// Request asks a worker to go on with setting a backend up.
 	Request func(context.Context, ProvisionArgs) error
+	// RequestMove asks a worker to go on with moving the files of a backend.
+	RequestMove func(context.Context, MoveArgs) error
 
 	lease, checkEvery time.Duration
 	now               func() time.Time
@@ -96,7 +101,8 @@ func NewBackends(d *db.DB, m *Manager, keys *secrets.Keyring, types ...Type) *Ba
 	b := &Backends{
 		db: d, manager: m, keys: keys, types: types,
 		Changed: func() {}, Request: func(context.Context, ProvisionArgs) error { return nil },
-		lease: provisionLease, checkEvery: checkEvery, now: time.Now,
+		RequestMove: func(context.Context, MoveArgs) error { return nil },
+		lease:       provisionLease, checkEvery: checkEvery, now: time.Now,
 		opened: map[string]string{}, said: map[string]string{}, uploadsUntil: map[string]time.Time{},
 	}
 	m.Look = func(ctx context.Context) error { _, err := b.Look(ctx); return err }
@@ -167,7 +173,9 @@ type Status struct {
 	Teardown []StepStatus
 	// Leaves names what we made and didn't undo yet, and Stays what we never touch.
 	Leaves, Stays []string
-	CreatedAt     time.Time
+	// Move is nil if its files never moved anywhere.
+	Move      *MoveStatus
+	CreatedAt time.Time
 }
 
 // StepStatus is how far a step is.
@@ -227,6 +235,10 @@ func (b *Backends) status(r *ent.StorageBackend) (Status, error) {
 	}
 	if ready(r) && !r.Enabled {
 		s.State = StateDisabled
+	}
+	s.Move = moveStatus(r)
+	if s.Move != nil && s.Move.State == MoveRunning && State(r.State) == StateConnected {
+		s.State = StateMigrating
 	}
 	if State(r.State) == StateUnreachable || State(r.State) == StateDeprovisioningFailed {
 		s.Problem = r.Problem
@@ -390,10 +402,16 @@ func (b *Backends) SetEnabled(ctx context.Context, id string, enabled bool) erro
 		if !ready(r) {
 			return fmt.Errorf("%w: it isn't set up yet", apperr.ErrConflict)
 		}
+		if enabled && moving(r) {
+			return fmt.Errorf("%w: its files are being moved. Stop that first", apperr.ErrConflict)
+		}
 		if !enabled && b.takesFiles(r) {
 			all, err := b.rows(ctx)
 			if err != nil {
 				return err
+			}
+			if movesTo(all, id) {
+				return fmt.Errorf("%w: files are being moved to it. Stop that first", apperr.ErrConflict)
 			}
 			if !slices.ContainsFunc(all, func(o *ent.StorageBackend) bool { return o.ID != id && b.takesFiles(o) }) {
 				return fmt.Errorf("%w: new files have nowhere else to go, so add other storage first", apperr.ErrConflict)

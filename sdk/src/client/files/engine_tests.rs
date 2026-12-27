@@ -501,14 +501,21 @@ async fn chunk_urls_for_a_whole_page_come_in_one_call() {
 }
 
 #[tokio::test]
-async fn an_expired_chunk_url_is_replaced_and_retried() {
+async fn a_chunk_url_that_stopped_working_is_replaced_and_retried() {
+    // It expired, or the chunk is in other storage now.
+    for status in [403, 404] {
+        chunk_url_fails_once(status).await;
+    }
+}
+
+async fn chunk_url_fails_once(status: u16) {
     let h = Harness::new().await;
     let photos = seed(&h).await;
     let a = {
         let d = h.drive.lock().unwrap();
         d.files.iter().find(|f| f.path == "Photos/a.jpg").unwrap().chunks[0].clone()
     };
-    h.drive.lock().unwrap().expire_once.insert(a);
+    h.drive.lock().unwrap().expire_once.insert(a, status);
 
     let out = Scratch::new();
     let dest = DownloadDestination::tree(Box::new(DirSink { root: out.0.clone(), finished: Default::default(), refuse: HashSet::new() }));
