@@ -39,6 +39,51 @@ A value that isn't in the list is reported as `other`. What failed is the same m
 
 Each kind of thing is measured in one place, and not in every driver: the storage manager times all backends, the reader of the worker counts the messages of all queues, and one wrapper each times SQL, the key-value store and Redis.
 
+## Adding a Metric
+
+First, add it to the list in `metrics.go`. This is a counter with one attribute, and the values that it can have:
+
+```go
+Webhooks = counter("platrium.storage.webhook.events", "{event}", "What storage reported to the webhook.",
+	of("result", "accepted", "wrong_token", "unreadable", "not_queued"))
+```
+
+Then call it where the thing happens. The values come in the order of the list:
+
+```go
+telemetry.Webhooks.Add(ctx, 1, "accepted")
+```
+
+There are three kinds:
+
+| Kind | For | Call |
+|---|---|---|
+| `counter` | Things that happen | `Add(ctx, n, values...)` |
+| `timer` | How long something takes, and how often it happens | `Since(ctx, start, values...)` |
+| `gauge` | How much there is right now | `From(read)`, once at the start |
+
+A timer usually covers a whole function. `Outcome` turns its error into one of the words that metrics have for it, such as `ok`, `not_found` or `error`:
+
+```go
+func (b *Backend) find(ctx context.Context) (err error) {
+	start := time.Now()
+	defer func() { telemetry.Storage.Since(ctx, start, "s3", "find", telemetry.Outcome(err)) }()
+	// ...
+}
+```
+
+A gauge is asked for its value before every report. `read` must return at once, so it only returns what is in memory already:
+
+```go
+telemetry.Goroutines.From(func() []telemetry.Reading {
+	return []telemetry.Reading{{Value: float64(runtime.NumGoroutine())}}
+})
+```
+
+An attribute is made with `of` if its values are known, and with `open` if they come from the code, such as the names of jobs. **A value never comes from a request**: it could be a secret, and every new value is another series that the backend has to store.
+
+Nobody has to check whether telemetry is on. The calls only change numbers in memory, and the library sends those to the collector once a minute.
+
 ## Metrics
 
 | Metric | Attributes | What it tells |
