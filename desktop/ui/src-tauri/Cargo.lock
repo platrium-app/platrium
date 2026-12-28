@@ -3146,6 +3146,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "futures",
+ "gtk",
  "mime_guess",
  "open",
  "os_info",

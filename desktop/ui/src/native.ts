@@ -52,8 +52,8 @@ export const signOut = (key: string) => invoke<string | null>("sign_out", { key 
 export const choose = (key: string) => invoke("choose", { key })
 export const openWeb = (key: string, path: string) => invoke("open_web", { key, path })
 export const openFolder = () => invoke("open_folder")
-/** Opens an item in another program, or shows where it is. `folders` are those it is in, from the drive on. */
-export const openItem = (item: { folders: string[]; id: string; name: string; show: boolean }) => invoke("open_item", item)
+/** Opens a file in the program for its type or one that the user chooses, or shows where it is. `folders` are those it is in, from the drive on. */
+export const openItem = (item: { folders: string[]; id: string; name: string; way: "app" | "choose" | "folder" }) => invoke("open_item", item)
 export const keep = (ids: string[], keep: boolean) => invoke("keep", { ids, keep })
 /** What was saved of the lists of files. */
 export const readLists = () => invoke<string | null>("read_lists")

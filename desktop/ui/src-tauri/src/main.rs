@@ -6,6 +6,7 @@
 mod agent;
 mod commands;
 mod items;
+mod programs;
 mod session;
 mod site;
 mod socket;

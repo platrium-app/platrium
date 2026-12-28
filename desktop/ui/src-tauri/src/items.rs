@@ -13,11 +13,13 @@ use platrium_sdk::client::files::{
     Descriptor, DownloadDestination, FileOpener, NetTransferEvent, TransferEventListener, UploadBatch, UploadOptions, UploadOutcome, into_descriptor,
 };
 use platrium_sync::{clean, shown_path};
+use serde::Deserialize;
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 
 use crate::commands::{Answer, readable};
+use crate::programs;
 use crate::session::{Current, Session};
 
 /// How long the agent may need to hear of something new.
@@ -63,9 +65,20 @@ async fn place(session: &Session, folders: &[String], id: &str) -> Result<Option
     Ok(Some(place))
 }
 
-/// Opens a file with the program that the system has for it, or a folder. `show` only shows where it is.
+/// What to do with an item outside of the window.
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Way {
+    /// Opens a file in the program that the system has for it.
+    App,
+    /// The same, but the user chooses the program.
+    Choose,
+    /// Shows where it is.
+    Folder,
+}
+
 #[tauri::command]
-pub async fn open_item(app: AppHandle, folders: Vec<String>, id: String, name: String, show: bool) -> Answer<()> {
+pub async fn open_item(app: AppHandle, folders: Vec<String>, id: String, name: String, way: Way) -> Answer<()> {
     let open = async {
         let session = app.state::<Current>().get()?;
         let known = known_place(&session, &id).filter(|place| place.exists());
@@ -76,12 +89,11 @@ pub async fn open_item(app: AppHandle, folders: Vec<String>, id: String, name: S
                 None => download(&app, &session, &id, &name).await?,
             },
         };
-        if show {
-            tauri_plugin_opener::reveal_item_in_dir(place)?;
-        } else {
-            open::that_detached(place)?;
+        match way {
+            Way::App => programs::open(&app, place, false).await,
+            Way::Choose => programs::open(&app, place, true).await,
+            Way::Folder => Ok(tauri_plugin_opener::reveal_item_in_dir(place)?),
         }
-        Ok(())
     };
     open.await.map_err(readable)
 }
