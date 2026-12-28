@@ -73,7 +73,7 @@ function DeduplicationDialog({
   return (
     <FormDialog
       title="Deduplication"
-      description="Files with the same contents are stored only once. Choose who shares that copy."
+      description="Files are stored in chunks, and chunks with the same contents are stored only once. Choose who shares them."
       onClose={onClose}
       onSubmit={() => save({ variables: { scope } })}
     >
