@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 use platrium::accounts::{self, state_folder};
+use platrium::explorer::shown::Shown;
 use platrium::{kept, status};
 use platrium_sdk::client::files::{
     Descriptor, DownloadDestination, FileOpener, NetTransferEvent, TransferEventListener, UploadBatch, UploadOptions, UploadOutcome, into_descriptor,
@@ -36,14 +37,19 @@ fn root(session: &Session) -> Option<PathBuf> {
     Some(status.mount.join(&account.folder))
 }
 
+/// Where an item is in the folder of the account. Names on Windows can be others than on the server.
+fn path_of(state: &Path, id: &str) -> Result<Option<PathBuf>> {
+    if cfg!(windows) { Ok(Shown::read(&state.join("explorer.json"))?.path(id)) } else { Ok(shown_path(state, id)?) }
+}
+
 /// Where an item is, if the agent knows it already.
 pub fn known_place(session: &Session, id: &str) -> Option<PathBuf> {
-    Some(root(session)?.join(shown_path(&state(session).ok()?, id).ok()??))
+    Some(root(session)?.join(path_of(&state(session).ok()?, id).ok()??))
 }
 
 /// Where an item is that is in these folders, from the drive on. Nothing if the drive isn't shown.
 async fn place(session: &Session, folders: &[String], id: &str) -> Result<Option<PathBuf>> {
-    if !cfg!(target_os = "linux") {
+    if !cfg!(any(target_os = "linux", windows)) {
         return Ok(None);
     }
     let (root, state) = (root(session).context("your files are not shown on this computer right now")?, state(session)?);
@@ -54,7 +60,7 @@ async fn place(session: &Session, folders: &[String], id: &str) -> Result<Option
             // The agent learns what is in a folder when somebody looks.
             let folder = place.clone();
             tokio::task::spawn_blocking(move || fs::read_dir(folder).map(Iterator::count)).await??;
-            match shown_path(&state, id)? {
+            match path_of(&state, id)? {
                 Some(path) => break root.join(path),
                 None if depth == 0 => return Ok(None),
                 None if tokio::time::Instant::now() > until => bail!("it is not on this computer yet, please try again soon"),

@@ -3138,6 +3138,7 @@ dependencies = [
  "tokio",
  "unicode-normalization",
  "url",
+ "windows",
 ]
 
 [[package]]
@@ -3163,6 +3164,7 @@ dependencies = [
  "tauri-plugin-single-instance",
  "tokio",
  "tokio-tungstenite",
+ "windows",
 ]
 
 [[package]]

@@ -144,8 +144,19 @@ fn config_folder() -> Result<PathBuf> {
     xdg_folder("XDG_CONFIG_HOME", ".config")
 }
 
+/// Contents that can be downloaded again.
+pub fn cache_folder() -> Result<PathBuf> {
+    if cfg!(windows) { Ok(config_folder()?.join("cache")) } else { xdg_folder("XDG_CACHE_HOME", ".cache") }
+}
+
+/// Contents that couldn't be saved on the server. The user looks here.
+pub fn rescue_folder() -> Result<PathBuf> {
+    let folder = if cfg!(windows) { config_folder()? } else { xdg_folder("XDG_DATA_HOME", ".local/share")? };
+    Ok(folder.join("unsent"))
+}
+
 /// Our folder in one of the places that Linux has for each kind of file.
-pub fn xdg_folder(name: &str, usual: &str) -> Result<PathBuf> {
+fn xdg_folder(name: &str, usual: &str) -> Result<PathBuf> {
     match setting(name) {
         Some(folder) => Ok(Path::new(&folder).join("platrium")),
         None => Ok(home()?.join(usual).join("platrium")),
@@ -153,7 +164,8 @@ pub fn xdg_folder(name: &str, usual: &str) -> Result<PathBuf> {
 }
 
 pub fn home() -> Result<PathBuf> {
-    Ok(setting("HOME").context("HOME is not set")?.into())
+    let name = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+    Ok(setting(name).with_context(|| format!("{name} is not set"))?.into())
 }
 
 #[cfg(test)]

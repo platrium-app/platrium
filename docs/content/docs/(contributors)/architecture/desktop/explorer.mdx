@@ -1,0 +1,59 @@
+---
+title: Files on Windows
+description: How the agent shows an account's files in Explorer and finds out what was changed there.
+---
+
+On Windows, the files are in a real folder on the disk, through the Cloud Files API. The agent puts *placeholders* there: files with a name, a size and a time, but without contents. When a program opens one, Windows asks the agent for the contents and keeps them.
+
+What is known of the server, and how changes are sent, is the same as [on Linux](/architecture/desktop/files). `sync/` does both. The difference is who starts: Linux asks the agent about each file, while on Windows the agent has to keep a folder like the server.
+
+| Where in `desktop/src/explorer/` | What it does |
+|---|---|
+| `shown.rs` | Knows what was put into the folder, and makes it like the server. |
+| `changes.rs` | Finds what the user changed, and hands it to `sync`. |
+| `cloud.rs` | The placeholders, and everything else that Windows does with files. |
+| `access.rs` | Folders to which nothing can be added. |
+| `folder.rs` | Answers the questions of Windows, and brings the others together. |
+
+The first two know nothing about Windows. Their tests use a disk and a server that are made up, and run everywhere.
+
+## The Record
+
+`explorer.json` in the account's state folder has every item that is in the folder: its ID, name, version, rights, and the size and time that the file had when it was last as the server has it. Each placeholder carries its ID and version too, so an item is recognised wherever it was moved.
+
+A folder is filled when somebody opens it for the first time. From then on, it is kept up to date.
+
+## From the Server
+
+When something has changed on the server, the agent compares the record with it and does what is missing. A new version replaces the old one only if Windows agrees that the file has no changes and nobody has it open. Otherwise it is tried again later.
+
+## To the Server
+
+The agent watches the folder, but only to learn that something happened. Two seconds after the last change, or after 30 seconds if they don't end, it compares the folder with the record:
+
+1. It looks at the folders where something happened. When it starts, it looks at all of them.
+2. It finds out which item each file is: by the ID in the placeholder, or by its place, if a program has put a new file where the old one was.
+3. New items, other places and names, new contents and deletions are handed to `sync`, which sends them as on Linux.
+4. The record is written.
+
+So nothing is missed that happened while the agent didn't run, and it makes no difference how a program saves. A file is copied before it is sent, and if it changes during that, it is copied again. A file that is missing counts as deleted only if every folder could be read, and nothing was moved to one that the agent hasn't filled yet.
+
+A new item has an ID of its own until the server gives it one. Then the record and the placeholder get the new ID.
+
+## What Is Allowed
+
+Before something is renamed, moved or deleted, Windows asks the agent, which answers with the rights of the item. Files that the user may only view have the read-only attribute.
+
+Windows doesn't ask before something is added. So folders that the user can't add to, and the one with the drives, get an entry in their access list that forbids it. The agent takes it away for the moment in which it adds something itself.
+
+If the server refuses something anyway, it is undone here. New contents are never thrown away. They stay in the folder, and the window lists them with the reason.
+
+## Status and Offline Files
+
+Explorer's icons come from the state of the placeholders: with or without contents, pinned, and the same as on the server or not. **Always keep on this device** sets an attribute. The agent notices that and writes the item to `kept.json`, the list that the window uses too.
+
+## The Package
+
+`desktop/windows/` has the manifest of the package for the Microsoft Store, and `pack.mjs`, which puts the three programs into it. The Store signs it. The manifest also says that the window starts when the user signs in to Windows, and makes `platrium` available in the terminal.
+
+A tag such as `v1.2.3` starts the workflow `release.yml`, which builds the package. It has to be the version in `desktop/ui/src-tauri/Cargo.toml`. In the package, the first number is one higher, since the Store doesn't accept 0 there.
