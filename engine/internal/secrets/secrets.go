@@ -8,6 +8,7 @@ import (
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/hkdf"
+	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
@@ -36,6 +37,8 @@ const (
 	PurposeAuthFlow Purpose = "auth-flow"
 	// PurposeFingerprint makes the value that shows whether two keys are the same.
 	PurposeFingerprint Purpose = "fingerprint"
+	// PurposeDigest keys what shows whether a secret is still the same.
+	PurposeDigest Purpose = "digest"
 )
 
 // NewToken returns 256 random bits behind a prefix, which says what the token is for.
@@ -84,6 +87,13 @@ func (k *Keyring) derive(p Purpose) []byte {
 // SigningSecret is the key for HMAC signing, hex encoded.
 func (k *Keyring) SigningSecret() string {
 	return hex.EncodeToString(k.derive(PurposeHTTPSigning))
+}
+
+// Digest shows whether a text is the same as another, without giving away either.
+func (k *Keyring) Digest(text string) string {
+	mac := hmac.New(sha256.New, k.derive(PurposeDigest))
+	mac.Write([]byte(text))
+	return hex.EncodeToString(mac.Sum(nil))
 }
 
 // Sealer encrypts and authenticates values under the key of one purpose, so a

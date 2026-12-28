@@ -202,7 +202,7 @@ struct ServerSetupView: View {
     }
 
     private var addressField: some View {
-        TextField("Server Address", text: $address, prompt: Text("files.example.com"))
+        TextField("Server Address", text: $address, prompt: Text("files.platrium.org"))
             .focused($addressFocused)
             .autocorrectionDisabled()
             .textContentType(.URL)

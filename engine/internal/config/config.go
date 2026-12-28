@@ -48,7 +48,7 @@ const (
 // Config is every setting. A field with an `env` tag needs a `help` tag too.
 type Config struct {
 	Deployment DeploymentType `env:"PLATRIUM_DEPLOYMENT_TYPE" envDefault:"standalone" help:"standalone (one engine) or cluster (any number of engines and workers that share everything)."`
-	AppURL     string         `env:"APP_URL,required,notEmpty" help:"The public address of Platrium, such as https://files.example.com."`
+	AppURL     string         `env:"APP_URL,required,notEmpty" help:"The public address of Platrium, such as https://files.platrium.org."`
 	Port       uint16         `env:"PORT" envDefault:"3000" help:"The port the engine listens on."`
 	DevUIProxy string         `env:"DEV_UI_PROXY" envDefault:"http://localhost:5173" help:"Where the web app's dev server runs. Only used by development builds."`
 

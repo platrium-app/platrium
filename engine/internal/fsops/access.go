@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"platrium/internal/audit"
 	"platrium/internal/authz"
 	"platrium/internal/infra/db/ent"
 	"platrium/internal/infra/db/ent/driveitem"
@@ -43,7 +44,7 @@ func (f *FSOps) requireCaps(ctx context.Context, p authz.Principal, itemID strin
 	if err != nil {
 		return 0, err
 	}
-	return caps, DenyUnless(caps, need, "item")
+	return caps, f.Deny(ctx, itemID, caps, need, "item")
 }
 
 // RequireActor rejects callers without an identity. Anonymous access (public
@@ -64,6 +65,15 @@ func DenyUnless(caps, need authz.Capability, what string) error {
 		return fmt.Errorf("%w: %s requires %s", ErrForbidden, what, need)
 	}
 	return nil
+}
+
+// Deny is DenyUnless for an item, which the audit log hears of.
+func (f *FSOps) Deny(ctx context.Context, itemID string, caps, need authz.Capability, what string) error {
+	err := DenyUnless(caps, need, what)
+	if err != nil {
+		audit.RefuseItem(ctx, f.db.Client, itemID, err)
+	}
+	return err
 }
 
 // readAccess authorizes a read and tells it which tenant to run in. Signed-in
@@ -94,5 +104,5 @@ func (f *FSOps) readAccess(ctx context.Context, p authz.Principal, itemID string
 	if err != nil {
 		return "", 0, err
 	}
-	return tenantID, caps, DenyUnless(caps, need, "item")
+	return tenantID, caps, f.Deny(ctx, itemID, caps, need, "item")
 }

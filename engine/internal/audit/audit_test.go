@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"platrium/internal/audit"
 	"platrium/internal/audit/audittest"
@@ -15,10 +17,10 @@ import (
 
 var ada = audit.User("u1", "ada@example.com")
 
-func TestEveryActionHasATitleAndGoodName(t *testing.T) {
+func TestEveryActionHasALineAndAGoodName(t *testing.T) {
 	for _, a := range audit.Actions() {
-		if a.Title() == "" || !strings.Contains(string(a), ".") || strings.ToLower(string(a)) != string(a) {
-			t.Errorf("%q: %q", a, a.Title())
+		if (audit.Event{Action: a, Item: audit.Party{ID: "x"}}).Line() == "Somebody " || !strings.Contains(string(a), ".") || strings.ToLower(string(a)) != string(a) {
+			t.Errorf("%q: %q", a, (audit.Event{Action: a}).Line())
 		}
 	}
 }
@@ -141,5 +143,69 @@ func TestViewingTheSameIsOneEvent(t *testing.T) {
 	}
 	if got := r.Take(); len(got) != 3 {
 		t.Errorf("%d events", len(got))
+	}
+}
+
+func TestLines(t *testing.T) {
+	plans := audit.Party{Type: "file", ID: "f", Name: "Plans"}
+	for want, e := range map[string]audit.Event{
+		"ada@example.com opened “Plans”":                              {Action: audit.FileOpened, Actor: ada, Item: plans},
+		"A visitor opened “Plans”":                                    {Action: audit.FileOpened, Actor: audit.Party{Type: "visitor"}, Item: plans},
+		"Platrium deleted 3 old versions of “Plans”":                  {Action: audit.VersionsThinned, Actor: audit.System, Item: plans, Details: audit.Details{"versions": "3"}},
+		"Refused: ada@example.com tried to use “f”":                   {Action: audit.ItemRefused, Actor: ada, Item: audit.Party{ID: "f"}, Outcome: audit.Refused},
+		"Failed: ada@example.com renamed “Old” to “{item}”":           {Action: audit.ItemRenamed, Actor: ada, Outcome: audit.Failed, Details: audit.Details{"name.old": "Old", "name.new": "{item}"}},
+		"Started: ada@example.com started the background job chunkgc": {Action: audit.JobRequested, Actor: ada, Outcome: audit.Started, Item: audit.Party{Name: "chunkgc"}},
+	} {
+		if got := e.Line(); got != want {
+			t.Errorf("%q, not %q", got, want)
+		}
+	}
+}
+
+// Somebody who tries again and again is told of at once, and then once a minute.
+func TestRefusalsDontFloodTheLog(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := &audittest.Recorder{}
+		ctx := audittest.Context(t, r)
+		eve, bob := audit.As(ctx, "t", ada, audit.Party{ID: "1"}), audit.As(ctx, "t", audit.User("u2", "bob@example.com"), audit.Party{ID: "2"})
+		no := errors.New("no")
+		times := func() (out []string) {
+			for _, e := range r.Take() {
+				if out = append(out, e.Details["times"]); e.Outcome != audit.Refused || e.Reason != "no" {
+					t.Errorf("%+v", e)
+				}
+			}
+			return out
+		}
+		for range 100 {
+			audit.RefuseAdmin(eve, "adminUsers", no)
+		}
+		audit.RefuseAdmin(eve, "tenants", no)
+		audit.RefuseAdmin(bob, "adminUsers", no)
+		if got := times(); !slices.Equal(got, []string{"", "", ""}) {
+			t.Errorf("at once: %q", got)
+		}
+		time.Sleep(61 * time.Second)
+		if got := times(); !slices.Equal(got, []string{"99"}) {
+			t.Errorf("after a minute: %q", got)
+		}
+		time.Sleep(5 * time.Minute)
+		audit.RefuseAdmin(eve, "adminUsers", no)
+		if got := times(); !slices.Equal(got, []string{""}) {
+			t.Errorf("much later: %q", got)
+		}
+		time.Sleep(5 * time.Minute) // nothing is left waiting
+	})
+}
+
+// A token that nobody knows is for whoever runs the server. One that ended is for its organization.
+func TestRefusedTokens(t *testing.T) {
+	r := &audittest.Recorder{}
+	ctx := audittest.Context(t, r)
+	audit.RefuseToken(ctx, "", audit.Party{}, audit.Party{}, "there is no such token")
+	audit.RefuseToken(ctx, "t", ada, audit.Party{Type: "app", ID: "k", Name: "backup"}, "it ended")
+	e := r.Take()
+	if len(e) != 2 || e[0].TenantID != audit.Native || e[0].Actor.Type != "visitor" || e[1].TenantID != "t" || e[1].Actor != ada || e[1].Credential.Name != "backup" {
+		t.Errorf("%+v", e)
 	}
 }

@@ -33,7 +33,7 @@ Fill in `.env`, then:
 docker compose up -d --build
 ```
 
-The engine listens on port 3000 and Conduit on 3100, on this server only. Put a reverse proxy with HTTPS in front, and its address into `TRUSTED_PROXIES`.
+The engine listens on port 3000 and Conduit on 3100, on this server only. Put a reverse proxy with HTTPS in front, and its address into `TRUSTED_PROXIES`. The address of Conduit belongs there too, so that the audit log says who asked it.
 
 ## Kubernetes
 
@@ -42,19 +42,19 @@ The cluster needs Postgres, MySQL or MariaDB, a Redis or Valkey, and a table in 
 ```bash
 kubectl create secret generic platrium \
   --from-literal=PLATRIUM_SECRET_KEY="$(openssl rand -hex 32)" \
-  --from-literal=DB_DSN='postgres://user:password@db.example.com/platrium' \
-  --from-literal=REDIS_URL='rediss://redis.example.com:6379'
+  --from-literal=DB_DSN='postgres://user:password@db.platrium.org/platrium' \
+  --from-literal=REDIS_URL='rediss://redis.platrium.org:6379'
 ```
 
 And the rest into a file, such as `my-values.yaml`:
 
 ```yaml
 image:
-  registry: registry.example.com
+  registry: registry.platrium.org
 envFrom:
   - secretRef: {name: platrium}
 env:
-  APP_URL: https://files.example.com
+  APP_URL: https://files.platrium.org
   KV_DYNAMODB_TABLE: platrium
   KV_DYNAMODB_REGION: eu-central-1
 trustedProxies: [10.0.0.0/8]
@@ -64,7 +64,7 @@ serviceAccount:
 engine:
   ingress:
     enabled: true
-    host: files.example.com
+    host: files.platrium.org
 ```
 
 ```bash

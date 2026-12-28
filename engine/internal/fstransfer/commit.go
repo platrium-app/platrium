@@ -1,12 +1,14 @@
 package fstransfer
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"maps"
 	"slices"
 
+	"platrium/internal/audit"
 	"platrium/internal/authz"
 	"platrium/internal/fsops"
 	"platrium/internal/infra/db"
@@ -65,6 +67,7 @@ func (f *Transfers) CommitUploads(ctx context.Context, actor authz.Principal, co
 		switch {
 		case cl.TenantID != actor.TenantID || cl.UserID != actor.UserID:
 			out[i].Err = fmt.Errorf("%w: this ticket was issued to someone else", fsops.ErrForbidden)
+			f.files.Refused(ctx, cmp.Or(cl.ParentID, cl.FileID), out[i].Err)
 		case cl.Action != ActionCreate && cl.Action != ActionNewVersion:
 			out[i].Err = fmt.Errorf("%w: unknown action %q", fsops.ErrInvalid, cl.Action)
 		case seen[cl.VersionID]:
@@ -101,9 +104,9 @@ func (f *Transfers) CommitUploads(ctx context.Context, actor authz.Principal, co
 		cl := commits[i].Claims
 		var err error
 		if cl.Action == ActionCreate {
-			err = fsops.DenyUnless(caps[cl.ParentID], authz.CapCreate, "destination folder")
+			err = f.files.Deny(ctx, cl.ParentID, caps[cl.ParentID], authz.CapCreate, "destination folder")
 		} else {
-			err = fsops.DenyUnless(caps[cl.FileID], authz.CapEdit, "file")
+			err = f.files.Deny(ctx, cl.FileID, caps[cl.FileID], authz.CapEdit, "file")
 		}
 		out[i].Err = err
 		return err != nil
@@ -298,7 +301,11 @@ func (f *Transfers) commitLive(ctx context.Context, tx *ent.Tx, actor authz.Prin
 		}
 	}
 	if len(creates) > 0 {
-		if err := fsops.CreateFilesTx(ctx, tx, actor.TenantID, actor.UserID, creates); err != nil {
+		files, err := fsops.CreateFilesTx(ctx, tx, actor.TenantID, actor.UserID, creates)
+		if err != nil {
+			return err
+		}
+		if err := recordCreated(ctx, tx, audit.FileCreated, files); err != nil {
 			return err
 		}
 	}
@@ -309,7 +316,7 @@ func (f *Transfers) commitLive(ctx context.Context, tx *ent.Tx, actor authz.Prin
 		if cl.Action != ActionNewVersion {
 			continue
 		}
-		_, parent, err := fsops.AppendVersionTx(db.InDrive(ctx, driveOf[cl.FileID]), tx, st, actor.TenantID, actor.UserID, fsops.NewVersion{
+		_, item, err := fsops.AppendVersionTx(db.InDrive(ctx, driveOf[cl.FileID]), tx, st, actor.TenantID, actor.UserID, fsops.NewVersion{
 			FileID: cl.FileID, VersionID: cl.VersionID, Base: cl.BaseVersionID, Force: cl.Force, LockID: cl.LockID, C: manifests[i],
 		})
 		if err != nil {
@@ -320,11 +327,28 @@ func (f *Transfers) commitLive(ctx context.Context, tx *ent.Tx, actor authz.Prin
 			}
 			return err
 		}
-		out[i].ParentID = parent
+		if err := audit.Items(ctx, tx, audit.FileSaved, audit.Details{"version.id": cl.VersionID}, item); err != nil {
+			return err
+		}
+		out[i].ParentID = *item.ParentID
 		written++
 	}
 	if written == 0 {
 		return db.ErrNothingChanged
 	}
 	return st.Save(ctx, tx)
+}
+
+// recordCreated tells the audit log about new files or folders.
+func recordCreated(ctx context.Context, tx *ent.Tx, action audit.Action, items []*ent.DriveItem) error {
+	byDrive := map[string][]*ent.DriveItem{}
+	for _, i := range items {
+		byDrive[i.DriveID] = append(byDrive[i.DriveID], i)
+	}
+	for _, items := range byDrive {
+		if err := audit.Items(ctx, tx, action, nil, items...); err != nil {
+			return err
+		}
+	}
+	return nil
 }

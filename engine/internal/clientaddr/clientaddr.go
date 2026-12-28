@@ -35,7 +35,12 @@ func New(c Config) *Finder {
 	return &Finder{proxies: proxies}
 }
 
-const forwardedFor = "X-Forwarded-For"
+const (
+	forwardedFor = "X-Forwarded-For"
+	// forwardedProgram is what Conduit, which makes requests of its own for others, says about
+	// the program that asked it.
+	forwardedProgram = "X-Forwarded-User-Agent"
+)
 
 // Of returns the address a request came from. Every proxy adds the one it got the request
 // from to the end of X-Forwarded-For, and what is before that may be made up. So this reads
@@ -61,6 +66,14 @@ func (f *Finder) Of(r *http.Request) netip.Addr {
 		}
 	}
 	return from
+}
+
+// Program returns what a request came from calls itself.
+func (f *Finder) Program(r *http.Request) string {
+	if said := r.Header.Get(forwardedProgram); said != "" && f.proxies.Contain(parseAddr(r.RemoteAddr)) {
+		return said
+	}
+	return r.UserAgent()
 }
 
 // parseAddr reads an address that may have a port.

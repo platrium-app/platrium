@@ -7,6 +7,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"platrium/internal/audit"
 	"platrium/internal/authz"
 	"platrium/internal/infra/db/ent"
 	"platrium/internal/infra/db/ent/driveitem"
@@ -99,6 +100,12 @@ func (f *FSOps) TakeLock(ctx context.Context, p authz.Principal, req LockRequest
 				return err
 			}
 		}
+		// The same work under another ID is still the same lock to everybody else.
+		if req.Replaces == "" || was.UserID != p.UserID {
+			if err := audit.Items(ctx, tx, audit.FileLocked, lockDetails(req.Holder, was), file); err != nil {
+				return err
+			}
+		}
 		user, err := tx.User.Get(ctx, p.UserID)
 		if err != nil {
 			return err
@@ -118,12 +125,24 @@ func (f *FSOps) TakeLock(ctx context.Context, p authz.Principal, req LockRequest
 // ReleaseLock takes a lock off a file. It fails with a LockedError if the file doesn't have
 // this one. Whoever may edit the file can release it. Requires EDIT.
 func (f *FSOps) ReleaseLock(ctx context.Context, p authz.Principal, fileID, lockID string) error {
-	return f.changeLock(ctx, p, fileID, func(tx *ent.Tx, _ *ent.DriveItem, was *ent.FileLock) error {
+	return f.changeLock(ctx, p, fileID, func(tx *ent.Tx, file *ent.DriveItem, was *ent.FileLock) error {
 		if now := time.Now().UTC(); was == nil || was.LockID != lockID || !was.EndsAt.After(now) {
 			return &LockedError{Lock: lockFromEnt(was, now)}
 		}
+		if err := audit.Items(ctx, tx, audit.FileUnlocked, lockDetails(was.Holder, was), file); err != nil {
+			return err
+		}
 		return tx.FileLock.DeleteOneID(was.ID).Exec(ctx)
 	})
+}
+
+// lockDetails says in an event what a lock is for, and whose lock it was before.
+func lockDetails(holder string, was *ent.FileLock) audit.Details {
+	details := audit.Details{"holder": holder}
+	if was != nil && was.Edges.User != nil {
+		details["locked_by.id"], details["locked_by.name"] = was.UserID, was.Edges.User.Email
+	}
+	return details
 }
 
 // GetLock returns a file's lock, or nil if it has none. Requires VIEW.

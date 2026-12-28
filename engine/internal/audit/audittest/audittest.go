@@ -71,5 +71,5 @@ func Context(t *testing.T, r audit.Recorder) context.Context {
 
 // Middleware has the events of requests go to a recorder.
 func Middleware(r audit.Recorder) func(http.Handler) http.Handler {
-	return audit.New(r).Middleware(func(*http.Request) netip.Addr { return netip.MustParseAddr(Address) })
+	return audit.New(r).Middleware(func(*http.Request) netip.Addr { return netip.MustParseAddr(Address) }, (*http.Request).UserAgent)
 }

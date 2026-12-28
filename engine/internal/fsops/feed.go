@@ -252,8 +252,8 @@ func (f *FSOps) FeedChanges(ctx context.Context, p authz.Principal, rootID, toke
 	if err != nil {
 		return nil, err
 	}
-	if !root.Caps.Has(authz.CapList) {
-		return nil, fmt.Errorf("%w: item requires %s", ErrForbidden, authz.CapList)
+	if err := f.Deny(ctx, rootID, root.Caps, authz.CapList, "item"); err != nil {
+		return nil, err
 	}
 	if since.Epoch != f.FeedEpoch || since.accessState != access {
 		return nil, ErrTokenExpired

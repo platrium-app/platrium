@@ -273,7 +273,11 @@ func (f *FSOps) SetConfidentiality(ctx context.Context, p authz.Principal, itemI
 			return db.ErrNothingChanged
 		case now.above(next) && !caps.Has(authz.CapManage):
 			return fmt.Errorf("%w: only someone who manages this item can make it less confidential", ErrForbidden)
-		case next == nil:
+		}
+		if err := audit.Change(ctx, tx, audit.ItemTagged, "tag", now.name(), next.name(), item); err != nil {
+			return err
+		}
+		if next == nil {
 			return tx.DriveItem.UpdateOne(item).ClearTagID().Exec(ctx)
 		}
 		return tx.DriveItem.UpdateOne(item).SetTagID(tagID).Exec(ctx)
@@ -296,6 +300,9 @@ func (f *FSOps) SetFolderColor(ctx context.Context, p authz.Principal, folderID 
 		if item.Kind != driveitem.KindFOLDER || item.ParentID == nil {
 			return fmt.Errorf("%w: only folders have a color", ErrInvalid)
 		}
+		if err := audit.Change(ctx, tx, audit.FolderColored, "color", deref(item.Color), color, item); err != nil {
+			return err
+		}
 		if color == "" {
 			return tx.DriveItem.UpdateOne(item).ClearColor().Exec(ctx)
 		}
@@ -305,6 +312,13 @@ func (f *FSOps) SetFolderColor(ctx context.Context, p authz.Principal, folderID 
 		return nil, err
 	}
 	return f.GetItem(ctx, p, folderID)
+}
+
+func (t *Tag) name() string {
+	if t == nil {
+		return ""
+	}
+	return t.Name
 }
 
 func findTag(tags []*Tag, id *string) *Tag {

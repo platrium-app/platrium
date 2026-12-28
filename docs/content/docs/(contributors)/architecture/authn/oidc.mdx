@@ -128,7 +128,7 @@ Every provider is registered with **its own** callback address:
 {APP_URL}/api/auth/oidc/{idpId}/callback
 ```
 
-`APP_URL` is the public address of the installation (for example `https://files.example.com`). The provider's ID in the path means a callback says *which* provider, and therefore which tenant, answered before anything else is looked at. With several tenants and several providers each, a single shared callback would have nothing to go on.
+`APP_URL` is the public address of the installation (for example `https://files.platrium.org`). The provider's ID in the path means a callback says *which* provider, and therefore which tenant, answered before anything else is looked at. With several tenants and several providers each, a single shared callback would have nothing to go on.
 
 The admin API returns the finished address as a read-only `redirectUri`, and the settings page shows it with a copy button.
 

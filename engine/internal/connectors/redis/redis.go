@@ -14,7 +14,7 @@ import (
 
 // Config is how to reach the Redis of an installation.
 type Config struct {
-	URL string `env:"REDIS_URL" help:"The Redis or Valkey that the processes of an installation share, such as rediss://user:password@redis.example.com:6379/0. With it, web sign-ins survive a restart. Required for a cluster. For Redis Cluster, add another node with ?addr=host:port, and for Sentinel, ?master_name=name."`
+	URL string `env:"REDIS_URL" help:"The Redis or Valkey that the processes of an installation share, such as rediss://user:password@redis.platrium.org:6379/0. With it, web sign-ins survive a restart. Required for a cluster. For Redis Cluster, add another node with ?addr=host:port, and for Sentinel, ?master_name=name."`
 }
 
 // Check returns what is wrong with a URL, which is the value of a setting.

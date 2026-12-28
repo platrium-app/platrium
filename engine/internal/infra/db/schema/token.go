@@ -63,6 +63,8 @@ func (FileToken) Fields() []ent.Field {
 		// was made in a browser.
 		field.String("auth_token_id").MaxLen(idLen).SchemaType(idType).Immutable().Optional().Nillable(),
 		field.String("token_hash").MaxLen(64).SchemaType(binaryType(64)).NotEmpty().Immutable().Unique().Sensitive(),
+		// What it was made for or with, such as a WorkSpace app. It is for the audit log.
+		field.String("name").MaxLen(nameLen).Optional().Immutable(),
 		field.Bool("may_write").Immutable(),
 		field.Time("ends_at").Immutable().SchemaType(timestampType),
 	}

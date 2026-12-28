@@ -48,6 +48,9 @@ func User(id, email string) Party { return Party{"user", id, email} }
 // System is the server itself, doing something that nobody asked for just then.
 var System = Party{Type: "system"}
 
+// visitor is somebody who isn't signed in.
+var visitor = Party{Type: "visitor"}
+
 // Native is the organization that runs the server, for events whose maker doesn't know its ID.
 const Native = "native"
 
@@ -128,8 +131,10 @@ type Log struct {
 	recorder Recorder
 
 	mu sync.Mutex
-	// viewed is until when the same viewing isn't an event of its own.
-	viewed map[string]time.Time
+	// seen is until when looking at the same thing again isn't an event of its own.
+	seen map[string]time.Time
+	// refusals has those that were recorded in the last refusedEvery.
+	refusals map[string]*refusal
 }
 
 // New returns the log of a process. recorder is nil if the edition has none.
@@ -137,7 +142,7 @@ func New(recorder Recorder) *Log {
 	if recorder == nil {
 		return nil
 	}
-	return &Log{recorder: recorder, viewed: map[string]time.Time{}}
+	return &Log{recorder: recorder, seen: map[string]time.Time{}, refusals: map[string]*refusal{}}
 }
 
 // caller is who the events of a context are about.
@@ -156,14 +161,14 @@ func from(ctx context.Context) (c caller, on bool) {
 }
 
 // Middleware makes the events of a request known to the log. address finds out where a
-// request came from.
-func (l *Log) Middleware(address func(*http.Request) netip.Addr) func(http.Handler) http.Handler {
+// request came from, and program what sent it.
+func (l *Log) Middleware(address func(*http.Request) netip.Addr, program func(*http.Request) string) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		if l == nil {
 			return next
 		}
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			c := caller{log: l, address: address(r).String(), client: short(r.UserAgent())}
+			c := caller{log: l, address: address(r).String(), client: short(program(r))}
 			next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), contextKey{}, c)))
 		})
 	}
@@ -187,12 +192,20 @@ func As(ctx context.Context, tenantID string, actor, credential Party) context.C
 	return context.WithValue(ctx, contextKey{}, c)
 }
 
+// By says whether the caller is this user.
+func By(ctx context.Context, userID string) bool {
+	c, _ := from(ctx)
+	return c.actor.ID == userID
+}
+
 // Wanted says whether an event of an organization would go anywhere. Ask it only before work
 // that nothing but the event needs.
 func Wanted(ctx context.Context, tenantID string) bool {
 	c, on := from(ctx)
 	return on && c.log.recorder.Wants(tenantID)
 }
+
+func newID() string { return nanoid.Must() }
 
 // complete fills in what the context knows, and says whether anybody wants the event.
 func (c caller) complete(ctx context.Context, e Event) (Event, bool) {
@@ -202,13 +215,15 @@ func (c caller) complete(ctx context.Context, e Event) (Event, bool) {
 	if e.TenantID == "" || !e.Always && !c.log.recorder.Wants(e.TenantID) {
 		return e, false
 	}
-	e.ID, e.Time = nanoid.Must(), time.Now().UTC()
+	e.ID, e.Time = newID(), time.Now().UTC()
 	e.Address, e.Client = c.address, c.client
 	if e.Outcome == "" {
 		e.Outcome = OK
 	}
 	if e.Actor == (Party{}) {
-		e.Actor = c.actor
+		if e.Actor = c.actor; e.Actor == (Party{}) {
+			e.Actor = visitor
+		}
 	}
 	if e.Credential == (Party{}) {
 		e.Credential = c.credential
@@ -328,30 +343,37 @@ func (l *Log) note(ctx context.Context, events []Event) {
 }
 
 const (
-	// viewedFor is how long viewing the same thing again isn't another event. Pages load what
-	// they show again and again.
-	viewedFor = 15 * time.Minute
-	maxViewed = 10_000
+	// seenFor is how long looking at the same thing again isn't another event. Programs load
+	// what they show again and again.
+	seenFor = 15 * time.Minute
+	maxSeen = 10_000
 )
 
-// Viewed records that an administrator looked at something.
-func Viewed(ctx context.Context, what string) {
-	c, on := from(ctx)
-	if !on || !c.log.recorder.Wants(c.tenantID) {
-		return
-	}
-	key := strings.Join([]string{c.actor.ID, c.credential.ID, c.address, what}, "\x00")
-	now := time.Now()
+// who tells callers apart.
+func (c caller) who() string {
+	return strings.Join([]string{c.actor.ID, c.credential.ID, c.address}, "\x00")
+}
+
+// first says whether this caller hasn't looked at something in the last while.
+func (c caller) first(what string) bool {
+	key, now := c.who()+"\x00"+what, time.Now()
 	c.log.mu.Lock()
-	seen := now.Before(c.log.viewed[key])
-	if !seen {
-		if len(c.log.viewed) >= maxViewed {
-			clear(c.log.viewed)
-		}
-		c.log.viewed[key] = now.Add(viewedFor)
+	defer c.log.mu.Unlock()
+	if now.Before(c.log.seen[key]) {
+		return false
 	}
-	c.log.mu.Unlock()
-	if !seen {
-		Note(ctx, Event{Action: AdminViewed, Item: Party{Type: "admin_data", ID: what}})
+	if len(c.log.seen) >= maxSeen {
+		clear(c.log.seen)
+	}
+	c.log.seen[key] = now.Add(seenFor)
+	return true
+}
+
+func adminParty(what string) Party { return Party{Type: "admin_data", ID: what, Name: adminData[what]} }
+
+// Viewed records that an administrator looked at something. what is the name of the query.
+func Viewed(ctx context.Context, what string) {
+	if c, on := from(ctx); on && c.log.recorder.Wants(c.tenantID) && c.first(what) {
+		Note(ctx, Event{Action: AdminViewed, Item: adminParty(what)})
 	}
 }

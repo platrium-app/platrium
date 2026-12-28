@@ -15,7 +15,7 @@ imagePullSecrets: []
 # Settings of the engines and workers. All that exist are listed by the engine: --help
 # A value is text, or a map such as {valueFrom: {secretKeyRef: {name: platrium, key: dsn}}}.
 env:
-  # The public address, such as https://files.example.com.
+  # The public address, such as https://files.platrium.org.
   # APP_URL: ""
   DB_DRIVER: postgres
   KV_BACKEND: dynamodb
@@ -33,8 +33,9 @@ env:
 envFrom: []
 #  - secretRef: {name: platrium}
 
-# The addresses that requests come from when they reach an engine through the ingress, such
-# as the range of the pods. Without them, everybody shares one limit for signing in.
+# The addresses that requests come from when they reach an engine through the ingress or
+# Conduit, such as the range of the pods. Without them, everybody shares one limit for signing
+# in, and the audit log doesn't know where requests came from.
 trustedProxies: []
 #  - 10.0.0.0/8
 

@@ -17,8 +17,10 @@ func (a *RestAPI) lockCaller(ctx context.Context, fileID string, write bool) (au
 	case !ok:
 		return a.Actors.Principal(ctx)
 	case fileID != g.FileID:
+		a.FSOps.Refused(ctx, fileID, errOtherFile)
 		return authz.Principal{}, apperr.ErrNotFound
 	case write && !g.MayWrite:
+		a.FSOps.Refused(ctx, fileID, errReadOnly)
 		return authz.Principal{}, apperr.ErrForbidden
 	}
 	return g.principal, nil

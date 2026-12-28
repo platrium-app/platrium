@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 
+	"platrium/internal/audit"
 	"platrium/internal/authz"
 	"platrium/internal/infra/db"
 	"platrium/internal/infra/db/ent"
@@ -33,7 +34,7 @@ func checkBulk(p authz.Principal, itemIDs []string) error {
 // check with each item as it is under the lock. An item that either refuses is
 // left out and doesn't hold up the others.
 func (f *FSOps) updateByDrive(
-	ctx context.Context, p authz.Principal, itemIDs []string,
+	ctx context.Context, p authz.Principal, action audit.Action, itemIDs []string,
 	allowed func(id string) error, check func(*ent.DriveItem) error, change func(*ent.DriveItemUpdate),
 ) (BulkErrors, error) {
 	failed := BulkErrors{}
@@ -63,15 +64,19 @@ func (f *FSOps) updateByDrive(
 				return err
 			}
 			var ok []string
+			var changed []*ent.DriveItem
 			for _, r := range rows {
 				if err := check(r); err != nil {
 					refused[r.ID] = err
 				} else {
-					ok = append(ok, r.ID)
+					ok, changed = append(ok, r.ID), append(changed, r)
 				}
 			}
 			if len(ok) == 0 {
 				return db.ErrNothingChanged
+			}
+			if err := audit.Items(ctx, tx, action, nil, changed...); err != nil {
+				return err
 			}
 			upd := tx.DriveItem.Update().Where(driveitem.IDIn(ok...))
 			change(upd)

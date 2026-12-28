@@ -25,3 +25,7 @@
 # Telemetry
 
 - When you add or change something in the engine, the worker or Conduit that crosses a boundary (storage, queues, databases, other services, file transfers) or runs in the background, use the `telemetry` skill. Most changes need no new metric.
+
+# Audit log
+
+- When you add or change something that people or administrators can do, record an audit event, also if it is inside a route that exists already: the test only notices new mutations, routes and jobs. If a new one needs no event, add it to `unrecorded` in `engine/cmd/engine/audit_test.go` with the reason, or in `edition_ee_test.go` if only the Enterprise Edition has it.

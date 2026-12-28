@@ -568,7 +568,10 @@ func TestRequestWithArgs(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The latest one takes the place of any other that waits. Here that is the planned
-	// one, which a worker publishes when it starts.
+	// one, published before the worker starts to read the queue.
+	if err := w.plan(ctx, w.jobs.jobs["test"], &due{}); err != nil {
+		t.Fatal(err)
+	}
 	stop := start(t, w)
 	next(planned)
 	eventually(t, "the end", func() bool { s := w.status(t); return s.State == JobSucceeded && !s.Waiting })

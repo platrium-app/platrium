@@ -16,11 +16,13 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	gqlgraphql "github.com/99designs/gqlgen/graphql"
 	"github.com/go-chi/chi/v5"
+	"github.com/vektah/gqlparser/v2/ast"
 
 	"platrium/internal/app"
 	"platrium/internal/audit"
@@ -38,32 +40,12 @@ import (
 	"platrium/internal/worker"
 )
 
-const files = "the audit log doesn't cover what people do with files"
-
 // unrecorded says why something has no event. Everything else that the server offers has to be
 // done in TestAuditLogIsComplete. A new mutation, route or job belongs in one of the two.
 var unrecorded = map[string]string{
-	"mutation createFolder":       files,
-	"mutation renameItem":         files,
-	"mutation setFolderColor":     files,
-	"mutation moveItem":           files,
-	"mutation copyFile":           files,
-	"mutation renameFileVersion":  files,
-	"mutation restoreFileVersion": files,
-	"mutation deleteFileVersion":  files,
-	"mutation deleteItems":        files,
-	"mutation restoreItems":       files,
-	"mutation deleteForever":      files,
-	"mutation setConfidentiality": files,
-	"mutation createSharedDrive":  files,
-	"mutation shareItem":          files,
-	"mutation revokeAccess":       files,
-	"mutation setGeneralAccess":   files,
-	"mutation setInheritance":     files,
-	"mutation openInWorkspaceApp": files,
-	"mutation noteOpened":         "it only orders a person's own list of recent files",
-	"mutation testOidcDiscovery":  "it only looks, and changes nothing",
-	"mutation checkWorkspaceApp":  "it only looks whether the app answers",
+	"mutation noteOpened":        "it only orders a person's own list of recent files",
+	"mutation testOidcDiscovery": "it only looks, and changes nothing",
+	"mutation checkWorkspaceApp": "it only looks whether the app answers",
 
 	"/graphql/":           "each mutation is on this list",
 	"/graphql/playground": "a page",
@@ -82,19 +64,14 @@ var unrecorded = map[string]string{
 	"POST /api/auth/mfa/verify":             "it does nothing yet",
 	"POST /api/auth/clients/{id}/test_push": "it only notifies a device of the same person",
 
-	"POST /api/files/downloadsession/chunks":  files,
-	"POST /api/files/downloadsession/init":    files,
-	"POST /api/files/downloadsession/refresh": files,
-	"DELETE /api/files/lock":                  files,
-	"GET /api/files/lock":                     files,
-	"POST /api/files/lock":                    files,
-	"GET /api/files/token":                    files,
-	"POST /api/files/token":                   files,
-	"POST /api/files/uploadsession/chunks":    files,
-	"POST /api/files/uploadsession/commit":    files,
-	"POST /api/files/uploadsession/init":      files,
-	"GET /api/sync/roots":                     files,
-	"GET /api/sync/roots/{root_id}/changes":   files,
+	"GET /api/files/token":                    "the event is that the token was created",
+	"GET /api/files/lock":                     "opening the file is the event",
+	"POST /api/files/uploadsession/init":      "only the folders that it creates are an event yet",
+	"POST /api/files/uploadsession/chunks":    "the event is about the file that they become",
+	"POST /api/files/downloadsession/chunks":  "the event is that the file was opened",
+	"POST /api/files/downloadsession/refresh": "the event is that the file was opened",
+	"GET /api/sync/roots":                     "only names, as people see when they browse",
+	"GET /api/sync/roots/{root_id}/changes":   "only names, as people see when they browse",
 
 	"GET /api/attachedfs/{backendId}/{name}":      "a piece of a file, with a link that was made for it",
 	"PUT /api/attachedfs/{backendId}/{stagingId}": "a piece of a file, with a link that was made for it",
@@ -107,8 +84,6 @@ var unrecorded = map[string]string{
 	"job delete_ended_file_locks":  "they had no effect any more",
 	"job delete_ended_file_tokens": "they had no effect any more",
 	"job chunkgc":                  "it deletes data that no file has",
-	"job purge_expired_trash":      files,
-	"job thin_versions":            files,
 }
 
 // server is a whole engine whose events a test can see.
@@ -120,6 +95,7 @@ type server struct {
 	schema gqlgraphql.ExecutableSchema
 	http   *http.Client
 	bearer string
+	stop   func()
 
 	events *audittest.Recorder
 	// did has what was done, and seen the actions that were recorded.
@@ -167,12 +143,15 @@ func newServer(t *testing.T, real bool, env ...string) *server {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(s.Close)
 
-	// A queue of SQS leads to a stand-in.
-	backends := cfg.Queue.Backends(false)
+	// A queue of SQS leads to a stand-in. Opening the queues forgets those in memory, so the
+	// one of the disk is registered again, where the disk and the worker look.
+	first, backends := s.Queues, cfg.Queue.Backends(false)
 	backends.Drivers[queue.SQS] = queue.SQSDriver{Account: awscloud.Account{Endpoint: cloudURL}}
 	if s.Queues, err = queue.NewController(t.Context(), s.DB, s.Keys, s.Installation.ID, backends); err != nil {
+		t.Fatal(err)
+	}
+	if err := first.Register(t.Context(), storage.EventQueue(storage.AttachedFSType, s.DB.StorageBackend.Query().OnlyIDX(t.Context()))); err != nil {
 		t.Fatal(err)
 	}
 	if s.router, s.schema, err = newRouter(s.App, &edition); err != nil {
@@ -180,12 +159,12 @@ func newServer(t *testing.T, real bool, env ...string) *server {
 	}
 	srv.Config.Handler = s.router
 	srv.Start()
-	t.Cleanup(srv.Close)
 
 	working, stop := context.WithCancel(context.Background())
 	worked := make(chan struct{})
 	go func() { defer close(worked); worker.New(s.Jobs).Run(s.Audit.Background(working)) }()
-	t.Cleanup(func() { stop(); <-worked })
+	s.stop = sync.OnceFunc(func() { stop(); <-worked; srv.Close(); s.Close() })
+	t.Cleanup(s.stop)
 	return s
 }
 
@@ -206,8 +185,8 @@ func (s *server) record(what string, want ...audit.Action) {
 			continue
 		}
 		got = append(got, e.Action)
-		if e.Address != "127.0.0.1" || e.Client != "a test" || e.ID == "" || e.TenantID == "" || e.Action.Title() == "" ||
-			e.Outcome == audit.OK && (e.Actor.Type != "user" || e.Actor.ID == "" || e.Item.Type == "") {
+		if e.Address != "127.0.0.1" || e.Client != "a test" || e.ID == "" || e.TenantID == "" || strings.Contains(e.Line(), "“”") || strings.Contains(e.Line(), "  ") ||
+			e.Outcome == audit.OK && (e.Item.Type == "" || e.Actor.Type != "visitor" && (e.Actor.Type != "user" || e.Actor.ID == "")) {
 			s.t.Errorf("%s recorded %+v", what, e)
 		}
 	}
@@ -300,6 +279,33 @@ func (s *server) mutate(mutation string, want ...audit.Action) string {
 	return ""
 }
 
+// The log says when a process started and stopped, and which settings are new.
+func TestTheServerStartsAndStops(t *testing.T) {
+	folder := t.TempDir()
+	start := func(env ...string) []audit.Event {
+		s := newServer(t, false, append(env, "DB_DSN=file:"+filepath.Join(folder, "db"), "KV_BADGER_PATH="+filepath.Join(folder, "kv"), "STORAGE_ATTACHEDFS_PATH="+folder)...)
+		s.stop()
+		return s.take()
+	}
+	start("TRASH_RETENTION_DAYS=30")
+	events := start("TRASH_RETENTION_DAYS=31")
+	var started, stopped audit.Event
+	for _, e := range events {
+		switch e.Action {
+		case audit.ServerStarted:
+			started = e
+		case audit.ServerStopped:
+			stopped = e
+		}
+	}
+	if started.Line() != "Platrium started platrium-engine" || stopped.Line() != "Platrium stopped platrium-engine" || started.TenantID != audit.Native || started.Details["version"] == "" {
+		t.Errorf("%+v, %+v", started, stopped)
+	}
+	if changed := started.Details["settings.changed"]; !strings.Contains(changed, "TRASH_RETENTION_DAYS") || strings.Contains(changed, "DB_DRIVER") || strings.Contains(audittest.JSON(events), "a key for tests") {
+		t.Errorf("changed: %s", changed)
+	}
+}
+
 // secret returns a text that must not be in any event.
 func (s *server) secret(text string) string {
 	s.secrets = append(s.secrets, text)
@@ -328,7 +334,7 @@ func (s *server) signIn() {
 func TestAuditLogIsComplete(t *testing.T) {
 	cloud := awstest.New(t, "files")
 	cloudURL = cloud.URL
-	s := newServer(t, false)
+	s := newServer(t, false, "PLATRIUM_CONDUIT_URL=http://127.0.0.1:1")
 	s.signIn()
 	s.record("POST /api/auth/login", audit.SignIn)
 
@@ -339,6 +345,8 @@ func TestAuditLogIsComplete(t *testing.T) {
 	s.credentials()
 	s.work()
 	s.storage(cloud)
+	s.files()
+
 	s.edition()
 	if _, errors := s.ask("{ backgroundJobs { id } }"); errors != "" {
 		t.Error(errors)
@@ -349,12 +357,26 @@ func TestAuditLogIsComplete(t *testing.T) {
 	s.route("POST /api/auth/logout", "/api/auth/logout", nil, http.StatusNoContent, audit.SignOut)
 
 	// What the worker did.
-	for _, e := range s.system {
-		switch e.Action {
-		case audit.StorageConnected, audit.StorageRemoved:
+	for _, e := range s.all {
+		switch {
+		case e.Actor != audit.System:
+		case e.Action == audit.StorageConnected:
 			s.did["job provision_storage"] = true
-		case audit.MoveEnded:
+		case e.Action == audit.MoveEnded:
 			s.did["job move_storage"] = true
+		}
+	}
+
+	// What takes a permission has a name that people understand.
+	for _, fields := range []ast.FieldList{s.schema.Schema().Query.Fields, s.schema.Schema().Subscription.Fields} {
+		for _, f := range fields {
+			if f.Directives.ForName("requires") == nil {
+				continue
+			}
+			r := &audittest.Recorder{}
+			if audit.Viewed(audit.As(audittest.Context(t, r), "t", audit.System, audit.Party{}), f.Name); r.Take()[0].Item.Name == "" {
+				t.Errorf("%s has no name for the audit log", f.Name)
+			}
 		}
 	}
 
@@ -454,9 +476,11 @@ func (s *server) providers() {
 	s.secret("s3cr3t-unused")
 }
 
+const discovery = `<wopi-discovery><net-zone name="external-http"><app name="Word"><action name="edit" ext="docx" requires="locks,update" urlsrc="http://%s/edit"/></app></net-zone></wopi-discovery>`
+
 func (s *server) apps() {
 	office := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprintf(w, `<wopi-discovery><net-zone name="external-http"><app name="Word"><action name="edit" ext="docx" requires="locks,update" urlsrc="http://%s/edit"/></app></net-zone></wopi-discovery>`, r.Host)
+		fmt.Fprintf(w, discovery, r.Host)
 	}))
 	s.t.Cleanup(office.Close)
 	id := s.mutate(fmt.Sprintf(`createWorkspaceApp(input: {name: "Office", protocol: WOPI, url: %q}) { id }`, office.URL), audit.AppCreated)

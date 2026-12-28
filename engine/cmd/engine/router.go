@@ -121,7 +121,7 @@ func newRouter(a *app.App, edition *edition) (*chi.Mux, gqlgraphql.ExecutableSch
 	router := chi.NewRouter()
 	router.Use(api.TokenFromAddress) // before the log
 	router.Use(telemetry.HTTP)
-	router.Use(a.Audit.Middleware(clients.Of))
+	router.Use(a.Audit.Middleware(clients.Of, clients.Program))
 	router.Use(middleware.Logger)
 	router.Use(middleware.Recoverer)
 

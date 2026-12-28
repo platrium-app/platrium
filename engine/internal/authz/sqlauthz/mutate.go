@@ -2,8 +2,10 @@ package sqlauthz
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
+	"platrium/internal/audit"
 	"platrium/internal/authz"
 	"platrium/internal/infra/db/ent"
 	"platrium/internal/infra/db/ent/drive"
@@ -39,7 +41,7 @@ func (a *Authorizer) change(ctx context.Context, tenantID, itemID string, fn fun
 	if err != nil {
 		return err
 	}
-	return a.db.ChangeDrive(ctx, item.DriveID, func(ctx context.Context, tx *ent.Tx) error {
+	err = a.db.ChangeDrive(ctx, item.DriveID, func(ctx context.Context, tx *ent.Tx) error {
 		item, err := load(tx.DriveItem)
 		if err != nil {
 			return err
@@ -50,6 +52,10 @@ func (a *Authorizer) change(ctx context.Context, tenantID, itemID string, fn fun
 		}
 		return fn(ctx, tx, item, d)
 	})
+	if errors.Is(err, authz.ErrForbidden) {
+		audit.RefuseItem(ctx, a.db.Client, itemID, err)
+	}
+	return err
 }
 
 // pending is a change a writer is about to make.

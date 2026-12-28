@@ -13,7 +13,7 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use settings::Settings;
-use shared::{STALLED, connection::Impatient};
+use shared::{STALLED, connection::{Impatient, Peer}};
 
 /// How long requests may go on after Conduit was asked to stop.
 const LAST_TRANSFERS: Duration = Duration::from_secs(30);
@@ -46,7 +46,7 @@ async fn run() -> Result<(), String> {
     println!("Conduit listens on port {} for {}", settings.port, settings.engine_url);
 
     let (stop, mut stopping) = tokio::sync::watch::channel(());
-    let server = axum::serve(Impatient { listener, patience: STALLED }, app).with_graceful_shutdown(async move {
+    let server = axum::serve(Impatient { listener, patience: STALLED }, app.into_make_service_with_connect_info::<Peer>()).with_graceful_shutdown(async move {
         asked_to_stop().await;
         println!("Conduit stops when its transfers are done");
         let _ = stop.send(());

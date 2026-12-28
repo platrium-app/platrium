@@ -14,7 +14,7 @@ type Endpoints struct {
 }
 
 // NewEndpoints validates the public address of the installation (APP_URL), such
-// as https://files.example.com. Identity providers redirect back to it.
+// as https://files.platrium.org. Identity providers redirect back to it.
 func NewEndpoints(appURL string) (Endpoints, error) {
 	appURL = strings.TrimRight(strings.TrimSpace(appURL), "/")
 	u, err := url.Parse(appURL)

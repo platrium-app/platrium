@@ -157,26 +157,38 @@ func (s *Store) Issue(ctx context.Context, req IssueReq) (*Issued, error) {
 // the idle timeout, and records use.
 func (s *Store) Validate(ctx context.Context, secret string) (*Principal, error) {
 	if !LooksLikeToken(secret) {
-		return nil, ErrInvalidToken
+		return nil, unknown(ctx)
 	}
 	row, err := s.db.AuthToken.Query().
 		Where(authtoken.TokenHash(secrets.HashToken(secret))).
 		WithUser().
 		Only(ctx)
 	if ent.IsNotFound(err) {
-		return nil, ErrInvalidToken
+		return nil, unknown(ctx)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("failed to look up token: %w", err)
 	}
 
+	refused := func(why string) {
+		deviceID, email := "", ""
+		if row.DeviceID != nil {
+			deviceID = *row.DeviceID
+		}
+		if u := row.Edges.User; u != nil {
+			email = u.Email
+		}
+		audit.RefuseToken(ctx, row.TenantID, audit.User(row.UserID, email), Credential(row.ID, deviceID, row.Name), why)
+	}
 	if err := s.use(ctx, row); err != nil {
+		refused("it ended")
 		return nil, err
 	}
 
 	// A disabled user's tokens stop working at once, without being deleted, so
 	// re-enabling the account restores their devices.
 	if u := row.Edges.User; u != nil && u.DisabledAt != nil {
+		refused("the account is disabled")
 		return nil, ErrInvalidToken
 	}
 
@@ -188,6 +200,12 @@ func (s *Store) Validate(ctx context.Context, secret string) (*Principal, error)
 		p.Email = u.Email
 	}
 	return p, nil
+}
+
+// unknown refuses a token that nobody has, or has any more.
+func unknown(ctx context.Context) error {
+	audit.RefuseToken(ctx, "", audit.Party{}, audit.Party{}, "there is no such token")
+	return ErrInvalidToken
 }
 
 // StillValid returns ErrInvalidToken if a token that was valid isn't any more. It counts

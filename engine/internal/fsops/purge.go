@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 	"time"
 
+	"platrium/internal/audit"
 	"platrium/internal/authz"
 	"platrium/internal/infra/db"
 	"platrium/internal/infra/db/ent"
@@ -40,8 +42,8 @@ func (f *FSOps) DeleteForever(ctx context.Context, p authz.Principal, itemIDs []
 	if err != nil {
 		return nil, err
 	}
-	failures, err := f.updateByDrive(ctx, p, itemIDs,
-		func(id string) error { return denyUnlessTrashed(caps[id], authz.CapDelete) },
+	failures, err := f.updateByDrive(ctx, p, audit.ItemDeleted, itemIDs,
+		func(id string) error { return f.denyTrashed(ctx, id, caps[id], authz.CapDelete) },
 		func(item *ent.DriveItem) error {
 			if item.TrashedAt == nil || item.DeleteInitiatedAt != nil {
 				return fmt.Errorf("%w: item is not in the trash", ErrNotFound)
@@ -111,16 +113,35 @@ func (f *FSOps) initiateExpired(ctx context.Context) error {
 	}
 	var failed []error
 	for _, driveID := range drives {
-		err := f.db.ChangeDrive(ctx, driveID, func(ctx context.Context, tx *ent.Tx) error {
-			n, err := tx.DriveItem.Update().Where(driveitem.DriveID(driveID), expired).
-				SetDeleteInitiatedAt(now).Save(ctx)
-			if err == nil && n == 0 {
-				return db.ErrNothingChanged
+		for more := true; more; {
+			err := f.db.ChangeDrive(ctx, driveID, func(ctx context.Context, tx *ent.Tx) error {
+				items, err := tx.DriveItem.Query().Where(driveitem.DriveID(driveID), expired).Limit(purgeBatch).All(ctx)
+				if err != nil {
+					return err
+				}
+				if more = len(items) == purgeBatch; len(items) == 0 {
+					return db.ErrNothingChanged
+				}
+				if err := audit.Items(ctx, tx, audit.ItemDeleted, audit.Details{"why": "it was in the trash for too long"}, items...); err != nil {
+					return err
+				}
+				root, err := tx.DriveItem.Get(ctx, driveID)
+				if err != nil {
+					return err
+				}
+				if err := audit.Items(ctx, tx, audit.TrashExpired, audit.Details{"items": strconv.Itoa(len(items))}, root); err != nil {
+					return err
+				}
+				ids := make([]string, len(items))
+				for i, item := range items {
+					ids[i] = item.ID
+				}
+				return tx.DriveItem.Update().Where(driveitem.IDIn(ids...)).SetDeleteInitiatedAt(now).Exec(ctx)
+			})
+			if err != nil {
+				failed = append(failed, fmt.Errorf("drive %s: %w", driveID, err))
+				break
 			}
-			return err
-		})
-		if err != nil {
-			failed = append(failed, fmt.Errorf("drive %s: %w", driveID, err))
 		}
 	}
 	return errors.Join(failed...)

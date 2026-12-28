@@ -21,7 +21,7 @@ To keep the native app lightweight, all heavy lifting is delegated to dedicated 
 
 The app can talk to several servers, and several users can be signed in on each. The model has two levels:
 
-- A **server** is a Platrium address (`https://files.example.com`). Adding one asks it who it is through the public `serverInfo` GraphQL query, which also proves the address really is a Platrium server.
+- A **server** is a Platrium address (`https://files.platrium.org`). Adding one asks it who it is through the public `serverInfo` GraphQL query, which also proves the address really is a Platrium server.
 - An **account** is one user signed in on one server, identified by `(server, tenant, user)`. Everything that belongs to a person hangs off the account: its token, its GraphQL and SDK clients, and its File Provider domain.
 
 State lives in a small SQLite database (GRDB) in the **App Group container**, so the app and the File Provider extension read the same file. Tokens never go in that file.

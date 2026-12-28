@@ -106,7 +106,7 @@ func (w *Workspace) Open(ctx context.Context, p authz.Principal, fileID, madeWit
 	}
 	grant := token.FileGrant{
 		TenantID: p.TenantID, UserID: p.UserID, FileID: file.ID,
-		MayWrite: choice.Edit, EndsAt: w.now().Add(token.MaxFileLifetime).Truncate(time.Second),
+		App: choice.App.Name, MayWrite: choice.Edit, EndsAt: w.now().Add(token.MaxFileLifetime).Truncate(time.Second),
 	}
 	secret, err := w.tokens.Issue(ctx, grant, madeWith)
 	if err != nil {

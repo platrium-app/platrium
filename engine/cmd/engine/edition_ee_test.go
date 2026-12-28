@@ -24,6 +24,7 @@ import (
 
 // unseen has the actions that TestAuditLogIsComplete doesn't record, and why.
 var unseen = map[audit.Action]string{
+	audit.ServerStopped:      "in TestTheServerStartsAndStops",
 	audit.DestinationChanged: inItsOwnTest, audit.DestinationEnabled: inItsOwnTest, audit.DestinationDisabled: inItsOwnTest,
 	audit.DestinationDeleted: inItsOwnTest, audit.DestinationTested: inItsOwnTest, audit.DestinationWorks: "in the tests of the auditlog package",
 }

@@ -92,7 +92,7 @@ func ValidateIssuer(raw string) (string, error) {
 	issuer := strings.TrimSpace(raw)
 	u, err := url.Parse(issuer)
 	if err != nil || u.Host == "" || u.RawQuery != "" || u.Fragment != "" || u.User != nil {
-		return "", fmt.Errorf("%w: issuer must be a URL such as https://login.example.com/", apperr.ErrInvalid)
+		return "", fmt.Errorf("%w: issuer must be a URL such as https://login.platrium.org/", apperr.ErrInvalid)
 	}
 	if u.Scheme != "https" && !(u.Scheme == "http" && isLoopbackHost(u.Hostname())) {
 		return "", fmt.Errorf("%w: issuer must use https", apperr.ErrInvalid)

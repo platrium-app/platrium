@@ -24,10 +24,10 @@ const GenericStoreType = "genericstore"
 
 // GenericStoreConfig is the settings of one such backend.
 type GenericStoreConfig struct {
-	Endpoint string `json:"endpoint" label:"Address" help:"Where the storage takes S3 requests. Browsers and apps have to reach it too, not only this server." example:"https://storage.example.com" role:"place"`
+	Endpoint string `json:"endpoint" label:"Address" help:"Where the storage takes S3 requests. Browsers and apps have to reach it too, not only this server." example:"https://storage.platrium.org" role:"place"`
 	Bucket   string `json:"bucket" label:"Bucket" help:"The name of a bucket that you created. Only Platrium should use it." example:"my-company-files" role:"place"`
 	Region   string `json:"region,omitempty" label:"Region" help:"Leave it empty if you didn't set one in the storage." example:"us-east-1" role:"place"`
-	Style    string `json:"bucket_in" label:"Address of the bucket" help:"The first one is right for most storage that you run yourself." info:"Every file in the storage has an address, and the name of the bucket is part of it. There are two ways to write it.\n\nstorage.example.com/bucket: the name comes after the host. MinIO, SeaweedFS and Ceph do this unless you set up something else.\n\nbucket.storage.example.com: the name is a subdomain. It needs a DNS entry and a certificate for all subdomains. Choose it only if the documentation of your storage asks for it." kind:"choice" choices:"path=storage.example.com/bucket,host=bucket.storage.example.com" role:"place"`
+	Style    string `json:"bucket_in" label:"Address of the bucket" help:"The first one is right for most storage that you run yourself." info:"Every file in the storage has an address, and the name of the bucket is part of it. There are two ways to write it.\n\nstorage.platrium.org/bucket: the name comes after the host. MinIO, SeaweedFS and Ceph do this unless you set up something else.\n\nbucket.storage.platrium.org: the name is a subdomain. It needs a DNS entry and a certificate for all subdomains. Choose it only if the documentation of your storage asks for it." kind:"choice" choices:"path=storage.platrium.org/bucket,host=bucket.storage.platrium.org" role:"place"`
 	KeyID    string `json:"access_key" label:"Access key" help:"The ID of an access key that has the permissions above." role:"key"`
 	Secret   string `json:"secret_key" label:"Secret key" help:"The secret that belongs to the access key." kind:"secret" role:"key"`
 }
@@ -128,7 +128,7 @@ func (GenericStore) bucket(on On[GenericStoreConfig]) (*bucket, error) {
 	c := on.Settings
 	u, err := url.Parse(c.Endpoint)
 	if err != nil || u.Scheme != "http" && u.Scheme != "https" || u.Host == "" || u.User != nil || strings.Trim(u.Path, "/") != "" || u.RawQuery != "" || u.Fragment != "" {
-		return nil, errors.New("the address must have http:// or https:// and a host, and nothing after that, such as https://storage.example.com")
+		return nil, errors.New("the address must have http:// or https:// and a host, and nothing after that, such as https://storage.platrium.org")
 	}
 	if err := checkBucketName(c.Bucket); err != nil {
 		return nil, err
