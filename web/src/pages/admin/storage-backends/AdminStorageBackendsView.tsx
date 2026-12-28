@@ -136,10 +136,7 @@ export default function AdminStorageBackendsView() {
       ) : (
         <div className="-mx-1 min-h-0 flex-1 overflow-auto px-1 pt-1 pb-4">
           <div
-            className={cn(
-              "grid gap-4",
-              pools.length > 1 && "xl:grid-cols-2"
-            )}
+            className={cn("grid gap-4", pools.length > 1 && "xl:grid-cols-2")}
           >
             {pools.map((pool) => (
               <PoolCard
