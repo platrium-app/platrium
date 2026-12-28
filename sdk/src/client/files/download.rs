@@ -17,6 +17,8 @@ use crate::fs::chunks::CHUNK_SIZE_BYTES;
 use crate::net::manager::NetworkTransferManager;
 use crate::net::transfers::{TransferDirection, TransferMetadata};
 use crate::xplat::file::XPlatFile;
+#[cfg(not(target_arch = "wasm32"))]
+use crate::xplat::file::{Descriptor, from_descriptor};
 use futures::stream::{FuturesOrdered, FuturesUnordered, StreamExt};
 use platrium_restapi::apis::configuration::Configuration;
 use platrium_restapi::apis::files_api;
@@ -124,7 +126,7 @@ pub trait DownloadSink: Send + Sync {
     fn create_dir(&self, path: String) -> bool;
     /// Opens the file at `path` for writing, creating or replacing it, and any missing
     /// parents. The SDK owns the descriptor and closes it. Returns -1 if it cannot.
-    fn open_for_write(&self, path: String, size: u64) -> i32;
+    fn open_for_write(&self, path: String, size: u64) -> Descriptor;
     /// Called once a file is completely written (`ok`), or has failed and should be discarded.
     fn finished(&self, path: String, ok: bool);
 }
@@ -152,15 +154,15 @@ pub struct DownloadDestination {
 impl DownloadDestination {
     /// One file, written to an open descriptor.
     #[uniffi::constructor]
-    pub fn new(fd: i32) -> Self {
-        let file = unsafe { std::os::unix::io::FromRawFd::from_raw_fd(fd) };
+    pub fn new(fd: Descriptor) -> Self {
+        let file = unsafe { from_descriptor(fd) };
         Self { kind: DestKind::File(XPlatFile::new(file)) }
     }
 
     /// Any number of files as one zip archive, written to an open descriptor.
     #[uniffi::constructor]
-    pub fn zip(fd: i32) -> Self {
-        let file = unsafe { std::os::unix::io::FromRawFd::from_raw_fd(fd) };
+    pub fn zip(fd: Descriptor) -> Self {
+        let file = unsafe { from_descriptor(fd) };
         Self { kind: DestKind::Zip(XPlatFile::new(file)) }
     }
 
@@ -1160,7 +1162,7 @@ impl super::ApiInner {
                     state.files[f].failed = Some("the platform could not open the file for writing".into());
                 } else {
                     // SAFETY: the sink hands over a descriptor it no longer uses, per `DownloadSink::open_for_write`.
-                    let handle = unsafe { std::os::unix::io::FromRawFd::from_raw_fd(fd) };
+                    let handle = unsafe { from_descriptor(fd) };
                     open.insert(f, XPlatFile::new(handle));
                 }
             }

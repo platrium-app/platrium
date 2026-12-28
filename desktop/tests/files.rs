@@ -1,5 +1,7 @@
-//! Tests of the `platrium` command against a real engine. They are `#[ignore]`d because they need
-//! one. `npx nx e2e cli` starts a throwaway engine for them, with `sdk/e2e/run.sh`.
+//! Tests of working with files with `platrium` against a real engine. They are `#[ignore]`d because they need
+//! one. `npx nx e2e desktop` starts a throwaway engine for them, with `sdk/e2e/run.sh`.
+
+#![cfg(unix)]
 
 use std::fs;
 use std::io::Write;
@@ -13,7 +15,7 @@ use tempfile::TempDir;
 const CHUNK: usize = 4 * 1024 * 1024;
 
 fn var(name: &str) -> String {
-    std::env::var(name).unwrap_or_else(|_| panic!("{name} is not set: run these with \"npx nx e2e cli\""))
+    std::env::var(name).unwrap_or_else(|_| panic!("{name} is not set: run these with \"npx nx e2e desktop\""))
 }
 
 fn server() -> String {
@@ -97,7 +99,7 @@ async fn new_token() -> String {
     let login = json!({ "idp_id": var("PLATRIUM_E2E_IDP"), "email": "testing@platrium.org", "password": "12345678" });
     let signed_in = http.post(format!("{}/api/auth/login", server())).json(&login).send().await.unwrap();
     let cookie = signed_in.headers()["set-cookie"].to_str().unwrap().split(';').next().unwrap().to_string();
-    let made = http.post(format!("{}/api/auth/clients", server())).header("cookie", cookie).json(&json!({ "name": "cli" }));
+    let made = http.post(format!("{}/api/auth/clients", server())).header("cookie", cookie).json(&json!({ "name": "desktop" }));
     let made: Value = made.send().await.unwrap().json().await.unwrap();
     made["token"].as_str().unwrap().to_string()
 }
@@ -107,18 +109,18 @@ fn some_bytes(len: usize) -> Vec<u8> {
 }
 
 #[tokio::test]
-#[ignore = "needs a running engine: use npx nx e2e cli"]
+#[ignore = "needs a running engine: use npx nx e2e desktop"]
 async fn signing_in_and_out() {
     let mut cli = Cli::new();
     cli.signed_in = false;
     assert_eq!(cli.fail(&["ls"]).0, 3);
 
-    let refused = cli.run_with(&["login", &server()], "plt_wrong\n");
+    let refused = cli.run_with(&["login", &server(), "--token"], "plt_wrong\n");
     assert_eq!(refused.status.code(), Some(3), "{refused:?}");
     assert!(!cli.home.path().join("config").exists(), "a token that doesn't work is not saved");
 
     let token = new_token().await;
-    let output = cli.run_with(&["login", &format!("{}/folder/x", server())], &format!("{token}\n"));
+    let output = cli.run_with(&["login", &format!("{}/folder/x", server()), "--token"], &format!("{token}\n"));
     assert!(output.status.success() && output.stdout.is_empty(), "{output:?}");
     assert!(cli.run(&["ls"]).contains("My Drive/"));
 
@@ -130,7 +132,7 @@ async fn signing_in_and_out() {
 }
 
 #[test]
-#[ignore = "needs a running engine: use npx nx e2e cli"]
+#[ignore = "needs a running engine: use npx nx e2e desktop"]
 fn a_folder_goes_there_and_back() {
     let cli = Cli::new();
     let there = cli.folder("back and forth");
@@ -161,7 +163,7 @@ fn a_folder_goes_there_and_back() {
 }
 
 #[tokio::test]
-#[ignore = "needs a running engine: use npx nx e2e cli"]
+#[ignore = "needs a running engine: use npx nx e2e desktop"]
 async fn copying_again_adds_versions_and_no_twins() {
     let cli = Cli::new();
     let there = cli.folder("again");
@@ -190,7 +192,7 @@ async fn copying_again_adds_versions_and_no_twins() {
 }
 
 #[test]
-#[ignore = "needs a running engine: use npx nx e2e cli"]
+#[ignore = "needs a running engine: use npx nx e2e desktop"]
 fn nothing_here_is_replaced() {
     let cli = Cli::new();
     let there = cli.folder("careful");
@@ -206,7 +208,7 @@ fn nothing_here_is_replaced() {
 }
 
 #[test]
-#[ignore = "needs a running engine: use npx nx e2e cli"]
+#[ignore = "needs a running engine: use npx nx e2e desktop"]
 fn one_bad_file_does_not_stop_the_others() {
     let cli = Cli::new();
     let there = cli.folder("partly");
@@ -221,7 +223,7 @@ fn one_bad_file_does_not_stop_the_others() {
 }
 
 #[tokio::test]
-#[ignore = "needs a running engine: use npx nx e2e cli"]
+#[ignore = "needs a running engine: use npx nx e2e desktop"]
 async fn names_that_are_not_clear_are_refused() {
     let cli = Cli::new();
     let there = cli.folder("twins");
@@ -240,7 +242,7 @@ async fn names_that_are_not_clear_are_refused() {
 }
 
 #[tokio::test]
-#[ignore = "needs a running engine: use npx nx e2e cli"]
+#[ignore = "needs a running engine: use npx nx e2e desktop"]
 async fn a_shared_link_opens_for_anyone_only_when_public() {
     let cli = Cli::new();
     let there = cli.folder("shared");
@@ -263,7 +265,7 @@ async fn a_shared_link_opens_for_anyone_only_when_public() {
 }
 
 #[test]
-#[ignore = "needs a running engine: use npx nx e2e cli"]
+#[ignore = "needs a running engine: use npx nx e2e desktop"]
 fn scripts_can_tell_errors_apart() {
     let cli = Cli::new();
     cli.write("a.txt", "a");

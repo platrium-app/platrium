@@ -5,9 +5,8 @@ use crate::shared::output;
 use crate::shared::path;
 use crate::shared::server::Server;
 
-pub async fn run(path: &str, public: bool) -> Result<()> {
-    let server = Server::current()?;
-    let item = path::find_item(&server, path::on_server(path).unwrap_or(path)).await?;
+pub async fn run(server: &Server, path: &str, public: bool) -> Result<()> {
+    let item = path::find_item(server, path::on_server(path).unwrap_or(path)).await?;
     if public {
         let (level, role) = server.general_access(&item).await?;
         if needs_change(&level, role.as_deref())? {

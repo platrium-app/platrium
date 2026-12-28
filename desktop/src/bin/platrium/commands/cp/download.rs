@@ -4,14 +4,12 @@
 //! gets its name only when it is complete.
 
 use std::collections::HashMap;
-use std::fs::{self, Permissions};
+use std::fs;
 use std::io;
-use std::os::fd::IntoRawFd;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use platrium_sdk::client::files::{DownloadDestination, DownloadItem, DownloadRequest, DownloadSink};
+use platrium_sdk::client::files::{Descriptor, DownloadDestination, DownloadItem, DownloadRequest, DownloadSink, into_descriptor};
 use tempfile::NamedTempFile;
 
 use super::{Failure, report};
@@ -67,6 +65,10 @@ fn target(item: &Item, to: &str) -> Result<PathBuf> {
 
 /// Whether a name from the server is only a name here, and can't lead anywhere else.
 fn is_name(name: &str) -> bool {
+    // On Windows, "a:b" is something hidden inside a file "a".
+    if cfg!(windows) && name.contains(':') {
+        return false;
+    }
     let mut parts = Path::new(name).components();
     matches!((parts.next(), parts.next()), (Some(Component::Normal(part)), None) if part == name)
 }
@@ -111,15 +113,19 @@ impl Sink {
         rest.split('/').all(is_name).then(|| self.target.join(rest)).ok_or_else(bad)
     }
 
-    fn open(&self, path: &str) -> io::Result<(NamedTempFile, i32)> {
+    fn open(&self, path: &str) -> io::Result<(NamedTempFile, Descriptor)> {
         let place = self.place(path)?;
         let folder = place.parent().filter(|p| *p != Path::new("")).unwrap_or(Path::new("."));
         if place != self.target {
             fs::create_dir_all(folder)?;
         }
+        let mut new = tempfile::Builder::new();
+        new.prefix(".platrium-");
         // The usual permissions of a new file, which the umask narrows.
-        let file = tempfile::Builder::new().prefix(".platrium-").permissions(Permissions::from_mode(0o666)).tempfile_in(folder)?;
-        let handle = file.as_file().try_clone()?.into_raw_fd();
+        #[cfg(unix)]
+        new.permissions(std::os::unix::fs::PermissionsExt::from_mode(0o666));
+        let file = new.tempfile_in(folder)?;
+        let handle = into_descriptor(file.as_file().try_clone()?);
         Ok((file, handle))
     }
 
@@ -136,7 +142,7 @@ impl DownloadSink for Sink {
         made.map_err(|e| self.failed(path, e)).is_ok()
     }
 
-    fn open_for_write(&self, path: String, _size: u64) -> i32 {
+    fn open_for_write(&self, path: String, _size: u64) -> Descriptor {
         match self.open(&path) {
             Ok((file, handle)) => {
                 self.arrived.lock().expect("arrived lock").open.insert(path, file);
@@ -191,8 +197,11 @@ mod tests {
         fs::write(at("a.txt"), "mine").unwrap();
         assert!(target(&file, &at("")).is_err());
         assert!(target(&file, &at("a.txt")).is_err());
-        std::os::unix::fs::symlink("nowhere", at("link")).unwrap();
-        assert!(target(&file, &at("link")).is_err(), "a link that leads nowhere is there too");
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink("nowhere", at("link")).unwrap();
+            assert!(target(&file, &at("link")).is_err(), "a link that leads nowhere is there too");
+        }
     }
 
     #[test]
@@ -214,7 +223,7 @@ mod tests {
             let handle = sink.open_for_write(path.into(), 1);
             assert!(handle >= 0);
             // SAFETY: the sink gave the handle away.
-            drop(unsafe { <fs::File as std::os::fd::FromRawFd>::from_raw_fd(handle) });
+            drop(unsafe { platrium_sdk::client::files::from_descriptor(handle) });
             sink.finished(path.into(), ok);
         };
         assert!(sink.create_dir("Photos".into()));

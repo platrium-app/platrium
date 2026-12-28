@@ -1,7 +1,7 @@
 {
-    "name": "cli",
+    "name": "desktop",
     "projectType": "application",
-    "sourceRoot": "cli/src",
+    "sourceRoot": "desktop/src",
     "implicitDependencies": [
         "sdk"
     ],
@@ -11,7 +11,7 @@
             "cache": true,
             "options": {
                 "command": "cargo build --release",
-                "cwd": "cli"
+                "cwd": "desktop"
             },
             "inputs": [
                 "{projectRoot}/src/**/*",
@@ -31,7 +31,7 @@
             "executor": "nx:run-commands",
             "options": {
                 "command": "cargo test",
-                "cwd": "cli"
+                "cwd": "desktop"
             }
         },
         "e2e": {
@@ -40,7 +40,7 @@
                 "engine:_generate_ent"
             ],
             "options": {
-                "command": "./sdk/e2e/run.sh cargo test --manifest-path cli/Cargo.toml --test e2e -- --ignored"
+                "command": "./sdk/e2e/run.sh cargo test --manifest-path desktop/Cargo.toml --tests -- --ignored"
             }
         }
     }

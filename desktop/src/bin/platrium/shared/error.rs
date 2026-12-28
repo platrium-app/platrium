@@ -42,6 +42,15 @@ impl Display for Error {
     }
 }
 
+impl From<anyhow::Error> for Error {
+    fn from(e: anyhow::Error) -> Self {
+        match e.downcast::<PlatriumError>() {
+            Ok(e) => e.into(),
+            Err(e) => Self::new(format!("{e:#}")),
+        }
+    }
+}
+
 impl From<PlatriumError> for Error {
     fn from(e: PlatriumError) -> Self {
         match &e {
