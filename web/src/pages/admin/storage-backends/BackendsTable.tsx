@@ -1,6 +1,8 @@
+import edition from "@edition"
 import {
   ArrowRightLeftIcon,
   BanIcon,
+  BoxesIcon,
   InfoIcon,
   KeyRound,
   MoreHorizontal,
@@ -29,7 +31,9 @@ import {
   moveStage,
   moveTargets,
   nameOf,
+  poolName,
   type BackendNode,
+  type PoolNode,
 } from "./types"
 
 // 12 columns; the menu always takes the last (see UsersTable).
@@ -49,16 +53,19 @@ export type BackendAction =
   | "disable"
   | "enable"
   | "move"
+  | "pool"
   | "remove"
 
 function RowMenu({
   backend,
   canMove,
+  hasPools,
   hasKeys,
   onAction,
 }: {
   backend: BackendNode
   canMove: boolean
+  hasPools: boolean
   hasKeys: boolean
   onAction: (action: BackendAction, backend: BackendNode) => void
 }) {
@@ -112,6 +119,10 @@ function RowMenu({
           !moves &&
           canMove &&
           item("move", ArrowRightLeftIcon, "Migrate files")}
+        {hasPools &&
+          edition.ChangePoolDialog &&
+          (inSetup(backend) || (backend.state === "DISABLED" && !moves)) &&
+          item("pool", BoxesIcon, "Change pool")}
         {backend.state === "DISABLED" &&
           !moves &&
           item("enable", PlayIcon, "Enable")}
@@ -147,15 +158,60 @@ function detail(b: BackendNode): string | null | undefined {
   return `Step ${steps.indexOf(step) + 1} of ${steps.length}: ${step.title}`
 }
 
+/** The storage backends, grouped by their pools if there are several. */
 export function BackendsTable({
   backends,
+  pools,
   hasKeys,
   onAction,
 }: {
   backends: BackendNode[]
+  pools: PoolNode[]
   hasKeys: (backend: BackendNode) => boolean
   onAction: (action: BackendAction, backend: BackendNode) => void
 }) {
+  const row = (b: BackendNode) => (
+    <div
+      key={b.id}
+      className={cn(
+        "grid grid-cols-12 items-center gap-2 border-b px-4 py-3 text-sm text-foreground/90",
+        b.state === "DISABLED" && "text-muted-foreground"
+      )}
+    >
+      <div className={COL.name}>
+        <div
+          className={cn("truncate font-medium", !b.name && "font-mono")}
+          title={nameOf(b)}
+        >
+          {nameOf(b)}
+        </div>
+        <div className="truncate text-xs text-muted-foreground md:hidden">
+          {b.typeTitle}
+        </div>
+      </div>
+      <div className={cn("truncate", COL.backend)}>{b.typeTitle}</div>
+      <div className={cn("flex flex-col items-start gap-1", COL.state)}>
+        <BackendStateBadge backend={b} />
+        {detail(b) && (
+          <div
+            className="max-w-full truncate text-xs text-muted-foreground first-letter:uppercase"
+            title={detail(b) ?? undefined}
+          >
+            {detail(b)}
+          </div>
+        )}
+      </div>
+      <div className={COL.menu}>
+        <RowMenu
+          backend={b}
+          canMove={moveTargets(b, backends).length > 0}
+          hasPools={pools.length > 1}
+          hasKeys={hasKeys(b)}
+          onAction={onAction}
+        />
+      </div>
+    </div>
+  )
   return (
     <div className="flex min-h-0 w-full flex-1 flex-col overflow-hidden">
       <div className="grid grid-cols-12 gap-2 border-b px-4 py-3 text-sm font-medium text-muted-foreground select-none">
@@ -165,47 +221,33 @@ export function BackendsTable({
         <div className={COL.menu} />
       </div>
       <div className="w-full flex-1 overflow-auto">
-        {backends.map((b) => (
-          <div
-            key={b.id}
-            className={cn(
-              "grid grid-cols-12 items-center gap-2 border-b px-4 py-3 text-sm text-foreground/90",
-              b.state === "DISABLED" && "text-muted-foreground"
-            )}
-          >
-            <div className={COL.name}>
-              <div
-                className={cn("truncate font-medium", !b.name && "font-mono")}
-                title={nameOf(b)}
-              >
-                {nameOf(b)}
-              </div>
-              <div className="truncate text-xs text-muted-foreground md:hidden">
-                {b.typeTitle}
-              </div>
-            </div>
-            <div className={cn("truncate", COL.backend)}>{b.typeTitle}</div>
-            <div className={cn("flex flex-col items-start gap-1", COL.state)}>
-              <BackendStateBadge backend={b} />
-              {detail(b) && (
-                <div
-                  className="max-w-full truncate text-xs text-muted-foreground first-letter:uppercase"
-                  title={detail(b) ?? undefined}
-                >
-                  {detail(b)}
-                </div>
-              )}
-            </div>
-            <div className={COL.menu}>
-              <RowMenu
-                backend={b}
-                canMove={moveTargets(b, backends).length > 0}
-                hasKeys={hasKeys(b)}
-                onAction={onAction}
-              />
-            </div>
-          </div>
-        ))}
+        {pools.length > 1
+          ? pools.map((pool) => {
+              const inPool = backends.filter((b) => b.pool === pool.id)
+              return (
+                <section key={pool.id} aria-label={poolName(pool)}>
+                  <div className="flex min-h-12 items-center gap-2 border-b bg-muted/40 px-4 py-2">
+                    <BoxesIcon className="size-4 shrink-0 text-muted-foreground" />
+                    <h2 className="max-w-60 shrink-0 truncate text-sm font-medium">
+                      {poolName(pool)}
+                    </h2>
+                    {edition.StoragePool && (
+                      <edition.StoragePool
+                        pool={pool}
+                        isEmpty={inPool.length === 0}
+                      />
+                    )}
+                  </div>
+                  {inPool.map(row)}
+                  {inPool.length === 0 && (
+                    <p className="border-b px-4 py-4 text-sm text-muted-foreground">
+                      No storage yet. Choose this pool when you add some.
+                    </p>
+                  )}
+                </section>
+              )
+            })
+          : backends.map(row)}
       </div>
     </div>
   )

@@ -56,6 +56,7 @@ export default function AdminStorageBackendsView() {
   const [actionError, setActionError] = useState<string | null>(null)
 
   const backends = data?.storageBackends ?? []
+  const pools = data?.storagePools ?? []
   const types = typeData?.storageBackendTypes ?? []
   const typeOf = (b?: BackendNode) => types.find((t) => t.id === b?.type)
   const keysOf = (b?: BackendNode) =>
@@ -85,8 +86,10 @@ export default function AdminStorageBackendsView() {
       <div className="flex shrink-0 flex-wrap items-center gap-2 pb-3">
         <p className="max-w-xl text-sm text-muted-foreground">
           The disks and buckets that hold the contents of all files on this
-          server. New files go to the oldest one that is connected, and you can
-          migrate files from one to another.
+          server.{" "}
+          {pools.length > 1
+            ? "Each tenant uses one pool. Its new files go to the oldest storage there that is connected, and you can migrate files to other storage in the same pool."
+            : "New files go to the oldest one that is connected, and you can migrate files from one to another."}
         </p>
         <div className="ml-auto flex items-center gap-2">
           {edition.StorageActions && <edition.StorageActions />}
@@ -119,6 +122,7 @@ export default function AdminStorageBackendsView() {
       ) : (
         <BackendsTable
           backends={backends}
+          pools={pools}
           hasKeys={(b) => keysOf(b).length > 0}
           onAction={handleAction}
         />
@@ -127,6 +131,7 @@ export default function AdminStorageBackendsView() {
       {dialog?.kind === "setup" && (
         <SetupWizard
           types={types}
+          pools={pools}
           backend={chosen}
           onAdded={(added) => setDialog({ kind: "setup", id: added })}
           onClose={close}
@@ -171,6 +176,13 @@ export default function AdminStorageBackendsView() {
         <MoveFilesDialog
           backend={chosen!}
           backends={backends}
+          onClose={close}
+        />
+      )}
+      {isOpen("pool") && edition.ChangePoolDialog && (
+        <edition.ChangePoolDialog
+          backend={{ ...chosen!, name }}
+          pools={pools}
           onClose={close}
         />
       )}

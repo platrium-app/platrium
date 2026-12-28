@@ -46,8 +46,13 @@ export const STORAGE_BACKEND_TYPES = graphql(`
 
 export const STORAGE_BACKENDS = graphql(`
   query StorageBackends {
+    storagePools {
+      id
+      name
+    }
     storageBackends {
       id
+      pool
       name
       type
       typeTitle

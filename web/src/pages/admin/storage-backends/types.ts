@@ -4,6 +4,7 @@ import type {
 } from "@/graphql/graphql"
 
 export type BackendNode = StorageBackendsQuery["storageBackends"][number]
+export type PoolNode = StorageBackendsQuery["storagePools"][number]
 export type StepNode = BackendNode["steps"][number]
 export type BackendType =
   StorageBackendTypesQuery["storageBackendTypes"][number]
@@ -34,7 +35,15 @@ export const isMoving = (b: BackendNode) =>
 
 /** Where its files can go. */
 export const moveTargets = (b: BackendNode, all: BackendNode[]) =>
-  all.filter((o) => o.id !== b.id && o.state === "CONNECTED")
+  all.filter(
+    (o) => o.id !== b.id && o.pool === b.pool && o.state === "CONNECTED"
+  )
+
+/** The pool that everything is in that has no other one. */
+export const DEFAULT_POOL = "default"
+
+export const poolName = (p: { id: string; name: string }) =>
+  p.id === DEFAULT_POOL ? "Default pool" : p.name
 
 /** How far a move is, in a word or two. */
 export const moveStage = (m: NonNullable<BackendNode["move"]>) =>

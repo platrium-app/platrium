@@ -18,6 +18,7 @@ export function FormDialog({
   title,
   description,
   submitLabel = "Save changes",
+  canSubmit = true,
   onSubmit,
   onClose,
   children,
@@ -25,6 +26,7 @@ export function FormDialog({
   title: string
   description: string
   submitLabel?: string
+  canSubmit?: boolean
   onSubmit: () => Promise<unknown>
   onClose: () => void
   /** The fields, which are told whether it is saving. */
@@ -60,7 +62,7 @@ export function FormDialog({
             <Button type="button" variant="outline" onClick={onClose} disabled={saving}>
               Cancel
             </Button>
-            <Button type="submit" disabled={saving}>
+            <Button type="submit" disabled={saving || !canSubmit}>
               {saving && <Spinner className="mr-2 size-4" />}
               {submitLabel}
             </Button>

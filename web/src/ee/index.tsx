@@ -2,7 +2,8 @@ import { lazy } from "react"
 import { Building2, ScrollText } from "lucide-react"
 import type { Edition } from "@/edition/types"
 import { TenantLogin } from "./login/TenantLogin"
-import { DeduplicationButton } from "./storage/DeduplicationButton"
+import { StorageActions } from "./storage/StorageActions"
+import { ChangePoolDialog, StoragePool } from "./storage/StoragePool"
 
 /** What the enterprise edition adds to the web app. */
 const edition: Edition = {
@@ -26,7 +27,9 @@ const edition: Edition = {
       view: lazy(() => import("./audit/AdminAuditLogView")),
     },
   ],
-  StorageActions: DeduplicationButton,
+  StorageActions,
+  StoragePool,
+  ChangePoolDialog,
   Login: TenantLogin,
 }
 

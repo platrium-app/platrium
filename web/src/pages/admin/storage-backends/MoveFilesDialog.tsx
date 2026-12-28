@@ -210,7 +210,8 @@ export function MoveFilesDialog({
   )
 }
 
-function MoveProgress({ move }: { move: Move }) {
+/** How far a move is, and what keeps it from going on. */
+export function MoveProgress({ move }: { move: Move }) {
   return (
     <>
       {move.state !== "DONE" && (
