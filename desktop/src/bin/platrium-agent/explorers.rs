@@ -10,8 +10,10 @@ use std::time::Duration;
 use anyhow::Result;
 use futures::FutureExt;
 use futures::future::BoxFuture;
+use platrium::kept;
 use platrium::explorer::{self, Contents, Explorer};
 use platrium_sync::{Entry, Version};
+use tokio::sync::Notify;
 use tokio::task::AbortHandle;
 
 use crate::agent::Files;
@@ -20,13 +22,35 @@ use crate::agent::Files;
 const LOOK: Duration = Duration::from_secs(1);
 const RETRY: u32 = 20;
 
-impl Contents for Files {
+struct Source {
+    files: Arc<Files>,
+    /// The key of the account.
+    account: String,
+}
+
+impl Contents for Source {
     fn children<'a>(&'a self, folder: Option<&'a str>) -> BoxFuture<'a, platrium_sync::Result<Vec<Entry>>> {
-        self.sync.children_of(folder).boxed()
+        self.files.sync.children_of(folder).boxed()
     }
 
     fn version(&self, id: &str, version: &str, size: u64) -> Version {
-        self.sync.version(id, version, size)
+        self.files.sync.version(id, version, size)
+    }
+
+    fn above<'a>(&'a self, id: &'a str) -> BoxFuture<'a, platrium_sync::Result<Vec<String>>> {
+        self.files.sync.above(id).boxed()
+    }
+
+    fn kept(&self) -> Result<Vec<String>> {
+        kept::read(&self.account)
+    }
+
+    fn set_kept(&self, ids: &[String]) -> Result<()> {
+        kept::write(&self.account, ids)
+    }
+
+    fn say_missing(&self, files: usize, problem: Option<String>) {
+        self.files.say_missing(files, problem);
     }
 }
 
@@ -55,13 +79,16 @@ fn place(account: &Path) -> PathBuf {
     account.join("folder.json")
 }
 
-async fn follow(files: Arc<Files>, explorer: Arc<Explorer>) {
+async fn follow(account: String, files: Arc<Files>, explorer: Arc<Explorer>, is_new: Arc<Notify>) {
     let (mut done, mut said) = (None, Vec::<String>::new());
     let mut waited = 0;
     loop {
         // Windows doesn't say when somebody looks at a folder that is on the disk.
         files.touch();
-        let refreshed = Some(files.refreshed());
+        if let Err(e) = explorer.look().await {
+            eprintln!("What was chosen in Explorer can't be done: {e:#}");
+        }
+        let refreshed = Some((files.refreshed(), kept::read(&account).unwrap_or_default()));
         waited += 1;
         if refreshed != done || !said.is_empty() && waited >= RETRY {
             waited = 0;
@@ -71,8 +98,20 @@ async fn follow(files: Arc<Files>, explorer: Arc<Explorer>) {
                 eprintln!("{problem}");
             }
             (done, said) = (refreshed, problems);
+            is_new.notify_one();
         }
         tokio::time::sleep(LOOK).await;
+    }
+}
+
+/// Has everything here that the user wants to have here.
+async fn fetch_kept(explorer: Arc<Explorer>, is_new: Arc<Notify>) {
+    loop {
+        is_new.notified().await;
+        while explorer.fetch_kept().await.is_err() {
+            // The window shows why.
+            tokio::time::sleep(LOOK * RETRY).await;
+        }
     }
 }
 
@@ -119,10 +158,22 @@ impl Explorers {
             remove(account)?;
         }
         fs::write(place(account), serde_json::to_vec(&root)?)?;
-        let explorer = Arc::new(Explorer::start(&root, &record(account), files.clone())?);
-        let following = tokio::spawn(follow(files.clone(), explorer.clone())).abort_handle();
+        let key = key_of(account);
+        let source = Arc::new(Source { files: files.clone(), account: key.clone() });
+        let explorer = Arc::new(Explorer::start(&root, &record(account), source, &key, &format!("Platrium - {folder}"))?);
+        let following = {
+            let is_new = Arc::new(Notify::new());
+            let follow = follow(key, files.clone(), explorer.clone(), is_new.clone());
+            let fetch = fetch_kept(explorer.clone(), is_new);
+            tokio::spawn(async move { tokio::join!(follow, fetch) }).abort_handle()
+        };
         Ok(Running { folder: folder.into(), files: files.clone(), explorer, following })
     }
+}
+
+/// The folder with what we know about an account is called like its key.
+fn key_of(account: &Path) -> String {
+    account.file_name().unwrap_or_default().to_string_lossy().into_owned()
 }
 
 fn saved_place(account: &Path) -> Result<Option<PathBuf>> {
@@ -135,7 +186,7 @@ fn saved_place(account: &Path) -> Result<Option<PathBuf>> {
 /// Takes the files of an account off the disk, which has this folder with what we know about it.
 pub fn remove(account: &Path) -> Result<()> {
     if let Some(root) = saved_place(account)? {
-        explorer::remove(&root, &record(account))?;
+        explorer::remove(&root, &record(account), &key_of(account))?;
         for file in [record(account), place(account)] {
             match fs::remove_file(file) {
                 Err(e) if e.kind() == ErrorKind::NotFound => {}

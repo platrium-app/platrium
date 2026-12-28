@@ -10,12 +10,15 @@ use std::path::Path;
 use std::process::{Command, Output};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use futures::FutureExt;
 use futures::future::BoxFuture;
 use platrium::explorer::{self, Contents, Explorer};
 use platrium_sync::{Entry, Error, Rights, Version};
 use tempfile::TempDir;
+use windows::Storage::Provider::StorageProviderSyncRootManager;
+use windows::Storage::StorageFolder;
 
 /// What Windows says about a file that has to be fetched.
 const NOT_HERE: u32 = 0x0040_0000;
@@ -26,6 +29,8 @@ struct Made {
     folders: Mutex<HashMap<String, Vec<Entry>>>,
     contents: Mutex<HashMap<String, Vec<u8>>>,
     fetched: Arc<AtomicU64>,
+    kept: Mutex<Vec<String>>,
+    missing: AtomicU64,
 }
 
 impl Contents for Made {
@@ -42,6 +47,27 @@ impl Contents for Made {
             fetched.fetch_add(part.as_ref().map_or(0, Vec::len) as u64, Ordering::SeqCst);
             async move { part.ok_or(Error::Failed("offline".into())) }.boxed()
         })
+    }
+
+    fn above<'a>(&'a self, id: &'a str) -> BoxFuture<'a, platrium_sync::Result<Vec<String>>> {
+        let folders = self.folders.lock().unwrap();
+        let folder_of = |id: &str| folders.iter().find(|(_, items)| items.iter().any(|item| item.id == id)).map(|(folder, _)| folder.clone());
+        let mut above: Vec<_> = std::iter::successors(folder_of(id), |id| folder_of(id)).filter(|id| !id.is_empty()).collect();
+        above.reverse();
+        async move { Ok(above) }.boxed()
+    }
+
+    fn kept(&self) -> anyhow::Result<Vec<String>> {
+        Ok(self.kept.lock().unwrap().clone())
+    }
+
+    fn set_kept(&self, ids: &[String]) -> anyhow::Result<()> {
+        *self.kept.lock().unwrap() = ids.to_vec();
+        Ok(())
+    }
+
+    fn say_missing(&self, files: usize, _: Option<String>) {
+        self.missing.store(files as u64, Ordering::SeqCst);
     }
 }
 
@@ -89,7 +115,25 @@ impl Test {
 
     fn connect(&mut self) {
         self.explorer = None;
-        self.explorer = Some(Explorer::start(&self.home.path().join("root"), &self.home.path().join("record"), self.made.clone()).unwrap());
+        self.explorer = Some(Explorer::start(&self.home.path().join("root"), &self.home.path().join("record"), self.made.clone(), &self.account(), "Platrium test").unwrap());
+    }
+
+    fn account(&self) -> String {
+        self.home.path().file_name().unwrap().to_str().unwrap().into()
+    }
+
+    fn remove(&mut self) {
+        self.explorer = None;
+        explorer::remove(&self.home.path().join("root"), &self.home.path().join("record"), &self.account()).unwrap();
+    }
+
+    /// Does what was chosen in Explorer, after it had the time to say so.
+    async fn look(&self) {
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let explorer = self.explorer.as_ref().unwrap();
+        explorer.look().await.unwrap();
+        assert_eq!(self.refresh().await, Vec::<String>::new());
+        explorer.fetch_kept().await.unwrap();
     }
 
     async fn refresh(&self) -> Vec<String> {
@@ -119,7 +163,7 @@ impl Test {
 impl Drop for Test {
     fn drop(&mut self) {
         self.explorer = None;
-        let _ = explorer::remove(&self.home.path().join("root"), &self.home.path().join("record"));
+        let _ = explorer::remove(&self.home.path().join("root"), &self.home.path().join("record"), &self.account());
     }
 }
 
@@ -210,9 +254,8 @@ async fn files_of_the_user_stay() {
     assert_eq!(test.names("My Drive\\Plans").await, ["Notes.txt"]);
 
     // The same when somebody signs out.
-    test.explorer = None;
+    test.remove();
     let root = test.home.path().join("root");
-    explorer::remove(&root, &test.home.path().join("record")).unwrap();
     assert_eq!(fs::read(root.join("My Drive/Plans/Notes.txt")).unwrap(), b"mine\r\n");
 }
 
@@ -222,9 +265,8 @@ async fn nothing_is_left_after_signing_out() {
     test.refresh().await;
     test.names("My Drive").await;
     test.read("My Drive\\Ideas.txt").await;
-    test.explorer = None;
+    test.remove();
     let root = test.home.path().join("root");
-    explorer::remove(&root, &test.home.path().join("record")).unwrap();
     assert_eq!(fs::metadata(root).unwrap_err().kind(), ErrorKind::NotFound);
 }
 
@@ -237,4 +279,68 @@ async fn a_file_that_can_not_be_downloaded_gives_an_error() {
     let output = test.cmd("type \"%R%\\My Drive\\Ideas.txt\"").await;
     assert!(output.stdout.is_empty() && !output.stderr.is_empty());
     assert!(Path::new(&test.home.path().join("root/My Drive/Ideas.txt")).exists());
+}
+
+/// Whether Explorer has the folder, which it needs for the status of files.
+#[tokio::test(flavor = "multi_thread")]
+async fn explorer_knows_the_folder() {
+    let test = Test::start(plans());
+    // The list of all folders leaves out those of programs that aren't from the Store.
+    let folder = StorageFolder::GetFolderFromPathAsync(&test.home.path().join("root").as_path().into()).unwrap().join().unwrap();
+    let info = StorageProviderSyncRootManager::GetSyncRootInformationForFolder(&folder).unwrap();
+    let id = info.Id().unwrap().to_string();
+    assert!(id.starts_with("Platrium!S-1-") && id.ends_with(&test.account()), "{id}");
+    assert_eq!(info.DisplayNameResource().unwrap(), "Platrium test");
+    assert!(info.AllowPinning().unwrap());
+}
+
+/// `attrib` does what the menu of Explorer does.
+#[tokio::test(flavor = "multi_thread")]
+async fn files_can_be_kept_and_freed_in_explorer() {
+    let test = Test::start(plans());
+    test.refresh().await;
+    test.names("My Drive").await;
+    test.names("My Drive\\Plans").await;
+    test.look().await;
+
+    test.cmd("attrib +p -u \"%R%\\My Drive\\Ideas.txt\"").await;
+    test.look().await;
+    assert_eq!(test.made.kept().unwrap(), ["1"]);
+    assert!(test.is_here("My Drive/Ideas.txt") && !test.is_here("My Drive/Plans/What_.txt"));
+
+    // A new version is fetched by itself.
+    test.made.has("drive", &[("1", "Ideas.txt", "v2", b"Two ideas now")], &[("plans", "Plans"), ("empty", "Empty")]);
+    test.look().await;
+    assert!(test.is_here("My Drive/Ideas.txt"));
+    assert_eq!(test.read("My Drive\\Ideas.txt").await, b"Two ideas now");
+
+    for _ in 0..2 {
+        test.cmd("attrib -p +u \"%R%\\My Drive\\Ideas.txt\"").await;
+        test.look().await;
+        assert!(test.made.kept().unwrap().is_empty());
+        assert!(!test.is_here("My Drive/Ideas.txt"));
+        assert_eq!(test.read("My Drive\\Ideas.txt").await, b"Two ideas now");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_folder_that_is_kept_in_the_app_comes_with_everything() {
+    let test = Test::start(plans());
+    test.made.set_kept(&["plans".into()]).unwrap();
+    // Nobody looked into it.
+    test.look().await;
+    assert!(test.is_here("My Drive/Plans/What_.txt") && !test.is_here("My Drive/Ideas.txt"));
+    assert_eq!(test.made.missing.load(Ordering::SeqCst), 0);
+
+    // What comes later too.
+    test.made.has("plans", &[("2", "What?.txt", "w1", b"Something"), ("4", "New.txt", "n1", b"New")], &[]);
+    test.look().await;
+    assert!(test.is_here("My Drive/Plans/New.txt"));
+    assert_eq!(test.names("My Drive\\Plans").await, ["New.txt", "What_.txt"]);
+
+    // One of them can go.
+    test.cmd("attrib -p +u \"%R%\\My Drive\\Plans\\New.txt\"").await;
+    test.look().await;
+    assert_eq!(test.made.kept().unwrap(), ["2"]);
+    assert!(!test.is_here("My Drive/Plans/New.txt") && test.is_here("My Drive/Plans/What_.txt"));
 }

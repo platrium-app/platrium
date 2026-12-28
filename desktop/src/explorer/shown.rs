@@ -31,6 +31,9 @@ pub struct Shown {
     pub open: BTreeSet<String>,
     /// By their ID.
     pub items: BTreeMap<String, Item>,
+    /// Those that Windows always keeps on this computer.
+    #[serde(default)]
+    pub pinned: BTreeSet<String>,
 }
 
 /// What became of something that had to go.
@@ -135,6 +138,42 @@ impl Shown {
         for id in self.with_contents(id) {
             self.items.remove(&id);
             self.open.remove(&id);
+            self.pinned.remove(&id);
+        }
+    }
+
+    /// Everything that `kept` is about, which also has all that is in those folders.
+    pub fn kept(&self, kept: &[String]) -> BTreeSet<String> {
+        let is_kept = |id: &String| self.way_up(id).any(|id| kept.iter().any(|kept| kept == id));
+        self.items.keys().filter(|id| is_kept(id)).cloned().collect()
+    }
+
+    /// The item, its folder, and so on.
+    fn way_up<'a>(&'a self, id: &'a str) -> impl Iterator<Item = &'a str> {
+        std::iter::successors(Some(id), |id| self.items.get(*id).map(|item| item.parent.as_str())).filter(|id| *id != TOP)
+    }
+
+    /// Adds an item to those that the user wants to have here, or takes it out.
+    pub fn set_kept(&self, kept: &mut Vec<String>, id: &str, keep: bool) {
+        let inside = self.with_contents(id);
+        kept.retain(|id| !inside.contains(id));
+        let above: Vec<&str> = self.way_up(id).skip(1).collect();
+        let Some(folder) = above.iter().position(|id| kept.iter().any(|kept| kept == id)) else {
+            if keep {
+                kept.push(id.into());
+            }
+            return;
+        };
+        if keep {
+            return;
+        }
+        // Everything else in the folder stays.
+        kept.retain(|id| id != above[folder]);
+        let way: Vec<&str> = std::iter::once(id).chain(above[..=folder].iter().copied()).collect();
+        for step in way.windows(2) {
+            let others = self.items.iter().filter(|(id, item)| item.parent == step[1] && *id != step[0]);
+            let others: Vec<_> = others.map(|(id, _)| id.clone()).filter(|id| !kept.contains(id)).collect();
+            kept.extend(others);
         }
     }
 
@@ -402,6 +441,21 @@ mod tests {
         disk.busy.borrow_mut().clear();
         assert!(shown.apply(&wanted, &disk).is_empty());
         assert_eq!(disk.all(), ["Two v2"]);
+    }
+
+    #[test]
+    fn one_file_of_a_folder_can_be_left_out() {
+        let (shown, _) = start(&[folder("a", TOP, "A"), folder("b", "a", "B"), file("1", "b", "1", "v"), file("2", "b", "2", "v"), file("3", "a", "3", "v")]);
+        let mut kept = vec!["elsewhere".to_string(), "2".into()];
+        shown.set_kept(&mut kept, "a", true);
+        assert_eq!(kept, ["elsewhere", "a"]);
+        shown.set_kept(&mut kept, "1", true);
+        assert_eq!(kept, ["elsewhere", "a"]);
+        assert_eq!(shown.kept(&kept).len(), 5);
+        shown.set_kept(&mut kept, "1", false);
+        assert_eq!(kept, ["elsewhere", "2", "3"]);
+        shown.set_kept(&mut kept, "a", false);
+        assert_eq!(kept, ["elsewhere"]);
     }
 
     #[test]

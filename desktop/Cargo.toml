@@ -29,7 +29,7 @@ fuser = "0.23"
 rustix = { version = "1", features = ["fs"] }
 
 [target.'cfg(windows)'.dependencies]
-windows = { version = "0.62", features = ["Win32_Security", "Win32_Storage_CloudFilters", "Win32_Storage_FileSystem", "Win32_System_CorrelationVector", "Win32_System_IO"] }
+windows = { version = "0.62", features = ["Foundation", "Security_Cryptography", "Storage_Provider", "Storage_Search", "Storage_Streams", "Win32_Security_Authorization", "Win32_Storage_CloudFilters", "Win32_Storage_FileSystem", "Win32_System_CorrelationVector", "Win32_System_IO"] }
 
 [build-dependencies]
 graphql_client_codegen = "0.16"

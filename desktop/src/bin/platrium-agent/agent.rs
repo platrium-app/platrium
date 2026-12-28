@@ -13,6 +13,7 @@ use anyhow::{Result, bail};
 use clap::Parser;
 use platrium::accounts::{self, Account, Accounts};
 use platrium::explorer::shown::windows_name;
+#[cfg(not(windows))]
 use platrium::kept;
 use platrium::status::{self, AccountStatus, Problem, Status};
 use platrium_sync::{Error, Folders, Keeping, RemoteServer, Sync, Timing, clean, rescue_all, unsent};
@@ -70,6 +71,13 @@ impl Files {
         self.refreshed.load(Ordering::Relaxed)
     }
 
+    /// Windows keeps files itself, and we only say how far that is.
+    #[cfg(windows)]
+    pub fn say_missing(&self, files: usize, problem: Option<String>) {
+        self.keeping.missing.store(files, Ordering::Relaxed);
+        *self.keeping_problem.lock().expect("problem lock") = problem;
+    }
+
     /// Somebody looks at them, so changes on the server matter now.
     pub fn touch(&self) {
         if !self.used.swap(true, Ordering::Relaxed) {
@@ -78,6 +86,7 @@ impl Files {
     }
 
     /// Has everything here that the user wants to have here.
+    #[cfg(not(windows))]
     async fn keep(&self, account: &str) {
         let mut done = None;
         loop {
@@ -261,8 +270,15 @@ impl Agent {
                 keeping_problem: Mutex::default(),
             });
             let followed = files.clone();
+            #[cfg(not(windows))]
             let key = key.clone();
-            let following = tokio::spawn(async move { tokio::join!(followed.follow(), followed.sync.send_all(), followed.keep(&key)) }).abort_handle();
+            let following = tokio::spawn(async move {
+                #[cfg(not(windows))]
+                tokio::join!(followed.follow(), followed.sync.send_all(), followed.keep(&key));
+                #[cfg(windows)]
+                tokio::join!(followed.follow(), followed.sync.send_all());
+            })
+            .abort_handle();
             known.running = Some((account.token.clone(), files, following));
         }
 

@@ -4,17 +4,26 @@ use std::ffi::c_void;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, ErrorKind};
 use std::mem::offset_of;
-use std::os::windows::fs::OpenOptionsExt;
+use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
 use std::os::windows::io::AsRawHandle;
 use std::path::{Path, PathBuf};
 
-use windows::Win32::Foundation::{HANDLE, NTSTATUS, STATUS_SUCCESS};
+use windows::Security::Cryptography::{BinaryStringEncoding, CryptographicBuffer};
+use windows::Storage::Provider::{
+    StorageProviderHardlinkPolicy, StorageProviderHydrationPolicy, StorageProviderHydrationPolicyModifier, StorageProviderInSyncPolicy,
+    StorageProviderPopulationPolicy, StorageProviderSyncRootInfo, StorageProviderSyncRootManager,
+};
+use windows::Storage::StorageFolder;
+use windows::Win32::Foundation::{HANDLE, HLOCAL, LocalFree, NTSTATUS, STATUS_SUCCESS};
+use windows::Win32::Security::Authorization::ConvertSidToStringSidW;
+use windows::Win32::Security::{GetTokenInformation, TOKEN_USER, TokenUser};
 use windows::Win32::Storage::CloudFilters::*;
 use windows::Win32::Storage::FileSystem::{
-    FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_READONLY, FILE_BASIC_INFO, FILE_FLAG_BACKUP_SEMANTICS, FILE_READ_ATTRIBUTES, MOVE_FILE_FLAGS, MoveFileExW,
+    FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_PINNED, FILE_ATTRIBUTE_READONLY, FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS, FILE_ATTRIBUTE_RECALL_ON_OPEN,
+    FILE_ATTRIBUTE_UNPINNED, FILE_BASIC_INFO, FILE_FLAG_BACKUP_SEMANTICS, FILE_READ_ATTRIBUTES, MOVE_FILE_FLAGS, MoveFileExW,
     WRITE_DAC,
 };
-use windows::core::{GUID, HSTRING, PCWSTR, w};
+use windows::core::{GUID, HSTRING, PCWSTR, PWSTR, w};
 
 use super::shown::{Disk, Item, Removed};
 
@@ -82,8 +91,47 @@ fn with_new<T>(items: &[(&str, &Item)], then: impl FnOnce(&mut [CF_PLACEHOLDER_C
     then(&mut new)
 }
 
-/// Tells Windows that what is in this folder comes from us.
-pub fn register(root: &Path) -> windows::core::Result<()> {
+/// What Windows calls the account.
+fn sync_root_id(account: &str) -> windows::core::Result<HSTRING> {
+    let mut buffer = [0u64; 32];
+    let mut text = PWSTR::null();
+    let sid = unsafe {
+        // The token of this program.
+        GetTokenInformation(HANDLE(-4isize as *mut c_void), TokenUser, Some(buffer.as_mut_ptr() as *mut c_void), size_of_val(&buffer) as u32, &mut 0)?;
+        ConvertSidToStringSidW((*(buffer.as_ptr() as *const TOKEN_USER)).User.Sid, &mut text)?;
+        let sid = text.to_string();
+        LocalFree(Some(HLOCAL(text.0 as *mut c_void)));
+        sid?
+    };
+    Ok(format!("Platrium!{sid}!{account}").into())
+}
+
+/// Tells Windows that what is in this folder comes from us, and that Explorer should show the
+/// folder on the left, with a status for each file.
+pub fn register(root: &Path, account: &str, name: &str) -> windows::core::Result<()> {
+    let info = StorageProviderSyncRootInfo::new()?;
+    info.SetId(&sync_root_id(account)?)?;
+    info.SetContext(&CryptographicBuffer::ConvertStringToBinary(&account.into(), BinaryStringEncoding::Utf8)?)?;
+    info.SetPath(&StorageFolder::GetFolderFromPathAsync(&root.into())?.join()?)?;
+    info.SetDisplayNameResource(&name.into())?;
+    let app = std::env::current_exe().ok().map(|exe| exe.with_file_name("platrium-desktop.exe")).filter(|app| app.exists());
+    // Without the app, the cloud that Windows has.
+    let icon = app.map_or(r"%SystemRoot%\system32\imageres.dll,-1043".into(), |app| format!("{},0", app.display()));
+    info.SetIconResource(&icon.into())?;
+    info.SetHydrationPolicy(StorageProviderHydrationPolicy::Progressive)?;
+    info.SetHydrationPolicyModifier(StorageProviderHydrationPolicyModifier::AutoDehydrationAllowed)?;
+    info.SetPopulationPolicy(StorageProviderPopulationPolicy::Full)?;
+    info.SetInSyncPolicy(StorageProviderInSyncPolicy::FileLastWriteTime)?;
+    info.SetHardlinkPolicy(StorageProviderHardlinkPolicy::None)?;
+    info.SetShowSiblingsAsGroup(false)?;
+    info.SetAllowPinning(true)?;
+    info.SetVersion(&env!("CARGO_PKG_VERSION").into())?;
+    info.SetProviderId(PROVIDER)?;
+    StorageProviderSyncRootManager::Register(&info)
+}
+
+/// The same without anything to see in Explorer, if Windows doesn't allow that.
+pub fn register_plain(root: &Path) -> windows::core::Result<()> {
     let registration = CF_SYNC_REGISTRATION {
         StructSize: size_of::<CF_SYNC_REGISTRATION>() as u32,
         ProviderName: w!("Platrium"),
@@ -103,8 +151,10 @@ pub fn register(root: &Path) -> windows::core::Result<()> {
     register(CF_REGISTER_FLAG_NONE).or_else(|_| register(CF_REGISTER_FLAG_UPDATE))
 }
 
-pub fn unregister(root: &Path) -> windows::core::Result<()> {
-    unsafe { CfUnregisterSyncRoot(&HSTRING::from(root)) }
+pub fn unregister(root: &Path, account: &str) {
+    // It is one of the two.
+    let _ = sync_root_id(account).and_then(|id| StorageProviderSyncRootManager::Unregister(&id));
+    let _ = unsafe { CfUnregisterSyncRoot(&HSTRING::from(root)) };
 }
 
 pub type Callback = unsafe extern "system" fn(*const CF_CALLBACK_INFO, *const CF_CALLBACK_PARAMETERS);
@@ -232,8 +282,74 @@ fn state(path: &Path) -> io::Result<(Identity, bool)> {
     }
 }
 
+/// What the user wants, as Windows keeps it with a file or folder.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Wish {
+    /// To have it here always.
+    Keep,
+    /// To have the room that it takes.
+    Free,
+    Nothing,
+}
+
 /// The folder of an account.
+#[derive(Clone)]
 pub struct Root(pub PathBuf);
+
+impl Root {
+    fn open(&self, path: &Path, alone: bool) -> io::Result<File> {
+        let mut options = OpenOptions::new();
+        options.access_mode(FILE_READ_ATTRIBUTES.0 | WRITE_DAC.0).custom_flags(FILE_FLAG_BACKUP_SEMANTICS.0);
+        if alone {
+            options.share_mode(0);
+        }
+        options.open(self.0.join(path))
+    }
+
+    pub fn wish(&self, path: &Path) -> io::Result<Wish> {
+        let attributes = fs::symlink_metadata(self.0.join(path))?.file_attributes();
+        Ok(match (attributes & FILE_ATTRIBUTE_PINNED.0 != 0, attributes & FILE_ATTRIBUTE_UNPINNED.0 != 0) {
+            (true, _) => Wish::Keep,
+            (_, true) => Wish::Free,
+            _ => Wish::Nothing,
+        })
+    }
+
+    /// Notes that something is kept here, or not any more.
+    pub fn set_kept(&self, path: &Path, keep: bool) -> io::Result<()> {
+        Ok(set_pin(&self.open(path, false)?, keep)?)
+    }
+
+    /// Whether all of a file is here.
+    pub fn is_here(&self, path: &Path) -> io::Result<bool> {
+        let away = FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS.0 | FILE_ATTRIBUTE_RECALL_ON_OPEN.0;
+        Ok(fs::symlink_metadata(self.0.join(path))?.file_attributes() & away == 0)
+    }
+
+    /// Waits until all of a file is here. Windows asks us for what is missing.
+    pub fn fetch(&self, path: &Path) -> io::Result<()> {
+        Ok(unsafe { CfHydratePlaceholder(handle(&self.open(path, false)?), 0, -1, CF_HYDRATE_FLAG_NONE, None) }?)
+    }
+
+    /// Takes the contents of a file away from here, unless somebody uses it.
+    pub fn free(&self, path: &Path) -> io::Result<()> {
+        if !self.is_here(path)? || !state(&self.0.join(path))?.1 {
+            return Ok(());
+        }
+        Ok(unsafe { CfDehydratePlaceholder(handle(&self.open(path, true)?), 0, -1, CF_DEHYDRATE_FLAG_NONE, None) }?)
+    }
+
+    /// Everything in a folder is there, so Windows doesn't have to ask.
+    pub fn set_listed(&self, path: &Path) -> io::Result<()> {
+        let folder = self.open(path, false)?;
+        Ok(unsafe { CfUpdatePlaceholder(handle(&folder), None, None, 0, None, CF_UPDATE_FLAG_DISABLE_ON_DEMAND_POPULATION, None, None) }?)
+    }
+}
+
+fn set_pin(file: &File, keep: bool) -> windows::core::Result<()> {
+    let state = if keep { CF_PIN_STATE_PINNED } else { CF_PIN_STATE_UNSPECIFIED };
+    unsafe { CfSetPinState(handle(file), state, CF_SET_PIN_FLAG_NONE, None) }
+}
 
 impl Disk for Root {
     fn create(&self, path: &Path, id: &str, item: &Item) -> io::Result<()> {
@@ -251,12 +367,21 @@ impl Disk for Root {
 
     fn update(&self, path: &Path, id: &str, item: &Item) -> io::Result<()> {
         // Nobody else may have it open, because its contents change under them.
-        let file = OpenOptions::new().access_mode(FILE_READ_ATTRIBUTES.0 | WRITE_DAC.0).share_mode(0).open(self.0.join(path))?;
+        let file = self.open(path, true)?;
+        // Windows doesn't let go of the contents of what is kept. The new ones are fetched later.
+        let is_kept = self.wish(path)? == Wish::Keep;
+        if is_kept {
+            set_pin(&file, false)?;
+        }
         let identity = Identity::bytes(id, item);
         // Not if somebody changed it here.
         let flags = CF_UPDATE_FLAG_VERIFY_IN_SYNC | CF_UPDATE_FLAG_MARK_IN_SYNC | CF_UPDATE_FLAG_DEHYDRATE;
         let identity_start = Some(identity.as_ptr() as *const c_void);
-        Ok(unsafe { CfUpdatePlaceholder(handle(&file), Some(&about(item)), identity_start, identity.len() as u32, None, flags, None, None) }?)
+        let updated = unsafe { CfUpdatePlaceholder(handle(&file), Some(&about(item)), identity_start, identity.len() as u32, None, flags, None, None) };
+        if is_kept {
+            set_pin(&file, true)?;
+        }
+        Ok(updated?)
     }
 
     fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {

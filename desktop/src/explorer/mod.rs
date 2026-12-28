@@ -5,6 +5,8 @@ mod cloud;
 #[cfg(windows)]
 mod folder;
 pub mod shown;
+#[cfg(windows)]
+mod watch;
 
 #[cfg(windows)]
 pub use folder::{Contents, Explorer, remove};

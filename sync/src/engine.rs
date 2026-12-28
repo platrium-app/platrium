@@ -149,6 +149,23 @@ impl<S: Server> Sync<S> {
         self.state().store.children(id.as_deref())
     }
 
+    /// The folders that an item is in, from the drive on.
+    pub async fn above(&self, id: &str) -> Result<Vec<String>> {
+        if !self.state().store.is_known(id)? {
+            let _asking = self.asking();
+            self.look_up(id).await?;
+        }
+        let store = &self.state().store;
+        let mut at = store.by_id(id)?.ok_or(Error::Gone)?.number;
+        let mut above = Vec::new();
+        while let Some(folder) = store.parent(at)? {
+            above.push(store.entry(folder)?.id);
+            at = folder;
+        }
+        above.reverse();
+        Ok(above)
+    }
+
     /// The same for a folder that is known by its ID.
     pub async fn children_of(&self, id: Option<&str>) -> Result<Vec<Entry>> {
         let number = match id {

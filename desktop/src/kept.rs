@@ -26,11 +26,15 @@ pub fn set(account: &str, ids: &[String], keep: bool) -> Result<()> {
     if keep {
         kept.extend_from_slice(ids);
     }
+    write(account, &kept)
+}
+
+pub fn write(account: &str, kept: &[String]) -> Result<()> {
     let file = file(account)?;
     let folder = file.parent().expect("it is in one");
     create_private(folder)?;
     let mut new = tempfile::NamedTempFile::new_in(folder)?;
-    new.write_all(&serde_json::to_vec(&kept)?)?;
+    new.write_all(&serde_json::to_vec(kept)?)?;
     new.persist(&file)?;
     Ok(())
 }
