@@ -6,6 +6,7 @@ use platrium_sdk::CHUNK_SIZE;
 
 use super::Error;
 use super::cache::Cache;
+use super::keeping::Keeping;
 use super::testing::Computer;
 
 #[tokio::test]
@@ -307,4 +308,40 @@ async fn contents_are_cached_in_pieces() {
         left += std::fs::read_dir(version.unwrap().path()).unwrap().map(|p| p.unwrap().metadata().unwrap().len()).sum::<u64>();
     }
     assert!(left <= CHUNK_SIZE);
+}
+
+#[tokio::test]
+async fn what_is_kept_is_all_there_offline() {
+    let c = Computer::new();
+    let (ids, progress) = (["a".to_string()], Keeping::default());
+    c.sync.keep(&ids, &progress).await.unwrap();
+    c.server(|w| w.offline = true);
+    assert_eq!(c.ls("drive/a/b").await.unwrap(), ["deep"], "also what nobody opened");
+    c.read("drive/a/one").await.unwrap();
+    assert!(c.read("drive/two").await.is_err());
+
+    c.server(|w| {
+        w.offline = false;
+        w.save("one", b"newer".into());
+    });
+    c.sync.refresh().await.unwrap();
+    c.sync.keep(&ids, &progress).await.unwrap();
+    c.server(|w| w.offline = true);
+    assert_eq!(c.read("drive/a/one").await.unwrap(), "newer");
+    assert_eq!(progress.missing.load(std::sync::atomic::Ordering::Relaxed), 0);
+}
+
+#[test]
+fn what_is_kept_does_not_make_room() {
+    let folder = tempfile::tempdir().unwrap();
+    let cache = Cache::open(folder.path(), 10).unwrap();
+    cache.set_kept(&["kept"].into()).unwrap();
+    let piece = |version: &str| folder.path().join(version).join("0");
+    std::fs::write(piece("kept"), [0; 100]).unwrap();
+    let cache = Cache::open(folder.path(), 10).unwrap();
+    assert!(piece("kept").exists());
+    assert!(cache.missing("kept", 100).is_empty());
+    assert_eq!(cache.missing("kept", CHUNK_SIZE + 1), [1]);
+    cache.set_kept(&[].into()).unwrap();
+    assert!(!piece("kept").exists());
 }

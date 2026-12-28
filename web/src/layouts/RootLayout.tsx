@@ -1,4 +1,4 @@
-import { Suspense } from "react"
+import { Suspense, type ReactNode } from "react"
 import { AppSidebar } from "@/components/sidebar/AppSidebar"
 import { AppBreadcrumbs } from "@/components/custom/AppBreadcrumbs"
 import { PageLoading } from "@/components/custom/PageLoading"
@@ -9,6 +9,9 @@ import {
   SidebarProvider,
   SidebarTrigger,
 } from "@/components/ui/sidebar"
+import { useIsMobile } from "@/hooks/use-mobile"
+import { cn } from "@/lib/utils"
+import { useHost } from "@/universal/host"
 import { Outlet, useLocation } from "react-router-dom"
 
 /**
@@ -19,22 +22,37 @@ function pageKey(pathname: string) {
   return pathname.replace(/^\/folder\/[^/]+/, "/folder")
 }
 
-export default function RootLayout() {
+export default function RootLayout({
+  sidebar = <AppSidebar />,
+  status,
+}: {
+  sidebar?: ReactNode
+  /** Below the page. */
+  status?: ReactNode
+}) {
   const { pathname } = useLocation()
+  const { isApp } = useHost()
+  const isMobile = useIsMobile()
   return (
-    <SidebarProvider>
-      <AppSidebar />
+    <SidebarProvider open={isApp || undefined}>
+      {sidebar}
       <SidebarInset className="flex h-screen flex-col overflow-hidden">
-        <header className="flex h-16 shrink-0 items-center gap-2 border-b px-4">
-          <SidebarTrigger className="-ml-1" />
-          <Separator
-            orientation="vertical"
-            className="mr-2 data-[orientation=vertical]:h-full"
-          />
+        <header className={cn("flex shrink-0 items-center gap-2 border-b px-4", isApp ? "h-12" : "h-16")}>
+          {/* The sidebar of the desktop app always stays, if there is room. */}
+          {(!isApp || isMobile) && (
+            <>
+              <SidebarTrigger className="-ml-1" />
+              <Separator
+                orientation="vertical"
+                className="mr-2 data-[orientation=vertical]:h-full"
+              />
+            </>
+          )}
           <div className="min-w-0 flex-1">
             <AppBreadcrumbs />
           </div>
-          <SearchButton />
+          {/* The desktop app has it in the sidebar, if that can be seen. */}
+          {(!isApp || isMobile) && <SearchButton />}
         </header>
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden p-4">
           <div
@@ -46,6 +64,7 @@ export default function RootLayout() {
             </Suspense>
           </div>
         </div>
+        {status}
       </SidebarInset>
     </SidebarProvider>
   )

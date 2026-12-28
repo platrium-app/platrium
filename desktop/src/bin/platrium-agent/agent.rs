@@ -1,24 +1,28 @@
 //! Follows who is signed in, and keeps their files up to date.
 
 use std::collections::{HashMap, HashSet};
-use std::fs::{self, File, TryLockError};
+use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, RwLock};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 use clap::Parser;
 use platrium::accounts::{self, Account, Accounts};
-use platrium_sync::{Error, Folders, RemoteServer, Sync, Timing, clean, rescue_all, unsent};
+use platrium::kept;
+use platrium::status::{self, AccountStatus, Problem, Status};
+use platrium_sync::{Error, Folders, Keeping, RemoteServer, Sync, Timing, clean, rescue_all, unsent};
 use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::Notify;
 use tokio::task::AbortHandle;
 
 use crate::fuse;
 
-/// How often the list of accounts is looked at.
-const ACCOUNTS: Duration = Duration::from_secs(3);
+/// How often the list of accounts is looked at, and the status is written if it is new.
+const ACCOUNTS: Duration = Duration::from_secs(1);
+/// How many changes the status names for each account.
+const NAMED: usize = 50;
 /// How often the server is asked for changes while somebody uses the files, and while nobody does.
 const IN_USE: Duration = Duration::from_secs(20);
 const IDLE: Duration = Duration::from_secs(300);
@@ -42,8 +46,13 @@ pub struct Files {
     /// Tells accounts apart as long as the agent runs.
     pub index: u64,
     pub sync: Sync<RemoteServer>,
+    problem: Mutex<Option<Problem>>,
     used: AtomicBool,
     wake: Notify,
+    /// How often it was up to date with the server.
+    refreshed: AtomicU64,
+    keeping: Keeping,
+    keeping_problem: Mutex<Option<String>>,
 }
 
 impl Files {
@@ -51,6 +60,32 @@ impl Files {
     pub fn touch(&self) {
         if !self.used.swap(true, Ordering::Relaxed) {
             self.wake.notify_one();
+        }
+    }
+
+    /// Has everything here that the user wants to have here.
+    async fn keep(&self, account: &str) {
+        let mut done = None;
+        loop {
+            // First, so that nothing is missed that changes meanwhile.
+            let refreshed = self.refreshed.load(Ordering::Relaxed);
+            match kept::read(account) {
+                Ok(ids) => {
+                    let now = Some((ids, refreshed));
+                    if now != done {
+                        let kept = self.sync.keep(&now.as_ref().expect("it was set").0, &self.keeping).await;
+                        let is_done = kept.is_ok();
+                        *self.keeping_problem.lock().expect("problem lock") = kept.err().map(|e| e.to_string());
+                        if is_done {
+                            done = now;
+                            continue;
+                        }
+                        tokio::time::sleep(IN_USE).await;
+                    }
+                }
+                Err(e) => eprintln!("What to keep here can't be read: {e:#}"),
+            }
+            tokio::time::sleep(ACCOUNTS).await;
         }
     }
 
@@ -66,12 +101,16 @@ impl Files {
             {
                 eprintln!("Changes on the server can't be read: {e}");
             }
+            if problem.is_none() {
+                self.refreshed.fetch_add(1, Ordering::Relaxed);
+            }
             if problem.is_none() && said.is_some() {
                 self.sync.send_soon();
             }
-            let signed_out = problem == Some(Error::SignedOut);
+            let problem_now = problem.as_ref().map(|e| if *e == Error::SignedOut { Problem::SignedOut } else { Problem::Unreachable });
+            *self.problem.lock().expect("problem lock") = problem_now;
             said = problem;
-            if used && !signed_out {
+            if problem_now == Some(Problem::Unreachable) || used && problem_now.is_none() {
                 tokio::time::sleep(IN_USE).await;
             } else {
                 let _ = tokio::time::timeout(IDLE, self.wake.notified()).await;
@@ -103,18 +142,14 @@ struct Known {
 
 pub async fn run(args: Args) -> Result<()> {
     let accounts = Accounts::open()?;
-    let state = accounts::xdg_folder("XDG_STATE_HOME", ".local/state")?;
+    let state = accounts::state_folder()?;
     let cache = accounts::xdg_folder("XDG_CACHE_HOME", ".cache")?;
     if args.unsent {
         return list_unsent(&accounts, &state);
     }
     accounts::create_private(&state)?;
     accounts::create_private(&cache)?;
-    let lock = File::create(state.join("lock"))?;
-    match lock.try_lock() {
-        Err(TryLockError::WouldBlock) => bail!("platrium-agent runs already"),
-        locked => locked?,
-    }
+    let Some(_lock) = status::lock()? else { bail!("platrium-agent runs already") };
 
     let mount = args.mount.map_or_else(|| Ok(accounts::home()?.join("Platrium")), anyhow::Ok)?;
     let shown = Shown::default();
@@ -133,10 +168,20 @@ pub async fn run(args: Args) -> Result<()> {
 
     let (mut interrupt, mut terminate) = (signal(SignalKind::interrupt())?, signal(SignalKind::terminate())?);
     let mut tick = tokio::time::interval(ACCOUNTS);
+    let mut written = None;
     loop {
         tokio::select! {
             _ = tick.tick() => {
-                if let Err(e) = accounts.all().and_then(|all| agent.update(all)) {
+                let update = accounts.all().and_then(|all| {
+                    agent.update(all)?;
+                    let status = agent.status(&mount)?;
+                    if written.as_ref() != Some(&status) {
+                        status::write(&status)?;
+                        written = Some(status);
+                    }
+                    Ok(())
+                });
+                if let Err(e) = update {
                     eprintln!("{e:#}");
                 }
             }
@@ -150,7 +195,7 @@ pub async fn run(args: Args) -> Result<()> {
 impl Agent {
     /// Starts and stops what is needed for these accounts, and deletes what is left of others.
     fn update(&mut self, accounts: Vec<Account>) -> Result<()> {
-        let keys: Vec<String> = accounts.iter().map(key).collect();
+        let keys: Vec<String> = accounts.iter().map(Account::key).collect();
         for (key, known) in &mut self.known {
             if !keys.contains(key)
                 && let Some((_, _, following)) = known.running.take()
@@ -174,11 +219,16 @@ impl Agent {
             let files = Arc::new(Files {
                 index: known.index,
                 sync: Sync::open(Arc::new(server), &folders, self.cache_limit, Timing::default())?,
+                problem: Mutex::default(),
                 used: AtomicBool::new(true),
                 wake: Notify::new(),
+                refreshed: AtomicU64::new(0),
+                keeping: Keeping::default(),
+                keeping_problem: Mutex::default(),
             });
             let followed = files.clone();
-            let following = tokio::spawn(async move { tokio::join!(followed.follow(), followed.sync.send_all()) }).abort_handle();
+            let key = key.clone();
+            let following = tokio::spawn(async move { tokio::join!(followed.follow(), followed.sync.send_all(), followed.keep(&key)) }).abort_handle();
             known.running = Some((account.token.clone(), files, following));
         }
 
@@ -188,12 +238,25 @@ impl Agent {
         delete_others(&self.state, &keys, |account| Ok(rescue_all(account, &self.rescue)?))?;
         delete_others(&self.cache, &keys, |_| Ok(()))
     }
+
+    fn status(&self, mount: &Path) -> Result<Status> {
+        let shown = self.shown.read().expect("shown lock").clone();
+        let accounts = shown.into_iter().map(|(folder, files)| {
+            let (key, _) = self.known.iter().find(|(_, known)| known.index == files.index).expect("it is known");
+            let (waiting, unsent) = files.sync.waiting(NAMED)?;
+            let problem = *files.problem.lock().expect("problem lock");
+            let missing = files.keeping.missing.load(Ordering::Relaxed);
+            let missing_because = files.keeping_problem.lock().expect("problem lock").clone().filter(|_| problem.is_none());
+            Ok(AccountStatus { key: key.clone(), folder, problem, waiting, unsent, missing, missing_because })
+        });
+        Ok(Status { mount: mount.into(), accounts: accounts.collect::<Result<_>>()? })
+    }
 }
 
 fn list_unsent(accounts: &Accounts, state: &Path) -> Result<()> {
     let accounts = accounts.all()?;
     for (account, name) in accounts.iter().zip(names(&accounts)) {
-        let folder = state.join("accounts").join(key(account));
+        let folder = state.join("accounts").join(account.key());
         if !folder.exists() {
             continue;
         }
@@ -205,22 +268,13 @@ fn list_unsent(accounts: &Accounts, state: &Path) -> Result<()> {
     Ok(())
 }
 
-/// The name of the folder with what belongs to an account.
-fn key(account: &Account) -> String {
-    format!("{}@{}", account.user_id, host(account).replace([':', '/'], "_"))
-}
-
-fn host(account: &Account) -> &str {
-    account.server.split_once("://").map_or(&account.server, |(_, host)| host)
-}
-
 /// What the accounts are called: by their address, and by their server too if that isn't enough.
 fn names(accounts: &[Account]) -> Vec<String> {
     let mut taken = HashSet::new();
     let mut names = Vec::new();
     for account in accounts {
         let alone = taken.insert(&account.email);
-        names.push(clean(&if alone { account.email.clone() } else { format!("{} ({})", account.email, host(account)) }));
+        names.push(clean(&if alone { account.email.clone() } else { format!("{} ({})", account.email, account.host()) }));
     }
     names
 }
@@ -248,6 +302,6 @@ mod tests {
         let account = |server: &str, email: &str| Account { server: server.into(), user_id: "1".into(), email: email.into(), token: String::new() };
         let accounts = [account("https://a.example", "ada@x"), account("https://b.example:8443", "ada@x"), account("https://b.example", "bob@x")];
         assert_eq!(names(&accounts), ["ada@x", "ada@x (b.example:8443)", "bob@x"]);
-        assert_eq!(key(&accounts[1]), "1@b.example_8443");
+        assert_eq!(accounts[1].key(), "1@b.example_8443");
     }
 }

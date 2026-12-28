@@ -6,7 +6,7 @@ import { useSetBreadcrumbs, type BreadcrumbItemType } from "@/contexts/Breadcrum
 import { useQuery } from "@apollo/client/react"
 import { useAuth } from "@/contexts/AuthContext"
 import { Button } from "@/components/ui/button"
-import { graphql } from "@/graphql"
+import { FOLDER_PAGE_SIZE, GET_FOLDER_CONTENTS, GET_FOLDER_INFO } from "./folderQueries"
 import { PlaceholderView } from "@/components/custom/PlaceholderView"
 import { Spinner } from "@/components/ui/spinner"
 import { FolderHeaderToolbar } from "./FolderHeaderToolbar"
@@ -23,84 +23,6 @@ import { DriveOperationManager, type OperationMode } from "@/components/modals/D
 import { useLiveUpdates } from "@/contexts/LiveUpdatesContext"
 import { touchesFolder } from "@/lib/liveUpdates"
 import { hasCapability } from "@/lib/capabilities"
-
-const GET_FOLDER_INFO = graphql(`
-  query GetFolderInfo($id: ID!) {
-    item(id: $id) {
-      id
-      parentId
-      name
-      type
-      myCapabilities
-      confidentiality {
-        id
-        name
-        description
-        color
-      }
-      ownConfidentiality {
-        id
-      }
-      path {
-        id
-        name
-      }
-    }
-  }
-`)
-
-const GET_FOLDER_CONTENTS = graphql(`
-  query GetFolderContents(
-    $folderId: ID!
-    $sort: ItemSort
-    $first: Int
-    $after: String
-  ) {
-    folderContents(
-      folderId: $folderId
-      sort: $sort
-      first: $first
-      after: $after
-    ) {
-      totalCount
-      pageInfo {
-        hasNextPage
-        endCursor
-      }
-      edges {
-        cursor
-        node {
-          id
-          parentId
-          name
-          type
-          myCapabilities
-          createdAt
-          updatedAt
-          confidentiality {
-            id
-            name
-            description
-            color
-          }
-          ownConfidentiality {
-            id
-          }
-          ... on File {
-            size
-            mimeType
-            processing
-          }
-          ... on Folder {
-            color
-          }
-        }
-      }
-    }
-  }
-`)
-
-const PAGE_SIZE = 100
 
 /** What the engine sorts by. Everything in a folder has the same owner here. */
 const SORT_FIELDS: Record<SortField, ItemSortField> = {
@@ -140,7 +62,7 @@ export default function FolderRootView() {
         field: SORT_FIELDS[sortField],
         descending: sortDirection === "desc",
       },
-      first: PAGE_SIZE,
+      first: FOLDER_PAGE_SIZE,
     },
     skip: !id,
   })
@@ -176,14 +98,14 @@ export default function FolderRootView() {
           cursor: endCursor,
           load: () =>
             contentsQuery.fetchMore({
-              variables: { first: PAGE_SIZE, after: endCursor },
+              variables: { first: FOLDER_PAGE_SIZE, after: endCursor },
             }),
         }
       : undefined
 
   // Reads again as much as is there, or the list would get shorter under the user.
   const refetchContents = () =>
-    contentsQuery.refetch({ first: Math.max(PAGE_SIZE, items.length) })
+    contentsQuery.refetch({ first: Math.max(FOLDER_PAGE_SIZE, items.length) })
 
   useLiveUpdates((changes) => {
     const above = item?.path?.map((f) => f.id) ?? []

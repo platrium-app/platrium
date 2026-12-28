@@ -2,7 +2,6 @@
 
 use std::io::{IsTerminal, stdin};
 
-use platrium::accounts::{Account, Accounts};
 use platrium::signin;
 use platrium_sdk::client::PlatriumClient;
 
@@ -20,15 +19,11 @@ pub async fn run(server: &str, by_token: bool, no_browser: bool) -> Result<()> {
         let show = |page: &str| eprintln!("Sign in at this address:\n\n{page}\n");
         signin::in_browser(&server, !no_browser, show).await?
     };
-    let client = PlatriumClient::with_token(&format!("{server}/api"), &token).map_err(|_| Error::usage("that is not a token"))?;
-    let me = client.auth().me().await?;
-    let replaced = Accounts::open()?.add(Account { server, user_id: me.user_id, email: me.email.clone(), token: token.clone() })?;
-    if let Some(old) = replaced.filter(|old| old.token != token)
-        && let Err(e) = old.end_token().await
-    {
-        output::note(&e.to_string());
+    let (account, warning) = signin::save(server, token).await?;
+    if let Some(warning) = warning {
+        output::note(&warning);
     }
-    output::tell(&format!("Signed in as {}", me.email));
+    output::tell(&format!("Signed in as {}", account.email));
     Ok(())
 }
 
@@ -44,6 +39,9 @@ fn read_token(server: &str) -> Result<String> {
     };
     match token.trim() {
         "" => Err(Error::usage("no token was given")),
-        token => Ok(token.into()),
+        token => match PlatriumClient::with_token(server, token) {
+            Ok(_) => Ok(token.into()),
+            Err(_) => Err(Error::usage("that is not a token")),
+        },
     }
 }

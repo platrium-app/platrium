@@ -29,7 +29,7 @@ impl Computer {
         written
     }
 
-    async fn read(&self, path: &str) -> Result<String> {
+    pub async fn read(&self, path: &str) -> Result<String> {
         let number = self.number(path).await?.unwrap();
         self.sync.open_file(number, false)?;
         let mut buffer = vec![0; 1000];

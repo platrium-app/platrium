@@ -1,0 +1,37 @@
+{
+    "name": "desktop-ui",
+    "projectType": "application",
+    "sourceRoot": "desktop/ui",
+    "implicitDependencies": ["desktop", "sync", "sdk", "web"],
+    "targets": {
+        "build": {
+            "executor": "nx:run-commands",
+            "options": {
+                "command": "npx tauri build --no-bundle",
+                "cwd": "desktop/ui"
+            }
+        },
+        "serve": {
+            "continuous": true,
+            "executor": "nx:run-commands",
+            "options": {
+                "command": "npm run build && cargo run --manifest-path src-tauri/Cargo.toml --features tauri/custom-protocol",
+                "cwd": "desktop/ui"
+            }
+        },
+        "test": {
+            "executor": "nx:run-commands",
+            "options": {
+                "command": "cargo test --release --features tauri/custom-protocol",
+                "cwd": "desktop/ui/src-tauri"
+            }
+        },
+        "lint": {
+            "executor": "nx:run-commands",
+            "options": {
+                "command": "node ../../web/node_modules/eslint/bin/eslint.js .",
+                "cwd": "desktop/ui"
+            }
+        }
+    }
+}

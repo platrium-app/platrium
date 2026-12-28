@@ -5,7 +5,6 @@ import {
   FolderUp,
   ArrowUpDown,
   X,
-  Download,
   Share2,
   UserCog,
   Pencil,
@@ -30,7 +29,8 @@ import { useUpload } from "@/contexts/UploadContext"
 import { FolderConfidentiality } from "./FolderConfidentiality"
 import type { SortField, SortDirection, ViewMode, DriveItemNode, DriveOperation } from "./FolderViewTypes"
 import { allCan, canTrash, hasCapability, isSharedDriveRoot } from "@/lib/capabilities"
-import { cn, canDownloadItems, downloadItems } from "@/lib/utils"
+import { cn } from "@/lib/utils"
+import { useHost } from "@/universal/host"
 
 export interface FolderHeaderToolbarProps {
   selectedCount: number
@@ -69,6 +69,7 @@ export function FolderHeaderToolbar({
   trashDriveId,
   ownerLabel = "Owner",
 }: FolderHeaderToolbarProps) {
+  const { fileActions } = useHost()
   const { triggerUpload, triggerFolderUpload } = useUpload()
 
   const sortOptions: { label: string; field: SortField }[] = [
@@ -181,18 +182,20 @@ export function FolderHeaderToolbar({
 
           {/* Action Buttons */}
           <div className="flex items-center gap-2 overflow-x-auto no-scrollbar [&_button]:shrink-0 mask-edges min-w-0">
-            {selectedCount > 0 && canDownloadItems(selectedItems) && (
+            {/* The menu has the others. */}
+            {fileActions(selectedItems).slice(0, 1).map((action) => (
               <Button
+                key={action.id}
                 variant="ghost"
                 size="sm"
                 className="h-8 gap-1.5 px-1 text-xs font-medium"
-                title="Download"
-                onClick={() => downloadItems(selectedItems)}
+                title={action.label}
+                onClick={action.run}
               >
-                <Download className="size-3.5" />
-                <span className="hidden sm:inline">Download</span>
+                <action.icon className="size-3.5" />
+                <span className="hidden sm:inline">{action.label}</span>
               </Button>
-            )}
+            ))}
 
             {canShareSelection && (
               <Button

@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use rusqlite::types::Value;
+use serde::{Deserialize, Serialize};
 use rusqlite::{Connection, OpenFlags, OptionalExtension, Params, Row, params};
 
 use super::names::{clean, is_temporary, numbered};
@@ -134,7 +135,7 @@ impl Known {
 }
 
 /// Something that the server doesn't have yet.
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Unsent {
     pub path: String,
     /// Why, if the server refused it.
@@ -467,6 +468,17 @@ impl Store {
         self.all(&format!("{KNOWN} WHERE there_parent = '' OR moved OR renamed OR content IS NOT NULL ORDER BY key"), [], known)
     }
 
+    /// How much the user waits for, and some of it. What the server refused comes first.
+    pub fn waiting(&self, limit: usize) -> Result<(usize, Vec<Unsent>)> {
+        let wanted = "there_parent = '' OR moved OR renamed OR content IS NOT NULL OR problem IS NOT NULL";
+        let mut waiting = self.all(&format!("{KNOWN} WHERE {wanted} ORDER BY problem IS NULL, key"), [], known)?;
+        waiting.retain(|item| !(item.is_local() && (is_temporary(&item.name) || item.is_deleted())));
+        let count = waiting.len();
+        waiting.truncate(limit);
+        let some = waiting.into_iter().map(|item| Ok(Unsent { path: self.path(&item)?, problem: item.problem }));
+        Ok((count, some.collect::<Result<_>>()?))
+    }
+
     /// Adds something new. A file starts with the contents that `content` names.
     pub fn create(&self, folder: &Known, name: &str, content: Option<&str>) -> Result<Known> {
         let number = self.next()?;
@@ -687,17 +699,26 @@ impl Store {
     }
 }
 
+/// Where an item is in the folder of the account, if it is known. For another program than the one
+/// that shows it.
+pub fn shown_path(folder: &Path, id: &str) -> Result<Option<PathBuf>> {
+    let db = Connection::open_with_flags(folder.join("files.db"), OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+    let store = Store { db, contents: folder.join("contents"), rescue: PathBuf::new() };
+    let (mut names, mut next) = (Vec::new(), Some(id.to_string()));
+    while let Some(id) = next {
+        let shown = store.one("SELECT shown, parent FROM item WHERE id = ? AND parent IS NOT ''", [id], |r| Ok((r.get::<_, String>(0)?, r.get(1)?)))?;
+        let Some((name, parent)) = shown else { return Ok(None) };
+        names.push(name);
+        next = parent;
+    }
+    Ok(Some(names.iter().rev().collect()))
+}
+
 /// What an account's server doesn't have yet. For another program than the one that sends it.
 pub fn unsent(folder: &Path) -> Result<Vec<Unsent>> {
     let db = Connection::open_with_flags(folder.join("files.db"), OpenFlags::SQLITE_OPEN_READ_WRITE)?;
     let store = Store { db, contents: folder.join("contents"), rescue: PathBuf::new() };
-    let mut unsent = Vec::new();
-    for item in store.all(&format!("{KNOWN} WHERE there_parent = '' OR moved OR renamed OR content IS NOT NULL OR problem IS NOT NULL ORDER BY key"), [], known)? {
-        if !(item.is_local() && (is_temporary(&item.name) || item.is_deleted())) {
-            unsent.push(Unsent { path: store.path(&item)?, problem: item.problem });
-        }
-    }
-    Ok(unsent)
+    Ok(store.waiting(usize::MAX)?.1)
 }
 
 /// Moves all contents that the server doesn't have to where the user finds them, before the

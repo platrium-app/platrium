@@ -10,6 +10,8 @@ use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, TcpStream};
 use url::{Host, Url};
 
+use crate::accounts::{Account, Accounts};
+
 /// Longer than any address that the server sends the browser back to.
 const LONGEST_REQUEST: u64 = 16 * 1024;
 
@@ -52,6 +54,19 @@ pub async fn in_browser(server: &str, open: bool, show: impl Fn(&str)) -> Result
         Err(PlatriumError::BadRequest(_)) => bail!("the sign-in expired or was used already, please try again"),
         grant => Ok(grant?.token),
     }
+}
+
+/// Remembers who a token belongs to. An older token of theirs ends, and why it doesn't is the second
+/// thing returned.
+pub async fn save(server: String, token: String) -> Result<(Account, Option<String>)> {
+    let me = PlatriumClient::with_token(&format!("{server}/api"), &token)?.auth().me().await?;
+    let account = Account { server, user_id: me.user_id, email: me.email, token };
+    let replaced = Accounts::open()?.add(account.clone())?;
+    let warning = match replaced.filter(|old| old.token != account.token) {
+        Some(old) => old.end_token().await.err().map(|e| e.to_string()),
+        None => None,
+    };
+    Ok((account, warning))
 }
 
 /// 256 random bits.

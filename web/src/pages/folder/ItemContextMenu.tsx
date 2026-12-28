@@ -1,5 +1,5 @@
 import React from "react"
-import { Download, Share2, UserCog, Pencil, Trash2, Info, ArrowUpDown, FileUp, History } from "lucide-react"
+import { Share2, UserCog, Pencil, Trash2, Info, ArrowUpDown, FileUp, History } from "lucide-react"
 import {
   ContextMenu,
   ContextMenuContent,
@@ -11,7 +11,7 @@ import type { DriveItemNode, DriveOperation } from "./FolderViewTypes"
 import { allCan, canTrash, isSharedDriveRoot } from "@/lib/capabilities"
 import { ConfidentialityMenuItem } from "./ConfidentialityMenuItem"
 import { FolderColorMenu } from "./FolderColorMenu"
-import { canDownloadItems, downloadItems } from "@/lib/utils"
+import { useHost } from "@/universal/host"
 
 export interface ItemContextMenuProps {
   children: React.ReactNode
@@ -21,12 +21,12 @@ export interface ItemContextMenuProps {
 }
 
 export function ItemContextMenu({ children, item, selectedItems = [item], onOperation }: ItemContextMenuProps) {
+  const { fileActions } = useHost()
   const isFolder = item.type === "FOLDER"
   const isMulti = selectedItems.length > 1
   const allFiles = selectedItems.every(i => i.type === "FILE")
   // What the server says this user may do. Hidden actions would be refused anyway.
   const canDownload = allCan(selectedItems, "DOWNLOAD")
-  const canDownloadAny = canDownloadItems(selectedItems)
   const canShare = !isMulti && allCan(selectedItems, "SHARE")
   const manageAccess = canShare && isSharedDriveRoot(selectedItems[0])
   const canRename = !isMulti && allCan(selectedItems, "EDIT")
@@ -37,12 +37,12 @@ export function ItemContextMenu({ children, item, selectedItems = [item], onOper
     <ContextMenu>
       <ContextMenuTrigger render={children as React.ReactElement} />
       <ContextMenuContent className="w-48">
-        {canDownloadAny && (
-          <ContextMenuItem onClick={() => downloadItems(selectedItems)}>
-            <Download className="size-4 text-muted-foreground" />
-            <span>Download</span>
+        {fileActions(selectedItems).map((action) => (
+          <ContextMenuItem key={action.id} onClick={action.run}>
+            <action.icon className="size-4 text-muted-foreground" />
+            <span>{action.label}</span>
           </ContextMenuItem>
-        )}
+        ))}
         {canShare && (
           <ContextMenuItem onClick={() => onOperation?.("SHARE", selectedItems)}>
             {manageAccess ? <UserCog className="size-4 text-muted-foreground" /> : <Share2 className="size-4 text-muted-foreground" />}

@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useState } from "react"
-import { useServer, type Server } from "@/universal/server"
 
 export interface ClientInfo {
   id: string
@@ -15,28 +14,27 @@ export interface ClientInfo {
   push: boolean
 }
 
-async function fetchClients(server: Server): Promise<ClientInfo[]> {
-  const res = await server.request("/api/auth/clients")
+async function fetchClients(): Promise<ClientInfo[]> {
+  const res = await fetch("/api/auth/clients")
   if (!res.ok) throw new Error()
   return (await res.json()).clients
 }
 
 /** The devices and apps that are signed in as the current user. */
 export function useClients() {
-  const server = useServer()
   const [clients, setClients] = useState<ClientInfo[] | null>(null)
   const [error, setError] = useState("")
 
   const reload = useCallback(
     () =>
-      fetchClients(server).then(
+      fetchClients().then(
         (all) => {
           setClients(all)
           setError("")
         },
         () => setError("Could not load your devices and apps.")
       ),
-    [server]
+    []
   )
 
   useEffect(() => {

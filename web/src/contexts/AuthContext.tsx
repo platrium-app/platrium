@@ -18,7 +18,8 @@ interface AuthContextType {
   refreshAuth: () => Promise<void>
 }
 
-const AuthContext = createContext<AuthContextType>({
+// eslint-disable-next-line react-refresh/only-export-components
+export const AuthContext = createContext<AuthContextType>({
   user: null,
   isLoading: true,
   error: null,

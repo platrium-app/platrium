@@ -1,40 +1,19 @@
-import React, { createContext, useContext, useEffect, useRef, useState } from "react"
-import type { NetTransferEvent } from "platrium-sdk"
-import { errorMessage } from "@/lib/errors"
+import React, { useEffect, useRef } from "react"
 import { loadSdk } from "@/lib/sdk"
 import { FileTransferStack } from "@/components/custom/FileTransferStack"
-
-
-interface UploadContextType {
-  triggerUpload: (folderId: string) => void
-  triggerFolderUpload: (folderId: string) => void
-  cancelTransfer: (transferId: string) => Promise<void>
-  clearCompleted: () => void
-  transfers: NetTransferEvent[]
-}
+import { useTransfers } from "@/hooks/useTransfers"
+import { UploadContext } from "./UploadContext"
 
 /** Names the uploads of this tab. */
 let nextTransfer = 1
 
-const UploadContext = createContext<UploadContextType | null>(null)
-
-// eslint-disable-next-line react-refresh/only-export-components
-export function useUpload() {
-  const context = useContext(UploadContext)
-  if (!context) {
-    throw new Error("useUpload must be used within an UploadProvider")
-  }
-  return context
-}
-
+/** Uploads in the browser, with the SDK. */
 export function UploadProvider({ children }: { children: React.ReactNode }) {
   const fileInputRef = useRef<HTMLInputElement>(null)
   const folderInputRef = useRef<HTMLInputElement>(null)
   const targetFolderIdRef = useRef<string | null>(null)
 
-  const [transfers, setTransfers] = useState<NetTransferEvent[]>([])
-  // A transfer completes even if some of its files failed, so why they did is kept here.
-  const [failures, setFailures] = useState<Record<string, string>>({})
+  const { transfers, follow, ended, clearCompleted } = useTransfers()
 
   // Follows the SDK's transfer events, from the first upload on.
   const unsubscribeRef = useRef<(() => void) | null>(null)
@@ -52,18 +31,7 @@ export function UploadProvider({ children }: { children: React.ReactNode }) {
   const loadUploads = async () => {
     const sdk = await loadSdk()
     if (!unsubscribeRef.current && mountedRef.current) {
-      const subscription = sdk.client.files().onTransferEvent((event: NetTransferEvent) => {
-        setTransfers((prev) => {
-          const existingIdx = prev.findIndex((t) => t.transferId === event.transferId)
-          if (existingIdx >= 0) {
-            const updated = [...prev]
-            updated[existingIdx] = event
-            return updated
-          } else {
-            return [event, ...prev]
-          }
-        })
-      })
+      const subscription = sdk.client.files().onTransferEvent(follow)
       unsubscribeRef.current = () => subscription.unsubscribe()
     }
     return sdk
@@ -93,14 +61,6 @@ export function UploadProvider({ children }: { children: React.ReactNode }) {
     }
   }
 
-  const clearCompleted = () => {
-    setTransfers((prev) =>
-      prev.filter((t) => t.status.type === "Preparing" || t.status.type === "Transferring")
-    )
-  }
-
-
-
   /**
    * Uploads everything the picker returned as one batch: one plan, shared presign
    * calls and a single transfer card, whether it is one file, several, or a folder
@@ -121,13 +81,7 @@ export function UploadProvider({ children }: { children: React.ReactNode }) {
           batch.addFile(file.webkitRelativePath || file.name, file)
         }
         const result = await client.files().uploadBatch(folderId, batch, { transferId })
-        const failed = result.outcomes.filter((o) => o.status === "failed")
-        failed.forEach((o) => console.error(`Failed to upload ${o.path}: ${o.message}`))
-        if (failed.length > 0) {
-          const why = errorMessage(failed[0].message)
-          const text = files.length === 1 ? why : `${failed.length} of ${result.outcomes.length} failed. ${why}`
-          setFailures((prev) => ({ ...prev, [transferId]: text }))
-        }
+        ended(transferId, result.outcomes)
       } catch (err) {
         console.error("Upload failed:", err)
       }
@@ -137,14 +91,8 @@ export function UploadProvider({ children }: { children: React.ReactNode }) {
     input.value = ""
   }
 
-  const shown = transfers.map((t): NetTransferEvent => {
-    const message = failures[t.transferId]
-    return message && t.status.type === "Completed" ? { ...t, status: { type: "Error", message } } : t
-  })
-
   return (
-
-    <UploadContext.Provider value={{ triggerUpload, triggerFolderUpload, cancelTransfer, clearCompleted, transfers: shown }}>
+    <UploadContext.Provider value={{ triggerUpload, triggerFolderUpload, cancelTransfer, clearCompleted, transfers }}>
       {children}
 
       {/* Hidden inputs for the native OS pickers: files, and a whole folder */}
@@ -169,5 +117,3 @@ export function UploadProvider({ children }: { children: React.ReactNode }) {
     </UploadContext.Provider>
   )
 }
-
-

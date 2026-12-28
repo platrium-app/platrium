@@ -279,6 +279,8 @@ async fn changes_wait_while_the_server_is_away() {
     for name in ["new", "new/a.txt", "new/b.txt"] {
         assert!(unsent.lines().any(|l| l == format!("testing@platrium.org/My Drive/agent-offline/{name}")), "{unsent}");
     }
+    let status = fs::read_to_string(agent.cli.home.path().join("state/platrium/status.json")).unwrap();
+    assert!(status.contains(r#""waiting":3"#), "{status}");
     // Not even a crash loses them.
     agent.signal("-KILL");
     agent.child = Agent::spawn(&agent.cli);

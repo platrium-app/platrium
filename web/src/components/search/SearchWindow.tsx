@@ -23,6 +23,7 @@ import type { ItemColor, SearchQuery } from "@/graphql/graphql"
 import { useDebouncedValue } from "@/hooks/useDebouncedValue"
 import { errorMessage } from "@/lib/errors"
 import { formatAgo, formatDateTime } from "@/lib/format"
+import { useHost } from "@/universal/host"
 import { isMac } from "@/lib/platform"
 import { cn } from "@/lib/utils"
 import { useDrives } from "@/pages/drives/useDrives"
@@ -61,6 +62,7 @@ export function SearchWindow({
   onOpen: (item: FoundItem, newTab: boolean) => void
   onRun: (command: AppCommand, newTab: boolean) => void
 }) {
+  const { isApp } = useHost()
   const folderId = useMatch("/folder/:id")?.params.id
   const drive = useCurrentDrive(folderId)
 
@@ -289,7 +291,7 @@ export function SearchWindow({
       <div className="hidden items-center gap-4 border-t px-5 py-2.5 text-xs text-muted-foreground sm:flex">
         <Key keys="↑↓">Move</Key>
         <Key keys="↵">Open</Key>
-        <Key keys={isMac ? "⌘↵" : "Ctrl ↵"}>New tab</Key>
+        {!isApp && <Key keys={isMac ? "⌘↵" : "Ctrl ↵"}>New tab</Key>}
         <span className="ml-auto">
           <Key keys="Esc">Close</Key>
         </span>

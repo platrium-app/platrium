@@ -1,4 +1,4 @@
-import type { NetTransferEvent } from "platrium-sdk"
+import type { Transfer } from "@/lib/transfers"
 import { formatBytes } from "@/lib/format"
 import { CircularProgress } from "./CircularProgress"
 import {
@@ -36,7 +36,7 @@ export function FileTransferCard({
   item,
   onCancel,
 }: {
-  item: NetTransferEvent
+  item: Transfer
   onCancel: (transferId: string) => void
 }) {
   // A single file names itself; a batch (a folder, or several files) carries a label.

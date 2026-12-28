@@ -15,6 +15,8 @@ import { ProcessingText } from "@/components/custom/ProcessingText"
 import { NextPage } from "@/components/custom/NextPage"
 import { formatBytes } from "@/lib/format"
 import { ItemName } from "@/components/custom/ItemName"
+import { KeptMark } from "@/components/custom/KeptMark"
+import { useHost } from "@/universal/host"
 
 function formatDate(dateStr?: string): string {
     if (!dateStr) return "--"
@@ -43,6 +45,7 @@ export function FolderContentListView({
     onOperation,
     ownerLabel = "Owner",
 }: FolderViewProps) {
+    const { isKept } = useHost()
     const parentRef = React.useRef<HTMLDivElement>(null)
 
     const rowVirtualizer = useVirtualizer({
@@ -138,6 +141,7 @@ export function FolderContentListView({
                                     <div className="col-span-5 flex items-center gap-2.5 truncate">
                                         <ItemIcon type={item.type} mimeType={item.mimeType} color={item.color} />
                                         <span className="truncate"><ItemName name={item.name} type={item.type} /></span>
+                                        {isKept(item.id) && <KeptMark />}
                                         <ConfidentialityBadge tag={item.confidentiality} />
                                     </div>
 

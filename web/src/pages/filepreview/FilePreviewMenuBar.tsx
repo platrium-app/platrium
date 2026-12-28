@@ -8,10 +8,10 @@ import {
     MenubarShortcut,
     MenubarTrigger,
 } from "@/components/ui/menubar";
-import { Download, Info, Pencil, X, ScanBarcode, QrCode, Share2 } from "lucide-react";
+import { Info, Pencil, X, ScanBarcode, QrCode, Share2 } from "lucide-react";
 import { ConfidentialityBadge } from "@/components/custom/ConfidentialityBadge";
 import { Button } from "@/components/ui/button";
-import { triggerFileDownload } from "@/lib/utils";
+import { useFileActions } from "./useFileActions";
 import { getFileIcon } from "@/lib/fileIcons";
 import { hasCapability } from "@/lib/capabilities";
 import { ShareItemModal } from "@/components/modals/ShareItemModal";
@@ -52,16 +52,16 @@ export const FilePreviewMenuBar: React.FC<FilePreviewMenuBarProps> = ({
     // Only offered when the server says this user may share the file; it would refuse otherwise.
     const canShare = !!info && hasCapability(info.capabilities, "SHARE");
 
+    const actions = useFileActions(info);
+
     // Core default items registered into Context using the unified registration hook
     useRegisterMenu("File", [
-        {
-            id: "download",
-            label: "Download",
+        ...actions.map((action) => ({
+            ...action,
             category: "File",
-            icon: Download,
             isDefault: true,
-            onClick: (f) => f && triggerFileDownload(f.fileId),
-        },
+            onClick: action.run,
+        })),
         ...(canShare
             ? [{
                 id: "share",

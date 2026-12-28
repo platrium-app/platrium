@@ -24,6 +24,7 @@ jobs:
       web: ${{ steps.filter.outputs.web }}
       rust: ${{ steps.filter.outputs.rust }}
       windows: ${{ steps.filter.outputs.windows }}
+      desktop_ui: ${{ steps.filter.outputs.desktop_ui }}
       android: ${{ steps.filter.outputs.android }}
       apple: ${{ steps.filter.outputs.apple }}
       docs: ${{ steps.filter.outputs.docs }}
@@ -67,6 +68,13 @@ jobs:
               - "desktop/**"
               - "sync/**"
               - "sdk/**"
+              - "api/graphql/**"
+            desktop_ui:
+              - *ci
+              - "desktop/**"
+              - "sync/**"
+              - "sdk/**"
+              - "web/**"
               - "api/graphql/**"
             android:
               - *ci
@@ -345,6 +353,33 @@ jobs:
       - run: ./nx.bat test desktop --excludeTaskDependencies
       - run: ./nx.bat test sync --excludeTaskDependencies
 
+  desktop-ui:
+    name: Desktop app (${{ matrix.system }})
+    needs: changes
+    if: needs.changes.outputs.desktop_ui == 'true'
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [ubuntu-24.04, windows-2025]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - *checkout
+      - *node
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: desktop/ui/src-tauri
+      - run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev
+        if: runner.os == 'Linux'
+      # The packages of web are used too.
+      - run: npm ci --prefix web && npm ci --prefix desktop/ui
+      - run: ./nx lint desktop-ui
+      - run: ./nx build desktop-ui
+      - run: ./nx test desktop-ui
+
   android:
     name: Android
     needs: changes
@@ -485,7 +520,7 @@ jobs:
 
   result:
     name: Result
-    needs: [changes, engine, cluster, web, community, rust, windows, android, apple, docs, generated, images, chart]
+    needs: [changes, engine, cluster, web, community, rust, windows, desktop-ui, android, apple, docs, generated, images, chart]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5

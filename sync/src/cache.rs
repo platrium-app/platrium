@@ -1,9 +1,10 @@
 //! Contents that were read, in pieces, so that they are there the next time and offline.
 //!
 //! A piece belongs to a version, and a version never changes, so a piece is never outdated. Those
-//! that weren't used for the longest time go when there are too many.
+//! that weren't used for the longest time go when there are too many, except those of versions that
+//! the user wants to have here.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
@@ -16,12 +17,16 @@ use tokio::sync::{Mutex as AsyncMutex, OnceCell};
 use super::server::Server;
 use super::{Error, Result};
 
+/// In the folder of a version that stays.
+const KEPT: &str = "kept";
 /// How many pieces are fetched before they are asked for, when a file is read in order.
 const AHEAD: u64 = 2;
+/// What is left free on the disk, in bytes.
+const RESERVE: u64 = 1 << 30;
 
 pub struct Cache {
     folder: PathBuf,
-    /// In bytes.
+    /// In bytes, for what isn't kept.
     limit: u64,
     used: Mutex<u64>,
     /// Pieces that are being fetched. Who needs the same one waits for it.
@@ -37,12 +42,16 @@ impl Cache {
         Ok(cache)
     }
 
-    /// All pieces, with their size and when they were last used.
+    /// All pieces that may go, with their size and when they were last used.
     fn pieces(&self) -> Result<Vec<(PathBuf, u64, SystemTime)>> {
         let mut pieces = Vec::new();
         for version in fs::read_dir(&self.folder)? {
+            let version = version?.path();
+            if version.join(KEPT).exists() {
+                continue;
+            }
             // One that is just being written or removed doesn't matter.
-            for piece in fs::read_dir(version?.path()).into_iter().flatten().flatten() {
+            for piece in fs::read_dir(version).into_iter().flatten().flatten() {
                 if let Ok(about) = piece.metadata() {
                     pieces.push((piece.path(), about.len(), about.modified()?));
                 }
@@ -79,8 +88,10 @@ impl Cache {
         let mut file = new().or_else(|_| new())?;
         file.write_all(content)?;
         let file = file.persist(path).map_err(|e| e.error)?;
-        *self.used.lock().expect("used lock") += content.len() as u64;
-        self.tidy()?;
+        if !folder.join(KEPT).exists() {
+            *self.used.lock().expect("used lock") += content.len() as u64;
+            self.tidy()?;
+        }
         Ok(file)
     }
 
@@ -99,6 +110,34 @@ impl Cache {
             self.add(&self.folder.join(version).join(index.to_string()), &piece)?;
             index += 1;
         }
+    }
+
+    /// Only these versions stay, no matter how much there is.
+    pub fn set_kept(&self, versions: &HashSet<&str>) -> Result<()> {
+        for folder in fs::read_dir(&self.folder)? {
+            let folder = folder?;
+            if !folder.file_name().to_str().is_some_and(|version| versions.contains(version)) {
+                let _ = fs::remove_file(folder.path().join(KEPT));
+            }
+        }
+        for version in versions {
+            let folder = self.folder.join(version);
+            fs::create_dir_all(&folder)?;
+            File::create(folder.join(KEPT))?;
+        }
+        *self.used.lock().expect("used lock") = self.pieces()?.iter().map(|(_, size, _)| size).sum();
+        self.tidy()
+    }
+
+    /// The pieces of a version that aren't here.
+    pub fn missing(&self, version: &str, size: u64) -> Vec<u64> {
+        let folder = self.folder.join(version);
+        (0..size.div_ceil(PIECE)).filter(|index| !folder.join(index.to_string()).exists()).collect()
+    }
+
+    /// Whether the disk has room for this much, and some more for everything else.
+    pub fn has_room(&self, size: u64) -> Result<bool> {
+        Ok(fs4::available_space(&self.folder)? > size + RESERVE)
     }
 
     pub fn drop_version(&self, version: &str) {
@@ -180,7 +219,7 @@ impl<S: Server> Reader<S> {
     }
 
     /// Gets a piece from the cache, or else from the server.
-    async fn fetch(&self, index: u64) -> Result<File> {
+    pub async fn fetch(&self, index: u64) -> Result<File> {
         let path = self.cache.folder.join(&self.version).join(index.to_string());
         let turn = self.cache.turn(&path);
         let _turn = turn.lock().await;

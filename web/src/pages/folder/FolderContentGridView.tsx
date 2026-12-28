@@ -10,6 +10,8 @@ import { ConfidentialityBadge } from "@/components/custom/ConfidentialityBadge"
 import { ItemIcon } from "@/components/custom/ItemIcon"
 import { ProcessingText } from "@/components/custom/ProcessingText"
 import { ItemName } from "@/components/custom/ItemName"
+import { KeptMark } from "@/components/custom/KeptMark"
+import { useHost } from "@/universal/host"
 
 function formatDate(dateStr?: string): string {
   if (!dateStr) return ""
@@ -53,6 +55,7 @@ export function FolderContentGridView({
   onItemContextMenu,
   onOperation,
 }: FolderViewProps) {
+  const { isKept } = useHost()
   const parentRef = React.useRef<HTMLDivElement>(null)
   const columns = useColumns(parentRef)
   const virtualizer = useVirtualizer({
@@ -140,6 +143,7 @@ export function FolderContentGridView({
                       <div className="w-full">
                         <p className="truncate text-xs font-medium text-foreground">
                           <ItemName name={item.name} type={item.type} />
+                          {isKept(item.id) && <KeptMark className="ml-1 inline" />}
                         </p>
                         <p className="mt-0.5 text-[10px] text-muted-foreground">
                           <ProcessingText item={item}>

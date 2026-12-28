@@ -7,6 +7,7 @@ mod engine;
 #[cfg(test)]
 mod engine_tests;
 mod files;
+mod keeping;
 mod names;
 mod sending;
 #[cfg(test)]
@@ -19,7 +20,8 @@ mod testing;
 pub use engine::{Folders, Sync, Timing};
 pub use names::clean;
 pub use server::{Change, Changes, Item, Page, RemoteServer, Rights, Root, Server};
-pub use store::{Entry, Unsent, rescue_all, unsent};
+pub use keeping::Keeping;
+pub use store::{Entry, Unsent, rescue_all, shown_path, unsent};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Error {

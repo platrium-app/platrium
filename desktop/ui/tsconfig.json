@@ -1,0 +1,14 @@
+{
+  "extends": "../../web/tsconfig.app.json",
+  "compilerOptions": {
+    "tsBuildInfoFile": null,
+    "types": ["vite/client"],
+    "paths": {
+      "web": ["../../web/src/universal/index.ts"],
+      "@edition": ["../../web/src/edition/community.ts"],
+      "@/*": ["../../web/src/*"],
+      "*": ["./node_modules/*", "../../web/node_modules/@types/*", "../../web/node_modules/*"]
+    }
+  },
+  "include": ["src"]
+}

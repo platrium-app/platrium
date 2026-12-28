@@ -1,4 +1,4 @@
-import React, { Suspense, useState, useEffect, useCallback } from "react";
+import React, { Suspense, useRef, useState, useEffect, useCallback } from "react";
 import { useParams } from "react-router-dom";
 import { previewRegistry } from "./PluginRegistry";
 import { DEFAULT_MAX_PREVIEW_SIZE_BYTES, type FilePreviewInfo, type PreviewFeatures } from "./PluginDefinition";
@@ -13,6 +13,8 @@ import { constructRawContentUrl, parseFilenameFromContentDisposition } from "@/l
 import { useServiceWorkerReady } from "@/hooks/useServiceWorkerReady";
 import { useMutation, useQuery } from "@apollo/client/react";
 import { useAuth } from "@/contexts/AuthContext";
+import { useHost } from "@/universal/host";
+import { useFileActions } from "./useFileActions";
 import { NOTE_OPENED } from "../recent/recentQueries";
 import { graphql } from "@/graphql";
 
@@ -55,6 +57,7 @@ interface FileMetadata {
 
 const FilePreviewInner: React.FC<FilePreviewCoreProps> = ({ fileId, isModal, onClose }) => {
     const { isControlling } = useServiceWorkerReady(true);
+    const { opensElsewhere } = useHost();
     // What the user may do with the file (for Share). A visitor without a session gets
     // nothing here, and then the actions that need access simply do not appear.
     const { data: itemData, loading: itemLoading } = useQuery(PREVIEW_ITEM, {
@@ -86,6 +89,7 @@ const FilePreviewInner: React.FC<FilePreviewCoreProps> = ({ fileId, isModal, onC
                 const url = constructRawContentUrl(fileId);
                 const response = await fetch(url, { method: "HEAD" });
 
+                if (response.status === 502) throw new Error("The server can't be reached.");
                 if (!response.ok) {
                     throw new Error(`HTTP error ${response.status}: ${response.statusText}`);
                 }
@@ -140,6 +144,19 @@ const FilePreviewInner: React.FC<FilePreviewCoreProps> = ({ fileId, isModal, onC
     const inApp = !!metadata && !!app && (editing || noPreview);
     const mayBeInApp = noPreview && !itemData && itemLoading;
 
+    // What failed may work in another program, unless the server is away.
+    const hasPreview = !noPreview && !isTooLarge && !error;
+    const [openElsewhere] = useFileActions(fileInfo);
+    const goesElsewhere =
+        !!isModal && !!openElsewhere && !app && (!!itemData || !itemLoading) && opensElsewhere(hasPreview);
+    const gone = useRef(false);
+    useEffect(() => {
+        if (!goesElsewhere || gone.current) return;
+        gone.current = true;
+        openElsewhere.run();
+        onClose?.();
+    });
+
     const showPluginContent = isControlling && metadata && (isTooLarge || isContentLoaded);
 
     return (
@@ -155,7 +172,7 @@ const FilePreviewInner: React.FC<FilePreviewCoreProps> = ({ fileId, isModal, onC
 
             {/* Content Area - fixed height (flex-1) from frame 1 */}
             <div className="flex-1 flex flex-col min-h-0 w-full overflow-hidden bg-background/35 dark:bg-transparent relative items-center justify-center">
-                {error ? (
+                {error && !goesElsewhere ? (
                     <PlaceholderView
                         icon={CloudAlertIcon}
                         title="Failed to Fetch File"
@@ -163,8 +180,8 @@ const FilePreviewInner: React.FC<FilePreviewCoreProps> = ({ fileId, isModal, onC
                         variant="error"
                     />
                 ) : inApp ? (
-                    <WorkspaceAppFrame key={fileId} fileId={fileId} appName={app.name} />
-                ) : !showPluginContent || mayBeInApp ? (
+                    <WorkspaceAppFrame key={fileId} info={fileInfo!} appName={app.name} />
+                ) : !showPluginContent || mayBeInApp || goesElsewhere ? (
                     <>
                         <PlaceholderView
                             icon={Spinner}
@@ -172,7 +189,7 @@ const FilePreviewInner: React.FC<FilePreviewCoreProps> = ({ fileId, isModal, onC
                             description="We're fetching the information about the file."
                             variant="ghost"
                         />
-                        {fileInfo && PluginComponent && !isTooLarge && !mayBeInApp && (
+                        {fileInfo && PluginComponent && !isTooLarge && !mayBeInApp && !goesElsewhere && (
                             <div className="hidden">
                                 <Suspense fallback={null}>
                                     <PluginComponent
@@ -190,7 +207,7 @@ const FilePreviewInner: React.FC<FilePreviewCoreProps> = ({ fileId, isModal, onC
                         info={fileInfo!}
                         registerFeatures={setFeatures}
                         title="File Too Large to Preview"
-                        description={`This file${fileMb ? ` (${fileMb} MB)` : ""} exceeds the ${maxMb} MB preview limit. Please download it to view.`}
+                        description={`This file${fileMb ? ` (${fileMb} MB)` : ""} exceeds the ${maxMb} MB preview limit.`}
                         onLoaded={handleLoaded}
                     />
                 ) : (
