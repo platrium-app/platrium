@@ -10,7 +10,7 @@
 //!
 //! * a **file**: one file, written wherever each chunk lands (natively) or in order (in a browser);
 //! * a **zip**: any number of files as one archive, written in order, which is all a browser stream allows;
-//! * a **tree** (native): the platform creates the folders and files and hands back a descriptor for each.
+//! * a **tree** (on Unix): the platform creates the folders and files and hands back a descriptor for each.
 
 use crate::errors::PlatriumError;
 use crate::fs::chunks::CHUNK_SIZE_BYTES;
@@ -116,7 +116,7 @@ fn now_secs() -> i64 {
 /// Creates the folders and files of a downloaded tree. The platform implements
 /// this, so it decides where things go and how (a directory path, a
 /// document-provider URI, a sandbox).
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(unix)]
 #[uniffi::export(callback_interface)]
 pub trait DownloadSink: Send + Sync {
     /// Creates the folder at `path`, relative to the root of the download, and any
@@ -136,7 +136,7 @@ pub(crate) enum DestKind {
     /// An archive of many files, written in order.
     Zip(XPlatFile),
     /// A tree the platform creates.
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(unix)]
     Tree(Arc<dyn DownloadSink>),
 }
 
@@ -147,7 +147,7 @@ pub struct DownloadDestination {
     pub(crate) kind: DestKind,
 }
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(unix)]
 #[uniffi::export]
 impl DownloadDestination {
     /// One file, written to an open descriptor.
@@ -764,7 +764,7 @@ struct BulkState {
 
 /// What is being written to.
 enum Writer {
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(unix)]
     Tree {
         sink: Arc<dyn DownloadSink>,
         /// Files being written, by file index.
@@ -896,7 +896,7 @@ impl super::ApiInner {
         destination: &DownloadDestination,
     ) -> Result<BatchDownloadResult, PlatriumError> {
         let mut writer = match &destination.kind {
-            #[cfg(not(target_arch = "wasm32"))]
+            #[cfg(unix)]
             DestKind::Tree(sink) => Writer::Tree { sink: sink.clone(), open: HashMap::new() },
             DestKind::Zip(out) => Writer::Zip {
                 out: SeqWriter::new(out.clone()),
@@ -976,7 +976,7 @@ impl super::ApiInner {
         }
 
         // An archive ends with its directory of contents.
-        #[allow(irrefutable_let_patterns)] // a browser build has only the zip writer
+        #[allow(irrefutable_let_patterns)] // some builds have only the zip writer
         if let Writer::Zip { out, zip } = &mut writer {
             let tail = zip.finish().map_err(|e| PlatriumError::InternalError(e.to_string()))?;
             out.write(tail.into()).await?;
@@ -1073,7 +1073,7 @@ impl super::ApiInner {
                 (Step::Dir(path), _) => {
                     result.folders += 1;
                     match writer {
-                        #[cfg(not(target_arch = "wasm32"))]
+                        #[cfg(unix)]
                         Writer::Tree { sink, .. } => {
                             if !sink.create_dir(path.clone()) {
                                 result.failures.push(DownloadFailure { path: path.clone(), message: "the folder could not be created".into() });
@@ -1096,7 +1096,7 @@ impl super::ApiInner {
                     }
                     if state.files[f].failed.is_none() {
                         match writer {
-                            #[cfg(not(target_arch = "wasm32"))]
+                            #[cfg(unix)]
                             Writer::Tree { open, .. } => {
                                 if let Some(file) = open.get(&f) {
                                     if let Err(e) = file.write_exact_at(c as u64 * CHUNK_SIZE_BYTES, &bytes).await {
@@ -1153,7 +1153,7 @@ impl super::ApiInner {
             return Ok(());
         }
         match writer {
-            #[cfg(not(target_arch = "wasm32"))]
+            #[cfg(unix)]
             Writer::Tree { sink, open } => {
                 let fd = sink.open_for_write(file.path.clone(), file.size);
                 if fd < 0 {
@@ -1177,7 +1177,7 @@ impl super::ApiInner {
         let failed = state.files[f].failed.clone();
         let path = state.files[f].path.clone();
         match writer {
-            #[cfg(not(target_arch = "wasm32"))]
+            #[cfg(unix)]
             Writer::Tree { sink, open } => {
                 open.remove(&f); // closes the descriptor
                 sink.finished(path.clone(), failed.is_none());

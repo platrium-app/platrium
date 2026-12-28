@@ -1,5 +1,7 @@
 #[cfg(not(target_arch = "wasm32"))]
 use std::fs::File;
+#[cfg(unix)]
+use std::os::unix::fs::FileExt;
 
 #[cfg(target_arch = "wasm32")]
 use web_sys::File as WebFile;
@@ -95,6 +97,46 @@ impl ReadStream {
     }
 }
 
+#[cfg(unix)]
+fn read_exact_at(file: &File, buffer: &mut [u8], offset: u64) -> std::io::Result<()> {
+    file.read_exact_at(buffer, offset)
+}
+
+#[cfg(unix)]
+fn write_all_at(file: &File, bytes: &[u8], offset: u64) -> std::io::Result<()> {
+    file.write_all_at(bytes, offset)
+}
+
+#[cfg(windows)]
+fn read_exact_at(file: &File, mut buffer: &mut [u8], mut offset: u64) -> std::io::Result<()> {
+    use std::os::windows::fs::FileExt;
+    while !buffer.is_empty() {
+        match file.seek_read(buffer, offset)? {
+            0 => return Err(std::io::ErrorKind::UnexpectedEof.into()),
+            n => {
+                buffer = &mut buffer[n..];
+                offset += n as u64;
+            }
+        }
+    }
+    Ok(())
+}
+
+#[cfg(windows)]
+fn write_all_at(file: &File, mut bytes: &[u8], mut offset: u64) -> std::io::Result<()> {
+    use std::os::windows::fs::FileExt;
+    while !bytes.is_empty() {
+        match file.seek_write(bytes, offset)? {
+            0 => return Err(std::io::ErrorKind::WriteZero.into()),
+            n => {
+                bytes = &bytes[n..];
+                offset += n as u64;
+            }
+        }
+    }
+    Ok(())
+}
+
 #[derive(Clone)]
 pub enum XPlatFile {
     #[cfg(not(target_arch = "wasm32"))]
@@ -186,11 +228,8 @@ impl XPlatFile {
             #[cfg(not(target_arch = "wasm32"))]
             XPlatFile::Native(file) => match file {
                 NativeFile::File(file) => {
-                    use std::os::unix::fs::FileExt;
                     let mut buffer: Vec<u8> = vec![0; size];
-                    file.read_exact_at(&mut buffer, offset)
-                        .map_err(|e| e.to_string())?;
-
+                    read_exact_at(file, &mut buffer, offset).map_err(|e| e.to_string())?;
                     Ok(buffer)
                 }
                 NativeFile::ReadStream(stream) => stream.read_exact_at(offset, size).await,
@@ -227,8 +266,7 @@ impl XPlatFile {
     pub async fn write_exact_at(&self, offset: u64, bytes: &[u8]) -> Result<(), String> {
         match self {
             XPlatFile::Native(NativeFile::File(file)) => {
-                use std::os::unix::fs::FileExt;
-                file.write_all_at(bytes, offset).map_err(|e| e.to_string())
+                write_all_at(file, bytes, offset).map_err(|e| e.to_string())
             }
             XPlatFile::Native(_) => Err("Cannot write to any place in a stream".to_string()),
         }

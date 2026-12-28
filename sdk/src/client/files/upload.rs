@@ -23,7 +23,7 @@ use platrium_restapi::apis::files_api;
 use platrium_restapi::models;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, VecDeque};
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(unix)]
 use std::sync::Arc;
 use std::sync::Mutex;
 
@@ -202,7 +202,7 @@ into_js_value!(UploadResult, BatchUploadResult);
 /// Opens files on demand. The platform implements this, so the SDK holds a file
 /// open only while it is uploading it: operating systems cap open descriptors,
 /// and a folder can hold far more files than that.
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(unix)]
 #[uniffi::export(callback_interface)]
 pub trait FileOpener: Send + Sync {
     /// Opens the file registered under `token` for reading and returns its
@@ -213,7 +213,7 @@ pub trait FileOpener: Send + Sync {
 #[derive(Clone)]
 pub(crate) enum FileSource {
     /// Opened by the platform when the SDK gets to it.
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(unix)]
     Opener { opener: Arc<dyn FileOpener>, token: String },
     /// Already open (the single-file API).
     Ready(XPlatFile),
@@ -232,7 +232,7 @@ impl FileSource {
 
     async fn open(&self) -> Result<XPlatFile, String> {
         match self {
-            #[cfg(not(target_arch = "wasm32"))]
+            #[cfg(unix)]
             FileSource::Opener { opener, token } => {
                 let fd = opener.open_file(token.clone());
                 if fd < 0 {
@@ -252,7 +252,7 @@ impl FileSource {
 #[derive(uniffi::Object)]
 pub struct UploadBatch {
     entries: Mutex<Vec<InEntry<FileSource>>>,
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(unix)]
     opener: Arc<dyn FileOpener>,
 }
 
@@ -262,7 +262,7 @@ impl UploadBatch {
     }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(unix)]
 #[uniffi::export]
 impl UploadBatch {
     /// Starts an empty batch. `opener` is asked for each file when its turn comes.
@@ -313,7 +313,7 @@ pub struct UploadSource {
     pub(crate) xplat: XPlatFile,
 }
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(unix)]
 #[uniffi::export]
 impl UploadSource {
     #[uniffi::constructor]
