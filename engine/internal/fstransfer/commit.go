@@ -211,7 +211,7 @@ func (f *Transfers) CommitUploads(ctx context.Context, actor authz.Principal, co
 		name, err := fsops.CleanVersionName(c.Claims.VersionName)
 		if err == nil {
 			var ref fsops.ManifestRef
-			if ref, err = f.manifests.Put(ctx, c.Claims.VersionID, c.HexHashes); err == nil {
+			if ref, err = f.manifests.Put(ctx, c.Claims.VersionID, c.Claims.ChunkOwner, c.HexHashes); err == nil {
 				manifests[i] = fsops.Content{Size: c.Claims.Size, MimeType: c.Claims.MimeType, Ref: ref, Name: name}
 			}
 		}
@@ -221,11 +221,11 @@ func (f *Transfers) CommitUploads(ctx context.Context, actor authz.Principal, co
 	if len(live) == 0 {
 		return out, nil
 	}
-	hashes := make([][]string, len(live))
+	chunks := make([][]fsops.ChunkID, len(live))
 	for k, i := range live {
-		hashes[k] = commits[i].HexHashes
+		chunks[k] = fsops.ChunkIDs(commits[i].Claims.ChunkOwner, commits[i].HexHashes)
 	}
-	waitsFor, err := f.files.WaitsFor(ctx, hashes)
+	waitsFor, err := f.files.WaitsFor(ctx, chunks)
 	if err != nil {
 		return nil, fmt.Errorf("failed to look which chunks arrived: %w", err)
 	}
@@ -253,7 +253,7 @@ func (f *Transfers) CommitUploads(ctx context.Context, actor authz.Principal, co
 	return out, nil
 }
 
-// holds reports whether a version is made of these chunks.
+// holds reports whether a version has these bytes, whoever owns its chunks.
 func (f *Transfers) holds(ctx context.Context, versionID string, hexHashes []string) (bool, error) {
 	v, err := f.db.FileVersion.Get(ctx, versionID)
 	if ent.IsNotFound(err) {
@@ -272,7 +272,7 @@ func (f *Transfers) holds(ctx context.Context, versionID string, hexHashes []str
 		if err != nil {
 			return false, err
 		}
-		if !slices.Equal(have, hexHashes[first:first+len(have)]) {
+		if !slices.EqualFunc(have, hexHashes[first:first+len(have)], func(c fsops.ChunkID, hash string) bool { return c.Hash == hash }) {
 			return false, nil
 		}
 	}

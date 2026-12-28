@@ -100,6 +100,9 @@ type UploadClaims struct {
 	// VersionID is the version this upload creates. It is allocated up front and
 	// is also what chunk receipts are bound to, so a retried commit is recognized.
 	VersionID string `json:"v"`
+	// ChunkOwner is whose chunks the version will have, also if the setting changes before
+	// the commit.
+	ChunkOwner string `json:"o"`
 	// ParentID and Name are the destination of a created file.
 	ParentID      string `json:"p,omitempty"`
 	Name          string `json:"n,omitempty"`
@@ -355,13 +358,17 @@ func (f *Transfers) PlanUploads(ctx context.Context, params PlanParams) ([]*Plan
 	}
 
 	// Finish the claims.
+	owner, err := f.files.ChunkOwner(ctx, p.TenantID)
+	if err != nil {
+		return nil, err
+	}
 	for _, i := range works {
 		pe := out[i]
 		if pe.Err != nil || pe.Claims == nil {
 			continue
 		}
 		e, c := entries[i], pe.Claims
-		c.Ref, c.TenantID, c.UserID = e.Ref, p.TenantID, p.UserID
+		c.Ref, c.TenantID, c.UserID, c.ChunkOwner = e.Ref, p.TenantID, p.UserID, owner
 		c.Size, c.MimeType, c.VersionName = e.Size, e.MimeType, e.VersionName
 		pe.ID = c.FileID
 	}

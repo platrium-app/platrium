@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"platrium/internal/connectors/awscloud/awstest"
+	"platrium/internal/fsops"
 	"platrium/internal/infra/queue"
 	"platrium/internal/infra/storage"
 	"platrium/internal/infra/storage/storagetest"
@@ -46,11 +47,11 @@ func TestS3Contract(t *testing.T) {
 func TestS3SignsTheHashAndTheSizeAsHeaders(t *testing.T) {
 	b := openS3(t, awstest.New(t, "files"))
 	hash := hashOf([]byte("data"))
-	ups, err := b.GenerateChunkUploadURLs(t.Context(), map[string]storage.ChunkUploadInfo{hash: {WriteID: "w", Path: "chunk/x", Size: 4}})
+	ups, err := b.GenerateChunkUploadURLs(t.Context(), map[fsops.ChunkID]storage.ChunkUploadInfo{chunkOf(hash): {WriteID: "w", Path: "chunk/x", Size: 4}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	up := ups[hash]
+	up := ups[chunkOf(hash)]
 	u, err := url.Parse(up.URL)
 	if err != nil {
 		t.Fatal(err)

@@ -2,16 +2,20 @@ package fsops
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/binary"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"log"
 	"maps"
 	"math"
 	"slices"
+	"strings"
 	"time"
 
+	"platrium/internal/infra/db/ent/cluster"
 	"platrium/internal/infra/kvstore"
 )
 
@@ -31,6 +35,56 @@ func (c ChunkState) String() string {
 	default:
 		return "UNKNOWN"
 	}
+}
+
+// SharedChunks is the owner of chunks that all organizations use together. No organization
+// can have this ID.
+const SharedChunks = "shared"
+
+// ChunkID names a chunk. The same bytes are stored once for each owner, which is the ID of
+// an organization or SharedChunks. Files only ever lead to chunks of the owner that their
+// manifest names, so nobody else's are found for them.
+type ChunkID struct {
+	Hash  string // lowercase hex SHA-256
+	Owner string
+}
+
+// String is the ID as it is in the key-value store. The hash comes first, which spreads the
+// records evenly, however large one owner is.
+func (c ChunkID) String() string { return c.Hash + ":" + c.Owner }
+
+// ParseChunkID reads what String returns.
+func ParseChunkID(s string) (ChunkID, error) {
+	hash, owner, ok := strings.Cut(s, ":")
+	if b, err := hex.DecodeString(hash); !ok || owner == "" || err != nil || len(b) != hashLen {
+		return ChunkID{}, fmt.Errorf("%q is not a chunk", s)
+	}
+	return ChunkID{Hash: hash, Owner: owner}, nil
+}
+
+// ChunkIDs names chunks of one owner by their hashes.
+func ChunkIDs(owner string, hashes []string) []ChunkID {
+	out := make([]ChunkID, len(hashes))
+	for i, h := range hashes {
+		out[i] = ChunkID{Hash: h, Owner: owner}
+	}
+	return out
+}
+
+// ChunkOwner returns who will own the chunks that an organization uploads now.
+func (f *FSOps) ChunkOwner(ctx context.Context, tenantID string) (string, error) {
+	shared, err := f.db.Cluster.Query().Where(cluster.SharesChunks(true)).Exist(ctx)
+	if err != nil {
+		return "", fmt.Errorf("failed to look whether organizations share chunks: %w", err)
+	}
+	if shared {
+		return SharedChunks, nil
+	}
+	return tenantID, nil
+}
+
+func compareChunks(a, b ChunkID) int {
+	return cmp.Or(strings.Compare(a.Hash, b.Hash), strings.Compare(a.Owner, b.Owner))
 }
 
 // ChunkMetadata is what the server knows about a chunk: whether it may be used,
@@ -74,31 +128,31 @@ type SecondCopy struct {
 
 // ChunkCopy is one copy of a chunk in storage.
 //
-// Every upload of a chunk writes a new object, named by the chunk's hash and the
-// WriteID of that upload, so no two uploads ever write the same object. A copy
+// Every upload of a chunk writes a new object, named by the chunk and the WriteID of
+// that upload, so no two uploads ever write the same object. A copy
 // can be deleted without any risk of deleting one that was just uploaded.
 type ChunkCopy struct {
-	Hash      string
+	ChunkID
 	WriteID   string
 	BackendID string
 }
 
 // Copy returns the copy of the chunk that the record points at.
-func (m *ChunkMetadata) Copy(hash string) ChunkCopy {
-	return ChunkCopy{Hash: hash, WriteID: m.WriteID, BackendID: m.StorageBackend}
+func (m *ChunkMetadata) Copy(id ChunkID) ChunkCopy {
+	return ChunkCopy{ChunkID: id, WriteID: m.WriteID, BackendID: m.StorageBackend}
 }
 
 // Copies returns all copies that the record knows, first the one that counts.
-func (m *ChunkMetadata) Copies(hash string) []ChunkCopy {
+func (m *ChunkMetadata) Copies(id ChunkID) []ChunkCopy {
 	if m.Second == (SecondCopy{}) {
-		return []ChunkCopy{m.Copy(hash)}
+		return []ChunkCopy{m.Copy(id)}
 	}
-	return []ChunkCopy{m.Copy(hash), m.Second.Copy(hash)}
+	return []ChunkCopy{m.Copy(id), m.Second.Copy(id)}
 }
 
 // Copy returns the second copy of the chunk.
-func (s SecondCopy) Copy(hash string) ChunkCopy {
-	return ChunkCopy{Hash: hash, WriteID: s.WriteID, BackendID: s.StorageBackend}
+func (s SecondCopy) Copy(id ChunkID) ChunkCopy {
+	return ChunkCopy{ChunkID: id, WriteID: s.WriteID, BackendID: s.StorageBackend}
 }
 
 func checkWriteID(id string) error {
@@ -178,33 +232,33 @@ func todayTimestamp() int64 {
 	return today.Unix()
 }
 
-func chunkKeys(hashes []string) []kvstore.Key {
-	keys := make([]kvstore.Key, len(hashes))
-	for i, hash := range hashes {
-		keys[i] = chunkKey(hash)
-	}
-	return keys
-}
-
-func chunkKey(hash string) kvstore.Key {
-	return kvstore.Key{Namespace: kvstore.NSChunkMetadata, ID: hash}
+func chunkKey(id ChunkID) kvstore.Key {
+	return kvstore.Key{Namespace: kvstore.NSChunkMetadata, ID: id.String()}
 }
 
 // readChunks looks chunks up. Those that aren't known are left out, and so are
 // records that can't be read: the chunk is then uploaded and recorded again.
-func readChunks(tx kvstore.Tx, hashes []string) (map[string]*ChunkMetadata, error) {
-	raw, err := tx.MultiGet(chunkKeys(hashes))
+func readChunks(tx kvstore.Tx, ids []ChunkID) (map[ChunkID]*ChunkMetadata, error) {
+	keys := make([]kvstore.Key, len(ids))
+	for i, id := range ids {
+		keys[i] = chunkKey(id)
+	}
+	raw, err := tx.MultiGet(keys)
 	if err != nil {
 		return nil, err
 	}
-	out := make(map[string]*ChunkMetadata, len(raw))
-	for hash, data := range raw {
-		meta, err := UnmarshalChunkMetadata(data)
-		if err != nil {
-			log.Printf("chunk store: ignoring the record of chunk %s: %v", hash, err)
+	out := make(map[ChunkID]*ChunkMetadata, len(raw))
+	for _, id := range ids {
+		data, known := raw[id.String()]
+		if !known {
 			continue
 		}
-		out[hash] = meta
+		meta, err := UnmarshalChunkMetadata(data)
+		if err != nil {
+			log.Printf("chunk store: ignoring the record of chunk %s: %v", id, err)
+			continue
+		}
+		out[id] = meta
 	}
 	return out, nil
 }
@@ -213,27 +267,27 @@ func readChunks(tx kvstore.Tx, hashes []string) (map[string]*ChunkMetadata, erro
 // keys that it can use: its record, and its entries in the index.
 const changedAtOnce = 25
 
-// updateChunks is the only way to change records. change gets some of the hashes, and all
+// updateChunks is the only way to change records. change gets some of the chunks, and all
 // that is known about them, which it changes, adds to or deletes from. It may run again
 // with the same ones. What it returns is collected, also if there is an error later.
 //
 // The index of chunks by backend follows from the records, in the same transaction.
-func (r *ChunkStore) updateChunks(ctx context.Context, hashes []string, change func(hashes []string, known map[string]*ChunkMetadata) []ChunkCopy) (all []ChunkCopy, err error) {
-	for batch := range slices.Chunk(slices.Compact(slices.Sorted(slices.Values(hashes))), changedAtOnce) {
+func (r *ChunkStore) updateChunks(ctx context.Context, ids []ChunkID, change func(ids []ChunkID, known map[ChunkID]*ChunkMetadata) []ChunkCopy) (all []ChunkCopy, err error) {
+	for batch := range slices.Chunk(slices.Compact(slices.SortedFunc(slices.Values(ids), compareChunks)), changedAtOnce) {
 		var out []ChunkCopy
 		err := r.store.WriteTx(ctx, func(tx kvstore.Tx) error {
 			known, err := readChunks(tx, batch)
 			if err != nil {
 				return err
 			}
-			before := make(map[string]ChunkMetadata, len(known))
-			for hash, meta := range known {
-				before[hash] = *meta
+			before := make(map[ChunkID]ChunkMetadata, len(known))
+			for id, meta := range known {
+				before[id] = *meta
 			}
 			out = change(batch, known)
-			for _, hash := range batch {
-				was, existed := before[hash]
-				if err := writeChunk(tx, hash, was, existed, known[hash]); err != nil {
+			for _, id := range batch {
+				was, existed := before[id]
+				if err := writeChunk(tx, id, was, existed, known[id]); err != nil {
 					return err
 				}
 			}
@@ -248,10 +302,10 @@ func (r *ChunkStore) updateChunks(ctx context.Context, hashes []string, change f
 }
 
 // writeChunk saves what changed about a chunk, which is gone if now is nil.
-func writeChunk(tx kvstore.Tx, hash string, was ChunkMetadata, existed bool, now *ChunkMetadata) error {
+func writeChunk(tx kvstore.Tx, id ChunkID, was ChunkMetadata, existed bool, now *ChunkMetadata) error {
 	in := map[string]bool{} // the backends, and whether the chunk is there now
 	if existed {
-		for _, c := range was.Copies(hash) {
+		for _, c := range was.Copies(id) {
 			in[c.BackendID] = false
 		}
 	}
@@ -259,18 +313,18 @@ func writeChunk(tx kvstore.Tx, hash string, was ChunkMetadata, existed bool, now
 	case now == nil && !existed, now != nil && existed && *now == was:
 		return nil
 	case now == nil:
-		if err := tx.Delete(chunkKey(hash)); err != nil {
+		if err := tx.Delete(chunkKey(id)); err != nil {
 			return err
 		}
 	default:
 		b, err := now.Marshal()
 		if err != nil {
-			return fmt.Errorf("chunk %s: %w", hash, err)
+			return fmt.Errorf("chunk %s: %w", id, err)
 		}
-		if err := tx.Set(chunkKey(hash), b); err != nil {
+		if err := tx.Set(chunkKey(id), b); err != nil {
 			return err
 		}
-		for _, c := range now.Copies(hash) {
+		for _, c := range now.Copies(id) {
 			if _, indexed := in[c.BackendID]; indexed {
 				delete(in, c.BackendID)
 				continue
@@ -281,9 +335,9 @@ func writeChunk(tx kvstore.Tx, hash string, was ChunkMetadata, existed bool, now
 	for backendID, there := range in {
 		var err error
 		if there {
-			err = tx.Set(indexKey(backendID, hash), nil)
+			err = tx.Set(indexKey(backendID, id), nil)
 		} else {
-			err = tx.Delete(indexKey(backendID, hash))
+			err = tx.Delete(indexKey(backendID, id))
 		}
 		if err != nil {
 			return err
@@ -293,32 +347,36 @@ func writeChunk(tx kvstore.Tx, hash string, was ChunkMetadata, existed bool, now
 }
 
 // GetChunks looks up what is known about chunks. Those that aren't known are left out.
-func (r *ChunkStore) GetChunks(ctx context.Context, hashes []string) (map[string]*ChunkMetadata, error) {
-	var out map[string]*ChunkMetadata
+func (r *ChunkStore) GetChunks(ctx context.Context, ids []ChunkID) (map[ChunkID]*ChunkMetadata, error) {
+	var out map[ChunkID]*ChunkMetadata
 	err := r.store.ReadTx(ctx, func(tx kvstore.Tx) (err error) {
-		out, err = readChunks(tx, hashes)
+		out, err = readChunks(tx, ids)
 		return err
 	})
 	return out, err
 }
 
 // ListChunks goes through all chunks there are, up to limit at a time, starting
-// after the hash in cursor (empty for the first page). next is empty on the last
+// after the cursor (empty for the first page). next is empty on the last
 // page. A page can hold fewer than limit, because records that can't be read are
 // left out.
-func (r *ChunkStore) ListChunks(ctx context.Context, cursor string, limit int) (chunks map[string]*ChunkMetadata, next string, err error) {
+func (r *ChunkStore) ListChunks(ctx context.Context, cursor string, limit int) (chunks map[ChunkID]*ChunkMetadata, next string, err error) {
 	entries, next, err := r.store.Scan(ctx, kvstore.NSChunkMetadata, cursor, limit)
 	if err != nil {
 		return nil, "", err
 	}
-	chunks = make(map[string]*ChunkMetadata, len(entries))
+	chunks = make(map[ChunkID]*ChunkMetadata, len(entries))
 	for _, e := range entries {
+		id, err := ParseChunkID(e.ID)
+		if err != nil {
+			return nil, "", err
+		}
 		meta, err := UnmarshalChunkMetadata(e.Value)
 		if err != nil {
 			log.Printf("chunk store: ignoring the record of chunk %s: %v", e.ID, err)
 			continue
 		}
-		chunks[e.ID] = meta
+		chunks[id] = meta
 	}
 	return chunks, next, nil
 }
@@ -327,16 +385,16 @@ func (r *ChunkStore) ListChunks(ctx context.Context, cursor string, limit int) (
 // records that those that are VALIDATED were used today. Chunks that aren't known
 // are left out, and nothing is written about them: that happens when storage
 // reports that they arrived.
-func (r *ChunkStore) ReferenceExistingChunks(ctx context.Context, hashes []string) (map[string]*ChunkMetadata, error) {
+func (r *ChunkStore) ReferenceExistingChunks(ctx context.Context, ids []ChunkID) (map[ChunkID]*ChunkMetadata, error) {
 	today := todayTimestamp()
-	out, err := r.GetChunks(ctx, hashes)
+	out, err := r.GetChunks(ctx, ids)
 	if err != nil {
 		return nil, err
 	}
-	var stale []string
-	for hash, meta := range out {
+	var stale []ChunkID
+	for id, meta := range out {
 		if meta.State == ChunkStateValidated && meta.LastReferencedDay < today {
-			stale = append(stale, hash)
+			stale = append(stale, id)
 		}
 	}
 	if len(stale) == 0 {
@@ -345,15 +403,15 @@ func (r *ChunkStore) ReferenceExistingChunks(ctx context.Context, hashes []strin
 
 	// Read them again in the transaction that writes them. A record that changed
 	// since then must be neither overwritten nor reported as it was.
-	_, err = r.updateChunks(ctx, stale, func(batch []string, known map[string]*ChunkMetadata) []ChunkCopy {
-		for _, hash := range batch {
-			delete(out, hash)
+	_, err = r.updateChunks(ctx, stale, func(batch []ChunkID, known map[ChunkID]*ChunkMetadata) []ChunkCopy {
+		for _, id := range batch {
+			delete(out, id)
 		}
-		for hash, meta := range known {
+		for id, meta := range known {
 			if meta.State == ChunkStateValidated {
 				meta.LastReferencedDay = max(meta.LastReferencedDay, today)
 			}
-			out[hash] = meta
+			out[id] = meta
 		}
 		return nil
 	})
@@ -372,15 +430,15 @@ func (r *ChunkStore) ReferenceExistingChunks(ctx context.Context, hashes []strin
 // the very copy that is marked is ignored, because its bytes may be gone already.
 func (r *ChunkStore) AddValidatedChunks(ctx context.Context, copies []ChunkCopy) (unused []ChunkCopy, err error) {
 	today := todayTimestamp()
-	arrived := map[string][]ChunkCopy{}
+	arrived := map[ChunkID][]ChunkCopy{}
 	for _, c := range copies {
-		arrived[c.Hash] = append(arrived[c.Hash], c)
+		arrived[c.ChunkID] = append(arrived[c.ChunkID], c)
 	}
-	return r.updateChunks(ctx, slices.Collect(maps.Keys(arrived)), func(batch []string, known map[string]*ChunkMetadata) (unused []ChunkCopy) {
-		for _, hash := range batch {
-			for _, c := range arrived[hash] {
-				current := known[hash]
-				isKnown := current != nil && slices.Contains(current.Copies(hash), c)
+	return r.updateChunks(ctx, slices.Collect(maps.Keys(arrived)), func(batch []ChunkID, known map[ChunkID]*ChunkMetadata) (unused []ChunkCopy) {
+		for _, id := range batch {
+			for _, c := range arrived[id] {
+				current := known[id]
+				isKnown := current != nil && slices.Contains(current.Copies(id), c)
 				switch {
 				case current == nil:
 				case current.State == ChunkStateValidated:
@@ -393,9 +451,9 @@ func (r *ChunkStore) AddValidatedChunks(ctx context.Context, copies []ChunkCopy)
 				case isKnown:
 					continue
 				default:
-					unused = append(unused, current.Copies(hash)...)
+					unused = append(unused, current.Copies(id)...)
 				}
-				known[hash] = &ChunkMetadata{
+				known[id] = &ChunkMetadata{
 					State: ChunkStateValidated, WriteID: c.WriteID, StorageBackend: c.BackendID, LastReferencedDay: today,
 				}
 			}
@@ -413,11 +471,11 @@ const MaxChunksPerCall = 100
 // needs one uploads it again, as another copy.
 //
 // Any use of a chunk since it was seen changes its record, and it is left alone.
-func (r *ChunkStore) MarkUnusedChunks(ctx context.Context, seen map[string]*ChunkMetadata) (marked []ChunkCopy, err error) {
-	return r.updateChunks(ctx, slices.Collect(maps.Keys(seen)), func(_ []string, known map[string]*ChunkMetadata) (marked []ChunkCopy) {
-		for hash, meta := range known {
-			if *meta == *seen[hash] {
-				marked = append(marked, meta.Copies(hash)...)
+func (r *ChunkStore) MarkUnusedChunks(ctx context.Context, seen map[ChunkID]*ChunkMetadata) (marked []ChunkCopy, err error) {
+	return r.updateChunks(ctx, slices.Collect(maps.Keys(seen)), func(_ []ChunkID, known map[ChunkID]*ChunkMetadata) (marked []ChunkCopy) {
+		for id, meta := range known {
+			if *meta == *seen[id] {
+				marked = append(marked, meta.Copies(id)...)
 				meta.State = ChunkStateGCMarked
 			}
 		}
@@ -428,11 +486,11 @@ func (r *ChunkStore) MarkUnusedChunks(ctx context.Context, seen map[string]*Chun
 // RemoveMarkedChunks is the last step of deleting chunks, once storage has deleted
 // these copies. It forgets the chunks, except those that have a new copy by now.
 func (r *ChunkStore) RemoveMarkedChunks(ctx context.Context, copies []ChunkCopy) error {
-	deleted, hashes := setOf(copies)
-	_, err := r.updateChunks(ctx, hashes, func(_ []string, known map[string]*ChunkMetadata) []ChunkCopy {
-		for hash, meta := range known {
-			if meta.State == ChunkStateGCMarked && !slices.ContainsFunc(meta.Copies(hash), func(c ChunkCopy) bool { return !deleted[c] }) {
-				delete(known, hash)
+	deleted, ids := setOf(copies)
+	_, err := r.updateChunks(ctx, ids, func(_ []ChunkID, known map[ChunkID]*ChunkMetadata) []ChunkCopy {
+		for id, meta := range known {
+			if meta.State == ChunkStateGCMarked && !slices.ContainsFunc(meta.Copies(id), func(c ChunkCopy) bool { return !deleted[c] }) {
+				delete(known, id)
 			}
 		}
 		return nil
@@ -440,12 +498,12 @@ func (r *ChunkStore) RemoveMarkedChunks(ctx context.Context, copies []ChunkCopy)
 	return err
 }
 
-// setOf returns copies as a set, and their hashes.
-func setOf(copies []ChunkCopy) (set map[ChunkCopy]bool, hashes []string) {
+// setOf returns copies as a set, and which chunks they are of.
+func setOf(copies []ChunkCopy) (set map[ChunkCopy]bool, ids []ChunkID) {
 	set = make(map[ChunkCopy]bool, len(copies))
 	for _, c := range copies {
 		set[c] = true
-		hashes = append(hashes, c.Hash)
+		ids = append(ids, c.ChunkID)
 	}
-	return set, hashes
+	return set, ids
 }

@@ -29,6 +29,10 @@ func (Cluster) Fields() []ent.Field {
 		// a backup would hand out generations a second time. Clearing this makes the
 		// next engine that starts choose another, and every client list again.
 		field.String("feed_epoch").MaxLen(32).Optional().Nillable(),
+		// Whether what several organizations upload is stored once for all of them. Otherwise
+		// each has chunks of its own. It counts for uploads from now on: every version says
+		// whose chunks it has. See fsops.ChunkOwner.
+		field.Bool("shares_chunks").Default(false),
 		field.Time("created_at").Default(utcNow).Immutable().SchemaType(timestampType),
 	}
 }

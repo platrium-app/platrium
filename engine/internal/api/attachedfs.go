@@ -30,7 +30,7 @@ func NewAttachedFSHandler(storageManager *storage.Manager) *AttachedFSHandler {
 func (h *AttachedFSHandler) Routes() chi.Router {
 	r := chi.NewRouter()
 	r.Put("/{backendId}/{stagingId}", h.AttachedFSUploadHandler)
-	r.Get("/{backendId}/{name}", h.AttachedFSDownloadHandler)
+	r.Get("/{backendId}/{owner}/{name}", h.AttachedFSDownloadHandler)
 	return r
 }
 
@@ -84,7 +84,7 @@ func (h *AttachedFSHandler) AttachedFSUploadHandler(w http.ResponseWriter, r *ht
 	w.WriteHeader(http.StatusOK)
 }
 
-// AttachedFSDownloadHandler handles GET /api/attachedfs/{backendId}/{name}, streaming chunk data from local storage.
+// AttachedFSDownloadHandler handles GET /api/attachedfs/{backendId}/{owner}/{name}, streaming chunk data from local storage.
 //
 // @Summary      Stream Object Chunk
 // @Description  Directly streams a chunk payload from local storage using a signed download URL. Supports HTTP Range requests natively.
@@ -95,10 +95,10 @@ func (h *AttachedFSHandler) AttachedFSUploadHandler(w http.ResponseWriter, r *ht
 // @Success      200  {file}  file "Chunk data"
 // @Failure      400  {string}  string "Bad Request"
 // @Failure      401  {string}  string "Unauthorized - Expired or Invalid signature"
-// @Router       /api/attachedfs/{backendId}/{name} [get]
+// @Router       /api/attachedfs/{backendId}/{owner}/{name} [get]
 func (h *AttachedFSHandler) AttachedFSDownloadHandler(w http.ResponseWriter, r *http.Request) {
 	backendId := chi.URLParam(r, "backendId")
-	name := chi.URLParam(r, "name")
+	name := chi.URLParam(r, "owner") + "/" + chi.URLParam(r, "name")
 	sig := r.URL.Query().Get("sig")
 	expiresStr := r.URL.Query().Get("expires")
 

@@ -167,19 +167,19 @@ func (b *Bucket) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 // GenerateChunkUploadURLs implements storage.Backend.
-func (b *Bucket) GenerateChunkUploadURLs(_ context.Context, chunks map[string]storage.ChunkUploadInfo) (map[string]storage.Upload, error) {
-	out := make(map[string]storage.Upload, len(chunks))
-	for hash, info := range chunks {
-		out[hash] = storage.Upload{URL: fmt.Sprintf("%s%s?size=%d", b.url, info.Path, info.Size), Headers: map[string]string{"x-hash": hash}}
+func (b *Bucket) GenerateChunkUploadURLs(_ context.Context, chunks map[fsops.ChunkID]storage.ChunkUploadInfo) (map[fsops.ChunkID]storage.Upload, error) {
+	out := make(map[fsops.ChunkID]storage.Upload, len(chunks))
+	for id, info := range chunks {
+		out[id] = storage.Upload{URL: fmt.Sprintf("%s%s?size=%d", b.url, info.Path, info.Size), Headers: map[string]string{"x-hash": id.Hash}}
 	}
 	return out, nil
 }
 
 // GenerateChunkDownloadURLs implements storage.Backend.
-func (b *Bucket) GenerateChunkDownloadURLs(_ context.Context, copies []fsops.ChunkCopy) (map[string]storage.DownloadURL, error) {
-	out := make(map[string]storage.DownloadURL, len(copies))
+func (b *Bucket) GenerateChunkDownloadURLs(_ context.Context, copies []fsops.ChunkCopy) (map[fsops.ChunkID]storage.DownloadURL, error) {
+	out := make(map[fsops.ChunkID]storage.DownloadURL, len(copies))
 	for _, c := range copies {
-		out[c.Hash] = storage.DownloadURL{URL: b.url + key(c), ExpiresAt: time.Now().Add(time.Hour)}
+		out[c.ChunkID] = storage.DownloadURL{URL: b.url + storage.ChunkPath(c), ExpiresAt: time.Now().Add(time.Hour)}
 	}
 	return out, nil
 }
@@ -189,7 +189,7 @@ func (b *Bucket) DeleteChunks(_ context.Context, copies []fsops.ChunkCopy) error
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	for _, c := range copies {
-		delete(b.objects, key(c))
+		delete(b.objects, storage.ChunkPath(c))
 	}
 	return nil
 }
@@ -200,7 +200,7 @@ func (b *Bucket) ChunkSizes(_ context.Context, copies []fsops.ChunkCopy) (map[fs
 	defer b.mu.Unlock()
 	out := map[fsops.ChunkCopy]int64{}
 	for _, c := range copies {
-		if data, ok := b.objects[key(c)]; ok {
+		if data, ok := b.objects[storage.ChunkPath(c)]; ok {
 			out[c] = int64(len(data))
 		}
 	}
@@ -208,10 +208,10 @@ func (b *Bucket) ChunkSizes(_ context.Context, copies []fsops.ChunkCopy) (map[fs
 }
 
 // FindChunks implements storage.Backend.
-func (b *Bucket) FindChunks(_ context.Context, hashes []string) ([]fsops.ChunkCopy, error) {
+func (b *Bucket) FindChunks(_ context.Context, ids []fsops.ChunkID) ([]fsops.ChunkCopy, error) {
 	var out []fsops.ChunkCopy
 	for _, k := range b.Keys() {
-		if c, ok := storage.ParseChunkPath(b.id, k); ok && slices.Contains(hashes, c.Hash) {
+		if c, ok := storage.ParseChunkPath(b.id, k); ok && slices.Contains(ids, c.ChunkID) {
 			out = append(out, c)
 		}
 	}
@@ -223,8 +223,4 @@ func (b *Bucket) Keys() []string {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return slices.Sorted(maps.Keys(b.objects))
-}
-
-func key(c fsops.ChunkCopy) string {
-	return storage.GetShardedPath(storage.ObjectTypeChunk, storage.ChunkName(c))
 }

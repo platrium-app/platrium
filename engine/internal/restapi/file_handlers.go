@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"mime"
 	"slices"
 	"strconv"
@@ -201,9 +202,10 @@ func (api *RestAPI) UploadSessionChunks(ctx context.Context, request UploadSessi
 	}
 	items := make([]item, len(request.Body.Items))
 	total := 0
-	sizes := map[string]int64{} // of every chunk
+	sizes := map[fsops.ChunkID]int64{} // of every chunk
+	owners := map[string]string{}      // by hash
 	grant, limited := fileGrantFrom(ctx)
-	var unique []string
+	var unique []fsops.ChunkID
 	for i, it := range request.Body.Items {
 		if err := api.Tickets.Open(ticket.KindUpload, it.Ticket, &items[i].claims); err != nil {
 			return UploadSessionChunks401JSONResponse{Message: ptr(ticketMessage(err))}, nil
@@ -221,11 +223,17 @@ func (api *RestAPI) UploadSessionChunks(ctx context.Context, request UploadSessi
 			if size < 1 {
 				return UploadSessionChunks400JSONResponse{Message: ptr("an empty file has no chunks")}, nil
 			}
-			if known, ok := sizes[h]; ok && known != size {
+			id := fsops.ChunkID{Hash: h, Owner: items[i].claims.ChunkOwner}
+			if owner, ok := owners[h]; ok && owner != id.Owner {
+				// Only if the setting changed between two tickets: the answer has room for one.
+				return UploadSessionChunks400JSONResponse{Message: ptr(fmt.Sprintf("the chunk %s is in files that can't be uploaded in one call", h))}, nil
+			}
+			owners[h] = id.Owner
+			if known, ok := sizes[id]; ok && known != size {
 				return UploadSessionChunks400JSONResponse{Message: ptr(fmt.Sprintf("the chunk %s can't have both %d and %d bytes", h, known, size))}, nil
 			} else if !ok {
-				sizes[h] = size
-				unique = append(unique, h)
+				sizes[id] = size
+				unique = append(unique, id)
 			}
 		}
 	}
@@ -238,22 +246,22 @@ func (api *RestAPI) UploadSessionChunks(ctx context.Context, request UploadSessi
 	if err != nil {
 		return nil, fmt.Errorf("failed to query chunk store: %w", err)
 	}
-	missing := map[string]int64{}
-	for _, h := range unique {
-		if meta, ok := existing[h]; !ok || meta.State != fsops.ChunkStateValidated {
-			missing[h] = sizes[h]
+	missing := map[fsops.ChunkID]int64{}
+	for _, id := range unique {
+		if meta, ok := existing[id]; !ok || meta.State != fsops.ChunkStateValidated {
+			missing[id] = sizes[id]
 		} else {
 			telemetry.UploadChunks.Add(ctx, 1, api.StorageManager.Kind(meta.StorageBackend), telemetry.Reused)
 		}
 	}
-	urls := map[string]storage.Upload{}
+	urls := map[fsops.ChunkID]storage.Upload{}
 	if len(missing) > 0 {
 		if urls, err = api.StorageManager.GenerateChunkUploadURLs(ctx, missing); err != nil {
 			return nil, fmt.Errorf("failed to generate upload URLs: %w", err)
 		}
-		for h := range missing {
-			if _, ok := urls[h]; !ok {
-				return nil, fmt.Errorf("missing presigned URL for chunk %s", h)
+		for id := range missing {
+			if _, ok := urls[id]; !ok {
+				return nil, fmt.Errorf("missing presigned URL for chunk %s", id)
 			}
 		}
 	}
@@ -261,12 +269,12 @@ func (api *RestAPI) UploadSessionChunks(ctx context.Context, request UploadSessi
 	resp := UploadSessionChunks200JSONResponse{
 		Uploads: make(map[string]FilesChunkUpload, len(urls)), Items: make([]FilesUploadChunksItemResult, len(items)),
 	}
-	for h, u := range urls {
+	for id, u := range urls {
 		headers := u.Headers
 		if headers == nil {
 			headers = map[string]string{}
 		}
-		resp.Uploads[h] = FilesChunkUpload{Url: u.URL, Headers: headers}
+		resp.Uploads[id.Hash] = FilesChunkUpload{Url: u.URL, Headers: headers}
 	}
 	for i, it := range items {
 		receipts := make(map[string]string, len(it.hashes))
@@ -454,9 +462,9 @@ func presigned(u storage.DownloadURL) FilesDownloadSessionPresignedChunk {
 	return FilesDownloadSessionPresignedChunk{DownloadUrl: u.URL, ExpiresAt: u.ExpiresAt.Unix()}
 }
 
-func uniqueStrings(in []string) []string {
-	seen := make(map[string]struct{}, len(in))
-	out := make([]string, 0, len(in))
+func unique[T comparable](in []T) []T {
+	seen := make(map[T]struct{}, len(in))
+	out := make([]T, 0, len(in))
 	for _, s := range in {
 		if _, ok := seen[s]; !ok {
 			seen[s] = struct{}{}
@@ -474,9 +482,9 @@ func (api *RestAPI) DownloadSessionChunks(ctx context.Context, request DownloadS
 
 	total := 0
 	grant, limited := fileGrantFrom(ctx)
-	resolved := make([]map[int32]string, len(request.Body.Items))
+	resolved := make([]map[int32]fsops.ChunkID, len(request.Body.Items))
 	files := make([]int64, len(request.Body.Items)) // their sizes
-	var all []string
+	var all []fsops.ChunkID
 	for i, it := range request.Body.Items {
 		var claims downloadClaims
 		if err := api.Tickets.Open(ticket.KindDownload, it.Ticket, &claims); err != nil {
@@ -493,26 +501,24 @@ func (api *RestAPI) DownloadSessionChunks(ctx context.Context, request DownloadS
 		if err != nil {
 			return DownloadSessionChunks401JSONResponse{Message: ptr("invalid ticket")}, nil
 		}
-		hashes, err := api.resolveChunkIndices(ctx, ref, it.Indices)
+		chunks, err := api.resolveChunkIndices(ctx, ref, it.Indices)
 		if err != nil {
 			return nil, fmt.Errorf("failed to read file manifest: %w", err)
 		}
-		resolved[i] = hashes
-		for _, h := range hashes {
-			all = append(all, h)
-		}
+		resolved[i] = chunks
+		all = slices.AppendSeq(all, maps.Values(chunks))
 	}
 
-	urls, err := api.StorageManager.GenerateChunkDownloadURLs(ctx, uniqueStrings(all))
+	urls, err := api.StorageManager.GenerateChunkDownloadURLs(ctx, unique(all))
 	if err != nil {
 		return nil, fmt.Errorf("failed to generate chunk download URLs: %w", err)
 	}
 	resp := DownloadSessionChunks200JSONResponse{Items: make([]FilesDownloadChunksItemResult, len(resolved))}
-	for i, hashes := range resolved {
-		chunks := make(map[string]FilesDownloadSessionPresignedChunk, len(hashes))
+	for i, ids := range resolved {
+		chunks := make(map[string]FilesDownloadSessionPresignedChunk, len(ids))
 		processing := []int32{}
-		for idx, h := range hashes {
-			if u, ok := urls[h]; ok {
+		for idx, id := range ids {
+			if u, ok := urls[id]; ok {
 				chunks[strconv.Itoa(int(idx))] = presigned(u)
 				telemetry.DownloadBytes.Add(ctx, int(fsops.ChunkLen(files[i], int64(idx) == (files[i]-1)/fsops.ChunkSize)))
 			} else {
@@ -600,10 +606,10 @@ func (api *RestAPI) DownloadSessionRefresh(ctx context.Context, request Download
 	return DownloadSessionRefresh200JSONResponse{Tickets: results, TicketsExpireAt: expires.Unix()}, nil
 }
 
-// resolveChunkIndices looks up the hash at each requested chunk index.
+// resolveChunkIndices looks up the chunk at each requested chunk index.
 // Clients ask for consecutive runs, so the indices are read run by run, which
 // keeps a batch to a page or two of the manifest.
-func (api *RestAPI) resolveChunkIndices(ctx context.Context, ref fsops.ManifestRef, indices []int32) (map[int32]string, error) {
+func (api *RestAPI) resolveChunkIndices(ctx context.Context, ref fsops.ManifestRef, indices []int32) (map[int32]fsops.ChunkID, error) {
 	total := int32(ref.Chunks())
 	valid := make([]int32, 0, len(indices))
 	for _, idx := range indices {
@@ -614,18 +620,18 @@ func (api *RestAPI) resolveChunkIndices(ctx context.Context, ref fsops.ManifestR
 	slices.Sort(valid)
 	valid = slices.Compact(valid)
 
-	out := make(map[int32]string, len(valid))
+	out := make(map[int32]fsops.ChunkID, len(valid))
 	for i := 0; i < len(valid); {
 		j := i + 1
 		for j < len(valid) && valid[j] == valid[j-1]+1 {
 			j++
 		}
-		hashes, err := api.FSOps.Chunks(ctx, ref, int(valid[i]), j-i)
+		chunks, err := api.FSOps.Chunks(ctx, ref, int(valid[i]), j-i)
 		if err != nil {
 			return nil, err
 		}
-		for k, h := range hashes {
-			out[valid[i]+int32(k)] = h
+		for k, id := range chunks {
+			out[valid[i]+int32(k)] = id
 		}
 		i = j
 	}

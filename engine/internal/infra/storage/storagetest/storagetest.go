@@ -93,13 +93,13 @@ func Run(t *testing.T, backendType, backendID string, open func(t *testing.T, qu
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !urls[c.Hash].ExpiresAt.After(time.Now()) {
-			t.Errorf("the download URL expires at %s", urls[c.Hash].ExpiresAt)
+		if !urls[c.ChunkID].ExpiresAt.After(time.Now()) {
+			t.Errorf("the download URL expires at %s", urls[c.ChunkID].ExpiresAt)
 		}
-		if got := get(t, urls[c.Hash].URL, ""); !bytes.Equal(got, data) {
+		if got := get(t, urls[c.ChunkID].URL, ""); !bytes.Equal(got, data) {
 			t.Error("other bytes came back")
 		}
-		if got := get(t, urls[c.Hash].URL, "bytes=1000-1999"); !bytes.Equal(got, data[1000:2000]) {
+		if got := get(t, urls[c.ChunkID].URL, "bytes=1000-1999"); !bytes.Equal(got, data[1000:2000]) {
 			t.Error("a range came back wrong")
 		}
 		if size, ok := r.size(t, c); !ok || size != int64(len(data)) {
@@ -239,14 +239,14 @@ func (r *rig) presign(t *testing.T, data []byte) (fsops.ChunkCopy, storage.Uploa
 func (r *rig) presignSized(t *testing.T, data []byte, size int64) (fsops.ChunkCopy, storage.Upload) {
 	t.Helper()
 	sum := sha256.Sum256(data)
-	c := fsops.ChunkCopy{Hash: hex.EncodeToString(sum[:]), WriteID: nanoid.Must(), BackendID: r.id}
-	urls, err := r.b.GenerateChunkUploadURLs(t.Context(), map[string]storage.ChunkUploadInfo{
-		c.Hash: {WriteID: c.WriteID, Path: storage.GetShardedPath(storage.ObjectTypeChunk, storage.ChunkName(c)), Size: size},
+	c := fsops.ChunkCopy{ChunkID: fsops.ChunkID{Hash: hex.EncodeToString(sum[:]), Owner: "org"}, WriteID: nanoid.Must(), BackendID: r.id}
+	urls, err := r.b.GenerateChunkUploadURLs(t.Context(), map[fsops.ChunkID]storage.ChunkUploadInfo{
+		c.ChunkID: {WriteID: c.WriteID, Path: storage.ChunkPath(c), Size: size},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	return c, urls[c.Hash]
+	return c, urls[c.ChunkID]
 }
 
 // put uploads in the background, because a backend may answer only once the arrival
@@ -296,11 +296,11 @@ func (r *rig) size(t *testing.T, c fsops.ChunkCopy) (int64, bool) {
 		t.Fatal(err)
 	}
 	size, ok := sizes[c]
-	found, err := r.b.FindChunks(t.Context(), []string{c.Hash, strings.Repeat("0", 64)})
+	found, err := r.b.FindChunks(t.Context(), []fsops.ChunkID{c.ChunkID, {Hash: strings.Repeat("0", 64), Owner: c.Owner}, {Hash: c.Hash, Owner: "other"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if slices.Contains(found, c) != ok {
+	if slices.Contains(found, c) != ok || slices.ContainsFunc(found, func(f fsops.ChunkCopy) bool { return f.ChunkID != c.ChunkID }) {
 		t.Errorf("it has the size of %+v: %v, but looking for the chunk finds %+v", c, ok, found)
 	}
 	return size, ok

@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"path"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -143,6 +144,9 @@ func TestABackendMustSayWhatArrives(t *testing.T) {
 	}
 }
 
+// chunkOf is a chunk of the organization "org".
+func chunkOf(hash string) fsops.ChunkID { return fsops.ChunkID{Hash: hash, Owner: "org"} }
+
 func hashOf(data []byte) string {
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:])
@@ -152,11 +156,11 @@ func hashOf(data []byte) string {
 func (r *rig) presign(t *testing.T, data []byte) (stagingID, sig string) {
 	t.Helper()
 	hash := hashOf(data)
-	urls, err := r.m.GenerateChunkUploadURLs(t.Context(), map[string]int64{hash: int64(len(data))})
+	urls, err := r.m.GenerateChunkUploadURLs(t.Context(), map[fsops.ChunkID]int64{chunkOf(hash): int64(len(data))})
 	if err != nil {
 		t.Fatal(err)
 	}
-	u, err := url.Parse(urls[hash].URL)
+	u, err := url.Parse(urls[chunkOf(hash)].URL)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -181,11 +185,11 @@ func (r *rig) files(t *testing.T) []string {
 
 func (r *rig) current(t *testing.T, hash string) *fsops.ChunkMetadata {
 	t.Helper()
-	got, err := r.chunks.GetChunks(t.Context(), []string{hash})
+	got, err := r.chunks.GetChunks(t.Context(), []fsops.ChunkID{chunkOf(hash)})
 	if err != nil {
 		t.Fatal(err)
 	}
-	return got[hash]
+	return got[chunkOf(hash)]
 }
 
 func TestTwoUploadsOfOneChunkLeaveOneFile(t *testing.T) {
@@ -201,16 +205,16 @@ func TestTwoUploadsOfOneChunkLeaveOneFile(t *testing.T) {
 		}
 	}
 
-	if left := r.files(t); len(left) != 1 || left[0] != storage.ChunkName(r.current(t, hash).Copy(hash)) {
+	if left := r.files(t); len(left) != 1 || left[0] != path.Base(storage.ChunkName(r.current(t, hash).Copy(chunkOf(hash)))) {
 		t.Errorf("left %v, recorded %+v", left, r.current(t, hash))
 	}
 
-	urls, err := r.m.GenerateChunkDownloadURLs(t.Context(), []string{hash})
+	urls, err := r.m.GenerateChunkDownloadURLs(t.Context(), []fsops.ChunkID{chunkOf(hash)})
 	if err != nil {
 		t.Fatal(err)
 	}
-	u, _ := url.Parse(urls[hash].URL)
-	f, err := r.afs.GetChunkReader(path.Base(u.Path))
+	u, _ := url.Parse(urls[chunkOf(hash)].URL)
+	f, err := r.afs.GetChunkReader(strings.TrimPrefix(u.Path, "/api/attachedfs/default/"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -299,13 +303,13 @@ func TestUploadsWaitForTheStoreToComeBack(t *testing.T) {
 }
 
 func TestChunkPaths(t *testing.T) {
-	c := fsops.ChunkCopy{Hash: hashOf(nil), WriteID: "w", BackendID: "b"}
+	c := fsops.ChunkCopy{ChunkID: chunkOf(hashOf(nil)), WriteID: "w", BackendID: "b"}
 	name := storage.ChunkName(c)
-	p := storage.GetShardedPath(storage.ObjectTypeChunk, name)
+	p := storage.ChunkPath(c)
 	if got, ok := storage.ParseChunkPath("b", p); !ok || got != c {
 		t.Errorf("parsed %+v, %v", got, ok)
 	}
-	for _, bad := range []string{"", ".", "/", name, "/" + p, "other/" + p, "chunk/00/00/" + name, path.Dir(p)} {
+	for _, bad := range []string{"", ".", "/", name, "/" + p, "other/" + p, "chunk/org/00/00/" + path.Base(p), strings.Replace(p, "org", "other/org", 1), strings.Replace(p, "org/", "", 1), path.Dir(p)} {
 		if got, ok := storage.ParseChunkPath("b", bad); ok {
 			t.Errorf("%q must be refused, got %+v", bad, got)
 		}
@@ -315,18 +319,20 @@ func TestChunkPaths(t *testing.T) {
 func TestChunkNames(t *testing.T) {
 	r := newRig(t)
 	hash := hashOf(nil)
-	if h, id, ok := storage.ParseChunkName(storage.ChunkName(fsops.ChunkCopy{Hash: hash, WriteID: "a_B-9"})); !ok || h != hash || id != "a_B-9" {
-		t.Errorf("parsed %q, %q, %v", h, id, ok)
+	want := fsops.ChunkCopy{ChunkID: fsops.ChunkID{Hash: hash, Owner: "-o_R9"}, WriteID: "a_B-9"}
+	if got, ok := storage.ParseChunkName(storage.ChunkName(want)); !ok || got != want {
+		t.Errorf("parsed %+v, %v", got, ok)
 	}
-	for _, name := range []string{"", hash, hash + ".", hash + ".a/b", hash + ".a.b", "../../etc/passwd", hash[1:] + ".a", hash + ".a\n"} {
-		if _, _, ok := storage.ParseChunkName(name); ok {
+	for _, name := range []string{"", hash, "o/" + hash, hash + ".a", "/" + hash + ".a", "../" + hash + ".a", "a/b/" + hash + ".a", "o/" + hash + ".", "o/" + hash + ".a/b", "o/" + hash + ".a.b",
+		"../../etc/passwd", "o/" + hash[1:] + ".a", "o/" + hash + ".a\n"} {
+		if _, ok := storage.ParseChunkName(name); ok {
 			t.Errorf("%q must be refused", name)
 		}
 		if _, err := r.afs.GetChunkReader(name); err == nil {
 			t.Errorf("reading %q must be refused", name)
 		}
 	}
-	gone := []fsops.ChunkCopy{{Hash: hash, WriteID: "never-there", BackendID: "default"}}
+	gone := []fsops.ChunkCopy{{ChunkID: chunkOf(hash), WriteID: "never-there", BackendID: "default"}}
 	if err := r.m.DeleteChunks(t.Context(), gone); err != nil {
 		t.Errorf("deleting a chunk that isn't there: %v", err)
 	}

@@ -118,7 +118,7 @@ func newEnv(t *testing.T) *env {
 
 	var tenantID, userID string
 	err = d.WithTx(ctx, func(tx *ent.Tx) error {
-		tn, err := tx.Tenant.Create().SetAlias("a").SetName("a").Save(ctx)
+		tn, err := tx.Tenant.Create().SetID("org").SetAlias("a").SetName("a").Save(ctx)
 		if err != nil {
 			return err
 		}
@@ -199,6 +199,9 @@ func TestPurgeExpiredTrash(t *testing.T) {
 	}
 }
 
+// chunkOf is a chunk of the only organization there is.
+func chunkOf(hash string) fsops.ChunkID { return fsops.ChunkID{Hash: hash, Owner: "org"} }
+
 func hashN(n int) string {
 	sum := sha256.Sum256(fmt.Append(nil, n))
 	return hex.EncodeToString(sum[:])
@@ -214,7 +217,7 @@ func (e *env) chunk(t *testing.T, hash string, size int, daysAgo int) {
 		t.Fatal(err)
 	}
 	err = e.kv.WriteTx(t.Context(), func(tx kvstore.Tx) error {
-		return tx.Set(kvstore.Key{Namespace: kvstore.NSChunkMetadata, ID: hash}, raw)
+		return tx.Set(kvstore.Key{Namespace: kvstore.NSChunkMetadata, ID: chunkOf(hash).String()}, raw)
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -222,7 +225,7 @@ func (e *env) chunk(t *testing.T, hash string, size int, daysAgo int) {
 	if size == 0 {
 		return // recorded, but not on the disk
 	}
-	path := filepath.Join(e.disk, storage.GetShardedPath(storage.ObjectTypeChunk, storage.ChunkName(meta.Copy(hash))))
+	path := e.path(meta.Copy(chunkOf(hash)))
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
 	}

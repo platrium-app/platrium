@@ -46,7 +46,7 @@ func (j *FindLostChunks) find(ctx context.Context, now time.Time) (string, error
 	now = now.UTC()
 	var done, incomplete int
 	var failed error
-	asked := map[string]bool{}
+	asked := map[fsops.ChunkID]bool{}
 	for cursor := ""; ; {
 		waiting := func() *ent.FileVersionQuery {
 			return j.DB.FileVersion.Query().Where(fileversion.WaitsForNotNil())
@@ -67,17 +67,21 @@ func (j *FindLostChunks) find(ctx context.Context, now time.Time) (string, error
 
 		// Each version waits for one chunk at a time, and for the next once that is there.
 		for {
-			var hashes []string
+			var chunks []fsops.ChunkID
 			for _, v := range versions {
-				if !asked[*v.WaitsFor] {
-					asked[*v.WaitsFor] = true
-					hashes = append(hashes, *v.WaitsFor)
+				ref, err := fsops.ParseManifestRef(v.Manifest)
+				if err != nil {
+					return "", fmt.Errorf("version %s: %w", v.ID, err)
+				}
+				if id := (fsops.ChunkID{Hash: *v.WaitsFor, Owner: ref.Owner()}); !asked[id] {
+					asked[id] = true
+					chunks = append(chunks, id)
 				}
 			}
-			if len(hashes) == 0 {
+			if len(chunks) == 0 {
 				break
 			}
-			copies, err := j.Storage.FindChunks(ctx, hashes)
+			copies, err := j.Storage.FindChunks(ctx, chunks)
 			if ctx.Err() != nil {
 				return "", ctx.Err()
 			}
@@ -86,7 +90,7 @@ func (j *FindLostChunks) find(ctx context.Context, now time.Time) (string, error
 			}
 			events := make([]storage.StorageEventArgs, len(copies))
 			for i, c := range copies {
-				events[i] = storage.StorageEventArgs{Backend: c.BackendID, Path: storage.GetShardedPath(storage.ObjectTypeChunk, storage.ChunkName(c))}
+				events[i] = storage.StorageEventArgs{Backend: c.BackendID, Path: storage.ChunkPath(c)}
 			}
 			if err := j.Events.RunBatch(ctx, events); err != nil {
 				return "", err

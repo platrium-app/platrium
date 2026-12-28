@@ -22,34 +22,34 @@ import (
 
 // Awaited is the chunk that a version waits for. All chunks after it are confirmed.
 type Awaited struct {
-	Hash  string
+	Chunk ChunkID
 	Index int // in the file, from 0
 }
 
-func awaitedBy(v *ent.FileVersion) *Awaited {
+func awaitedBy(v *ent.FileVersion, ref ManifestRef) *Awaited {
 	if v.WaitsFor == nil {
 		return nil
 	}
-	return &Awaited{*v.WaitsFor, *v.WaitsForIndex}
+	return &Awaited{ChunkID{*v.WaitsFor, ref.Owner()}, *v.WaitsForIndex}
 }
 
 // chunkLookup says which chunks are confirmed, and remembers those that are.
 type chunkLookup struct {
 	store     *ChunkStore
-	confirmed map[string]bool
+	confirmed map[ChunkID]bool
 }
 
-func (l *chunkLookup) load(ctx context.Context, hashes []string) error {
-	hashes = slices.DeleteFunc(slices.Clone(hashes), func(h string) bool { return l.confirmed[h] })
-	slices.Sort(hashes)
-	for batch := range slices.Chunk(slices.Compact(hashes), MaxChunksPerCall) {
+func (l *chunkLookup) load(ctx context.Context, ids []ChunkID) error {
+	ids = slices.DeleteFunc(slices.Clone(ids), func(id ChunkID) bool { return l.confirmed[id] })
+	slices.SortFunc(ids, compareChunks)
+	for batch := range slices.Chunk(slices.Compact(ids), MaxChunksPerCall) {
 		known, err := l.store.GetChunks(ctx, batch)
 		if err != nil {
 			return err
 		}
-		for h, meta := range known {
+		for id, meta := range known {
 			if meta.State == ChunkStateValidated {
-				l.confirmed[h] = true
+				l.confirmed[id] = true
 			}
 		}
 	}
@@ -58,19 +58,19 @@ func (l *chunkLookup) load(ctx context.Context, hashes []string) error {
 
 // last returns the last chunk before an index that isn't confirmed, or nil. chunks returns
 // count of them from an index on.
-func (l *chunkLookup) last(ctx context.Context, before int, chunks func(first, count int) ([]string, error)) (*Awaited, error) {
+func (l *chunkLookup) last(ctx context.Context, before int, chunks func(first, count int) ([]ChunkID, error)) (*Awaited, error) {
 	for end := before; end > 0; end -= MaxChunksPerCall {
 		first := max(0, end-MaxChunksPerCall)
-		hashes, err := chunks(first, end-first)
+		ids, err := chunks(first, end-first)
 		if err != nil {
 			return nil, err
 		}
-		if err := l.load(ctx, hashes); err != nil {
+		if err := l.load(ctx, ids); err != nil {
 			return nil, err
 		}
-		for i, h := range slices.Backward(hashes) {
-			if !l.confirmed[h] {
-				return &Awaited{h, first + i}, nil
+		for i, id := range slices.Backward(ids) {
+			if !l.confirmed[id] {
+				return &Awaited{id, first + i}, nil
 			}
 		}
 	}
@@ -78,23 +78,23 @@ func (l *chunkLookup) last(ctx context.Context, before int, chunks func(first, c
 }
 
 // WaitsFor returns what Content.WaitsFor is for files with these chunks.
-func (f *FSOps) WaitsFor(ctx context.Context, files [][]string) ([]*Awaited, error) {
+func (f *FSOps) WaitsFor(ctx context.Context, files [][]ChunkID) ([]*Awaited, error) {
 	out := make([]*Awaited, len(files))
 	if f.ChunkStore == nil {
 		return out, nil
 	}
-	l := &chunkLookup{f.ChunkStore, map[string]bool{}}
+	l := &chunkLookup{f.ChunkStore, map[ChunkID]bool{}}
 	// The ends of all files at once, which is all there is of small ones.
-	var ends []string
-	for _, hashes := range files {
-		ends = append(ends, hashes[max(0, len(hashes)-MaxChunksPerCall):]...)
+	var ends []ChunkID
+	for _, ids := range files {
+		ends = append(ends, ids[max(0, len(ids)-MaxChunksPerCall):]...)
 	}
 	if err := l.load(ctx, ends); err != nil {
 		return nil, err
 	}
-	for i, hashes := range files {
+	for i, ids := range files {
 		var err error
-		out[i], err = l.last(ctx, len(hashes), func(first, count int) ([]string, error) { return hashes[first : first+count], nil })
+		out[i], err = l.last(ctx, len(ids), func(first, count int) ([]ChunkID, error) { return ids[first : first+count], nil })
 		if err != nil {
 			return nil, err
 		}
@@ -104,22 +104,31 @@ func (f *FSOps) WaitsFor(ctx context.Context, files [][]string) ([]*Awaited, err
 
 // ChunksArrived moves on the files that wait for one of these chunks. Call it after they
 // are confirmed. It may be called any number of times.
-func (f *FSOps) ChunksArrived(ctx context.Context, hashes []string) error {
-	for len(hashes) > 0 {
+func (f *FSOps) ChunksArrived(ctx context.Context, ids []ChunkID) error {
+	for len(ids) > 0 {
+		arrived := map[ChunkID]bool{}
+		var hashes []string
+		for _, id := range ids {
+			arrived[id] = true
+			hashes = append(hashes, id.Hash)
+		}
 		waiting, err := f.db.FileVersion.Query().Where(fileversion.WaitsForIn(hashes...)).All(ctx)
 		if err != nil {
 			return fmt.Errorf("failed to look for files that wait for chunks: %w", err)
 		}
 		// The next one may arrive before anybody knows that it is waited for.
-		hashes = nil
-		l := &chunkLookup{f.ChunkStore, map[string]bool{}}
+		ids = nil
+		l := &chunkLookup{f.ChunkStore, map[ChunkID]bool{}}
 		for _, v := range waiting {
 			ref, err := ParseManifestRef(v.Manifest)
 			if err != nil {
 				return fmt.Errorf("version %s: %w", v.ID, err)
 			}
-			was := awaitedBy(v)
-			next, err := l.last(ctx, was.Index+1, func(first, count int) ([]string, error) {
+			was := awaitedBy(v, ref)
+			if !arrived[was.Chunk] {
+				continue // it waits for the same bytes, but of another owner
+			}
+			next, err := l.last(ctx, was.Index+1, func(first, count int) ([]ChunkID, error) {
 				return f.manifests.Chunks(ctx, ref, first, count)
 			})
 			if err != nil {
@@ -132,7 +141,7 @@ func (f *FSOps) ChunksArrived(ctx context.Context, hashes []string) error {
 				return err
 			}
 			if next != nil {
-				hashes = append(hashes, next.Hash)
+				ids = append(ids, next.Chunk)
 			}
 		}
 	}
@@ -152,7 +161,7 @@ func (f *FSOps) nowWaitsFor(ctx context.Context, v *ent.FileVersion, next *Await
 		arrived = false // it may run again
 		u := tx.FileVersion.Update().Where(fileversion.ID(v.ID), fileversion.WaitsFor(*v.WaitsFor), fileversion.WaitsForIndex(*v.WaitsForIndex))
 		if next != nil {
-			u.SetWaitsFor(next.Hash).SetWaitsForIndex(next.Index)
+			u.SetWaitsFor(next.Chunk.Hash).SetWaitsForIndex(next.Index)
 		} else {
 			u.ClearWaitsFor().ClearWaitsForIndex()
 		}
@@ -183,14 +192,14 @@ func (f *FSOps) nowWaitsFor(ctx context.Context, v *ent.FileVersion, next *Await
 // CheckArrived is ChunksArrived for versions that were just saved: what they wait for may
 // have arrived while they were. Call it after the commit.
 func (f *FSOps) CheckArrived(ctx context.Context, waitsFor ...*Awaited) {
-	var hashes []string
+	var ids []ChunkID
 	for _, a := range waitsFor {
 		if a != nil {
-			hashes = append(hashes, a.Hash)
+			ids = append(ids, a.Chunk)
 		}
 	}
 	// The files are saved, whether or not the caller is still there.
-	if err := f.ChunksArrived(context.WithoutCancel(ctx), hashes); err != nil {
+	if err := f.ChunksArrived(context.WithoutCancel(ctx), ids); err != nil {
 		log.Printf("fsops: could not check whether the chunks of new files arrived: %v", err)
 	}
 }

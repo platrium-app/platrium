@@ -370,8 +370,8 @@ func TestWhereNewFilesGo(t *testing.T) {
 		t.Helper()
 		look()
 		hash := hashOf([]byte("new"))
-		urls, err := s.Storage.GenerateChunkUploadURLs(ctx, map[string]int64{hash: 3})
-		if err != nil || !strings.Contains(urls[hash].URL, "/"+id+"/") {
+		urls, err := s.Storage.GenerateChunkUploadURLs(ctx, map[fsops.ChunkID]int64{chunkOf(hash): 3})
+		if err != nil || !strings.Contains(urls[chunkOf(hash)].URL, "/"+id+"/") {
 			t.Errorf("new files don't go to %s: %v %v", id, urls, err)
 		}
 	}
@@ -404,7 +404,7 @@ func TestWhereNewFilesGo(t *testing.T) {
 
 	// It can only go once nothing is in it.
 	hash := hashOf([]byte("still there"))
-	if _, err := s.Chunks.AddValidatedChunks(ctx, []fsops.ChunkCopy{{Hash: hash, WriteID: "w", BackendID: "default"}}); err != nil {
+	if _, err := s.Chunks.AddValidatedChunks(ctx, []fsops.ChunkCopy{{ChunkID: chunkOf(hash), WriteID: "w", BackendID: "default"}}); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.b.Remove(ctx, "default"); !errors.Is(err, apperr.ErrConflict) {

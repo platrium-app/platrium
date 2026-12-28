@@ -230,24 +230,24 @@ func (l *AttachedFSBackend) report(ctx context.Context, path string) error {
 }
 
 // GenerateChunkUploadURLs registers temporary write sessions in KV and targets the local instance route with HMAC.
-func (l *AttachedFSBackend) GenerateChunkUploadURLs(ctx context.Context, chunks map[string]ChunkUploadInfo) (map[string]Upload, error) {
-	urls := make(map[string]Upload, len(chunks))
-	for hash, info := range chunks {
+func (l *AttachedFSBackend) GenerateChunkUploadURLs(ctx context.Context, chunks map[fsops.ChunkID]ChunkUploadInfo) (map[fsops.ChunkID]Upload, error) {
+	urls := make(map[fsops.ChunkID]Upload, len(chunks))
+	for id, info := range chunks {
 		stagingId := nanoid.Must()
 
-		if err := l.store.SetUpload(ctx, stagingId, UploadSession{Hash: hash, WriteID: info.WriteID, Path: info.Path, Size: info.Size}); err != nil {
+		if err := l.store.SetUpload(ctx, stagingId, UploadSession{Hash: id.Hash, WriteID: info.WriteID, Path: info.Path, Size: info.Size}); err != nil {
 			return nil, fmt.Errorf("failed to create upload session: %w", err)
 		}
 
 		sig := l.SignWriteURL(stagingId)
-		urls[hash] = Upload{URL: fmt.Sprintf("%s/api/attachedfs/%s/%s?sig=%s", l.apiBaseURL, l.backendId, stagingId, sig)}
+		urls[id] = Upload{URL: fmt.Sprintf("%s/api/attachedfs/%s/%s?sig=%s", l.apiBaseURL, l.backendId, stagingId, sig)}
 	}
 	return urls, nil
 }
 
 // GenerateChunkDownloadURLs implements stateless time-bound URL generation for chunks.
-func (l *AttachedFSBackend) GenerateChunkDownloadURLs(ctx context.Context, copies []fsops.ChunkCopy) (map[string]DownloadURL, error) {
-	urls := make(map[string]DownloadURL, len(copies))
+func (l *AttachedFSBackend) GenerateChunkDownloadURLs(ctx context.Context, copies []fsops.ChunkCopy) (map[fsops.ChunkID]DownloadURL, error) {
+	urls := make(map[fsops.ChunkID]DownloadURL, len(copies))
 
 	// TODO: Take an arg for expiry if default isn't the preferred one.
 	expiresAt := time.Now().Add(downloadURLLifetime)
@@ -256,7 +256,7 @@ func (l *AttachedFSBackend) GenerateChunkDownloadURLs(ctx context.Context, copie
 	for _, c := range copies {
 		name := ChunkName(c)
 		sig := l.SignReadURL(name, expiresStr)
-		urls[c.Hash] = DownloadURL{
+		urls[c.ChunkID] = DownloadURL{
 			URL:       fmt.Sprintf("%s/api/attachedfs/%s/%s?expires=%s&sig=%s", l.apiBaseURL, l.backendId, name, expiresStr, sig),
 			ExpiresAt: time.Unix(expiresAt.Unix(), 0),
 		}
@@ -400,23 +400,19 @@ func (l *AttachedFSBackend) VerifyReadURL(name string, expiresStr string, signat
 	return hmac.Equal([]byte(expected), []byte(signature))
 }
 
-// chunkPath is where the chunk stored under name is on disk. Only names that
-// ChunkName makes are accepted, so a name can't lead out of the mount.
-func (l *AttachedFSBackend) chunkPath(name string) (string, error) {
-	if _, _, ok := ParseChunkName(name); !ok {
-		return "", fmt.Errorf("%q is not a chunk name", name)
-	}
-	return filepath.Join(l.mountPath, GetShardedPath(ObjectTypeChunk, name)), nil
+func (l *AttachedFSBackend) chunkPath(c fsops.ChunkCopy) string {
+	return filepath.Join(l.mountPath, ChunkPath(c))
 }
 
 // GetChunkReader opens the chunk stored under name and returns a stream that supports seeking.
+// Only names that ChunkName makes are accepted, so a name can't lead out of the mount.
 // The caller is responsible for closing the stream.
 func (l *AttachedFSBackend) GetChunkReader(name string) (io.ReadSeekCloser, error) {
-	p, err := l.chunkPath(name)
-	if err != nil {
-		return nil, err
+	c, ok := ParseChunkName(name)
+	if !ok {
+		return nil, fmt.Errorf("%q is not a chunk name", name)
 	}
-	return os.Open(p)
+	return os.Open(l.chunkPath(c))
 }
 
 // DeleteChunks implements Backend.
@@ -426,11 +422,7 @@ func (l *AttachedFSBackend) DeleteChunks(ctx context.Context, copies []fsops.Chu
 		if err := ctx.Err(); err != nil {
 			return errors.Join(append(failed, err)...)
 		}
-		p, err := l.chunkPath(ChunkName(c))
-		if err == nil {
-			err = os.Remove(p)
-		}
-		if err != nil && !errors.Is(err, os.ErrNotExist) {
+		if err := os.Remove(l.chunkPath(c)); err != nil && !errors.Is(err, os.ErrNotExist) {
 			failed = append(failed, err)
 		}
 	}
@@ -444,11 +436,7 @@ func (l *AttachedFSBackend) ChunkSizes(ctx context.Context, copies []fsops.Chunk
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		p, err := l.chunkPath(ChunkName(c))
-		if err != nil {
-			return nil, err
-		}
-		info, err := os.Stat(p)
+		info, err := os.Stat(l.chunkPath(c))
 		if errors.Is(err, os.ErrNotExist) {
 			continue
 		}
@@ -461,16 +449,16 @@ func (l *AttachedFSBackend) ChunkSizes(ctx context.Context, copies []fsops.Chunk
 }
 
 // FindChunks implements Backend.
-func (l *AttachedFSBackend) FindChunks(ctx context.Context, hashes []string) ([]fsops.ChunkCopy, error) {
+func (l *AttachedFSBackend) FindChunks(ctx context.Context, ids []fsops.ChunkID) ([]fsops.ChunkCopy, error) {
 	if err := l.disks.CheckDisk(l.backendId, l.mountPath); err != nil {
 		return nil, err // nothing would be found where the disk isn't mounted
 	}
 	var out []fsops.ChunkCopy
-	for _, hash := range hashes {
+	for _, id := range ids {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		prefix := chunkPathPrefix(hash)
+		prefix := chunkPathPrefix(id)
 		entries, err := os.ReadDir(filepath.Join(l.mountPath, filepath.Dir(prefix)))
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return nil, err

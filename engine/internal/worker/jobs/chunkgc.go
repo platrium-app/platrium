@@ -2,8 +2,6 @@ package jobs
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
 	"time"
 
@@ -113,20 +111,17 @@ func (j *ChunkGC) collect(ctx context.Context, now time.Time, reportOnly bool) (
 			return r, fmt.Errorf("failed to list the chunks: %w", err)
 		}
 		r.Chunks += len(page)
-		unused, recent := map[string]*fsops.ChunkMetadata{}, map[string]*fsops.ChunkMetadata{}
-		for hash, meta := range page {
-			key, err := chunkHash(hash)
-			if err != nil {
-				return r, err
-			}
+		unused, recent := map[fsops.ChunkID]*fsops.ChunkMetadata{}, map[fsops.ChunkID]*fsops.ChunkMetadata{}
+		for id, meta := range page {
+			key := id.String()
 			// The day of the last use counts to its end.
 			lastUsed := time.Unix(meta.LastReferencedDay, 0).Add(24 * time.Hour)
 			switch {
-			case used.Test(key):
-			case !lastUsed.Before(since) || purged.Test(key):
-				recent[hash] = meta
+			case used.TestString(key):
+			case !lastUsed.Before(since) || purged.TestString(key):
+				recent[id] = meta
 			default:
-				unused[hash] = meta
+				unused[id] = meta
 			}
 		}
 		if err := j.add(ctx, &r.Recent, copiesOf(recent)); err != nil {
@@ -156,7 +151,7 @@ func (j *ChunkGC) collect(ctx context.Context, now time.Time, reportOnly bool) (
 
 // delete deletes chunks that are unused, except those that somebody started to use
 // since they were listed. The records go last, and only if all bytes are gone.
-func (j *ChunkGC) delete(ctx context.Context, deleted *chunkTotal, unused map[string]*fsops.ChunkMetadata) error {
+func (j *ChunkGC) delete(ctx context.Context, deleted *chunkTotal, unused map[fsops.ChunkID]*fsops.ChunkMetadata) error {
 	marked, err := j.Chunks.MarkUnusedChunks(ctx, unused)
 	if err != nil {
 		return fmt.Errorf("failed to mark chunks: %w", err)
@@ -176,10 +171,10 @@ func (j *ChunkGC) delete(ctx context.Context, deleted *chunkTotal, unused map[st
 	return nil
 }
 
-func copiesOf(chunks map[string]*fsops.ChunkMetadata) []fsops.ChunkCopy {
+func copiesOf(chunks map[fsops.ChunkID]*fsops.ChunkMetadata) []fsops.ChunkCopy {
 	out := make([]fsops.ChunkCopy, 0, len(chunks))
-	for hash, meta := range chunks {
-		out = append(out, meta.Copies(hash)...)
+	for id, meta := range chunks {
+		out = append(out, meta.Copies(id)...)
 	}
 	return out
 }
@@ -190,9 +185,9 @@ func (j *ChunkGC) add(ctx context.Context, t *chunkTotal, copies []fsops.ChunkCo
 	if err != nil {
 		return fmt.Errorf("failed to look up the size of chunks: %w", err)
 	}
-	chunks := map[string]bool{} // one that moves to other storage has two copies
+	chunks := map[fsops.ChunkID]bool{} // one that moves to other storage has two copies
 	for _, c := range copies {
-		chunks[c.Hash] = true
+		chunks[c.ChunkID] = true
 	}
 	t.Chunks += len(chunks)
 	for _, size := range sizes {
@@ -284,28 +279,15 @@ func (j *ChunkGC) addManifest(ctx context.Context, filter *bloom.BloomFilter, ve
 		return fmt.Errorf("version %s: %w", versionID, err)
 	}
 	for first := 0; first < ref.Chunks(); first += manifestStep {
-		hashes, err := j.Manifests.Chunks(ctx, ref, first, manifestStep)
+		chunks, err := j.Manifests.Chunks(ctx, ref, first, manifestStep)
 		if err != nil {
 			return fmt.Errorf("version %s: %w", versionID, err)
 		}
-		for _, hash := range hashes {
-			key, err := chunkHash(hash)
-			if err != nil {
-				return fmt.Errorf("version %s: %w", versionID, err)
-			}
-			filter.Add(key)
+		for _, id := range chunks {
+			filter.AddString(id.String())
 		}
 	}
 	return nil
-}
-
-// chunkHash turns the name of a chunk into the bytes of its hash.
-func chunkHash(name string) ([]byte, error) {
-	b, err := hex.DecodeString(name)
-	if err != nil || len(b) != sha256.Size {
-		return nil, fmt.Errorf("chunk %q is not named by a SHA-256 hash", name)
-	}
-	return b, nil
 }
 
 // sum adds up a column. Unlike ent.Sum, it is 0 and not NULL without any rows.
