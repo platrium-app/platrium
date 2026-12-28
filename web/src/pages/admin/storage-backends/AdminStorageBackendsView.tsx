@@ -84,7 +84,9 @@ export default function AdminStorageBackendsView() {
     <div className="flex h-full w-full flex-1 flex-col overflow-hidden">
       <div className="flex shrink-0 flex-wrap items-center gap-2 pb-3">
         <p className="max-w-xl text-sm text-muted-foreground">
-          Where this server keeps the contents of files.
+          The disks and buckets that hold the contents of all files on this
+          server. New files go to the oldest one that is connected, and you can
+          migrate files from one to another.
         </p>
         <div className="ml-auto flex items-center gap-2">
           {edition.StorageActions && <edition.StorageActions />}

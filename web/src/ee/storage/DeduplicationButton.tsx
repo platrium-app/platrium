@@ -24,15 +24,15 @@ const OPTIONS: {
 }[] = [
   {
     scope: "TENANT",
-    title: "Within each organization",
+    title: "Within each tenant",
     description:
-      "Every organization has its own copy. No two organizations share stored contents.",
+      "Every tenant has its own copy. No two tenants share stored contents.",
   },
   {
     scope: "CLUSTER",
-    title: "Across all organizations",
+    title: "Across all tenants",
     description:
-      "One copy for the whole server. Saves the most space. Best when all organizations trust each other.",
+      "One copy for the whole server. Saves the most space. Best when all tenants trust each other.",
   },
 ]
 

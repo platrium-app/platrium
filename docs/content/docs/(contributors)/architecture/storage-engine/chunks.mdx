@@ -51,8 +51,8 @@ Every chunk has an **owner**, which is part of its name: the ID of the organizat
 
 | Deduplication | Owner of new chunks | The same file in two organizations |
 |---|---|---|
-| Within each organization (default) | The organization's ID | Is stored twice |
-| Across all organizations | `shared` | Is stored once |
+| Within each tenant (default) | The organization's ID | Is stored twice |
+| Across all tenants | `shared` | Is stored once |
 
 The setting is the column `shares_chunks` of the `cluster` table. The Enterprise Edition has it at *Cluster Administration → Storage Backends → Deduplication*. The Community Edition always uses the organization's ID.
 
