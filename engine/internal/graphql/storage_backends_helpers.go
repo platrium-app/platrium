@@ -26,7 +26,7 @@ func orNil(s string) *string {
 
 func mapStorageBackend(b storage.Status) *StorageBackend {
 	out := &StorageBackend{
-		ID: b.ID, Name: b.Name, Type: b.Type.Name, TypeTitle: b.Type.Title, State: b.State, Problem: orNil(b.Problem),
+		ID: b.ID, Pool: b.Pool, Name: b.Name, Type: b.Type.Name, TypeTitle: b.Type.Title, State: b.State, Problem: orNil(b.Problem),
 		Settings:   MapFormValues(b.Settings),
 		SecretsSet: append([]string{}, b.SecretsSet...), ByHand: b.ByHand, CreatedAt: b.CreatedAt,
 		Steps: mapStorageSteps(b.Steps), Teardown: mapStorageSteps(b.Teardown),
@@ -35,14 +35,20 @@ func mapStorageBackend(b storage.Status) *StorageBackend {
 	if h := b.Webhook; h != nil {
 		out.Webhook = &StorageWebhook{URL: h.URL, TokenCreatedAt: h.TokenCreatedAt, Replacing: h.Replacing}
 	}
-	if m := b.Move; m != nil {
-		out.Move = &StorageMove{
-			To: m.To, State: m.State, Progress: m.Progress, WaitsUntil: m.WaitsUntil, Chunks: m.Moved, Size: m.Bytes,
-			Unreadable: append([]string{}, m.Unreadable...), Problem: orNil(m.Problem), RetryAt: m.RetryAt,
-			StartedAt: m.StartedAt, EndedAt: m.EndedAt,
-		}
-	}
+	out.Move = MapStorageMove(b.Move)
 	return out
+}
+
+// MapStorageMove returns nil if there is no move.
+func MapStorageMove(m *storage.MoveStatus) *StorageMove {
+	if m == nil {
+		return nil
+	}
+	return &StorageMove{
+		To: m.To, State: m.State, Progress: m.Progress, WaitsUntil: m.WaitsUntil, Chunks: m.Moved, Size: m.Bytes,
+		Unreadable: append([]string{}, m.Unreadable...), Problem: orNil(m.Problem), RetryAt: m.RetryAt,
+		StartedAt: m.StartedAt, EndedAt: m.EndedAt,
+	}
 }
 
 func mapInstructions(all []storage.Instruction) []*StorageInstruction {
@@ -73,8 +79,8 @@ func mapStorageBackends(all []storage.Status) []*StorageBackend {
 	return out
 }
 
-// storageBackend returns a backend after something was done with it.
-func (r *Resolver) storageBackend(ctx context.Context, id string, err error) (*StorageBackend, error) {
+// StorageBackend returns a backend after something was done with it.
+func (r *Resolver) StorageBackend(ctx context.Context, id string, err error) (*StorageBackend, error) {
 	if err != nil {
 		return nil, err
 	}

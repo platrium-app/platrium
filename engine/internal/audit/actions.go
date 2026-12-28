@@ -190,7 +190,7 @@ var adminData = map[string]string{
 	"adminUsers": "the list of users", "adminIdentitySources": "where users come from", "sharedDriveCreators": "who may create shared drives",
 	"identityProviders": "the identity providers", "identityProvider": "an identity provider",
 	"storageSettings": "the storage limits", "adminDrives": "the drives of the organization",
-	"storageBackends": "the storage backends", "storageBackendTypes": "the kinds of storage backends", "storageBackendsChanged": "the storage backends", "deduplicationScope": "the scope of deduplication",
+	"storageBackends": "the storage backends", "storageBackendTypes": "the kinds of storage backends", "storageBackendsChanged": "the storage backends", "storagePools": "the storage pools", "tenantStorage": "the storage pools of the tenants", "deduplicationScope": "the scope of deduplication",
 	"workerQueues": "the queues", "backgroundJobs": "the background jobs",
 	"workspaceReady": "the settings of WorkSpace apps", "workspaceApps": "the WorkSpace apps",
 	"tenants": "the organizations", "auditLog": "the settings of the audit log", "auditLogChanged": "the settings of the audit log",

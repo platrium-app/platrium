@@ -31,8 +31,11 @@ import (
 	"platrium/internal/infra/db/ent/tenant"
 	"platrium/internal/infra/db/ent/user"
 	"platrium/internal/infra/kvstore"
+	"platrium/internal/infra/storage"
+	"platrium/internal/infra/storage/storagetest"
 	"platrium/internal/orchestrator"
 	"platrium/internal/search"
+	"platrium/internal/secrets"
 )
 
 // The whole enterprise API: the server's administrators add an organization and limit it.
@@ -56,11 +59,14 @@ func TestTenants(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	queues := storagetest.NewQueues()
+	backends := storage.NewBackends(d, storage.NewManager(fsops.NewChunkStore(kv), queues), secrets.New("k"), storage.S3{Queues: queues}.Type())
 	srv := handler.New(NewSchema(&Resolver{
-		TenantAdmin:   tenants.NewAdmin(d, users, setup, licensing.New()),
-		TenantStorage: tenantstorage.NewAdmin(d, users, licensing.New()),
+		TenantAdmin:        tenants.NewAdmin(d, users, setup, licensing.New()),
+		TenantStorageAdmin: tenantstorage.NewAdmin(d, users, backends, licensing.New()),
 		Core: &core.Resolver{
-			Actors: actor.NewResolver(az, users), FSOps: fs, Authz: az, TenantStore: tenantStore, UserStore: users,
+			Backends: backends,
+			Actors:   actor.NewResolver(az, users), FSOps: fs, Authz: az, TenantStore: tenantStore, UserStore: users,
 			DriveOrch:    orchestrator.NewDriveOrchestrator(d, fs, az, users, policies),
 			UserAdmin:    orchestrator.NewUserAdmin(d, users, idps, lus),
 			StorageAdmin: orchestrator.NewStorageAdmin(d, fs, users),
@@ -184,4 +190,43 @@ func TestTenants(t *testing.T) {
 			t.Errorf("%s: %s, chunks of %s", scope, got, owner())
 		}
 	}
+	must("hanna@example.com", fmt.Sprintf(set, "TENANT"))
+
+	// They also choose which storage pool a tenant has.
+	pool := d.StoragePool.Create().SetName("Acme").SaveX(ctx).ID
+	backend := func(id string) *ent.StorageBackendCreate {
+		return d.StorageBackend.Create().SetID(id).SetType(storage.S3Type).SetState(string(storage.StateConnected)).SetSettings(map[string]string{})
+	}
+	backend("home").SaveX(ctx)
+	backend("acme").SetPoolID(pool).SaveX(ctx)
+	assign := func(id string) string {
+		return fmt.Sprintf(`mutation { setTenantStoragePool(tenantId: %q, pool: %q) { tenantName pool move { to state } } }`, ada.TenantID, id)
+	}
+	const pools = "{ storagePools { id name } tenantStorage { tenantName pool } storageBackends { id pool } }"
+	remove := fmt.Sprintf("mutation { removeStoragePool(id: %q) }", pool)
+	for _, query := range []string{
+		pools, assign(pool), remove, `mutation { addStoragePool(name: "x") { id } }`, fmt.Sprintf(`mutation { renameStoragePool(id: %q, name: "x") { id } }`, pool),
+		`mutation { setStorageBackendPool(id: "home", pool: "default") { id } }`, fmt.Sprintf("mutation { pauseTenantStorageMove(tenantId: %q) { pool } }", ada.TenantID),
+		fmt.Sprintf("mutation { resumeTenantStorageMove(tenantId: %q) { pool } }", ada.TenantID),
+	} {
+		refused("", query, "UNAUTHENTICATED")
+		refused("ada@example.com", query, "FORBIDDEN")
+	}
+	refused("hanna@example.com", assign("nothing"), "NOT_FOUND")
+	refused("hanna@example.com", assign("default"), "CONFLICT")
+	refused("hanna@example.com", `mutation { addStoragePool(name: " ") { id } }`, "BAD_REQUEST")
+	refused("hanna@example.com", remove, "CONFLICT")
+
+	must("hanna@example.com", fmt.Sprintf(set, "CLUSTER"))
+	refused("hanna@example.com", assign(pool), "CONFLICT")
+	must("hanna@example.com", fmt.Sprintf(set, "TENANT"))
+	if got, want := must("hanna@example.com", assign(pool)), fmt.Sprintf("map[setTenantStoragePool:map[move:map[state:RUNNING to:%s] pool:%s tenantName:Acme Corp]]", pool, pool); got != want {
+		t.Errorf("got %s, want %s", got, want)
+	}
+	refused("hanna@example.com", fmt.Sprintf(set, "CLUSTER"), "CONFLICT")
+	if got, want := must("hanna@example.com", pools), fmt.Sprintf("map[storageBackends:[map[id:home pool:default] map[id:acme pool:%s]] storagePools:[map[id:default name:] map[id:%s name:Acme]] tenantStorage:[map[pool:%s tenantName:Acme Corp]]]", pool, pool, pool); got != want {
+		t.Errorf("got %s, want %s", got, want)
+	}
+	must("hanna@example.com", assign("default"))
+	must("hanna@example.com", fmt.Sprintf(set, "CLUSTER"))
 }

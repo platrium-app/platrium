@@ -18,8 +18,8 @@ type Resolver struct {
 	TenantAdmin *tenants.Admin
 	// AuditLogAdmin is where audit logs are set up.
 	AuditLogAdmin *auditlog.Admin
-	// TenantStorage is how the files of organizations are kept apart.
-	TenantStorage *tenantstorage.Admin
+	// TenantStorageAdmin is how the files of organizations are kept apart.
+	TenantStorageAdmin *tenantstorage.Admin
 }
 
 // NewSchema returns the enterprise GraphQL API.

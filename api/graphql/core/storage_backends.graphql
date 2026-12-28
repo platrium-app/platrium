@@ -51,9 +51,9 @@ enum StorageMoveState {
   DONE
 }
 
-"How far moving the files of a storage backend to another one is."
+"How far moving the files of a storage backend to another one is, or those of a tenant to another pool."
 type StorageMove {
-  "The ID of the storage backend that the files go to."
+  "The ID of the storage backend that the files go to, or of the pool."
   to: ID!
   state: StorageMoveState!
   "From 0 to 1."
@@ -126,8 +126,18 @@ type StorageWebhook {
   replacing: Boolean!
 }
 
+"A group of storage backends. New files of a tenant go to one that is in its pool."
+type StoragePool {
+  "It is \"default\" for the pool that every server has."
+  id: ID!
+  "Empty for the default pool."
+  name: String!
+}
+
 type StorageBackend {
   id: ID!
+  "The ID of the storage pool that it is in."
+  pool: ID!
   "Empty if nobody gave it one."
   name: String!
   "The kind of storage. It is none of storageBackendTypes if another version of the server added it."
@@ -161,9 +171,13 @@ input AddStorageBackendInput {
   type: ID!
   settings: [FormValueInput!]!
   byHand: Boolean!
+  "The storage pool to put it in. Null is the default one."
+  pool: ID
 }
 
 extend type Query {
+  "The default pool, and then all others by name."
+  storagePools: [StoragePool!]! @requires(permission: STORAGE_BACKENDS_MANAGE)
   "The kinds of storage that can be added to this server."
   storageBackendTypes: [StorageBackendType!]! @requires(permission: STORAGE_BACKENDS_MANAGE)
   "Every storage backend, the oldest first."
@@ -184,10 +198,10 @@ extend type Mutation {
   createStorageWebhookToken(id: ID!): String! @requires(permission: STORAGE_BACKENDS_MANAGE)
   "Goes on with the setup from the step that failed or waits, or from an earlier one. A removal that failed goes on where it was."
   retryStorageBackend(id: ID!, fromStep: String): StorageBackend! @requires(permission: STORAGE_BACKENDS_MANAGE)
-  "Turns a storage backend off or on. It is a CONFLICT to turn off the last one that new files can go to."
+  "Turns a storage backend off or on. It is a CONFLICT to turn off the last one in a pool that new files go to."
   setStorageBackendEnabled(id: ID!, enabled: Boolean!): StorageBackend! @requires(permission: STORAGE_BACKENDS_MANAGE)
   """
-  Starts to move all files of a storage backend to another one, and turns it off for new files. Every file can be used meanwhile.
+  Starts to move all files of a storage backend to another one in the same pool, and turns it off for new files. Every file can be used meanwhile.
   To move them again after that is DONE also finds what couldn't be read before.
   """
   moveStorageBackendFiles(id: ID!, to: ID!): StorageBackend! @requires(permission: STORAGE_BACKENDS_MANAGE)

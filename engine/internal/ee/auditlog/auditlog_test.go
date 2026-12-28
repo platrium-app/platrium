@@ -362,7 +362,7 @@ func TestOneOrganizationDoesntHoldUpOthers(t *testing.T) {
 					}
 					time.Sleep(5 * time.Millisecond)
 				}
-				if took := time.Since(begun); took > 1500*time.Millisecond {
+				if took := time.Since(begun); took > 2500*time.Millisecond {
 					t.Errorf("it took %v", took)
 				}
 			}

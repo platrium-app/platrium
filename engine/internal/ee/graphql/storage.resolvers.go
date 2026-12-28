@@ -10,7 +10,74 @@ package eegraphql
 import (
 	"context"
 	"platrium/internal/ee/tenantstorage"
+	core "platrium/internal/graphql"
 )
+
+// AddStoragePool is the resolver for the addStoragePool field.
+func (r *mutationResolver) AddStoragePool(ctx context.Context, name string) (*core.StoragePool, error) {
+	p, err := r.Core.Actors.Principal(ctx)
+	if err != nil {
+		return nil, err
+	}
+	pool, err := r.TenantStorageAdmin.AddPool(ctx, p, name)
+	return mapPool(pool, err)
+}
+
+// RenameStoragePool is the resolver for the renameStoragePool field.
+func (r *mutationResolver) RenameStoragePool(ctx context.Context, id string, name string) (*core.StoragePool, error) {
+	p, err := r.Core.Actors.Principal(ctx)
+	if err != nil {
+		return nil, err
+	}
+	pool, err := r.TenantStorageAdmin.RenamePool(ctx, p, id, name)
+	return mapPool(pool, err)
+}
+
+// RemoveStoragePool is the resolver for the removeStoragePool field.
+func (r *mutationResolver) RemoveStoragePool(ctx context.Context, id string) (bool, error) {
+	p, err := r.Core.Actors.Principal(ctx)
+	if err != nil {
+		return false, err
+	}
+	err = r.TenantStorageAdmin.RemovePool(ctx, p, id)
+	return err == nil, err
+}
+
+// SetStorageBackendPool is the resolver for the setStorageBackendPool field.
+func (r *mutationResolver) SetStorageBackendPool(ctx context.Context, id string, pool string) (*core.StorageBackend, error) {
+	p, err := r.Core.Actors.Principal(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return r.Core.StorageBackend(ctx, id, r.TenantStorageAdmin.SetBackendPool(ctx, p, id, pool))
+}
+
+// SetTenantStoragePool is the resolver for the setTenantStoragePool field.
+func (r *mutationResolver) SetTenantStoragePool(ctx context.Context, tenantID string, pool string) (*TenantStorage, error) {
+	p, err := r.Core.Actors.Principal(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return r.tenantStorage(ctx, p, tenantID, r.TenantStorageAdmin.SetTenantPool(ctx, p, tenantID, pool))
+}
+
+// PauseTenantStorageMove is the resolver for the pauseTenantStorageMove field.
+func (r *mutationResolver) PauseTenantStorageMove(ctx context.Context, tenantID string) (*TenantStorage, error) {
+	p, err := r.Core.Actors.Principal(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return r.tenantStorage(ctx, p, tenantID, r.TenantStorageAdmin.PauseTenantMove(ctx, p, tenantID))
+}
+
+// ResumeTenantStorageMove is the resolver for the resumeTenantStorageMove field.
+func (r *mutationResolver) ResumeTenantStorageMove(ctx context.Context, tenantID string) (*TenantStorage, error) {
+	p, err := r.Core.Actors.Principal(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return r.tenantStorage(ctx, p, tenantID, r.TenantStorageAdmin.ResumeTenantMove(ctx, p, tenantID))
+}
 
 // SetDeduplicationScope is the resolver for the setDeduplicationScope field.
 func (r *mutationResolver) SetDeduplicationScope(ctx context.Context, scope tenantstorage.Scope) (tenantstorage.Scope, error) {
@@ -18,7 +85,24 @@ func (r *mutationResolver) SetDeduplicationScope(ctx context.Context, scope tena
 	if err != nil {
 		return "", err
 	}
-	return r.TenantStorage.SetDeduplication(ctx, p, scope)
+	return r.TenantStorageAdmin.SetDeduplication(ctx, p, scope)
+}
+
+// TenantStorage is the resolver for the tenantStorage field.
+func (r *queryResolver) TenantStorage(ctx context.Context) ([]*TenantStorage, error) {
+	p, err := r.Core.Actors.Principal(ctx)
+	if err != nil {
+		return nil, err
+	}
+	all, err := r.TenantStorageAdmin.Tenants(ctx, p)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]*TenantStorage, len(all))
+	for i, t := range all {
+		out[i] = mapTenantStorage(t)
+	}
+	return out, nil
 }
 
 // DeduplicationScope is the resolver for the deduplicationScope field.
@@ -27,5 +111,5 @@ func (r *queryResolver) DeduplicationScope(ctx context.Context) (tenantstorage.S
 	if err != nil {
 		return "", err
 	}
-	return r.TenantStorage.Deduplication(ctx, p)
+	return r.TenantStorageAdmin.Deduplication(ctx, p)
 }

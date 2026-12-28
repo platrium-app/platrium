@@ -30,7 +30,7 @@ func (e *edition) schema(core *graphql.Resolver, database *db.DB, setup *orchest
 	license := licensing.New()
 	return eegraphql.NewSchema(&eegraphql.Resolver{
 		Core: core, TenantAdmin: tenants.NewAdmin(database, core.UserStore, setup, license),
-		AuditLogAdmin: auditlog.NewAdmin(e.auditLog, core.UserStore, license),
-		TenantStorage: tenantstorage.NewAdmin(database, core.UserStore, license),
+		AuditLogAdmin:      auditlog.NewAdmin(e.auditLog, core.UserStore, license),
+		TenantStorageAdmin: tenantstorage.NewAdmin(database, core.UserStore, core.Backends, license),
 	})
 }

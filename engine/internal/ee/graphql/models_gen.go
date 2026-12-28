@@ -42,3 +42,11 @@ type AuditLog struct {
 	// Null until an administrator chose one.
 	Destination *AuditDestination `json:"destination,omitempty"`
 }
+
+// Which storage pool a tenant has, and how far moving its files there is.
+type TenantStorage struct {
+	TenantID   string                `json:"tenantId"`
+	TenantName string                `json:"tenantName"`
+	Pool       string                `json:"pool"`
+	Move       *graphql1.StorageMove `json:"move,omitempty"`
+}

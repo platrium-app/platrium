@@ -82,7 +82,7 @@ func newSetup(t *testing.T) *setup {
 	s.b = storage.NewBackends(s.DB, s.Storage, keys, disks.Type(),
 		storage.S3{Queues: s.queues, AppURL: "https://files.example/app", Endpoint: s.cloud.URL}.Type(), storage.Describe[fakeSettings](fakeStorage{s.queues}),
 		storage.GenericStore{Queues: s.queues, AppURL: s.url}.Type())
-	s.b.AppURL = s.url
+	s.b.AppURL, s.b.Manifests = s.url, s.Manifests
 	s.Backends = s.b
 	jobs, err := worker.NewJobController(s.DB, s.queues, []worker.Group{
 		{Name: "provisioning", Limit: 3, Jobs: []worker.Handler{worker.Handle(&ProvisionStorage{Backends: s.b}), worker.Handle(&MoveStorage{Backends: s.b})}},

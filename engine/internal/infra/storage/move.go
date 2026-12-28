@@ -417,7 +417,11 @@ func (b *Backends) advance(r *moveRow, did moved, problem string) {
 		return
 	}
 	m.Problem, m.Failures, m.Next = "", 0, now
-	m.Bad = append(m.Bad, did.bad...)
+	for _, id := range did.bad {
+		if !slices.Contains(m.Bad, id) { // several files may use it
+			m.Bad = append(m.Bad, id)
+		}
+	}
 	m.Bad = m.Bad[:min(len(m.Bad), maxBad)]
 	if did.from != m.From {
 		m.At = ""

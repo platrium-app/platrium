@@ -6,11 +6,35 @@ enum DeduplicationScope {
   CLUSTER
 }
 
+"Which storage pool a tenant has, and how far moving its files there is."
+type TenantStorage {
+  tenantId: ID!
+  tenantName: String!
+  pool: ID!
+  move: StorageMove
+}
+
 extend type Query {
+  "The tenants that have another storage pool than the default one, or had one before, by name."
+  tenantStorage: [TenantStorage!]! @requires(permission: STORAGE_BACKENDS_MANAGE)
   deduplicationScope: DeduplicationScope! @requires(permission: STORAGE_BACKENDS_MANAGE)
 }
 
 extend type Mutation {
-  "Counts for what is uploaded from now on. Files that are already there stay as they are."
+  addStoragePool(name: String!): StoragePool! @requires(permission: STORAGE_BACKENDS_MANAGE)
+  renameStoragePool(id: ID!, name: String!): StoragePool! @requires(permission: STORAGE_BACKENDS_MANAGE)
+  "Removes a pool that has no storage and no tenants. Otherwise it is a CONFLICT."
+  removeStoragePool(id: ID!): Boolean! @requires(permission: STORAGE_BACKENDS_MANAGE)
+  "Puts a storage backend in another pool. It has to be turned off and empty."
+  setStorageBackendPool(id: ID!, pool: ID!): StorageBackend! @requires(permission: STORAGE_BACKENDS_MANAGE)
+  """
+  Makes a tenant use a storage pool. New files go there right away, and the others are moved. Every file can be used meanwhile.
+  It is a CONFLICT while deduplication is between all tenants, except for the default pool.
+  """
+  setTenantStoragePool(tenantId: ID!, pool: ID!): TenantStorage! @requires(permission: STORAGE_BACKENDS_MANAGE)
+  pauseTenantStorageMove(tenantId: ID!): TenantStorage! @requires(permission: STORAGE_BACKENDS_MANAGE)
+  "Goes on with a move that is PAUSED, or tries again right away after a problem."
+  resumeTenantStorageMove(tenantId: ID!): TenantStorage! @requires(permission: STORAGE_BACKENDS_MANAGE)
+  "Counts for what is uploaded from now on. Files that are already there stay as they are. CLUSTER is a CONFLICT while a tenant has another storage pool than the default one."
   setDeduplicationScope(scope: DeduplicationScope!): DeduplicationScope! @requires(permission: STORAGE_BACKENDS_MANAGE)
 }

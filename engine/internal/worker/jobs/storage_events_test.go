@@ -34,7 +34,12 @@ func (e *env) addBucket(t *testing.T, id string) *storagetest.Bucket {
 // putChunk uploads a chunk to a bucket, without the engine.
 func putChunk(t *testing.T, b storage.Backend, id string, data []byte) fsops.ChunkCopy {
 	t.Helper()
-	c := fsops.ChunkCopy{ChunkID: chunkOf(hashOf(data)), WriteID: nanoid.Must(), BackendID: id}
+	return putChunkOf(t, "org", b, id, data)
+}
+
+func putChunkOf(t *testing.T, owner string, b storage.Backend, id string, data []byte) fsops.ChunkCopy {
+	t.Helper()
+	c := fsops.ChunkCopy{ChunkID: fsops.ChunkID{Hash: hashOf(data), Owner: owner}, WriteID: nanoid.Must(), BackendID: id}
 	urls, err := b.GenerateChunkUploadURLs(t.Context(), map[fsops.ChunkID]storage.ChunkUploadInfo{
 		c.ChunkID: {WriteID: c.WriteID, Path: storage.ChunkPath(c), Size: int64(len(data))},
 	})
