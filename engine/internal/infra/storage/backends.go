@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -21,6 +22,7 @@ import (
 	"platrium/internal/apperr"
 	"platrium/internal/audit"
 	"platrium/internal/framework/form"
+	"platrium/internal/fsops"
 	"platrium/internal/infra/db"
 	"platrium/internal/infra/db/ent"
 	"platrium/internal/infra/db/ent/storagebackend"
@@ -74,6 +76,8 @@ type Backends struct {
 	keys    *secrets.Keyring
 	types   []Type
 
+	// Manifests is needed to move the files of a tenant.
+	Manifests *fsops.ManifestStore
 	// AppURL is where storage reaches this server.
 	AppURL string
 	// Changed is called after every change, to tell all processes and open pages.
@@ -107,7 +111,7 @@ func NewBackends(d *db.DB, m *Manager, keys *secrets.Keyring, types ...Type) *Ba
 		opened: map[string]string{}, said: map[string]string{}, uploadsUntil: map[string]time.Time{},
 	}
 	m.Look = func(ctx context.Context) error { _, err := b.Look(ctx); return err }
-	m.TestArrived, m.Uploading = b.testArrived, b.uploading
+	m.TestArrived, m.Uploading, m.PoolOf = b.testArrived, b.uploading, b.poolOfOwner
 	return b
 }
 
@@ -167,6 +171,8 @@ type Status struct {
 	SecretsSet []string
 	Enabled    bool
 	ByHand     bool
+	// Pool is the ID of the pool that it is in.
+	Pool string
 	// Webhook is nil if the storage doesn't report over HTTP.
 	Webhook *WebhookStatus
 	Steps   []StepStatus
@@ -232,12 +238,12 @@ func (b *Backends) status(r *ent.StorageBackend) (Status, error) {
 	t, _ := b.typeOf(r.Type)
 	s := Status{
 		ID: r.ID, Name: r.Name, Type: t, State: State(r.State), Settings: r.Settings,
-		Enabled: r.Enabled, ByHand: r.ByHand, CreatedAt: r.CreatedAt,
+		Enabled: r.Enabled, ByHand: r.ByHand, CreatedAt: r.CreatedAt, Pool: cmp.Or(poolOf(r), DefaultPool),
 	}
 	if ready(r) && !r.Enabled {
 		s.State = StateDisabled
 	}
-	s.Move = moveStatus(r)
+	s.Move = moveStatus(rowOf(r))
 	if s.Move != nil && s.Move.State == MoveRunning && State(r.State) == StateConnected {
 		s.State = StateMigrating
 	}
@@ -318,6 +324,8 @@ type Added struct {
 	Settings   map[string]string
 	// ByHand says that somebody does what has to be done at the provider.
 	ByHand bool
+	// Pool is the ID of a pool. Empty is the default one.
+	Pool string
 }
 
 // Add adds a backend, starts to set it up, and returns its ID.
@@ -336,6 +344,10 @@ func (b *Backends) Add(ctx context.Context, a Added) (string, error) {
 	if err := form.Check(t.Fields, a.Settings); err != nil {
 		return "", err
 	}
+	pool, err := b.poolID(ctx, a.Pool)
+	if err != nil {
+		return "", err
+	}
 	id := nanoid.Must()
 	shown, secret := form.Split(t.Fields, a.Settings)
 	sealed, err := b.keys.SealValues(secret, id)
@@ -349,7 +361,7 @@ func (b *Backends) Add(ctx context.Context, a Added) (string, error) {
 			Action: audit.StorageAdded, TenantID: audit.Native, Item: audit.Party{Type: "storage_backend", ID: id, Name: name}, Details: details,
 		})
 		return tx.StorageBackend.Create().SetID(id).SetName(name).SetType(t.Name).SetSettings(shown).SetSecrets(sealed).
-			SetByHand(a.ByHand).SetState(string(StateProvisioning)).Exec(ctx)
+			SetByHand(a.ByHand).SetNillablePoolID(pool).SetState(string(StateProvisioning)).Exec(ctx)
 	})
 	if err != nil {
 		return "", fmt.Errorf("failed to save the storage backend: %w", err)
@@ -397,19 +409,25 @@ func (b *Backends) SetEnabled(ctx context.Context, id string, enabled bool) erro
 	if err != nil {
 		return err
 	}
+	tenants, err := b.tenantRows(ctx)
+	if err != nil {
+		return err
+	}
 	var e audit.Event
 	return b.update(ctx, id, func(r *ent.StorageBackend, u *ent.StorageBackendUpdate) error {
 		if !ready(r) {
 			return fmt.Errorf("%w: it isn't set up yet", apperr.ErrConflict)
 		}
-		if enabled && moving(r) {
+		if enabled && moving(r.Move) {
 			return fmt.Errorf("%w: its files are being moved. Stop that first", apperr.ErrConflict)
 		}
 		if !enabled && b.takesFiles(r) {
 			if movesTo(all, id) {
 				return fmt.Errorf("%w: files are being moved to it. Stop that first", apperr.ErrConflict)
 			}
-			if !slices.ContainsFunc(all, func(o *ent.StorageBackend) bool { return o.ID != id && b.takesFiles(o) }) {
+			pool := poolOf(r)
+			needed := pool == "" || slices.ContainsFunc(tenants, func(t *ent.TenantStorage) bool { return poolOfTenant(t) == pool })
+			if needed && !slices.ContainsFunc(all, func(o *ent.StorageBackend) bool { return o.ID != id && poolOf(o) == pool && b.takesFiles(o) }) {
 				return fmt.Errorf("%w: new files have nowhere else to go, so add other storage first", apperr.ErrConflict)
 			}
 		}
@@ -603,17 +621,21 @@ func (b *Backends) Look(ctx context.Context) (next time.Duration, err error) {
 		return 0, err
 	}
 	next = lookEvery
-	uploads := ""
+	uploads := b.uploadsTo(rows)
 	there := map[string]bool{}
 	for _, r := range rows {
 		there[r.ID] = true
-		if uploads == "" && b.takesFiles(r) {
-			uploads = r.ID // the oldest
-		}
 		next = min(next, b.unstick(ctx, r))
 		b.open(ctx, r)
 	}
 	b.manager.UploadTo(uploads)
+	tenants, err := b.tenantRows(ctx)
+	if err != nil {
+		return 0, err
+	}
+	for _, t := range tenants {
+		next = min(next, b.unstickMove(ctx, tenantRow(t)))
+	}
 	for id := range b.opened {
 		if !there[id] {
 			delete(b.opened, id)

@@ -28,8 +28,9 @@ func (FileVersion) Fields() []ent.Field {
 		field.Int64("size").NonNegative().Immutable(),
 		field.String("mime_type").MaxLen(255).Immutable(),
 		field.Int("chunk_count").NonNegative().Immutable(),
-		// Serialized manifest reference. Opaque outside fsops.ManifestStore.
-		field.Bytes("manifest").Immutable(),
+		// Serialized manifest reference. Opaque outside fsops.ManifestStore. It changes only if
+		// the tenant gets chunks of its own, and never which bytes they are.
+		field.Bytes("manifest"),
 		// The KV manifest behind a paged manifest, NULL for an inline one.
 		// Versions that share content share it, so counting rows with the same
 		// value says whether the pages are still in use.

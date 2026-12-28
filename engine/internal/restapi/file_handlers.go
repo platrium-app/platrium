@@ -155,7 +155,10 @@ func (api *RestAPI) UploadSessionInitialize(ctx context.Context, request UploadS
 	}
 
 	// Said here, before the client has read a single byte.
-	noStorage := api.StorageManager.TakesUploads(ctx)
+	var noStorage error
+	if i := slices.IndexFunc(planned, func(pe *fstransfer.PlannedEntry) bool { return pe.Err == nil && pe.Claims != nil }); i >= 0 {
+		noStorage = api.StorageManager.TakesUploads(ctx, planned[i].Claims.ChunkOwner) // the same for all
+	}
 	if noStorage != nil && !errors.Is(noStorage, storage.ErrNoStorage) {
 		return nil, noStorage
 	}
@@ -209,6 +212,11 @@ func (api *RestAPI) UploadSessionChunks(ctx context.Context, request UploadSessi
 	for i, it := range request.Body.Items {
 		if err := api.Tickets.Open(ticket.KindUpload, it.Ticket, &items[i].claims); err != nil {
 			return UploadSessionChunks401JSONResponse{Message: ptr(ticketMessage(err))}, nil
+		}
+		if left, err := api.leftSharedChunks(ctx, items[i].claims); err != nil {
+			return nil, err
+		} else if left {
+			return UploadSessionChunks401JSONResponse{Message: ptr(ticketMessage(ticket.ErrExpired))}, nil
 		}
 		if limited && !(grant.MayWrite && grant.covers(items[i].claims.TenantID, items[i].claims.FileID)) {
 			return UploadSessionChunks401JSONResponse{Message: ptr("the ticket is for another file")}, nil
@@ -286,6 +294,16 @@ func (api *RestAPI) UploadSessionChunks(ctx context.Context, request UploadSessi
 	return resp, nil
 }
 
+// leftSharedChunks says whether an upload would share its chunks with other tenants, though its
+// own tenant has a storage pool of its own by now. It has to begin again.
+func (api *RestAPI) leftSharedChunks(ctx context.Context, c fstransfer.UploadClaims) (bool, error) {
+	if c.ChunkOwner != fsops.SharedChunks {
+		return false, nil
+	}
+	pool, err := api.StorageManager.Pool(ctx, c.TenantID)
+	return pool != "", err
+}
+
 func ticketMessage(err error) string {
 	if errors.Is(err, ticket.ErrExpired) {
 		return "ticket expired"
@@ -315,6 +333,12 @@ func (api *RestAPI) UploadSessionCommit(ctx context.Context, request UploadSessi
 		var claims fstransfer.UploadClaims
 		if err := api.Tickets.Open(ticket.KindUpload, f.Ticket, &claims); err != nil {
 			fail(i, "", Invalid, ticketMessage(err))
+			continue
+		}
+		if left, err := api.leftSharedChunks(ctx, claims); err != nil {
+			return nil, err
+		} else if left {
+			fail(i, claims.Ref, Invalid, ticketMessage(ticket.ErrExpired))
 			continue
 		}
 		if limited && !(grant.MayWrite && grant.covers(claims.TenantID, claims.FileID)) {

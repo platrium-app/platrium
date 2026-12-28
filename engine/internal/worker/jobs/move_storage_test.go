@@ -279,7 +279,7 @@ func TestAMoveWaitsForStorageThatFails(t *testing.T) {
 		t.Error(err)
 	}
 	m.cloud.Deny("PUT object", false)
-	if err := m.b.ResumeMove(ctx, "default"); err != nil {
+	if err := m.b.ResumeMove(ctx, storage.MoveArgs{Backend: "default"}); err != nil {
 		t.Fatal(err)
 	}
 	m.until(t, "default", "done", moveIs(storage.MoveDone))
@@ -306,7 +306,7 @@ func TestStoppingAMove(t *testing.T) {
 	m.start(t)
 	<-stop
 	m.until(t, "default", "stuck", func(s storage.Status) bool { return s.Move.Problem != "" })
-	if err := m.b.PauseMove(ctx, "default"); err != nil {
+	if err := m.b.PauseMove(ctx, storage.MoveArgs{Backend: "default"}); err != nil {
 		t.Fatal(err)
 	}
 	if got := m.get(t, "default"); got.State != storage.StateDisabled || got.Move.State != storage.MovePaused {
@@ -315,7 +315,7 @@ func TestStoppingAMove(t *testing.T) {
 	for what, err := range map[string]error{
 		"enable the old one": m.b.SetEnabled(ctx, "default", true), "disable the new one": m.b.SetEnabled(ctx, m.to, false),
 		"remove the old one": m.b.Remove(ctx, "default"), "start again": m.b.Move(ctx, "default", m.to),
-		"pause again": m.b.PauseMove(ctx, "default"),
+		"pause again": m.b.PauseMove(ctx, storage.MoveArgs{Backend: "default"}),
 	} {
 		if !errors.Is(err, apperr.ErrConflict) {
 			t.Errorf("%s: %v", what, err)
@@ -372,7 +372,7 @@ func TestAMoveSurvivesCrashes(t *testing.T) {
 	m.start(t)
 	for try := range 200 {
 		running, crash := context.WithTimeout(ctx, time.Duration(try%12)*3*time.Millisecond)
-		_ = m.b.MoveFiles(running, "default")
+		_ = m.b.MoveFiles(running, storage.MoveArgs{Backend: "default"})
 		crash()
 		if m.get(t, "default").Move.State == storage.MoveDone {
 			break
@@ -383,7 +383,7 @@ func TestAMoveSurvivesCrashes(t *testing.T) {
 		if time.Now().After(deadline) {
 			t.Fatalf("%+v", m.get(t, "default").Move)
 		}
-		if err := m.b.MoveFiles(ctx, "default"); err != nil {
+		if err := m.b.MoveFiles(ctx, storage.MoveArgs{Backend: "default"}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -403,7 +403,7 @@ func TestOneRunMovesFilesAtATime(t *testing.T) {
 	for range 8 {
 		wg.Go(func() {
 			for m.get(t, "default").Move.State != storage.MoveDone && t.Context().Err() == nil && !t.Failed() {
-				if err := m.b.MoveFiles(t.Context(), "default"); err != nil {
+				if err := m.b.MoveFiles(t.Context(), storage.MoveArgs{Backend: "default"}); err != nil {
 					t.Error(err)
 				}
 				time.Sleep(time.Millisecond)

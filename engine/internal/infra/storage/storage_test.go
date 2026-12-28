@@ -97,7 +97,7 @@ func (r *rig) open(t *testing.T, queues storage.Queues) {
 	if err := r.m.StartBackend(t.Context(), storage.AttachedFSType, "default", r.afs); err != nil {
 		t.Fatal(err)
 	}
-	r.m.UploadTo("default")
+	r.m.UploadTo(map[string]string{"": "default"})
 }
 
 // work starts a worker that records what arrives, until the test ends.

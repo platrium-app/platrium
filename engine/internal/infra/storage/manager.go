@@ -19,7 +19,7 @@ import (
 // is in or goes to. Which backends there are is up to Backends.
 type Manager struct {
 	activeBackends *syncx.Map[string, running]
-	uploads        atomic.Pointer[string] // the ID of the backend that new files go to
+	uploads        atomic.Pointer[map[string]string] // the ID of the backend that new files go to, by pool
 	chunkStore     *fsops.ChunkStore
 	queues         Queues
 
@@ -28,6 +28,9 @@ type Manager struct {
 	Look func(context.Context) error
 	// TestArrived is told about the test objects that a backend reported.
 	TestArrived func(ctx context.Context, backendID, path string) error
+	// PoolOf says which pool the chunks of an owner go to. Empty is the default pool, which is
+	// also for all of them if it is nil.
+	PoolOf func(ctx context.Context, owner string) (string, error)
 	// Uploading is told before upload URLs of a backend are given out. It may be nil.
 	Uploading func(ctx context.Context, backendID string) error
 }
@@ -59,8 +62,8 @@ func (m *Manager) StartBackend(ctx context.Context, backendType, backendID strin
 // StopBackend forgets a backend that was removed.
 func (m *Manager) StopBackend(backendID string) { m.activeBackends.Delete(backendID) }
 
-// UploadTo says which backend new files go to. Empty is none.
-func (m *Manager) UploadTo(backendID string) { m.uploads.Store(&backendID) }
+// UploadTo says which backend new files go to in each pool. The default pool is the empty one.
+func (m *Manager) UploadTo(byPool map[string]string) { m.uploads.Store(&byPool) }
 
 // backend returns an open backend. If there is none, another process may have added it.
 func (m *Manager) backend(ctx context.Context, id string) (running, error) {
@@ -81,33 +84,51 @@ func (m *Manager) backend(ctx context.Context, id string) (running, error) {
 // ErrNoStorage says that there is nowhere to put new files.
 var ErrNoStorage = fmt.Errorf("%w: this server has no storage for new files. An administrator has to add one", apperr.ErrInvalid)
 
-// TakesUploads returns ErrNoStorage if new files can't go anywhere.
-func (m *Manager) TakesUploads(ctx context.Context) error {
-	if m.takes() == "" && m.Look != nil {
+// Pool returns the pool that the chunks of an owner go to, or empty for the default one. It is
+// never remembered, so that no process gives out links to a pool that a tenant has left.
+func (m *Manager) Pool(ctx context.Context, owner string) (string, error) {
+	if m.PoolOf == nil || owner == fsops.SharedChunks {
+		return "", nil
+	}
+	return m.PoolOf(ctx, owner)
+}
+
+// TakesUploads returns ErrNoStorage if new files of an owner can't go anywhere.
+func (m *Manager) TakesUploads(ctx context.Context, owner string) error {
+	_, err := m.takes(ctx, owner)
+	return err
+}
+
+// takes returns the ID of the backend for new files of an owner. If its pool has none, no
+// other pool takes them.
+func (m *Manager) takes(ctx context.Context, owner string) (string, error) {
+	pool, err := m.Pool(ctx, owner)
+	if err != nil {
+		return "", err
+	}
+	in := func() string {
+		if ids := m.uploads.Load(); ids != nil {
+			return (*ids)[pool]
+		}
+		return ""
+	}
+	if in() == "" && m.Look != nil {
 		if err := m.Look(ctx); err != nil { // another process may have added some
-			return err
+			return "", err
 		}
 	}
-	if m.takes() == "" {
-		return ErrNoStorage
+	if id := in(); id != "" {
+		return id, nil
 	}
-	return nil
+	return "", ErrNoStorage
 }
 
-// takes is the ID of the backend for new files, or empty.
-func (m *Manager) takes() string {
-	if id := m.uploads.Load(); id != nil {
-		return *id
-	}
-	return ""
-}
-
-// uploadBackend chooses the backend for an upload. Nothing else does.
-func (m *Manager) uploadBackend(ctx context.Context) (running, error) {
-	if err := m.TakesUploads(ctx); err != nil {
+// uploadBackend chooses the backend for uploads of an owner. Nothing else does.
+func (m *Manager) uploadBackend(ctx context.Context, owner string) (running, error) {
+	id, err := m.takes(ctx, owner)
+	if err != nil {
 		return running{}, err
 	}
-	id := m.takes()
 	b, err := m.backend(ctx, id)
 	if err == nil && m.Uploading != nil {
 		err = m.Uploading(ctx, id)
@@ -122,14 +143,29 @@ func (m *Manager) GetActiveBackend(backendId string) (Backend, bool) {
 	return r.Backend, ok
 }
 
-// GenerateChunkUploadURLs routes a set of missing chunks to the backend for new files and returns presigned write targets.
+// GenerateChunkUploadURLs routes missing chunks to the backends for new files of their owners and returns presigned write targets.
 // sizes has the exact number of bytes of each chunk.
 func (m *Manager) GenerateChunkUploadURLs(ctx context.Context, sizes map[fsops.ChunkID]int64) (map[fsops.ChunkID]Upload, error) {
-	if len(sizes) == 0 {
-		return make(map[fsops.ChunkID]Upload), nil
+	byOwner := map[string]map[fsops.ChunkID]int64{}
+	for id, size := range sizes {
+		if byOwner[id.Owner] == nil {
+			byOwner[id.Owner] = map[fsops.ChunkID]int64{}
+		}
+		byOwner[id.Owner][id] = size
 	}
+	out := make(map[fsops.ChunkID]Upload, len(sizes))
+	for owner, sizes := range byOwner {
+		urls, err := m.uploadURLs(ctx, owner, sizes)
+		if err != nil {
+			return nil, err
+		}
+		maps.Copy(out, urls)
+	}
+	return out, nil
+}
 
-	chosenBackend, err := m.uploadBackend(ctx)
+func (m *Manager) uploadURLs(ctx context.Context, owner string, sizes map[fsops.ChunkID]int64) (map[fsops.ChunkID]Upload, error) {
+	chosenBackend, err := m.uploadBackend(ctx, owner)
 	if err != nil {
 		return nil, err
 	}

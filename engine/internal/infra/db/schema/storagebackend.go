@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"entgo.io/ent"
+	"entgo.io/ent/schema/edge"
 	"entgo.io/ent/schema/field"
 )
 
@@ -31,6 +32,8 @@ func (StorageBackend) Fields() []ent.Field {
 		field.Text("problem").Optional(),
 		// Turned off by an administrator: it gets no new files, and those in it still open.
 		field.Bool("enabled").Default(true),
+		// The StoragePool that it is in. NULL is the default pool.
+		field.String("pool_id").MaxLen(idLen).SchemaType(idType).Optional().Nillable(),
 		// What follows is about setting the backend up.
 
 		// An administrator does what has to be done at the provider.
@@ -59,16 +62,29 @@ func (StorageBackend) Fields() []ent.Field {
 	}
 }
 
-// StorageMove is how far moving the files of a backend to another one is. A run goes through
-// its chunks up to Cursor, about 100 at a time. There are several passes: later ones find what
-// arrived meanwhile.
+func (StorageBackend) Edges() []ent.Edge {
+	return []ent.Edge{edge.From("pool", StoragePool.Type).Ref("backends").Field("pool_id").Unique()}
+}
+
+// StorageMove is how far moving the files of a backend to another one is, or those of a tenant
+// to another pool. A run goes through the chunks up to Cursor, about 100 at a time. There are
+// several passes: later ones find what arrived meanwhile.
 type StorageMove struct {
+	// To is a backend, or a pool. An empty one is the default pool.
 	To    string `json:"to"`
 	State string `json:"state"`
 	// Pass counts from 1. Passed is when it began.
 	Pass   int       `json:"pass"`
 	Passed time.Time `json:"passed"`
 	Cursor string    `json:"cursor,omitempty"`
+	// From is the backend that Cursor is in if there are several. Before the first one, the
+	// pass goes through versions. Part counts the backends that it is through with, of Parts.
+	From  string `json:"from,omitempty"`
+	Part  int    `json:"part,omitempty"`
+	Parts int    `json:"parts,omitempty"`
+	// Until is when nothing can arrive any more in the backends that the files of a tenant
+	// leave.
+	Until *time.Time `json:"until,omitempty"`
 	// At is the highest hash that this pass got to, which says how far it is.
 	At string `json:"at,omitempty"`
 	// Next is when the next run may start.

@@ -67,6 +67,11 @@ const (
 	MoveStopped           Action = "storage.move_stopped"
 	MoveEnded             Action = "storage.move_ended"
 	DeduplicationChanged  Action = "storage.deduplication_changed"
+	StoragePoolAdded      Action = "storage.pool_added"
+	StoragePoolRenamed    Action = "storage.pool_renamed"
+	StoragePoolRemoved    Action = "storage.pool_removed"
+	StoragePoolSet        Action = "storage.pool_changed"
+	TenantPoolSet         Action = "organization.storage_pool_changed"
 
 	QueueKeysChanged Action = "queue.keys_changed"
 	QueueRemoved     Action = "queue.removed"
@@ -146,9 +151,11 @@ var lines = map[Action]string{
 	StorageKeysChanged: "changed the keys of the storage backend “{item}”", StorageTokenCreated: "created a webhook token for the storage backend “{item}”",
 	StorageEnabled: "enabled the storage backend “{item}”", StorageDisabled: "disabled the storage backend “{item}”",
 	StorageRemovalStarted: "started to remove the storage backend “{item}”", StorageRemoved: "removed the storage backend “{item}”",
-	MoveStarted: "started to move the files of the storage backend “{item}”", MovePaused: "paused moving the files of the storage backend “{item}”",
-	MoveResumed: "went on moving the files of the storage backend “{item}”", MoveStopped: "stopped moving the files of the storage backend “{item}”",
-	MoveEnded:            "moved the files of the storage backend “{item}”",
+	MoveStarted: "started to move the files of the storage backend “{item}”", MovePaused: "paused moving the stored files of “{item}”",
+	MoveResumed: "went on moving the stored files of “{item}”", MoveStopped: "stopped moving the files of the storage backend “{item}”",
+	MoveEnded:        "moved the stored files of “{item}”",
+	StoragePoolAdded: "added the storage pool “{item}”", StoragePoolRenamed: "renamed the storage pool “{item}”", StoragePoolRemoved: "removed the storage pool “{item}”",
+	StoragePoolSet: "put the storage backend “{item}” in another pool", TenantPoolSet: "changed the storage pool of {item}",
 	DeduplicationChanged: "changed the scope of deduplication from {scope.old} to {scope.new}",
 	QueueKeysChanged:     "changed the keys of the queue {item}", QueueRemoved: "removed the queue {item}", JobRequested: "started the background job {item}",
 	AdminViewed:        "viewed {item}",
