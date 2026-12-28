@@ -7,6 +7,9 @@ use std::fs::File;
 use std::sync::Arc;
 use std::time::SystemTime;
 
+use futures::FutureExt;
+use futures::future::BoxFuture;
+
 use super::cache::{Reader, read_full_at, write_all_at};
 use super::engine::{State, Sync};
 use super::names::{composed, given};
@@ -16,6 +19,9 @@ use super::{Error, Result};
 
 /// How much is read from the server at once when a file is about to be changed.
 const PART: usize = 1024 * 1024;
+
+/// Reads a part of a version, from an offset and with a length.
+pub type Version = Arc<dyn Fn(u64, usize) -> BoxFuture<'static, Result<Vec<u8>>> + Send + std::marker::Sync>;
 
 /// Something that programs have open, however many they are.
 pub(crate) struct OpenFile<S: Server> {
@@ -72,6 +78,21 @@ impl<S: Server> State<S> {
 }
 
 impl<S: Server> Sync<S> {
+    /// What the server has as this version of a file, for a system that keeps files itself.
+    pub fn version(&self, id: &str, version: &str, size: u64) -> Version {
+        let reader = Reader::new(&self.server, &self.cache, id, version, size);
+        Arc::new(move |offset, length| {
+            let reader = reader.clone();
+            async move {
+                let mut content = vec![0; length];
+                let read = reader.read(offset, &mut content).await?;
+                content.truncate(read);
+                Ok(content)
+            }
+            .boxed()
+        })
+    }
+
     pub fn entry(&self, number: u64) -> Result<Entry> {
         let state = self.state();
         let known = state.store.entry(number);

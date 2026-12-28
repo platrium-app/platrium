@@ -18,7 +18,8 @@ mod store;
 mod testing;
 
 pub use engine::{Folders, Sync, Timing};
-pub use names::clean;
+pub use files::Version;
+pub use names::{clean, numbered};
 pub use server::{Change, Changes, Item, Page, RemoteServer, Rights, Root, Server};
 pub use keeping::Keeping;
 pub use store::{Entry, Unsent, rescue_all, shown_path, unsent};

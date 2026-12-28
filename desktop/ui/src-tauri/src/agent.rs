@@ -25,7 +25,7 @@ pub struct Agent {
 #[tauri::command(async)]
 pub fn status(session: State<'_, Current>) -> Agent {
     let kept = session.get().ok().and_then(|session| kept::read(&session.account.key()).ok());
-    Agent { exists: cfg!(target_os = "linux"), status: status::read(), kept: kept.unwrap_or_default() }
+    Agent { exists: cfg!(any(target_os = "linux", windows)), status: status::read(), kept: kept.unwrap_or_default() }
 }
 
 /// It goes on when this program ends.
@@ -42,6 +42,9 @@ async fn start() -> Result<()> {
     command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(File::create(&log)?);
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(&mut command, 0);
+    // Without a window for what it prints.
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0800_0000 /* CREATE_NO_WINDOW */);
     let mut agent = command.spawn().context("platrium-agent can't be started")?;
     for _ in 0..50 {
         tokio::time::sleep(Duration::from_millis(100)).await;
@@ -60,6 +63,6 @@ async fn start() -> Result<()> {
 
 /// Next to this program, or wherever the system finds it.
 fn program() -> Result<PathBuf> {
-    let next = std::env::current_exe()?.with_file_name("platrium-agent");
+    let next = std::env::current_exe()?.with_file_name(format!("platrium-agent{}", std::env::consts::EXE_SUFFIX));
     Ok(if next.exists() { next } else { "platrium-agent".into() })
 }

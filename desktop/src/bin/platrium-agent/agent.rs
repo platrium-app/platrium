@@ -7,16 +7,21 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 
-use anyhow::{Context, Result, bail};
+#[cfg(target_os = "linux")]
+use anyhow::Context;
+use anyhow::{Result, bail};
 use clap::Parser;
 use platrium::accounts::{self, Account, Accounts};
+use platrium::explorer::shown::windows_name;
 use platrium::kept;
 use platrium::status::{self, AccountStatus, Problem, Status};
 use platrium_sync::{Error, Folders, Keeping, RemoteServer, Sync, Timing, clean, rescue_all, unsent};
-use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::Notify;
 use tokio::task::AbortHandle;
 
+#[cfg(windows)]
+use crate::explorers::Explorers;
+#[cfg(target_os = "linux")]
 use crate::fuse;
 
 /// How often the list of accounts is looked at, and the status is written if it is new.
@@ -27,6 +32,9 @@ const NAMED: usize = 50;
 const IN_USE: Duration = Duration::from_secs(20);
 const IDLE: Duration = Duration::from_secs(300);
 
+/// Windows keeps the contents of files itself.
+const CACHE_GB: u64 = if cfg!(windows) { 2 } else { 10 };
+
 #[derive(Parser)]
 #[command(name = "platrium-agent", version, about = "Shows your files in Platrium as a folder on this computer")]
 pub struct Args {
@@ -34,7 +42,7 @@ pub struct Args {
     #[arg(long, env = "PLATRIUM_MOUNT")]
     mount: Option<PathBuf>,
     /// How many gigabytes of contents to keep on this computer, for each account
-    #[arg(long, env = "PLATRIUM_CACHE_GB", default_value_t = 10)]
+    #[arg(long, env = "PLATRIUM_CACHE_GB", default_value_t = CACHE_GB)]
     cache_gb: u64,
     /// List the changes that the server doesn't have yet, and end
     #[arg(long)]
@@ -56,6 +64,12 @@ pub struct Files {
 }
 
 impl Files {
+    /// Goes up each time that everything from the server is known.
+    #[cfg(windows)]
+    pub fn refreshed(&self) -> u64 {
+        self.refreshed.load(Ordering::Relaxed)
+    }
+
     /// Somebody looks at them, so changes on the server matter now.
     pub fn touch(&self) {
         if !self.used.swap(true, Ordering::Relaxed) {
@@ -132,6 +146,8 @@ struct Agent {
     shown: Shown,
     /// Everybody who was signed in since the start.
     known: HashMap<String, Known>,
+    #[cfg(windows)]
+    explorers: Explorers,
 }
 
 struct Known {
@@ -143,7 +159,7 @@ struct Known {
 pub async fn run(args: Args) -> Result<()> {
     let accounts = Accounts::open()?;
     let state = accounts::state_folder()?;
-    let cache = accounts::xdg_folder("XDG_CACHE_HOME", ".cache")?;
+    let cache = accounts::cache_folder()?;
     if args.unsent {
         return list_unsent(&accounts, &state);
     }
@@ -156,45 +172,63 @@ pub async fn run(args: Args) -> Result<()> {
     let mut agent = Agent {
         state: state.join("accounts"),
         cache: cache.join("accounts"),
-        rescue: accounts::xdg_folder("XDG_DATA_HOME", ".local/share")?.join("unsent"),
+        rescue: accounts::rescue_folder()?,
         cache_limit: args.cache_gb * 1_000_000_000,
         shown: shown.clone(),
         known: HashMap::new(),
+        #[cfg(windows)]
+        explorers: Explorers::new(&mount),
     };
-    agent.update(accounts.all()?)?;
+    agent.update(accounts.all()?).await?;
     let over = Arc::new(Notify::new());
+    #[cfg(target_os = "linux")]
     let _mounted = fuse::mount(&mount, state.clone(), shown, over.clone()).with_context(|| format!("{} can't be used", mount.display()))?;
     println!("Your files are in {}", mount.display());
 
-    let (mut interrupt, mut terminate) = (signal(SignalKind::interrupt())?, signal(SignalKind::terminate())?);
+    let end = end();
+    tokio::pin!(end);
     let mut tick = tokio::time::interval(ACCOUNTS);
     let mut written = None;
     loop {
         tokio::select! {
             _ = tick.tick() => {
-                let update = accounts.all().and_then(|all| {
-                    agent.update(all)?;
+                let update = async {
+                    agent.update(accounts.all()?).await?;
                     let status = agent.status(&mount)?;
                     if written.as_ref() != Some(&status) {
                         status::write(&status)?;
                         written = Some(status);
                     }
-                    Ok(())
-                });
-                if let Err(e) = update {
+                    anyhow::Ok(())
+                };
+                if let Err(e) = update.await {
                     eprintln!("{e:#}");
                 }
             }
             _ = over.notified() => bail!("{} was unmounted", mount.display()),
-            _ = interrupt.recv() => return Ok(()),
-            _ = terminate.recv() => return Ok(()),
+            ended = &mut end => return ended,
         }
     }
 }
 
+/// Waits until somebody wants the agent to end.
+async fn end() -> Result<()> {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{SignalKind, signal};
+        let mut terminate = signal(SignalKind::terminate())?;
+        tokio::select! {
+            _ = terminate.recv() => Ok(()),
+            interrupted = tokio::signal::ctrl_c() => Ok(interrupted?),
+        }
+    }
+    #[cfg(windows)]
+    Ok(tokio::signal::ctrl_c().await?)
+}
+
 impl Agent {
     /// Starts and stops what is needed for these accounts, and deletes what is left of others.
-    fn update(&mut self, accounts: Vec<Account>) -> Result<()> {
+    async fn update(&mut self, accounts: Vec<Account>) -> Result<()> {
         let keys: Vec<String> = accounts.iter().map(Account::key).collect();
         for (key, known) in &mut self.known {
             if !keys.contains(key)
@@ -233,9 +267,16 @@ impl Agent {
         }
 
         let files = |key: &String| self.known[key].running.as_ref().expect("it was started above").1.clone();
-        *self.shown.write().expect("shown lock") = names(&accounts).into_iter().zip(keys.iter().map(files)).collect();
+        let shown: Vec<_> = names(&accounts).into_iter().zip(keys.iter().map(files)).collect();
+        *self.shown.write().expect("shown lock") = shown.clone();
+        #[cfg(windows)]
+        self.explorers.update(&shown, &keys, &self.state).await;
         // Last, when nothing shows them any more.
-        delete_others(&self.state, &keys, |account| Ok(rescue_all(account, &self.rescue)?))?;
+        delete_others(&self.state, &keys, |account| {
+            #[cfg(windows)]
+            crate::explorers::remove(account)?;
+            Ok(rescue_all(account, &self.rescue)?)
+        })?;
         delete_others(&self.cache, &keys, |_| Ok(()))
     }
 
@@ -274,7 +315,8 @@ fn names(accounts: &[Account]) -> Vec<String> {
     let mut names = Vec::new();
     for account in accounts {
         let alone = taken.insert(&account.email);
-        names.push(clean(&if alone { account.email.clone() } else { format!("{} ({})", account.email, account.host()) }));
+        let name = clean(&if alone { account.email.clone() } else { format!("{} ({})", account.email, account.host()) });
+        names.push(if cfg!(windows) { windows_name(&name) } else { name });
     }
     names
 }
@@ -301,7 +343,8 @@ mod tests {
     fn accounts_have_names_of_their_own() {
         let account = |server: &str, email: &str| Account { server: server.into(), user_id: "1".into(), email: email.into(), token: String::new() };
         let accounts = [account("https://a.example", "ada@x"), account("https://b.example:8443", "ada@x"), account("https://b.example", "bob@x")];
-        assert_eq!(names(&accounts), ["ada@x", "ada@x (b.example:8443)", "bob@x"]);
+        let second = if cfg!(windows) { "ada@x (b.example_8443)" } else { "ada@x (b.example:8443)" };
+        assert_eq!(names(&accounts), ["ada@x", second, "bob@x"]);
         assert_eq!(accounts[1].key(), "1@b.example_8443");
     }
 }

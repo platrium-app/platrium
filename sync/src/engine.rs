@@ -149,6 +149,15 @@ impl<S: Server> Sync<S> {
         self.state().store.children(id.as_deref())
     }
 
+    /// The same for a folder that is known by its ID.
+    pub async fn children_of(&self, id: Option<&str>) -> Result<Vec<Entry>> {
+        let number = match id {
+            Some(id) => Some(self.state().store.by_id(id)?.ok_or(Error::Gone)?.number),
+            None => None,
+        };
+        self.children(number).await
+    }
+
     pub async fn child(&self, folder: Option<u64>, name: &str) -> Result<Entry> {
         let id = self.listed(folder).await?;
         self.state().store.child(id.as_deref(), &composed(name))?.ok_or(Error::Gone)

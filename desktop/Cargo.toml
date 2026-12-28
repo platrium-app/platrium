@@ -28,15 +28,15 @@ url = "2"
 fuser = "0.23"
 rustix = { version = "1", features = ["fs"] }
 
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = ["Win32_Security", "Win32_Storage_CloudFilters", "Win32_Storage_FileSystem", "Win32_System_CorrelationVector", "Win32_System_IO"] }
+
 [build-dependencies]
 graphql_client_codegen = "0.16"
 syn = { version = "3", default-features = false }
 
 [dev-dependencies]
 reqwest = { version = "0.12", default-features = false, features = ["cookies", "json"] }
-
-[target.'cfg(windows)'.dev-dependencies]
-windows = { version = "0.62", features = ["Win32_Storage_CloudFilters", "Win32_Storage_FileSystem", "Win32_System_CorrelationVector", "Win32_System_IO"] }
 
 [profile.release]
 lto = "thin"
