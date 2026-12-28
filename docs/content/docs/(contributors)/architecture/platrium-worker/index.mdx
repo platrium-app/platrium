@@ -59,7 +59,7 @@ These are all the jobs:
 | `thin_versions` | Every saved file | Deletes old [versions](../storage-engine/versions.mdx#thinning-out) that are close to newer ones. |
 | `storage_events` | Uploads | Records the chunks that storage has received. |
 | `provision_storage` | Adding a storage backend | [Sets it up](../storage-engine/storage-backends#how-the-setup-runs). |
-| `move_storage` | Moving the files of a storage backend | [Moves them](../storage-engine/storage-backends#how-files-move) to another one. |
+| `move_storage` | Moving the files of a storage backend, or of a tenant | Moves them to [another backend](../storage-engine/storage-backends#how-files-move) or [another pool](../storage-engine/storage-backends#how-a-tenant-changes-its-pool). |
 | `push_notifications` | Changes in a drive | Wakes devices whose app isn't open. See [Push Notifications](../notifications-broker/push-notifications.mdx). |
 
 ## Job Groups

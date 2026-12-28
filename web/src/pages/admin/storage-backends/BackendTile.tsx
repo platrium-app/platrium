@@ -1,6 +1,10 @@
+import edition from "@edition"
 import {
   ArrowRightLeftIcon,
   BanIcon,
+  BoxesIcon,
+  CloudIcon,
+  HardDriveIcon,
   InfoIcon,
   KeyRound,
   MoreHorizontal,
@@ -18,8 +22,9 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import { Progress } from "@/components/ui/progress"
 import { cn } from "@/lib/utils"
-import { formatBytes } from "@/lib/format"
+import { formatBytes, formatDate } from "@/lib/format"
 import { BackendStateBadge } from "./BackendStateBadge"
 import {
   currentStep,
@@ -27,18 +32,10 @@ import {
   isMoving,
   isRemoving,
   moveStage,
-  moveTargets,
   nameOf,
+  placeOf,
   type BackendNode,
 } from "./types"
-
-// 12 columns; the menu always takes the last (see UsersTable).
-const COL = {
-  name: "col-span-6 min-w-0 md:col-span-4",
-  backend: "hidden min-w-0 md:col-span-3 md:block",
-  state: "col-span-5 min-w-0 md:col-span-4",
-  menu: "col-span-1 col-start-12 flex justify-end",
-}
 
 export type BackendAction =
   | "setup"
@@ -49,16 +46,19 @@ export type BackendAction =
   | "disable"
   | "enable"
   | "move"
+  | "pool"
   | "remove"
 
 function RowMenu({
   backend,
   canMove,
+  hasPools,
   hasKeys,
   onAction,
 }: {
   backend: BackendNode
   canMove: boolean
+  hasPools: boolean
   hasKeys: boolean
   onAction: (action: BackendAction, backend: BackendNode) => void
 }) {
@@ -112,6 +112,10 @@ function RowMenu({
           !moves &&
           canMove &&
           item("move", ArrowRightLeftIcon, "Migrate files")}
+        {hasPools &&
+          edition.ChangePoolDialog &&
+          (inSetup(backend) || (backend.state === "DISABLED" && !moves)) &&
+          item("pool", BoxesIcon, "Change pool")}
         {backend.state === "DISABLED" &&
           !moves &&
           item("enable", PlayIcon, "Enable")}
@@ -147,66 +151,87 @@ function detail(b: BackendNode): string | null | undefined {
   return `Step ${steps.indexOf(step) + 1} of ${steps.length}: ${step.title}`
 }
 
-export function BackendsTable({
-  backends,
+/** The colors of the strip, which are those of the badge. */
+function tint(b: BackendNode) {
+  switch (b.state) {
+    case "CONNECTED":
+      return "bg-emerald-500/10 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-400"
+    case "UNREACHABLE":
+    case "PROVISIONING_FAILED":
+    case "DEPROVISIONING_FAILED":
+      return "bg-destructive/10 text-destructive dark:bg-destructive/20"
+    default:
+      return "bg-muted text-muted-foreground"
+  }
+}
+
+/** A disk or bucket in its pool. */
+export function BackendTile({
+  backend: b,
+  takesFiles,
+  canMove,
+  hasPools,
   hasKeys,
   onAction,
 }: {
-  backends: BackendNode[]
-  hasKeys: (backend: BackendNode) => boolean
+  backend: BackendNode
+  /** Whether to say that new files go here. */
+  takesFiles: boolean
+  canMove: boolean
+  hasPools: boolean
+  hasKeys: boolean
   onAction: (action: BackendAction, backend: BackendNode) => void
 }) {
+  const about = detail(b) ?? (takesFiles ? "Takes new files" : null)
+  const Icon = b.type === "attachedfs" ? HardDriveIcon : CloudIcon
   return (
-    <div className="flex min-h-0 w-full flex-1 flex-col overflow-hidden">
-      <div className="grid grid-cols-12 gap-2 border-b px-4 py-3 text-sm font-medium text-muted-foreground select-none">
-        <div className={COL.name}>Name</div>
-        <div className={COL.backend}>Backend</div>
-        <div className={COL.state}>Status</div>
-        <div className={COL.menu} />
+    <li className="flex min-h-24 shrink-0 overflow-hidden rounded-sm bg-card ring-1 ring-foreground/10">
+      <div
+        className={cn(
+          "flex w-14 shrink-0 items-center justify-center",
+          tint(b)
+        )}
+      >
+        <Icon className="size-5" />
       </div>
-      <div className="w-full flex-1 overflow-auto">
-        {backends.map((b) => (
-          <div
-            key={b.id}
-            className={cn(
-              "grid grid-cols-12 items-center gap-2 border-b px-4 py-3 text-sm text-foreground/90",
-              b.state === "DISABLED" && "text-muted-foreground"
-            )}
+      <div className="flex min-w-0 flex-1 flex-col justify-center py-3 pr-2 pl-4">
+        <div className="flex items-center gap-2">
+          <span
+            className="min-w-0 flex-1 truncate text-sm font-medium"
+            title={placeOf(b) ?? nameOf(b)}
           >
-            <div className={COL.name}>
-              <div
-                className={cn("truncate font-medium", !b.name && "font-mono")}
-                title={nameOf(b)}
-              >
-                {nameOf(b)}
-              </div>
-              <div className="truncate text-xs text-muted-foreground md:hidden">
-                {b.typeTitle}
-              </div>
-            </div>
-            <div className={cn("truncate", COL.backend)}>{b.typeTitle}</div>
-            <div className={cn("flex flex-col items-start gap-1", COL.state)}>
-              <BackendStateBadge backend={b} />
-              {detail(b) && (
-                <div
-                  className="max-w-full truncate text-xs text-muted-foreground first-letter:uppercase"
-                  title={detail(b) ?? undefined}
-                >
-                  {detail(b)}
-                </div>
-              )}
-            </div>
-            <div className={COL.menu}>
-              <RowMenu
-                backend={b}
-                canMove={moveTargets(b, backends).length > 0}
-                hasKeys={hasKeys(b)}
-                onAction={onAction}
-              />
-            </div>
-          </div>
-        ))}
+            {nameOf(b)}
+          </span>
+          <RowMenu
+            backend={b}
+            canMove={canMove}
+            hasPools={hasPools}
+            hasKeys={hasKeys}
+            onAction={onAction}
+          />
+        </div>
+        <p className="truncate pr-2 text-xs text-muted-foreground">
+          {b.typeTitle}, added {formatDate(b.createdAt)}
+        </p>
+        <div className="mt-2 flex items-center gap-2 pr-2 text-xs">
+          <BackendStateBadge backend={b} />
+          {about && (
+            <span
+              className="min-w-0 truncate text-muted-foreground first-letter:uppercase"
+              title={about}
+            >
+              {about}
+            </span>
+          )}
+        </div>
+        {b.move && isMoving(b) && (
+          <Progress
+            value={Math.floor(b.move.progress * 100)}
+            aria-label={`Migration of ${nameOf(b)}`}
+            className="mt-2 pr-2 **:data-[slot=progress-track]:h-1"
+          />
+        )}
       </div>
-    </div>
+    </li>
   )
 }

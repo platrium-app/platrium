@@ -34,7 +34,7 @@ const TYPES = { ALL: "All drives", PRIVATE: "Private drives", SHARED: "Shared dr
 export default function AdminStorageView() {
   useSetBreadcrumbs([
     { label: "Admin console", icon: ShieldCheck },
-    { label: "Storage Quota", icon: HardDrive },
+    { label: "Quotas", icon: HardDrive },
   ])
 
   const [search, setSearch] = useState("")

@@ -72,6 +72,8 @@ type AddStorageBackendInput struct {
 	Type     string            `json:"type"`
 	Settings []*FormValueInput `json:"settings"`
 	ByHand   bool              `json:"byHand"`
+	// The storage pool to put it in. Null is the default one.
+	Pool *string `json:"pool,omitempty"`
 }
 
 // A drive as an administrator sees it, who can't necessarily open it.
@@ -671,6 +673,8 @@ type SharedItemEdge struct {
 
 type StorageBackend struct {
 	ID string `json:"id"`
+	// The ID of the storage pool that it is in.
+	Pool string `json:"pool"`
 	// Empty if nobody gave it one.
 	Name string `json:"name"`
 	// The kind of storage. It is none of storageBackendTypes if another version of the server added it.
@@ -724,9 +728,9 @@ type StorageInstruction struct {
 	For *string `json:"for,omitempty"`
 }
 
-// How far moving the files of a storage backend to another one is.
+// How far moving the files of a storage backend to another one is, or those of a tenant to another pool.
 type StorageMove struct {
-	// The ID of the storage backend that the files go to.
+	// The ID of the storage backend that the files go to, or of the pool.
 	To    string            `json:"to"`
 	State storage.MoveState `json:"state"`
 	// From 0 to 1.
@@ -744,6 +748,14 @@ type StorageMove struct {
 	RetryAt   *time.Time `json:"retryAt,omitempty"`
 	StartedAt time.Time  `json:"startedAt"`
 	EndedAt   *time.Time `json:"endedAt,omitempty"`
+}
+
+// A group of storage backends. New files of a tenant go to one that is in its pool.
+type StoragePool struct {
+	// It is "default" for the pool that every server has.
+	ID string `json:"id"`
+	// Empty for the default pool.
+	Name string `json:"name"`
 }
 
 // The limits that an organization sets for its drives, and what all of them hold together.

@@ -1,10 +1,16 @@
 import { useState } from "react"
 import { useQuery } from "@apollo/client/react"
-import { Building2, CircleAlertIcon, Pencil, Plus, Search, ShieldCheck } from "lucide-react"
+import { BoxesIcon, Building2, CircleAlertIcon, MoreHorizontal, Pencil, Plus, Search, ShieldCheck } from "lucide-react"
 import { PlaceholderView } from "@/components/custom/PlaceholderView"
 import { StorageBar } from "@/components/storage/StorageBar"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import {
   InputGroup,
   InputGroupAddon,
@@ -13,6 +19,10 @@ import {
 import { Spinner } from "@/components/ui/spinner"
 import { useSetBreadcrumbs } from "@/contexts/BreadcrumbContext"
 import { cn } from "@/lib/utils"
+import { DEFAULT_POOL } from "@/pages/admin/storage-backends/types"
+import type { TenantStorageNode } from "../storage/poolQueries"
+import { TenantPoolDialog } from "../storage/TenantPoolDialog"
+import { stageOf, useFollowTenantStorage } from "../storage/useTenantStorage"
 import { CreateTenantDialog, EditTenantDialog } from "./TenantDialogs"
 import { TENANTS, type TenantNode } from "./tenantQueries"
 
@@ -33,7 +43,9 @@ export default function AdminTenantsView() {
   ])
   const { data, loading, error } = useQuery(TENANTS, { fetchPolicy: "cache-and-network" })
   const [search, setSearch] = useState("")
+  const { data: storage } = useFollowTenantStorage()
   const [dialog, setDialog] = useState<"create" | TenantNode | null>(null)
+  const [poolOf, setPoolOf] = useState<TenantNode | null>(null)
 
   const words = search.trim().toLowerCase()
   const tenants = (data?.tenants ?? []).filter(
@@ -84,7 +96,16 @@ export default function AdminTenantsView() {
           </div>
           <div className="w-full flex-1 overflow-auto">
             {tenants.map((tenant) => (
-              <TenantRow key={tenant.id} tenant={tenant} onEdit={() => setDialog(tenant)} />
+              <TenantRow
+                key={tenant.id}
+                tenant={tenant}
+                pool={poolText(
+                  storage?.storagePools ?? [],
+                  storage?.tenantStorage.find((t) => t.tenantId === tenant.id)
+                )}
+                onEdit={() => setDialog(tenant)}
+                onPool={(storage?.storagePools.length ?? 0) > 1 ? () => setPoolOf(tenant) : undefined}
+              />
             ))}
           </div>
         </div>
@@ -94,11 +115,32 @@ export default function AdminTenantsView() {
       {dialog && dialog !== "create" && (
         <EditTenantDialog tenant={dialog} onClose={() => setDialog(null)} />
       )}
+      {poolOf && <TenantPoolDialog tenant={poolOf} onClose={() => setPoolOf(null)} />}
     </div>
   )
 }
 
-function TenantRow({ tenant, onEdit }: { tenant: TenantNode; onEdit: () => void }) {
+/** The pool of a tenant if it has one of its own, and how far its files are. */
+function poolText(pools: { id: string; name: string }[], storage?: TenantStorageNode): string | null {
+  if (!storage) return null
+  const name =
+    storage.pool === DEFAULT_POOL ? null : `Pool: ${pools.find((p) => p.id === storage.pool)?.name ?? storage.pool}`
+  const stage = stageOf(storage)
+  return [name ?? (stage && "Moving to the standard pool"), stage].filter(Boolean).join(" · ") || null
+}
+
+function TenantRow({
+  tenant,
+  pool,
+  onEdit,
+  onPool,
+}: {
+  tenant: TenantNode
+  pool: string | null
+  onEdit: () => void
+  /** Missing if there is only one pool. */
+  onPool?: () => void
+}) {
   return (
     <div className="grid grid-cols-12 items-center gap-2 border-b px-4 py-3 text-sm text-foreground/90 transition-colors hover:bg-muted/50">
       <div className={cn("flex min-w-0 items-center gap-2", COL.tenant)}>
@@ -118,14 +160,31 @@ function TenantRow({ tenant, onEdit }: { tenant: TenantNode; onEdit: () => void 
             countsVersions: true,
           }}
         />
+        {pool && <div className="truncate pt-1">{pool}</div>}
       </div>
       <div className={cn("truncate text-xs text-muted-foreground", COL.created)}>
         {new Date(tenant.createdAt as string).toLocaleDateString(undefined, { dateStyle: "medium" })}
       </div>
       <div className={cn("flex items-center justify-end", COL.edit)}>
-        <Button variant="ghost" size="icon" className="size-7" aria-label={`Edit ${tenant.name}`} onClick={onEdit}>
-          <Pencil className="size-4 text-muted-foreground" />
-        </Button>
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            render={<Button variant="ghost" size="icon" className="size-7" aria-label={`Actions for ${tenant.name}`} />}
+          >
+            <MoreHorizontal className="size-4 text-muted-foreground" />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="min-w-44">
+            <DropdownMenuItem onClick={onEdit}>
+              <Pencil />
+              Edit
+            </DropdownMenuItem>
+            {onPool && (
+              <DropdownMenuItem onClick={onPool}>
+                <BoxesIcon />
+                Storage pool
+              </DropdownMenuItem>
+            )}
+          </DropdownMenuContent>
+        </DropdownMenu>
       </div>
     </div>
   )

@@ -11,7 +11,7 @@ A stream-triggered job runs whenever messages for it arrive in the [queue](./que
 | `thin_versions` | The engine, after a file was saved | Deletes [versions](../storage-engine/versions#thinning-out) that are close to newer ones. A batch looks at each file once, however often it was saved. |
 | `push_notifications` | The [notifications broker](../notifications-broker/push-notifications.mdx) | Wakes devices whose app isn't open. A batch keeps the newest request of each drive. |
 | `provision_storage` | The engine, after an administrator did something | Goes on with [setting up a storage backend](../storage-engine/storage-backends#how-the-setup-runs) or removing one. |
-| `move_storage` | The engine, after an administrator did something, and itself | [Moves files](../storage-engine/storage-backends#how-files-move) from one storage backend to another, a part at a time. |
+| `move_storage` | The engine, after an administrator did something, and itself | [Moves files](../storage-engine/storage-backends#how-files-move) from one storage backend to another, or those of a tenant [to another pool](../storage-engine/storage-backends#how-a-tenant-changes-its-pool), a part at a time. |
 
 To the worker, every message is the same: it asks for runs of a job, with these args. It doesn't matter whether the engine requested the job or storage reported something.
 

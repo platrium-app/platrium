@@ -4,12 +4,18 @@ import type {
 } from "@/graphql/graphql"
 
 export type BackendNode = StorageBackendsQuery["storageBackends"][number]
+export type PoolNode = StorageBackendsQuery["storagePools"][number]
 export type StepNode = BackendNode["steps"][number]
 export type BackendType =
   StorageBackendTypesQuery["storageBackendTypes"][number]
 
-/** What to call it. One without a name goes by its ID. */
-export const nameOf = (b: BackendNode) => b.name || b.id
+/** The folder or bucket that it is. */
+export const placeOf = (b: BackendNode) =>
+  b.settings.find((s) => s.name === "mount_path" || s.name === "bucket")?.value
+
+/** What to call it. One without a name goes by its bucket, or the end of its path. */
+export const nameOf = (b: BackendNode) =>
+  b.name || placeOf(b)?.replace(/^.+(\/[^/]+\/[^/]+)\/?$/, "…$1") || b.id
 
 /** Whether it still has to be set up. */
 export const inSetup = (b: BackendNode) =>
@@ -34,7 +40,15 @@ export const isMoving = (b: BackendNode) =>
 
 /** Where its files can go. */
 export const moveTargets = (b: BackendNode, all: BackendNode[]) =>
-  all.filter((o) => o.id !== b.id && o.state === "CONNECTED")
+  all.filter(
+    (o) => o.id !== b.id && o.pool === b.pool && o.state === "CONNECTED"
+  )
+
+/** The pool that everything is in that has no other one. */
+export const DEFAULT_POOL = "default"
+
+export const poolName = (p: { id: string; name: string }) =>
+  p.id === DEFAULT_POOL ? "Standard pool" : p.name
 
 /** How far a move is, in a word or two. */
 export const moveStage = (m: NonNullable<BackendNode["move"]>) =>

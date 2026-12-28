@@ -36,10 +36,13 @@ import {
   ADD_STORAGE_BACKEND,
   RECONFIGURE_STORAGE_BACKEND,
 } from "./backendQueries"
+import { PoolSelect } from "./PoolSelect"
 import { GoodToKnow, StepList } from "./SetupSteps"
 import {
+  DEFAULT_POOL,
   currentStep,
   inSetup,
+  type PoolNode,
   type BackendNode,
   type BackendType,
 } from "./types"
@@ -146,11 +149,16 @@ function WhoSetsUp({
  */
 export function SetupWizard({
   types,
+  pools,
+  pool: startPool = DEFAULT_POOL,
   backend,
   onAdded,
   onClose,
 }: {
   types: BackendType[]
+  pools: PoolNode[]
+  /** The ID of the one that is chosen at first. */
+  pool?: string
   /** The one that is being set up; omitted until it was added. */
   backend?: BackendNode
   onAdded: (id: string) => void
@@ -174,6 +182,7 @@ export function SetupWizard({
   const type = types.find((t) => t.id === typeId)
   const fields = type?.fields ?? []
   const [name, setName] = useState("")
+  const [pool, setPool] = useState(startPool)
   const [values, setValues] = useState<Values>(() =>
     startValues(fields, backend?.settings)
   )
@@ -201,7 +210,7 @@ export function SetupWizard({
         await reconfigure({ variables: { id: backend.id, settings, byHand } })
       } else {
         const { data } = await add({
-          variables: { input: { name, type: typeId!, settings, byHand } },
+          variables: { input: { name, type: typeId!, settings, byHand, pool } },
         })
         if (data) onAdded(data.addStorageBackend.id)
       }
@@ -272,6 +281,14 @@ export function SetupWizard({
                         disabled={busy}
                       />
                     </div>
+                  )}
+                  {!backend && pools.length > 1 && (
+                    <PoolSelect
+                      pools={pools}
+                      value={pool}
+                      onChange={setPool}
+                      disabled={busy}
+                    />
                   )}
                   <FormFields
                     {...form}

@@ -56,6 +56,8 @@ func (Tenant) Edges() []ent.Edge {
 			Annotations(entsql.OnDelete(entsql.Cascade)),
 		edge.To("audit_destination", AuditDestination.Type).Unique().
 			Annotations(entsql.OnDelete(entsql.Cascade)),
+		edge.To("storage", TenantStorage.Type).Unique().
+			Annotations(entsql.OnDelete(entsql.Cascade)),
 	}
 }
 

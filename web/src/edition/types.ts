@@ -10,11 +10,25 @@ export type EditionAdminPage = NavItem & {
   view: ComponentType
 }
 
+export type StoragePool = { id: string; name: string }
+
 /** What an edition adds to the web app. */
 export type Edition = {
   adminPages: EditionAdminPage[]
   /** Buttons at the top of the page with the storage backends. */
   StorageActions?: ComponentType
+  /** What else there is to know about storage. */
+  poolFacts?: string[]
+  /** What can be done with a storage pool. */
+  PoolMenu?: ComponentType<{ pool: StoragePool; isEmpty: boolean }>
+  /** The part of a pool's card with the tenants that use it. */
+  PoolTenants?: ComponentType<{ pool: StoragePool; canAdd: boolean }>
+  /** Asks for another pool for a storage backend. */
+  ChangePoolDialog?: ComponentType<{
+    backend: { id: string; name: string; pool: string }
+    pools: StoragePool[]
+    onClose: () => void
+  }>
   /** What signing in shows instead of the form of the server's own organization. */
   Login?: ComponentType<{ alias?: string }>
 }

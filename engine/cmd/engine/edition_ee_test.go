@@ -20,6 +20,8 @@ import (
 
 	"platrium/internal/audit"
 	"platrium/internal/connectors/redis/redistest"
+	"platrium/internal/infra/db/ent"
+	"platrium/internal/infra/storage"
 )
 
 // unseen has the actions that TestAuditLogIsComplete doesn't record, and why.
@@ -46,7 +48,46 @@ func (s *server) edition() {
 	id := s.mutate(fmt.Sprintf(`createTenant(input: {name: "Acme", alias: "acme", adminName: "Eve", adminEmail: "eve@example.com", adminPassword: %q}) { id }`,
 		s.secret("the first of eve")), audit.TenantCreated)
 	s.mutate(fmt.Sprintf(`updateTenant(id: %q, name: "Acme Inc", storageLimit: 1000000) { id }`, id), audit.TenantChanged, audit.TenantChanged) // for both organizations
+	s.pools(id)
 	s.mutate("setDeduplicationScope(scope: CLUSTER)", audit.DeduplicationChanged)
+}
+
+// pools moves a tenant to a pool of its own and back.
+func (s *server) pools(tenant string) {
+	pool := s.mutate(`addStoragePool(name: "Acme") { id }`, audit.StoragePoolAdded)
+	s.mutate(fmt.Sprintf(`renameStoragePool(id: %q, name: "Acme disks") { id }`, pool), audit.StoragePoolRenamed)
+	disk := s.mutate(fmt.Sprintf(`addStorageBackend(input: {name: "Second", type: %q, settings: %s, byHand: false}) { id }`,
+		storage.AttachedFSType, values(map[string]string{"mount_path": s.t.TempDir()})), audit.StorageAdded)
+	s.until(disk, in(storage.StateConnected))
+	s.mutate(fmt.Sprintf(`setStorageBackendEnabled(id: %q, enabled: false) { id }`, disk), audit.StorageDisabled)
+	s.mutate(fmt.Sprintf(`setStorageBackendPool(id: %q, pool: %q) { id }`, disk, pool), audit.StoragePoolSet)
+	s.mutate(fmt.Sprintf(`setStorageBackendEnabled(id: %q, enabled: true) { id }`, disk), audit.StorageEnabled)
+
+	for i, to := range []string{pool, storage.DefaultPool} {
+		s.mutate(fmt.Sprintf(`setTenantStoragePool(tenantId: %q, pool: %q) { tenantId }`, tenant, to), audit.TenantPoolSet)
+		for deadline := time.Now().Add(20 * time.Second); s.DB.TenantStorage.Query().OnlyX(s.t.Context()).Move.State != string(storage.MoveDone); time.Sleep(5 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				s.t.Fatal("the files of the tenant still move")
+			}
+		}
+		if i > 0 {
+			break
+		}
+		// It ended already, so this does as if it hadn't.
+		row := s.DB.TenantStorage.Query().OnlyX(s.t.Context())
+		row.Move.State, row.Move.EndedAt = string(storage.MoveRunning), nil
+		row.Move.Next = time.Now().Add(time.Hour)
+		row.Update().SetMove(row.Move).AddVersion(1).ExecX(s.t.Context())
+		s.mutate(fmt.Sprintf(`pauseTenantStorageMove(tenantId: %q) { tenantId }`, tenant), audit.MovePaused)
+		row = s.DB.TenantStorage.Query().OnlyX(s.t.Context())
+		row.Move.Next = time.Now().Add(-time.Second)
+		row.Update().SetMove(row.Move).AddVersion(1).ExecX(s.t.Context())
+		s.mutate(fmt.Sprintf(`resumeTenantStorageMove(tenantId: %q) { tenantId }`, tenant), audit.MoveResumed)
+	}
+	s.mutate(fmt.Sprintf(`setStorageBackendEnabled(id: %q, enabled: false) { id }`, disk), audit.StorageDisabled)
+	s.mutate(fmt.Sprintf(`removeStorageBackend(id: %q)`, disk), audit.StorageRemovalStarted)
+	s.until(disk, func(b *ent.StorageBackend) bool { return b == nil })
+	s.mutate(fmt.Sprintf(`removeStoragePool(id: %q)`, pool), audit.StoragePoolRemoved)
 }
 
 // siem is a destination that takes OTLP. It knows who sends by a header.

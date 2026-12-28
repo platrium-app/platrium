@@ -201,12 +201,19 @@ func (c *driveChange) markOwners(ctx context.Context, tx *ent.Tx) error {
 	return mark(c.revised, false)
 }
 
+func onlyManifest(fields []string) bool {
+	return !slices.ContainsFunc(fields, func(f string) bool { return f != fileversion.FieldManifest && f != fileversion.FieldUpdatedAt })
+}
+
 // guardDrives adds the hooks.
 func guardDrives(client *ent.Client) {
 	guard := func(before func(context.Context, driveScope, ent.Mutation) error) ent.Hook {
 		return func(next ent.Mutator) ent.Mutator {
 			return ent.MutateFunc(func(ctx context.Context, m ent.Mutation) (ent.Value, error) {
 				s, _ := ctx.Value(driveScopeKey{}).(driveScope)
+				if m.Type() == ent.TypeFileVersion && m.Op().Is(ent.OpUpdate) && onlyManifest(m.Fields()) {
+					return next.Mutate(ctx, m) // whose chunks a version has is nothing to announce
+				}
 				if s.driveChange == nil {
 					return nil, fmt.Errorf("%s was written outside db.ChangeDrive", m.Type())
 				}

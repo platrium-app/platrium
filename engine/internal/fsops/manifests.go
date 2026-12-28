@@ -8,8 +8,11 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 
+	"platrium/internal/infra/db/ent/fileversion"
+	"platrium/internal/infra/db/ent/predicate"
 	"platrium/internal/infra/kvstore"
 )
 
@@ -70,6 +73,34 @@ func (r ManifestRef) Owner() string {
 		return ""
 	}
 	return string(r.raw[2 : 2+int(r.raw[1])])
+}
+
+// OwnedBy returns a ref to the same chunks of another owner. Pages have only hashes, so both
+// share them.
+func (r ManifestRef) OwnedBy(owner string) (ManifestRef, error) {
+	_, body, err := r.parse()
+	if err != nil {
+		return ManifestRef{}, err
+	}
+	raw, err := newRef(r.raw[0], owner)
+	if err != nil {
+		return ManifestRef{}, err
+	}
+	if r.raw[0] == refPaged {
+		body = r.raw[2+len(r.Owner()):] // with the count
+	}
+	return ManifestRef{raw: append(raw, body...)}, nil
+}
+
+// SharedManifests selects the versions whose chunks belong to SharedChunks.
+func SharedManifests() predicate.FileVersion {
+	starts := func(format byte) predicate.FileVersion {
+		first, _ := newRef(format, SharedChunks)
+		after := slices.Clone(first)
+		after[len(after)-1]++
+		return fileversion.And(fileversion.ManifestGTE(first), fileversion.ManifestLT(after))
+	}
+	return fileversion.Or(starts(refInline), starts(refPaged))
 }
 
 // newRef starts a ref. The body follows.

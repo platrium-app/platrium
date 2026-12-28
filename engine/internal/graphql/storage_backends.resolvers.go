@@ -18,13 +18,13 @@ func (r *mutationResolver) AddStorageBackend(ctx context.Context, input AddStora
 	if err != nil {
 		return nil, err
 	}
-	id, err := r.Backends.Add(ctx, storage.Added{Name: input.Name, Type: input.Type, Settings: settings, ByHand: input.ByHand})
-	return r.storageBackend(ctx, id, err)
+	id, err := r.Backends.Add(ctx, storage.Added{Name: input.Name, Type: input.Type, Settings: settings, ByHand: input.ByHand, Pool: deref(input.Pool, "")})
+	return r.StorageBackend(ctx, id, err)
 }
 
 // RenameStorageBackend is the resolver for the renameStorageBackend field.
 func (r *mutationResolver) RenameStorageBackend(ctx context.Context, id string, name string) (*StorageBackend, error) {
-	return r.storageBackend(ctx, id, r.Backends.Rename(ctx, id, name))
+	return r.StorageBackend(ctx, id, r.Backends.Rename(ctx, id, name))
 }
 
 // ReconfigureStorageBackend is the resolver for the reconfigureStorageBackend field.
@@ -33,7 +33,7 @@ func (r *mutationResolver) ReconfigureStorageBackend(ctx context.Context, id str
 	if err != nil {
 		return nil, err
 	}
-	return r.storageBackend(ctx, id, r.Backends.Reconfigure(ctx, id, values, byHand))
+	return r.StorageBackend(ctx, id, r.Backends.Reconfigure(ctx, id, values, byHand))
 }
 
 // CompleteStorageStep is the resolver for the completeStorageStep field.
@@ -42,7 +42,7 @@ func (r *mutationResolver) CompleteStorageStep(ctx context.Context, id string, s
 	if err != nil {
 		return nil, err
 	}
-	return r.storageBackend(ctx, id, r.Backends.CompleteStep(ctx, id, step, entered))
+	return r.StorageBackend(ctx, id, r.Backends.CompleteStep(ctx, id, step, entered))
 }
 
 // ChangeStorageBackendKeys is the resolver for the changeStorageBackendKeys field.
@@ -51,7 +51,7 @@ func (r *mutationResolver) ChangeStorageBackendKeys(ctx context.Context, id stri
 	if err != nil {
 		return nil, err
 	}
-	return r.storageBackend(ctx, id, r.Backends.ChangeKeys(ctx, id, values))
+	return r.StorageBackend(ctx, id, r.Backends.ChangeKeys(ctx, id, values))
 }
 
 // CreateStorageWebhookToken is the resolver for the createStorageWebhookToken field.
@@ -65,32 +65,32 @@ func (r *mutationResolver) RetryStorageBackend(ctx context.Context, id string, f
 	if fromStep != nil {
 		from = *fromStep
 	}
-	return r.storageBackend(ctx, id, r.Backends.Retry(ctx, id, from))
+	return r.StorageBackend(ctx, id, r.Backends.Retry(ctx, id, from))
 }
 
 // SetStorageBackendEnabled is the resolver for the setStorageBackendEnabled field.
 func (r *mutationResolver) SetStorageBackendEnabled(ctx context.Context, id string, enabled bool) (*StorageBackend, error) {
-	return r.storageBackend(ctx, id, r.Backends.SetEnabled(ctx, id, enabled))
+	return r.StorageBackend(ctx, id, r.Backends.SetEnabled(ctx, id, enabled))
 }
 
 // MoveStorageBackendFiles is the resolver for the moveStorageBackendFiles field.
 func (r *mutationResolver) MoveStorageBackendFiles(ctx context.Context, id string, to string) (*StorageBackend, error) {
-	return r.storageBackend(ctx, id, r.Backends.Move(ctx, id, to))
+	return r.StorageBackend(ctx, id, r.Backends.Move(ctx, id, to))
 }
 
 // PauseStorageMove is the resolver for the pauseStorageMove field.
 func (r *mutationResolver) PauseStorageMove(ctx context.Context, id string) (*StorageBackend, error) {
-	return r.storageBackend(ctx, id, r.Backends.PauseMove(ctx, id))
+	return r.StorageBackend(ctx, id, r.Backends.PauseMove(ctx, storage.MoveArgs{Backend: id}))
 }
 
 // ResumeStorageMove is the resolver for the resumeStorageMove field.
 func (r *mutationResolver) ResumeStorageMove(ctx context.Context, id string) (*StorageBackend, error) {
-	return r.storageBackend(ctx, id, r.Backends.ResumeMove(ctx, id))
+	return r.StorageBackend(ctx, id, r.Backends.ResumeMove(ctx, storage.MoveArgs{Backend: id}))
 }
 
 // StopStorageMove is the resolver for the stopStorageMove field.
 func (r *mutationResolver) StopStorageMove(ctx context.Context, id string) (*StorageBackend, error) {
-	return r.storageBackend(ctx, id, r.Backends.StopMove(ctx, id))
+	return r.StorageBackend(ctx, id, r.Backends.StopMove(ctx, id))
 }
 
 // RemoveStorageBackend is the resolver for the removeStorageBackend field.
@@ -103,6 +103,19 @@ func (r *mutationResolver) RemoveStorageBackend(ctx context.Context, id string) 
 func (r *mutationResolver) RemoveStorageBackendAnyway(ctx context.Context, id string) (bool, error) {
 	err := r.Backends.RemoveAnyway(ctx, id)
 	return err == nil, err
+}
+
+// StoragePools is the resolver for the storagePools field.
+func (r *queryResolver) StoragePools(ctx context.Context) ([]*StoragePool, error) {
+	all, err := r.Backends.Pools(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]*StoragePool, len(all))
+	for i, p := range all {
+		out[i] = &StoragePool{ID: p.ID, Name: p.Name}
+	}
+	return out, nil
 }
 
 // StorageBackendTypes is the resolver for the storageBackendTypes field.

@@ -42,6 +42,8 @@ In the web app, what is cluster-scoped is under **Cluster Administration**.
 
 Every tenant-owned row carries a `tenant_id`, every index that serves tenant traffic starts with it, and every store query filters on it. Stores also verify relationships across rows: a user's IdP must belong to the user's tenant, and a drive's owner must belong to the drive's tenant. See [Relational Database](../database/schema#integrity-and-tenant-isolation) for the details.
 
+The stored contents of files are kept apart as well. Each [chunk has an owner](../storage-engine/chunks#who-owns-a-chunk), and a tenant can have its own [storage pool](../storage-engine/storage-backends#storage-pools), so that its files are on disks or in buckets that no other tenant uses.
+
 ## Identity Providers (IdPs) and Multi-SSO
 
 Tenants bring their own authentication rules. A Tenant might strictly enforce Okta for employees, but allow Local passwords for external contractors, or even offer Google Workspace as a third option.

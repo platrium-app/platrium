@@ -83,7 +83,9 @@ func (b *Backends) Provision(ctx context.Context, id string) error {
 	}
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
-	go b.renew(ctx, cancel, id, run)
+	go b.renew(ctx, cancel, func(ctx context.Context, until time.Time) (int, error) {
+		return b.db.StorageBackend.Update().Where(storagebackend.ID(id), storagebackend.RunID(run)).SetRunningUntil(until).Save(ctx)
+	})
 
 	for {
 		more, err := b.step(ctx, id, run)
@@ -96,8 +98,9 @@ func (b *Backends) Provision(ctx context.Context, id string) error {
 	}
 }
 
-// renew keeps saying that a run is alive until ctx is done.
-func (b *Backends) renew(ctx context.Context, cancel context.CancelCauseFunc, id, run string) {
+// renew keeps saying that a run is alive until ctx is done. keep saves until when, and returns
+// 0 if the run isn't in charge any more.
+func (b *Backends) renew(ctx context.Context, cancel context.CancelCauseFunc, keep func(context.Context, time.Time) (int, error)) {
 	ticker := time.NewTicker(b.lease / 3)
 	defer ticker.Stop()
 	for {
@@ -106,8 +109,7 @@ func (b *Backends) renew(ctx context.Context, cancel context.CancelCauseFunc, id
 			return
 		case <-ticker.C:
 		}
-		n, err := b.db.StorageBackend.Update().Where(storagebackend.ID(id), storagebackend.RunID(run)).
-			SetRunningUntil(b.now().UTC().Add(b.lease)).Save(ctx)
+		n, err := keep(ctx, b.now().UTC().Add(b.lease))
 		if err == nil && n == 0 {
 			cancel(errTakenOver)
 			return
@@ -357,10 +359,10 @@ func (b *Backends) isEmpty(ctx context.Context, r *ent.StorageBackend) error {
 	if r.Enabled {
 		return fmt.Errorf("%w: disable it first", apperr.ErrConflict)
 	}
-	if active(r) {
+	if active(r.Move) {
 		return fmt.Errorf("%w: its files are still being moved", apperr.ErrConflict)
 	}
-	holds, err := b.manager.chunkStore.AnyIn(ctx, r.ID)
+	holds, err := b.manager.chunkStore.AnyIn(ctx, r.ID, "")
 	if err != nil {
 		return fmt.Errorf("failed to look for files in the storage backend: %w", err)
 	}
@@ -610,7 +612,7 @@ func (b *Backends) standsStill(t Type, r *ent.StorageBackend) error {
 // and isn't. It returns when to look again at the latest.
 func (b *Backends) unstick(ctx context.Context, r *ent.StorageBackend) time.Duration {
 	if ready(r) {
-		return b.unstickMove(ctx, r)
+		return b.unstickMove(ctx, rowOf(r))
 	}
 	t, known := b.typeOf(r.Type)
 	removing := State(r.State) == StateDeprovisioning

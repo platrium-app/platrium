@@ -22,20 +22,28 @@ const hexDigits = "0123456789abcdef"
 // that DynamoDB spreads the entries of one backend. The owner comes before the rest, so the
 // chunks of one owner are next to each other.
 func indexKey(backendID string, id ChunkID) kvstore.Key {
-	return kvstore.Key{Namespace: kvstore.NSChunksByBackend, ID: indexPrefix(id.Hash[:1], backendID) + id.Owner + ":" + id.Hash}
+	return kvstore.Key{Namespace: kvstore.NSChunksByBackend, ID: indexPrefix(id.Hash[:1], backendID, id.Owner) + id.Hash}
 }
 
-func indexPrefix(digit, backendID string) string { return digit + backendID + ":" }
+// indexPrefix is what the entries of an owner in a backend start with, or those of all owners
+// if it is empty.
+func indexPrefix(digit, backendID, owner string) string {
+	if owner == "" {
+		return digit + backendID + ":"
+	}
+	return digit + backendID + ":" + owner + ":"
+}
 
-// ListIn returns the chunks that have a copy in a backend, up to limit at a time, starting
-// after the cursor (empty for the first page). next is empty on the last page. They are in
-// the order of the first digit of their hashes, then of their owners, then of the hashes.
-func (r *ChunkStore) ListIn(ctx context.Context, backendID, cursor string, limit int) (ids []ChunkID, next string, err error) {
+// ListIn returns the chunks that have a copy in a backend, or only those of one owner, up to
+// limit at a time, starting after the cursor (empty for the first page). next is empty on the
+// last page. They are in the order of the first digit of their hashes, then of their owners,
+// then of the hashes.
+func (r *ChunkStore) ListIn(ctx context.Context, backendID, owner, cursor string, limit int) (ids []ChunkID, next string, err error) {
 	for _, digit := range strings.Split(hexDigits, "") {
 		if cursor != "" && digit < cursor[:1] {
 			continue
 		}
-		prefix := indexPrefix(digit, backendID)
+		prefix, all := indexPrefix(digit, backendID, owner), indexPrefix(digit, backendID, "")
 		after := prefix
 		if strings.HasPrefix(cursor, prefix) {
 			after = cursor
@@ -47,13 +55,12 @@ func (r *ChunkStore) ListIn(ctx context.Context, backendID, cursor string, limit
 			}
 			after = more
 			for _, e := range entries {
-				rest, ours := strings.CutPrefix(e.ID, prefix)
-				if !ours {
-					after = "" // the next backend begins
+				if !strings.HasPrefix(e.ID, prefix) {
+					after = "" // the next backend or owner begins
 					break
 				}
-				owner, hash, _ := strings.Cut(rest, ":")
-				ids, next = append(ids, ChunkID{Hash: hash, Owner: owner}), e.ID
+				of, hash, _ := strings.Cut(strings.TrimPrefix(e.ID, all), ":")
+				ids, next = append(ids, ChunkID{Hash: hash, Owner: of}), e.ID
 			}
 			if len(ids) == limit {
 				return ids, next, nil
@@ -63,10 +70,10 @@ func (r *ChunkStore) ListIn(ctx context.Context, backendID, cursor string, limit
 	return ids, "", nil
 }
 
-// AnyIn says whether a storage backend still has chunks, also old copies of those that
-// moved away.
-func (r *ChunkStore) AnyIn(ctx context.Context, backendID string) (bool, error) {
-	ids, _, err := r.ListIn(ctx, backendID, "", 1)
+// AnyIn says whether a storage backend still has chunks, or chunks of one owner, also old
+// copies of those that moved away.
+func (r *ChunkStore) AnyIn(ctx context.Context, backendID, owner string) (bool, error) {
+	ids, _, err := r.ListIn(ctx, backendID, owner, "", 1)
 	return len(ids) > 0, err
 }
 

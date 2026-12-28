@@ -24,7 +24,7 @@ func (r *ChunkStore) in(t *testing.T, backendID string, limit int) []ChunkID {
 	t.Helper()
 	var all []ChunkID
 	for cursor := ""; ; {
-		page, next, err := r.ListIn(t.Context(), backendID, cursor, limit)
+		page, next, err := r.ListIn(t.Context(), backendID, "", cursor, limit)
 		if err != nil || len(page) > limit {
 			t.Fatalf("%d, %v", len(page), err)
 		}
@@ -99,7 +99,7 @@ func TestListingTheChunksOfABackend(t *testing.T) {
 		}
 	}
 	for id, there := range map[string]bool{"a": true, "none": false, "b": false} {
-		if any, err := r.AnyIn(t.Context(), id); err != nil || any != there {
+		if any, err := r.AnyIn(t.Context(), id, ""); err != nil || any != there {
 			t.Errorf("any in %s: %v, %v", id, any, err)
 		}
 	}
@@ -169,7 +169,7 @@ func TestMovingAChunk(t *testing.T) {
 	if unused := add(ChunkCopy{ChunkID: id, WriteID: "third", BackendID: "a"}); len(unused) != 1 || unused[0].WriteID != "third" {
 		t.Errorf("a copy that nobody needs: %v", unused)
 	}
-	if any, err := r.AnyIn(ctx, "a"); err != nil || !any {
+	if any, err := r.AnyIn(ctx, "a", ""); err != nil || !any {
 		t.Errorf("the old copy is still in it: %v, %v", any, err)
 	}
 	if stopped, err := r.StopCopies(ctx, []ChunkCopy{first, second}); err != nil || len(stopped) != 0 {
@@ -181,7 +181,7 @@ func TestMovingAChunk(t *testing.T) {
 	if m := r.get(t, id); m.Copy(id) != second || m.Second != (SecondCopy{}) {
 		t.Errorf("at the end: %+v", m)
 	}
-	if any, err := r.AnyIn(ctx, "a"); err != nil || any {
+	if any, err := r.AnyIn(ctx, "a", ""); err != nil || any {
 		t.Errorf("nothing is in it any more: %v, %v", any, err)
 	}
 	r.checkIndex(t)

@@ -2,12 +2,12 @@ import { useState } from "react"
 import { useSearchParams } from "react-router-dom"
 import { useMutation, useQuery } from "@apollo/client/react"
 import edition from "@edition"
-import { CircleAlertIcon, Plus, Server, ShieldCheck } from "lucide-react"
+import { CircleAlertIcon, Server, ShieldCheck } from "lucide-react"
+import { InfoList, InfoPopover } from "@/components/custom/InfoPopover"
 import { PlaceholderView } from "@/components/custom/PlaceholderView"
 import { ChangeKeysModal } from "@/components/modals/ChangeKeysModal"
 import { ConfirmModal } from "@/components/modals/ConfirmModal"
 import { NamePromptModal } from "@/components/modals/NamePromptModal"
-import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
 import { useSetBreadcrumbs } from "@/contexts/BreadcrumbContext"
 import { errorMessage } from "@/lib/errors"
@@ -18,8 +18,9 @@ import {
   SET_STORAGE_BACKEND_ENABLED,
   STORAGE_BACKEND_TYPES,
 } from "./backendQueries"
-import { BackendsTable, type BackendAction } from "./BackendsTable"
+import type { BackendAction } from "./BackendTile"
 import { MoveFilesDialog } from "./MoveFilesDialog"
+import { PoolTray } from "./PoolTray"
 import { RemoveBackendDialog } from "./RemoveBackendDialog"
 import { SetupWizard } from "./SetupWizard"
 import { nameOf, type BackendNode } from "./types"
@@ -30,13 +31,21 @@ type OpenDialog = {
   kind: Exclude<BackendAction, "enable">
   /** Missing while one is being added. */
   id?: string
+  /** Where that one goes at first. */
+  pool?: string
 }
+
+const FACTS = [
+  "Files are kept in storage backends, such as a disk or a bucket. Each one is in a storage pool.",
+  "New files go to the oldest connected storage in the pool. If it is down, they go to the next one there, and never to another pool.",
+  "The last connected storage of a pool in use can't be disabled. The standard pool always counts as in use.",
+]
 
 /** Where the bytes of files are kept, for administrators of the native tenant. */
 export default function AdminStorageBackendsView() {
   useSetBreadcrumbs([
     { label: "Admin console", icon: ShieldCheck },
-    { label: "Storage Backends", icon: Server },
+    { label: "Storage", icon: Server },
   ])
 
   const { data, loading, error } = useStorageBackends()
@@ -56,6 +65,8 @@ export default function AdminStorageBackendsView() {
   const [actionError, setActionError] = useState<string | null>(null)
 
   const backends = data?.storageBackends ?? []
+  const pools = data?.storagePools ?? []
+  const setUp = (pool?: string) => setDialog({ kind: "setup", pool })
   const types = typeData?.storageBackendTypes ?? []
   const typeOf = (b?: BackendNode) => types.find((t) => t.id === b?.type)
   const keysOf = (b?: BackendNode) =>
@@ -83,19 +94,16 @@ export default function AdminStorageBackendsView() {
   return (
     <div className="flex h-full w-full flex-1 flex-col overflow-hidden">
       <div className="flex shrink-0 flex-wrap items-center gap-2 pb-3">
-        <p className="max-w-xl text-sm text-muted-foreground">
-          The disks and buckets that hold the contents of all files on this
-          server. New files go to the oldest one that is connected, and you can
-          migrate files from one to another.
-        </p>
-        <div className="ml-auto flex items-center gap-2">
+        <div className="flex items-center gap-1.5">
+          <p className="text-sm text-muted-foreground">
+            The disks and buckets that hold all files on this server.
+          </p>
+          <InfoPopover title="How storage works">
+            <InfoList facts={[...FACTS, ...(edition.poolFacts ?? [])]} />
+          </InfoPopover>
+        </div>
+        <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
           {edition.StorageActions && <edition.StorageActions />}
-          {types.length > 0 && (
-            <Button onClick={() => setDialog({ kind: "setup" })}>
-              <Plus className="size-4" />
-              <span>Add storage</span>
-            </Button>
-          )}
         </div>
       </div>
 
@@ -117,16 +125,28 @@ export default function AdminStorageBackendsView() {
           description={error.message}
         />
       ) : (
-        <BackendsTable
-          backends={backends}
-          hasKeys={(b) => keysOf(b).length > 0}
-          onAction={handleAction}
-        />
+        <div className="-mx-1 min-h-0 flex-1 overflow-auto px-1 pt-1 pb-4">
+          <div className="flex flex-col gap-4">
+            {pools.map((pool) => (
+              <PoolTray
+                key={pool.id}
+                pool={pool}
+                hasPools={pools.length > 1}
+                backends={backends.filter((b) => b.pool === pool.id)}
+                hasKeys={(b) => keysOf(b).length > 0}
+                onAdd={types.length > 0 ? () => setUp(pool.id) : undefined}
+                onAction={handleAction}
+              />
+            ))}
+          </div>
+        </div>
       )}
 
       {dialog?.kind === "setup" && (
         <SetupWizard
           types={types}
+          pools={pools}
+          pool={dialog.pool}
           backend={chosen}
           onAdded={(added) => setDialog({ kind: "setup", id: added })}
           onClose={close}
@@ -171,6 +191,13 @@ export default function AdminStorageBackendsView() {
         <MoveFilesDialog
           backend={chosen!}
           backends={backends}
+          onClose={close}
+        />
+      )}
+      {isOpen("pool") && edition.ChangePoolDialog && (
+        <edition.ChangePoolDialog
+          backend={{ ...chosen!, name }}
+          pools={pools}
           onClose={close}
         />
       )}

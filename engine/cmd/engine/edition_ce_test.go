@@ -11,6 +11,7 @@ var unseen = map[audit.Action]string{
 	audit.ServerStopped: "in TestTheServerStartsAndStops",
 	audit.TenantCreated: enterprise, audit.TenantChanged: enterprise,
 	audit.DestinationChanged: enterprise, audit.DestinationEnabled: enterprise, audit.DestinationDisabled: enterprise,
+	audit.StoragePoolAdded: enterprise, audit.StoragePoolRenamed: enterprise, audit.StoragePoolRemoved: enterprise, audit.StoragePoolSet: enterprise, audit.TenantPoolSet: enterprise,
 	audit.DeduplicationChanged: enterprise, audit.DestinationDeleted: enterprise, audit.DestinationTested: enterprise, audit.DestinationWorks: enterprise,
 }
 

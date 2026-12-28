@@ -8,6 +8,7 @@ const (
 	Tenants             Feature = "tenants"
 	AuditLog            Feature = "audit_log"
 	SharedDeduplication Feature = "shared_deduplication"
+	StoragePools        Feature = "storage_pools"
 )
 
 // License is what a server may use. Features ask it when an administrator sets something up or

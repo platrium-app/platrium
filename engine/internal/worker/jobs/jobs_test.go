@@ -114,7 +114,7 @@ func newEnv(t *testing.T) *env {
 	if err := e.Storage.StartBackend(ctx, storage.AttachedFSType, "disk", e.backend); err != nil {
 		t.Fatal(err)
 	}
-	e.Storage.UploadTo("disk")
+	e.Storage.UploadTo(map[string]string{"": "disk"})
 
 	var tenantID, userID string
 	err = d.WithTx(ctx, func(tx *ent.Tx) error {

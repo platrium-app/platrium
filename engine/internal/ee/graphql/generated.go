@@ -342,6 +342,7 @@ type ComplexityRoot struct {
 
 	Mutation struct {
 		AddStorageBackend          func(childComplexity int, input graphql1.AddStorageBackendInput) int
+		AddStoragePool             func(childComplexity int, name string) int
 		ChangeStorageBackendKeys   func(childComplexity int, id string, keys []*graphql1.FormValueInput) int
 		ChangeWorkerQueueKeys      func(childComplexity int, id string, keys []*graphql1.FormValueInput) int
 		CheckWorkspaceApp          func(childComplexity int, id string) int
@@ -368,18 +369,22 @@ type ComplexityRoot struct {
 		OpenInWorkspaceApp         func(childComplexity int, fileID string) int
 		OrderConfidentialityTags   func(childComplexity int, ids []string) int
 		PauseStorageMove           func(childComplexity int, id string) int
+		PauseTenantStorageMove     func(childComplexity int, tenantID string) int
 		ReconfigureStorageBackend  func(childComplexity int, id string, settings []*graphql1.FormValueInput, byHand bool) int
 		RemoveStorageBackend       func(childComplexity int, id string) int
 		RemoveStorageBackendAnyway func(childComplexity int, id string) int
+		RemoveStoragePool          func(childComplexity int, id string) int
 		RemoveWorkerQueue          func(childComplexity int, id string, force bool) int
 		RenameFileVersion          func(childComplexity int, fileID string, versionID string, name *string) int
 		RenameItem                 func(childComplexity int, id string, newName string) int
 		RenameStorageBackend       func(childComplexity int, id string, name string) int
+		RenameStoragePool          func(childComplexity int, id string, name string) int
 		RequestJob                 func(childComplexity int, id string, args map[string]any) int
 		ResetLocalUserPassword     func(childComplexity int, id string, password string) int
 		RestoreFileVersion         func(childComplexity int, fileID string, versionID string, name *string) int
 		RestoreItems               func(childComplexity int, ids []string) int
 		ResumeStorageMove          func(childComplexity int, id string) int
+		ResumeTenantStorageMove    func(childComplexity int, tenantID string) int
 		RetryStorageBackend        func(childComplexity int, id string, fromStep *string) int
 		RevokeAccess               func(childComplexity int, grantID string) int
 		SaveAuditDestination       func(childComplexity int, typeArg string, settings []*graphql1.FormValueInput) int
@@ -393,6 +398,8 @@ type ComplexityRoot struct {
 		SetInheritance             func(childComplexity int, itemID string, inherit bool) int
 		SetSharedDriveCreators     func(childComplexity int, groupIds []string) int
 		SetStorageBackendEnabled   func(childComplexity int, id string, enabled bool) int
+		SetStorageBackendPool      func(childComplexity int, id string, pool string) int
+		SetTenantStoragePool       func(childComplexity int, tenantID string, pool string) int
 		SetUserDisabled            func(childComplexity int, id string, disabled bool) int
 		SetWorkspaceAppEnabled     func(childComplexity int, id string, enabled bool) int
 		ShareItem                  func(childComplexity int, input graphql1.ShareInput) int
@@ -470,9 +477,11 @@ type ComplexityRoot struct {
 		SharedWithMe            func(childComplexity int, first *int, after *string) int
 		StorageBackendTypes     func(childComplexity int) int
 		StorageBackends         func(childComplexity int) int
+		StoragePools            func(childComplexity int) int
 		StorageSettings         func(childComplexity int) int
 		TenantAuthConfig        func(childComplexity int) int
 		TenantAuthConfigByAlias func(childComplexity int, alias string) int
+		TenantStorage           func(childComplexity int) int
 		Tenants                 func(childComplexity int) int
 		Trash                   func(childComplexity int, driveID string, first *int, after *string) int
 		WorkerQueues            func(childComplexity int) int
@@ -557,6 +566,7 @@ type ComplexityRoot struct {
 		Leaves     func(childComplexity int) int
 		Move       func(childComplexity int) int
 		Name       func(childComplexity int) int
+		Pool       func(childComplexity int) int
 		Problem    func(childComplexity int) int
 		SecretsSet func(childComplexity int) int
 		Settings   func(childComplexity int) int
@@ -598,6 +608,11 @@ type ComplexityRoot struct {
 		To         func(childComplexity int) int
 		Unreadable func(childComplexity int) int
 		WaitsUntil func(childComplexity int) int
+	}
+
+	StoragePool struct {
+		ID   func(childComplexity int) int
+		Name func(childComplexity int) int
 	}
 
 	StorageSettings struct {
@@ -658,6 +673,13 @@ type ComplexityRoot struct {
 		Name         func(childComplexity int) int
 		Providers    func(childComplexity int) int
 		TenantID     func(childComplexity int) int
+	}
+
+	TenantStorage struct {
+		Move       func(childComplexity int) int
+		Pool       func(childComplexity int) int
+		TenantID   func(childComplexity int) int
+		TenantName func(childComplexity int) int
 	}
 
 	TrashedItem struct {
@@ -785,6 +807,13 @@ type MutationResolver interface {
 	SetAuditLogEnabled(ctx context.Context, enabled bool) (*AuditDestination, error)
 	TestAuditLog(ctx context.Context) (bool, error)
 	DeleteAuditDestination(ctx context.Context) (bool, error)
+	AddStoragePool(ctx context.Context, name string) (*graphql1.StoragePool, error)
+	RenameStoragePool(ctx context.Context, id string, name string) (*graphql1.StoragePool, error)
+	RemoveStoragePool(ctx context.Context, id string) (bool, error)
+	SetStorageBackendPool(ctx context.Context, id string, pool string) (*graphql1.StorageBackend, error)
+	SetTenantStoragePool(ctx context.Context, tenantID string, pool string) (*TenantStorage, error)
+	PauseTenantStorageMove(ctx context.Context, tenantID string) (*TenantStorage, error)
+	ResumeTenantStorageMove(ctx context.Context, tenantID string) (*TenantStorage, error)
 	SetDeduplicationScope(ctx context.Context, scope tenantstorage.Scope) (tenantstorage.Scope, error)
 	CreateTenant(ctx context.Context, input tenants.New) (*tenants.Tenant, error)
 	UpdateTenant(ctx context.Context, id string, name string, storageLimit *int64) (*tenants.Tenant, error)
@@ -815,12 +844,14 @@ type QueryResolver interface {
 	SharedWithMe(ctx context.Context, first *int, after *string) (*graphql1.SharedItemConnection, error)
 	StorageSettings(ctx context.Context) (*graphql1.StorageSettings, error)
 	AdminDrives(ctx context.Context, first *int, after *string, search *string, driveType *graphql1.DriveType) (*graphql1.AdminDriveConnection, error)
+	StoragePools(ctx context.Context) ([]*graphql1.StoragePool, error)
 	StorageBackendTypes(ctx context.Context) ([]*graphql1.StorageBackendType, error)
 	StorageBackends(ctx context.Context) ([]*graphql1.StorageBackend, error)
 	TenantAuthConfig(ctx context.Context) (*graphql1.TenantAuthConfig, error)
 	WorkspaceReady(ctx context.Context) (bool, error)
 	WorkspaceApps(ctx context.Context) ([]*graphql1.WorkspaceApp, error)
 	AuditLog(ctx context.Context) (*AuditLog, error)
+	TenantStorage(ctx context.Context) ([]*TenantStorage, error)
 	DeduplicationScope(ctx context.Context) (tenantstorage.Scope, error)
 	TenantAuthConfigByAlias(ctx context.Context, alias string) (*graphql1.TenantAuthConfig, error)
 	Tenants(ctx context.Context) ([]*tenants.Tenant, error)
@@ -2026,6 +2057,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.AddStorageBackend(childComplexity, args["input"].(graphql1.AddStorageBackendInput)), true
+	case "Mutation.addStoragePool":
+		if e.ComplexityRoot.Mutation.AddStoragePool == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_addStoragePool_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.AddStoragePool(childComplexity, args["name"].(string)), true
 	case "Mutation.changeStorageBackendKeys":
 		if e.ComplexityRoot.Mutation.ChangeStorageBackendKeys == nil {
 			break
@@ -2307,6 +2349,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.PauseStorageMove(childComplexity, args["id"].(string)), true
+	case "Mutation.pauseTenantStorageMove":
+		if e.ComplexityRoot.Mutation.PauseTenantStorageMove == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_pauseTenantStorageMove_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.PauseTenantStorageMove(childComplexity, args["tenantId"].(string)), true
 	case "Mutation.reconfigureStorageBackend":
 		if e.ComplexityRoot.Mutation.ReconfigureStorageBackend == nil {
 			break
@@ -2340,6 +2393,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.RemoveStorageBackendAnyway(childComplexity, args["id"].(string)), true
+	case "Mutation.removeStoragePool":
+		if e.ComplexityRoot.Mutation.RemoveStoragePool == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_removeStoragePool_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.RemoveStoragePool(childComplexity, args["id"].(string)), true
 	case "Mutation.removeWorkerQueue":
 		if e.ComplexityRoot.Mutation.RemoveWorkerQueue == nil {
 			break
@@ -2384,6 +2448,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.RenameStorageBackend(childComplexity, args["id"].(string), args["name"].(string)), true
+	case "Mutation.renameStoragePool":
+		if e.ComplexityRoot.Mutation.RenameStoragePool == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_renameStoragePool_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.RenameStoragePool(childComplexity, args["id"].(string), args["name"].(string)), true
 	case "Mutation.requestJob":
 		if e.ComplexityRoot.Mutation.RequestJob == nil {
 			break
@@ -2439,6 +2514,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.ResumeStorageMove(childComplexity, args["id"].(string)), true
+	case "Mutation.resumeTenantStorageMove":
+		if e.ComplexityRoot.Mutation.ResumeTenantStorageMove == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_resumeTenantStorageMove_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.ResumeTenantStorageMove(childComplexity, args["tenantId"].(string)), true
 	case "Mutation.retryStorageBackend":
 		if e.ComplexityRoot.Mutation.RetryStorageBackend == nil {
 			break
@@ -2582,6 +2668,28 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.SetStorageBackendEnabled(childComplexity, args["id"].(string), args["enabled"].(bool)), true
+	case "Mutation.setStorageBackendPool":
+		if e.ComplexityRoot.Mutation.SetStorageBackendPool == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_setStorageBackendPool_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.SetStorageBackendPool(childComplexity, args["id"].(string), args["pool"].(string)), true
+	case "Mutation.setTenantStoragePool":
+		if e.ComplexityRoot.Mutation.SetTenantStoragePool == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_setTenantStoragePool_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.SetTenantStoragePool(childComplexity, args["tenantId"].(string), args["pool"].(string)), true
 	case "Mutation.setUserDisabled":
 		if e.ComplexityRoot.Mutation.SetUserDisabled == nil {
 			break
@@ -3085,6 +3193,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Query.StorageBackends(childComplexity), true
+	case "Query.storagePools":
+		if e.ComplexityRoot.Query.StoragePools == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Query.StoragePools(childComplexity), true
 	case "Query.storageSettings":
 		if e.ComplexityRoot.Query.StorageSettings == nil {
 			break
@@ -3108,6 +3222,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Query.TenantAuthConfigByAlias(childComplexity, args["alias"].(string)), true
+	case "Query.tenantStorage":
+		if e.ComplexityRoot.Query.TenantStorage == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Query.TenantStorage(childComplexity), true
 	case "Query.tenants":
 		if e.ComplexityRoot.Query.Tenants == nil {
 			break
@@ -3396,6 +3516,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.StorageBackend.Name(childComplexity), true
+	case "StorageBackend.pool":
+		if e.ComplexityRoot.StorageBackend.Pool == nil {
+			break
+		}
+
+		return e.ComplexityRoot.StorageBackend.Pool(childComplexity), true
 	case "StorageBackend.problem":
 		if e.ComplexityRoot.StorageBackend.Problem == nil {
 			break
@@ -3591,6 +3717,19 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.StorageMove.WaitsUntil(childComplexity), true
+
+	case "StoragePool.id":
+		if e.ComplexityRoot.StoragePool.ID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.StoragePool.ID(childComplexity), true
+	case "StoragePool.name":
+		if e.ComplexityRoot.StoragePool.Name == nil {
+			break
+		}
+
+		return e.ComplexityRoot.StoragePool.Name(childComplexity), true
 
 	case "StorageSettings.countVersions":
 		if e.ComplexityRoot.StorageSettings.CountVersions == nil {
@@ -3837,6 +3976,31 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.TenantAuthConfig.TenantID(childComplexity), true
+
+	case "TenantStorage.move":
+		if e.ComplexityRoot.TenantStorage.Move == nil {
+			break
+		}
+
+		return e.ComplexityRoot.TenantStorage.Move(childComplexity), true
+	case "TenantStorage.pool":
+		if e.ComplexityRoot.TenantStorage.Pool == nil {
+			break
+		}
+
+		return e.ComplexityRoot.TenantStorage.Pool(childComplexity), true
+	case "TenantStorage.tenantId":
+		if e.ComplexityRoot.TenantStorage.TenantID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.TenantStorage.TenantID(childComplexity), true
+	case "TenantStorage.tenantName":
+		if e.ComplexityRoot.TenantStorage.TenantName == nil {
+			break
+		}
+
+		return e.ComplexityRoot.TenantStorage.TenantName(childComplexity), true
 
 	case "TrashedItem.item":
 		if e.ComplexityRoot.TrashedItem.Item == nil {
@@ -5249,9 +5413,9 @@ enum StorageMoveState {
   DONE
 }
 
-"How far moving the files of a storage backend to another one is."
+"How far moving the files of a storage backend to another one is, or those of a tenant to another pool."
 type StorageMove {
-  "The ID of the storage backend that the files go to."
+  "The ID of the storage backend that the files go to, or of the pool."
   to: ID!
   state: StorageMoveState!
   "From 0 to 1."
@@ -5324,8 +5488,18 @@ type StorageWebhook {
   replacing: Boolean!
 }
 
+"A group of storage backends. New files of a tenant go to one that is in its pool."
+type StoragePool {
+  "It is \"default\" for the pool that every server has."
+  id: ID!
+  "Empty for the default pool."
+  name: String!
+}
+
 type StorageBackend {
   id: ID!
+  "The ID of the storage pool that it is in."
+  pool: ID!
   "Empty if nobody gave it one."
   name: String!
   "The kind of storage. It is none of storageBackendTypes if another version of the server added it."
@@ -5359,9 +5533,13 @@ input AddStorageBackendInput {
   type: ID!
   settings: [FormValueInput!]!
   byHand: Boolean!
+  "The storage pool to put it in. Null is the default one."
+  pool: ID
 }
 
 extend type Query {
+  "The default pool, and then all others by name."
+  storagePools: [StoragePool!]! @requires(permission: STORAGE_BACKENDS_MANAGE)
   "The kinds of storage that can be added to this server."
   storageBackendTypes: [StorageBackendType!]! @requires(permission: STORAGE_BACKENDS_MANAGE)
   "Every storage backend, the oldest first."
@@ -5382,10 +5560,10 @@ extend type Mutation {
   createStorageWebhookToken(id: ID!): String! @requires(permission: STORAGE_BACKENDS_MANAGE)
   "Goes on with the setup from the step that failed or waits, or from an earlier one. A removal that failed goes on where it was."
   retryStorageBackend(id: ID!, fromStep: String): StorageBackend! @requires(permission: STORAGE_BACKENDS_MANAGE)
-  "Turns a storage backend off or on. It is a CONFLICT to turn off the last one that new files can go to."
+  "Turns a storage backend off or on. It is a CONFLICT to turn off the last one in a pool that new files go to."
   setStorageBackendEnabled(id: ID!, enabled: Boolean!): StorageBackend! @requires(permission: STORAGE_BACKENDS_MANAGE)
   """
-  Starts to move all files of a storage backend to another one, and turns it off for new files. Every file can be used meanwhile.
+  Starts to move all files of a storage backend to another one in the same pool, and turns it off for new files. Every file can be used meanwhile.
   To move them again after that is DONE also finds what couldn't be read before.
   """
   moveStorageBackendFiles(id: ID!, to: ID!): StorageBackend! @requires(permission: STORAGE_BACKENDS_MANAGE)
@@ -5565,12 +5743,36 @@ enum DeduplicationScope {
   CLUSTER
 }
 
+"Which storage pool a tenant has, and how far moving its files there is."
+type TenantStorage {
+  tenantId: ID!
+  tenantName: String!
+  pool: ID!
+  move: StorageMove
+}
+
 extend type Query {
+  "The tenants that have another storage pool than the default one, or had one before, by name."
+  tenantStorage: [TenantStorage!]! @requires(permission: STORAGE_BACKENDS_MANAGE)
   deduplicationScope: DeduplicationScope! @requires(permission: STORAGE_BACKENDS_MANAGE)
 }
 
 extend type Mutation {
-  "Counts for what is uploaded from now on. Files that are already there stay as they are."
+  addStoragePool(name: String!): StoragePool! @requires(permission: STORAGE_BACKENDS_MANAGE)
+  renameStoragePool(id: ID!, name: String!): StoragePool! @requires(permission: STORAGE_BACKENDS_MANAGE)
+  "Removes a pool that has no storage and no tenants. Otherwise it is a CONFLICT."
+  removeStoragePool(id: ID!): Boolean! @requires(permission: STORAGE_BACKENDS_MANAGE)
+  "Puts a storage backend in another pool. It has to be turned off and empty."
+  setStorageBackendPool(id: ID!, pool: ID!): StorageBackend! @requires(permission: STORAGE_BACKENDS_MANAGE)
+  """
+  Makes a tenant use a storage pool. New files go there right away, and the others are moved. Every file can be used meanwhile.
+  It is a CONFLICT while deduplication is between all tenants, except for the default pool.
+  """
+  setTenantStoragePool(tenantId: ID!, pool: ID!): TenantStorage! @requires(permission: STORAGE_BACKENDS_MANAGE)
+  pauseTenantStorageMove(tenantId: ID!): TenantStorage! @requires(permission: STORAGE_BACKENDS_MANAGE)
+  "Goes on with a move that is PAUSED, or tries again right away after a problem."
+  resumeTenantStorageMove(tenantId: ID!): TenantStorage! @requires(permission: STORAGE_BACKENDS_MANAGE)
+  "Counts for what is uploaded from now on. Files that are already there stay as they are. CLUSTER is a CONFLICT while a tenant has another storage pool than the default one."
   setDeduplicationScope(scope: DeduplicationScope!): DeduplicationScope! @requires(permission: STORAGE_BACKENDS_MANAGE)
 }
 `, BuiltIn: false},
@@ -6391,6 +6593,8 @@ func (ec *executionContext) childFields_StorageBackend(ctx context.Context, fiel
 	switch field.Name {
 	case "id":
 		return ec.fieldContext_StorageBackend_id(ctx, field)
+	case "pool":
+		return ec.fieldContext_StorageBackend_pool(ctx, field)
 	case "name":
 		return ec.fieldContext_StorageBackend_name(ctx, field)
 	case "type":
@@ -6485,6 +6689,16 @@ func (ec *executionContext) childFields_StorageMove(ctx context.Context, field g
 		return ec.fieldContext_StorageMove_endedAt(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type StorageMove", field.Name)
+}
+
+func (ec *executionContext) childFields_StoragePool(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "id":
+		return ec.fieldContext_StoragePool_id(ctx, field)
+	case "name":
+		return ec.fieldContext_StoragePool_name(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type StoragePool", field.Name)
 }
 
 func (ec *executionContext) childFields_StorageSettings(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
@@ -6593,6 +6807,20 @@ func (ec *executionContext) childFields_TenantAuthConfig(ctx context.Context, fi
 		return ec.fieldContext_TenantAuthConfig_providers(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type TenantAuthConfig", field.Name)
+}
+
+func (ec *executionContext) childFields_TenantStorage(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "tenantId":
+		return ec.fieldContext_TenantStorage_tenantId(ctx, field)
+	case "tenantName":
+		return ec.fieldContext_TenantStorage_tenantName(ctx, field)
+	case "pool":
+		return ec.fieldContext_TenantStorage_pool(ctx, field)
+	case "move":
+		return ec.fieldContext_TenantStorage_move(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type TenantStorage", field.Name)
 }
 
 func (ec *executionContext) childFields_TrashedItem(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
@@ -6832,6 +7060,20 @@ func (ec *executionContext) field_Mutation_addStorageBackend_args(ctx context.Co
 		return nil, err
 	}
 	args["input"] = arg0
+	return args, nil
+}
+
+func (ec *executionContext) field_Mutation_addStoragePool_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "name",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNString2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["name"] = arg0
 	return args, nil
 }
 
@@ -7273,6 +7515,20 @@ func (ec *executionContext) field_Mutation_pauseStorageMove_args(ctx context.Con
 	return args, nil
 }
 
+func (ec *executionContext) field_Mutation_pauseTenantStorageMove_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "tenantId",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNID2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["tenantId"] = arg0
+	return args, nil
+}
+
 func (ec *executionContext) field_Mutation_reconfigureStorageBackend_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
@@ -7318,6 +7574,20 @@ func (ec *executionContext) field_Mutation_removeStorageBackendAnyway_args(ctx c
 }
 
 func (ec *executionContext) field_Mutation_removeStorageBackend_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "id",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNID2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["id"] = arg0
+	return args, nil
+}
+
+func (ec *executionContext) field_Mutation_removeStoragePool_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
 	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "id",
@@ -7406,6 +7676,28 @@ func (ec *executionContext) field_Mutation_renameItem_args(ctx context.Context, 
 }
 
 func (ec *executionContext) field_Mutation_renameStorageBackend_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "id",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNID2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["id"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "name",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNString2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["name"] = arg1
+	return args, nil
+}
+
+func (ec *executionContext) field_Mutation_renameStoragePool_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
 	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "id",
@@ -7526,6 +7818,20 @@ func (ec *executionContext) field_Mutation_resumeStorageMove_args(ctx context.Co
 		return nil, err
 	}
 	args["id"] = arg0
+	return args, nil
+}
+
+func (ec *executionContext) field_Mutation_resumeTenantStorageMove_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "tenantId",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNID2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["tenantId"] = arg0
 	return args, nil
 }
 
@@ -7780,6 +8086,50 @@ func (ec *executionContext) field_Mutation_setStorageBackendEnabled_args(ctx con
 		return nil, err
 	}
 	args["enabled"] = arg1
+	return args, nil
+}
+
+func (ec *executionContext) field_Mutation_setStorageBackendPool_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "id",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNID2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["id"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "pool",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNID2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["pool"] = arg1
+	return args, nil
+}
+
+func (ec *executionContext) field_Mutation_setTenantStoragePool_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "tenantId",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNID2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["tenantId"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "pool",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNID2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["pool"] = arg1
 	return args, nil
 }
 
@@ -16578,6 +16928,440 @@ func (ec *executionContext) fieldContext_Mutation_deleteAuditDestination(_ conte
 	return graphql.NewScalarFieldContext("Mutation", field, true, true, errors.New("field of type Boolean does not have child fields"))
 }
 
+func (ec *executionContext) _Mutation_addStoragePool(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_addStoragePool(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().AddStoragePool(ctx, fc.Args["name"].(string))
+		},
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				permission, err := ec.unmarshalNPermission2platriumᚋinternalᚋauthzᚐPermission(ctx, "STORAGE_BACKENDS_MANAGE")
+				if err != nil {
+					var zeroVal *graphql1.StoragePool
+					return zeroVal, err
+				}
+				if ec.Directives.Requires == nil {
+					var zeroVal *graphql1.StoragePool
+					return zeroVal, errors.New("directive requires is not implemented")
+				}
+				return ec.Directives.Requires(ctx, nil, directive0, permission)
+			}
+
+			next = directive1
+			return next
+		},
+		func(ctx context.Context, selections ast.SelectionSet, v *graphql1.StoragePool) graphql.Marshaler {
+			return ec.marshalNStoragePool2ᚖplatriumᚋinternalᚋgraphqlᚐStoragePool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_addStoragePool(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_StoragePool(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_addStoragePool_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_renameStoragePool(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_renameStoragePool(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().RenameStoragePool(ctx, fc.Args["id"].(string), fc.Args["name"].(string))
+		},
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				permission, err := ec.unmarshalNPermission2platriumᚋinternalᚋauthzᚐPermission(ctx, "STORAGE_BACKENDS_MANAGE")
+				if err != nil {
+					var zeroVal *graphql1.StoragePool
+					return zeroVal, err
+				}
+				if ec.Directives.Requires == nil {
+					var zeroVal *graphql1.StoragePool
+					return zeroVal, errors.New("directive requires is not implemented")
+				}
+				return ec.Directives.Requires(ctx, nil, directive0, permission)
+			}
+
+			next = directive1
+			return next
+		},
+		func(ctx context.Context, selections ast.SelectionSet, v *graphql1.StoragePool) graphql.Marshaler {
+			return ec.marshalNStoragePool2ᚖplatriumᚋinternalᚋgraphqlᚐStoragePool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_renameStoragePool(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_StoragePool(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_renameStoragePool_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_removeStoragePool(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_removeStoragePool(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().RemoveStoragePool(ctx, fc.Args["id"].(string))
+		},
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				permission, err := ec.unmarshalNPermission2platriumᚋinternalᚋauthzᚐPermission(ctx, "STORAGE_BACKENDS_MANAGE")
+				if err != nil {
+					var zeroVal bool
+					return zeroVal, err
+				}
+				if ec.Directives.Requires == nil {
+					var zeroVal bool
+					return zeroVal, errors.New("directive requires is not implemented")
+				}
+				return ec.Directives.Requires(ctx, nil, directive0, permission)
+			}
+
+			next = directive1
+			return next
+		},
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_removeStoragePool(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Boolean does not have child fields")
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_removeStoragePool_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_setStorageBackendPool(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_setStorageBackendPool(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().SetStorageBackendPool(ctx, fc.Args["id"].(string), fc.Args["pool"].(string))
+		},
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				permission, err := ec.unmarshalNPermission2platriumᚋinternalᚋauthzᚐPermission(ctx, "STORAGE_BACKENDS_MANAGE")
+				if err != nil {
+					var zeroVal *graphql1.StorageBackend
+					return zeroVal, err
+				}
+				if ec.Directives.Requires == nil {
+					var zeroVal *graphql1.StorageBackend
+					return zeroVal, errors.New("directive requires is not implemented")
+				}
+				return ec.Directives.Requires(ctx, nil, directive0, permission)
+			}
+
+			next = directive1
+			return next
+		},
+		func(ctx context.Context, selections ast.SelectionSet, v *graphql1.StorageBackend) graphql.Marshaler {
+			return ec.marshalNStorageBackend2ᚖplatriumᚋinternalᚋgraphqlᚐStorageBackend(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_setStorageBackendPool(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_StorageBackend(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_setStorageBackendPool_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_setTenantStoragePool(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_setTenantStoragePool(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().SetTenantStoragePool(ctx, fc.Args["tenantId"].(string), fc.Args["pool"].(string))
+		},
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				permission, err := ec.unmarshalNPermission2platriumᚋinternalᚋauthzᚐPermission(ctx, "STORAGE_BACKENDS_MANAGE")
+				if err != nil {
+					var zeroVal *TenantStorage
+					return zeroVal, err
+				}
+				if ec.Directives.Requires == nil {
+					var zeroVal *TenantStorage
+					return zeroVal, errors.New("directive requires is not implemented")
+				}
+				return ec.Directives.Requires(ctx, nil, directive0, permission)
+			}
+
+			next = directive1
+			return next
+		},
+		func(ctx context.Context, selections ast.SelectionSet, v *TenantStorage) graphql.Marshaler {
+			return ec.marshalNTenantStorage2ᚖplatriumᚋinternalᚋeeᚋgraphqlᚐTenantStorage(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_setTenantStoragePool(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_TenantStorage(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_setTenantStoragePool_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_pauseTenantStorageMove(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_pauseTenantStorageMove(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().PauseTenantStorageMove(ctx, fc.Args["tenantId"].(string))
+		},
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				permission, err := ec.unmarshalNPermission2platriumᚋinternalᚋauthzᚐPermission(ctx, "STORAGE_BACKENDS_MANAGE")
+				if err != nil {
+					var zeroVal *TenantStorage
+					return zeroVal, err
+				}
+				if ec.Directives.Requires == nil {
+					var zeroVal *TenantStorage
+					return zeroVal, errors.New("directive requires is not implemented")
+				}
+				return ec.Directives.Requires(ctx, nil, directive0, permission)
+			}
+
+			next = directive1
+			return next
+		},
+		func(ctx context.Context, selections ast.SelectionSet, v *TenantStorage) graphql.Marshaler {
+			return ec.marshalNTenantStorage2ᚖplatriumᚋinternalᚋeeᚋgraphqlᚐTenantStorage(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_pauseTenantStorageMove(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_TenantStorage(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_pauseTenantStorageMove_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_resumeTenantStorageMove(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_resumeTenantStorageMove(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().ResumeTenantStorageMove(ctx, fc.Args["tenantId"].(string))
+		},
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				permission, err := ec.unmarshalNPermission2platriumᚋinternalᚋauthzᚐPermission(ctx, "STORAGE_BACKENDS_MANAGE")
+				if err != nil {
+					var zeroVal *TenantStorage
+					return zeroVal, err
+				}
+				if ec.Directives.Requires == nil {
+					var zeroVal *TenantStorage
+					return zeroVal, errors.New("directive requires is not implemented")
+				}
+				return ec.Directives.Requires(ctx, nil, directive0, permission)
+			}
+
+			next = directive1
+			return next
+		},
+		func(ctx context.Context, selections ast.SelectionSet, v *TenantStorage) graphql.Marshaler {
+			return ec.marshalNTenantStorage2ᚖplatriumᚋinternalᚋeeᚋgraphqlᚐTenantStorage(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_resumeTenantStorageMove(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_TenantStorage(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_resumeTenantStorageMove_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Mutation_setDeduplicationScope(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -18432,6 +19216,56 @@ func (ec *executionContext) fieldContext_Query_adminDrives(ctx context.Context, 
 	return fc, nil
 }
 
+func (ec *executionContext) _Query_storagePools(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Query_storagePools(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.Query().StoragePools(ctx)
+		},
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				permission, err := ec.unmarshalNPermission2platriumᚋinternalᚋauthzᚐPermission(ctx, "STORAGE_BACKENDS_MANAGE")
+				if err != nil {
+					var zeroVal []*graphql1.StoragePool
+					return zeroVal, err
+				}
+				if ec.Directives.Requires == nil {
+					var zeroVal []*graphql1.StoragePool
+					return zeroVal, errors.New("directive requires is not implemented")
+				}
+				return ec.Directives.Requires(ctx, nil, directive0, permission)
+			}
+
+			next = directive1
+			return next
+		},
+		func(ctx context.Context, selections ast.SelectionSet, v []*graphql1.StoragePool) graphql.Marshaler {
+			return ec.marshalNStoragePool2ᚕᚖplatriumᚋinternalᚋgraphqlᚐStoragePoolᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Query_storagePools(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_StoragePool(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Query_storageBackendTypes(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -18700,6 +19534,56 @@ func (ec *executionContext) fieldContext_Query_auditLog(_ context.Context, field
 		IsResolver: true,
 		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 			return ec.childFields_AuditLog(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Query_tenantStorage(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Query_tenantStorage(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.Query().TenantStorage(ctx)
+		},
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				permission, err := ec.unmarshalNPermission2platriumᚋinternalᚋauthzᚐPermission(ctx, "STORAGE_BACKENDS_MANAGE")
+				if err != nil {
+					var zeroVal []*TenantStorage
+					return zeroVal, err
+				}
+				if ec.Directives.Requires == nil {
+					var zeroVal []*TenantStorage
+					return zeroVal, errors.New("directive requires is not implemented")
+				}
+				return ec.Directives.Requires(ctx, nil, directive0, permission)
+			}
+
+			next = directive1
+			return next
+		},
+		func(ctx context.Context, selections ast.SelectionSet, v []*TenantStorage) graphql.Marshaler {
+			return ec.marshalNTenantStorage2ᚕᚖplatriumᚋinternalᚋeeᚋgraphqlᚐTenantStorageᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Query_tenantStorage(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_TenantStorage(ctx, field)
 		},
 	}
 	return fc, nil
@@ -19838,6 +20722,29 @@ func (ec *executionContext) fieldContext_StorageBackend_id(_ context.Context, fi
 	return graphql.NewScalarFieldContext("StorageBackend", field, false, false, errors.New("field of type ID does not have child fields"))
 }
 
+func (ec *executionContext) _StorageBackend_pool(ctx context.Context, field graphql.CollectedField, obj *graphql1.StorageBackend) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_StorageBackend_pool(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Pool, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNID2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_StorageBackend_pool(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("StorageBackend", field, false, false, errors.New("field of type ID does not have child fields"))
+}
+
 func (ec *executionContext) _StorageBackend_name(ctx context.Context, field graphql.CollectedField, obj *graphql1.StorageBackend) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -20768,6 +21675,52 @@ func (ec *executionContext) _StorageMove_endedAt(ctx context.Context, field grap
 }
 func (ec *executionContext) fieldContext_StorageMove_endedAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("StorageMove", field, false, false, errors.New("field of type DateTime does not have child fields"))
+}
+
+func (ec *executionContext) _StoragePool_id(ctx context.Context, field graphql.CollectedField, obj *graphql1.StoragePool) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_StoragePool_id(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNID2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_StoragePool_id(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("StoragePool", field, false, false, errors.New("field of type ID does not have child fields"))
+}
+
+func (ec *executionContext) _StoragePool_name(ctx context.Context, field graphql.CollectedField, obj *graphql1.StoragePool) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_StoragePool_name(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Name, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_StoragePool_name(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("StoragePool", field, false, false, errors.New("field of type String does not have child fields"))
 }
 
 func (ec *executionContext) _StorageSettings_privateDriveQuota(ctx context.Context, field graphql.CollectedField, obj *graphql1.StorageSettings) (ret graphql.Marshaler) {
@@ -21755,6 +22708,107 @@ func (ec *executionContext) fieldContext_TenantAuthConfig_providers(_ context.Co
 		IsResolver: false,
 		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 			return ec.childFields_IdpProvider(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _TenantStorage_tenantId(ctx context.Context, field graphql.CollectedField, obj *TenantStorage) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_TenantStorage_tenantId(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.TenantID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNID2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_TenantStorage_tenantId(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("TenantStorage", field, false, false, errors.New("field of type ID does not have child fields"))
+}
+
+func (ec *executionContext) _TenantStorage_tenantName(ctx context.Context, field graphql.CollectedField, obj *TenantStorage) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_TenantStorage_tenantName(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.TenantName, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_TenantStorage_tenantName(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("TenantStorage", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _TenantStorage_pool(ctx context.Context, field graphql.CollectedField, obj *TenantStorage) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_TenantStorage_pool(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Pool, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNID2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_TenantStorage_pool(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("TenantStorage", field, false, false, errors.New("field of type ID does not have child fields"))
+}
+
+func (ec *executionContext) _TenantStorage_move(ctx context.Context, field graphql.CollectedField, obj *TenantStorage) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_TenantStorage_move(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Move, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *graphql1.StorageMove) graphql.Marshaler {
+			return ec.marshalOStorageMove2ᚖplatriumᚋinternalᚋgraphqlᚐStorageMove(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_TenantStorage_move(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "TenantStorage",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_StorageMove(ctx, field)
 		},
 	}
 	return fc, nil
@@ -23583,7 +24637,7 @@ func (ec *executionContext) unmarshalInputAddStorageBackendInput(ctx context.Con
 		asMap[k] = v
 	}
 
-	fieldsInOrder := [...]string{"name", "type", "settings", "byHand"}
+	fieldsInOrder := [...]string{"name", "type", "settings", "byHand", "pool"}
 	for _, k := range fieldsInOrder {
 		v, ok := asMap[k]
 		if !ok {
@@ -23618,6 +24672,13 @@ func (ec *executionContext) unmarshalInputAddStorageBackendInput(ctx context.Con
 				return it, err
 			}
 			it.ByHand = data
+		case "pool":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("pool"))
+			data, err := ec.unmarshalOID2ᚖstring(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Pool = data
 		}
 	}
 	return it, nil
@@ -27222,6 +28283,55 @@ func (ec *executionContext) _Mutation(ctx context.Context, sel ast.SelectionSet)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
+		case "addStoragePool":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_addStoragePool(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "renameStoragePool":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_renameStoragePool(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "removeStoragePool":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_removeStoragePool(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "setStorageBackendPool":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_setStorageBackendPool(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "setTenantStoragePool":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_setTenantStoragePool(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "pauseTenantStorageMove":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_pauseTenantStorageMove(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "resumeTenantStorageMove":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_resumeTenantStorageMove(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
 		case "setDeduplicationScope":
 			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
 				return ec._Mutation_setDeduplicationScope(ctx, field)
@@ -28081,6 +29191,28 @@ func (ec *executionContext) _Query(ctx context.Context, sel ast.SelectionSet) gr
 			}
 
 			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
+		case "storagePools":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Query_storagePools(ctx, field)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			rrm := func(ctx context.Context) graphql.Marshaler {
+				return ec.OperationContext.RootResolverMiddleware(ctx,
+					func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
 		case "storageBackendTypes":
 			field := field
 
@@ -28201,6 +29333,28 @@ func (ec *executionContext) _Query(ctx context.Context, sel ast.SelectionSet) gr
 					}
 				}()
 				res = ec._Query_auditLog(ctx, field)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			rrm := func(ctx context.Context) graphql.Marshaler {
+				return ec.OperationContext.RootResolverMiddleware(ctx,
+					func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
+		case "tenantStorage":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Query_tenantStorage(ctx, field)
 				if res == graphql.Null {
 					atomic.AddUint32(&fs.Invalids, 1)
 				}
@@ -28897,6 +30051,11 @@ func (ec *executionContext) _StorageBackend(ctx context.Context, sel ast.Selecti
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
+		case "pool":
+			out.Values[i] = ec._StorageBackend_pool(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
 		case "name":
 			out.Values[i] = ec._StorageBackend_name(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
@@ -29179,6 +30338,49 @@ func (ec *executionContext) _StorageMove(ctx context.Context, sel ast.SelectionS
 		case "endedAt":
 			out.Values[i] = ec._StorageMove_endedAt(ctx, field, obj)
 			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferLabelToView), math.MaxInt32)))
+
+	ec.ProcessDeferredGroup(graphql.DeferredGroup{
+		Defers:   deferLabelToView,
+		Path:     graphql.GetPath(ctx),
+		FieldSet: deferredFieldSet,
+		Context:  ctx,
+	})
+
+	return out
+}
+
+var storagePoolImplementors = []string{"StoragePool"}
+
+func (ec *executionContext) _StoragePool(ctx context.Context, sel ast.SelectionSet, obj *graphql1.StoragePool) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, storagePoolImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferredFieldSet := graphql.NewFieldSet(nil)
+	deferLabelToView := make(map[string]*graphql.FieldSetView)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("StoragePool")
+		case "id":
+			out.Values[i] = ec._StoragePool_id(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "name":
+			out.Values[i] = ec._StoragePool_name(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
 		default:
@@ -29581,6 +30783,59 @@ func (ec *executionContext) _TenantAuthConfig(ctx context.Context, sel ast.Selec
 		case "providers":
 			out.Values[i] = ec._TenantAuthConfig_providers(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferLabelToView), math.MaxInt32)))
+
+	ec.ProcessDeferredGroup(graphql.DeferredGroup{
+		Defers:   deferLabelToView,
+		Path:     graphql.GetPath(ctx),
+		FieldSet: deferredFieldSet,
+		Context:  ctx,
+	})
+
+	return out
+}
+
+var tenantStorageImplementors = []string{"TenantStorage"}
+
+func (ec *executionContext) _TenantStorage(ctx context.Context, sel ast.SelectionSet, obj *TenantStorage) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, tenantStorageImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferredFieldSet := graphql.NewFieldSet(nil)
+	deferLabelToView := make(map[string]*graphql.FieldSetView)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("TenantStorage")
+		case "tenantId":
+			out.Values[i] = ec._TenantStorage_tenantId(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "tenantName":
+			out.Values[i] = ec._TenantStorage_tenantName(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "pool":
+			out.Values[i] = ec._TenantStorage_pool(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "move":
+			out.Values[i] = ec._TenantStorage_move(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
 				out.Invalids++
 			}
 		default:
@@ -32039,6 +33294,32 @@ var (
 	}
 )
 
+func (ec *executionContext) marshalNStoragePool2ᚕᚖplatriumᚋinternalᚋgraphqlᚐStoragePoolᚄ(ctx context.Context, sel ast.SelectionSet, v []*graphql1.StoragePool) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNStoragePool2ᚖplatriumᚋinternalᚋgraphqlᚐStoragePool(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNStoragePool2ᚖplatriumᚋinternalᚋgraphqlᚐStoragePool(ctx context.Context, sel ast.SelectionSet, v *graphql1.StoragePool) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._StoragePool(ctx, sel, v)
+}
+
 func (ec *executionContext) marshalNStorageSettings2ᚖplatriumᚋinternalᚋgraphqlᚐStorageSettings(ctx context.Context, sel ast.SelectionSet, v *graphql1.StorageSettings) graphql.Marshaler {
 	if v == nil {
 		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
@@ -32221,6 +33502,32 @@ func (ec *executionContext) marshalNTenantAuthConfig2ᚖplatriumᚋinternalᚋgr
 		return graphql.Null
 	}
 	return ec._TenantAuthConfig(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNTenantStorage2ᚕᚖplatriumᚋinternalᚋeeᚋgraphqlᚐTenantStorageᚄ(ctx context.Context, sel ast.SelectionSet, v []*TenantStorage) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNTenantStorage2ᚖplatriumᚋinternalᚋeeᚋgraphqlᚐTenantStorage(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNTenantStorage2ᚖplatriumᚋinternalᚋeeᚋgraphqlᚐTenantStorage(ctx context.Context, sel ast.SelectionSet, v *TenantStorage) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._TenantStorage(ctx, sel, v)
 }
 
 func (ec *executionContext) marshalNTrashedItem2ᚖplatriumᚋinternalᚋgraphqlᚐTrashedItem(ctx context.Context, sel ast.SelectionSet, v *graphql1.TrashedItem) graphql.Marshaler {
