@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	nanoid "github.com/matoous/go-nanoid/v2"
@@ -41,6 +42,9 @@ const (
 	downloadURLLifetime = 15 * time.Minute
 	// recordTimeout is how long an upload waits for its chunk to be recorded.
 	recordTimeout = 30 * time.Second
+	// keepFree is how many bytes a disk needs to have left to count as not full. Uploads that
+	// have their URL already still fit.
+	keepFree = 1 << 30
 )
 
 // ErrNotRecorded says that a chunk was stored, but that the server doesn't know
@@ -150,7 +154,22 @@ func (a AttachedFS) Open(_ context.Context, on On[AttachedFSConfig]) (Backend, e
 
 // Check implements Driver.
 func (a AttachedFS) Check(_ context.Context, on On[AttachedFSConfig]) error {
-	return a.Disks.CheckDisk(on.ID, on.Settings.MountPath)
+	if err := a.Disks.CheckDisk(on.ID, on.Settings.MountPath); err != nil {
+		return err
+	}
+	return hasRoom(on.Settings.MountPath, keepFree)
+}
+
+// hasRoom returns ErrFull if a disk has less than this many bytes left.
+func hasRoom(folder string, bytes uint64) error {
+	var disk syscall.Statfs_t
+	if err := syscall.Statfs(folder, &disk); err != nil {
+		return fmt.Errorf("the free space of the disk can't be read: %w", err)
+	}
+	if uint64(disk.Bavail)*uint64(disk.Bsize) < bytes {
+		return ErrFull
+	}
+	return nil
 }
 
 func findFolder(folder string) error {

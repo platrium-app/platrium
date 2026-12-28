@@ -33,6 +33,8 @@ func (Cluster) Fields() []ent.Field {
 		// each has chunks of its own. It counts for uploads from now on: every version says
 		// whose chunks it has. See fsops.ChunkOwner.
 		field.Bool("shares_chunks").Default(false),
+		// The strategy of the default storage pool, see StoragePool.
+		field.String("storage_strategy").MaxLen(32).Default("fill"),
 		field.Time("created_at").Default(utcNow).Immutable().SchemaType(timestampType),
 	}
 }

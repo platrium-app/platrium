@@ -70,6 +70,7 @@ const (
 	StoragePoolAdded      Action = "storage.pool_added"
 	StoragePoolRenamed    Action = "storage.pool_renamed"
 	StoragePoolRemoved    Action = "storage.pool_removed"
+	StoragePoolStrategy   Action = "storage.pool_strategy_changed"
 	StoragePoolSet        Action = "storage.pool_changed"
 	TenantPoolSet         Action = "organization.storage_pool_changed"
 
@@ -155,7 +156,8 @@ var lines = map[Action]string{
 	MoveResumed: "went on moving the stored files of “{item}”", MoveStopped: "stopped moving the files of the storage backend “{item}”",
 	MoveEnded:        "moved the stored files of “{item}”",
 	StoragePoolAdded: "added the storage pool “{item}”", StoragePoolRenamed: "renamed the storage pool “{item}”", StoragePoolRemoved: "removed the storage pool “{item}”",
-	StoragePoolSet: "put the storage backend “{item}” in another pool", TenantPoolSet: "changed the storage pool of {item}",
+	StoragePoolStrategy: "changed how the storage pool “{item}” spreads new files from {strategy.old} to {strategy.new}",
+	StoragePoolSet:      "put the storage backend “{item}” in another pool", TenantPoolSet: "changed the storage pool of {item}",
 	DeduplicationChanged: "changed the scope of deduplication from {scope.old} to {scope.new}",
 	QueueKeysChanged:     "changed the keys of the queue {item}", QueueRemoved: "removed the queue {item}", JobRequested: "started the background job {item}",
 	AdminViewed:        "viewed {item}",

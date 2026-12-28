@@ -32,6 +32,8 @@ enum StorageBackendState {
   CONNECTED
   "It worked before and doesn't now."
   UNREACHABLE
+  "It has no room for new files. Those in it still open."
+  FULL
   "An administrator turned it off. It gets no new files, and those in it still open."
   DISABLED
   "It is being removed. The teardown says how far that is."
@@ -126,12 +128,21 @@ type StorageWebhook {
   replacing: Boolean!
 }
 
-"A group of storage backends. New files of a tenant go to one that is in its pool."
+"Which storage backends of a pool get its new files. Those that are FULL, DISABLED or UNREACHABLE are left out."
+enum StorageStrategy {
+  "The oldest one, until it is full. Then the next one."
+  FILL
+  "All of them, evenly: every file is split into parts that go to them in turn. Each part is in one place only, so this is no backup."
+  ROUND_ROBIN
+}
+
+"A group of storage backends. New files of a tenant only go to those in its pool."
 type StoragePool {
   "It is \"default\" for the pool that every server has."
   id: ID!
   "Empty for the default pool."
   name: String!
+  strategy: StorageStrategy!
 }
 
 type StorageBackend {
@@ -185,6 +196,8 @@ extend type Query {
 }
 
 extend type Mutation {
+  "Counts for new files. Those that are already there stay where they are."
+  setStoragePoolStrategy(id: ID!, strategy: StorageStrategy!): StoragePool! @requires(permission: STORAGE_BACKENDS_MANAGE)
   "Adds a storage backend and starts to set it up."
   addStorageBackend(input: AddStorageBackendInput!): StorageBackend! @requires(permission: STORAGE_BACKENDS_MANAGE)
   renameStorageBackend(id: ID!, name: String!): StorageBackend! @requires(permission: STORAGE_BACKENDS_MANAGE)

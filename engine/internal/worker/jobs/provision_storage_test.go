@@ -33,8 +33,8 @@ type setup struct {
 	*env
 	b    *storage.Backends
 	disk string
-	// unmounted makes the attached disk fail.
-	unmounted atomic.Bool
+	// unmounted makes the attached disk fail, and full leaves no room on it.
+	unmounted, full atomic.Bool
 	// url is where the webhook is, and requests what the server would log.
 	url      string
 	mu       sync.Mutex
@@ -69,12 +69,16 @@ func newSetup(t *testing.T) *setup {
 	t.Helper()
 	s := &setup{env: newEnv(t), disk: filepath.Join(t.TempDir(), "data")}
 	s.serve(t)
+	s.DB.Cluster.Create().SetSlot(1).SetState("ready").SetDeploymentType("standalone").SetKeyFingerprint("k").SaveX(t.Context())
 	keys := secrets.New("k")
 	disks := storage.AttachedFS{
 		Store: storage.NewAttachedFSStore(s.kv), Queues: s.queues, AppURL: s.url, Keys: keys,
 		Disks: storagetest.Disks{Problem: func() error {
 			if s.unmounted.Load() {
 				return errors.New("the disk isn't mounted")
+			}
+			if s.full.Load() {
+				return storage.ErrFull
 			}
 			return nil
 		}},
@@ -455,16 +459,19 @@ func TestAddingAFolder(t *testing.T) {
 	}
 }
 
+// check has the server look at the attached disk again.
+func (s *setup) check(t *testing.T, want storage.State) storage.Status {
+	t.Helper()
+	if err := s.DB.StorageBackend.Update().ClearCheckedAt().Exec(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	s.b.Check(t.Context()) // unless the server just does
+	return s.until(t, "default", string(want), in(want))
+}
+
 func TestAnUnreachableDisk(t *testing.T) {
 	s := newSetup(t)
-	again := func(want storage.State) storage.Status {
-		t.Helper()
-		if err := s.DB.StorageBackend.Update().ClearCheckedAt().Exec(t.Context()); err != nil {
-			t.Fatal(err)
-		}
-		s.b.Check(t.Context()) // unless the server just does
-		return s.until(t, "default", string(want), in(want))
-	}
+	again := func(want storage.State) storage.Status { return s.check(t, want) }
 	// The check that the server starts with is over.
 	time.Sleep(50 * time.Millisecond)
 	s.unmounted.Store(true)

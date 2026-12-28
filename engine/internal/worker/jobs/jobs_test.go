@@ -95,7 +95,7 @@ func newEnv(t *testing.T) *env {
 	e.FSOps = fsops.NewFSOps(d, e.Manifests, az)
 	e.FSOps.ChunkStore = e.Chunks
 	e.tr = fstransfer.New(d, e.Manifests, az, e.FSOps)
-	e.events, e.cloud = storagetest.NewEventQueues(), awstest.New(t, "files")
+	e.events, e.cloud = storagetest.NewEventQueues(), awstest.New(t, "files", "more-files")
 	backends := queue.Config{Broker: "memory"}.Backends(false)
 	backends.Drivers["bucket"] = e.events
 	backends.Drivers[queue.SQS] = queue.SQSDriver{Account: awscloud.Account{Endpoint: e.cloud.URL}}
@@ -114,7 +114,7 @@ func newEnv(t *testing.T) *env {
 	if err := e.Storage.StartBackend(ctx, storage.AttachedFSType, "disk", e.backend); err != nil {
 		t.Fatal(err)
 	}
-	e.Storage.UploadTo(map[string]string{"": "disk"})
+	e.Storage.UploadTo(map[string][]string{"": {"disk"}})
 
 	var tenantID, userID string
 	err = d.WithTx(ctx, func(tx *ent.Tx) error {

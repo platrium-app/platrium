@@ -39,6 +39,8 @@ const (
 	StateConnected          State = "CONNECTED"
 	// StateUnreachable is a backend that worked before and doesn't now.
 	StateUnreachable State = "UNREACHABLE"
+	// StateFull is a backend that has no room for new files.
+	StateFull State = "FULL"
 	// StateDisabled is one that an administrator turned off. It is never stored: what
 	// is stored is whether it could be used.
 	StateDisabled State = "DISABLED"
@@ -244,7 +246,7 @@ func (b *Backends) status(r *ent.StorageBackend) (Status, error) {
 		s.State = StateDisabled
 	}
 	s.Move = moveStatus(rowOf(r))
-	if s.Move != nil && s.Move.State == MoveRunning && State(r.State) == StateConnected {
+	if s.Move != nil && s.Move.State == MoveRunning && ready(r) && State(r.State) != StateUnreachable {
 		s.State = StateMigrating
 	}
 	if State(r.State) == StateUnreachable || State(r.State) == StateDeprovisioningFailed {
@@ -293,7 +295,7 @@ func viewOf(step Step, at schema.StorageStep) StepStatus {
 
 // ready says whether a backend was set up.
 func ready(r *ent.StorageBackend) bool {
-	return State(r.State) == StateConnected || State(r.State) == StateUnreachable
+	return slices.Contains([]State{StateConnected, StateFull, StateUnreachable}, State(r.State))
 }
 
 func (b *Backends) openSecrets(r *ent.StorageBackend) (map[string]string, error) {
@@ -508,7 +510,7 @@ func (b *Backends) uploading(ctx context.Context, id string) error {
 	// One hour from now this is saved again, and until then it is long enough.
 	saved := now.Add(t.UploadsLast + uploadsMargin + time.Hour)
 	n, err := b.db.StorageBackend.Update().
-		Where(storagebackend.ID(id), storagebackend.StateIn(string(StateConnected), string(StateUnreachable)),
+		Where(storagebackend.ID(id), storagebackend.StateIn(string(StateConnected), string(StateFull), string(StateUnreachable)),
 			storagebackend.Or(storagebackend.UploadsUntilIsNil(), storagebackend.UploadsUntilLT(saved))).
 		SetUploadsUntil(saved).AddVersion(1).Save(ctx)
 	if err != nil {
@@ -621,7 +623,10 @@ func (b *Backends) Look(ctx context.Context) (next time.Duration, err error) {
 		return 0, err
 	}
 	next = lookEvery
-	uploads := b.uploadsTo(rows)
+	uploads, err := b.uploadsTo(ctx, rows)
+	if err != nil {
+		return 0, err
+	}
 	there := map[string]bool{}
 	for _, r := range rows {
 		there[r.ID] = true
@@ -720,16 +725,18 @@ func (b *Backends) Check(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		b.reached(ctx, r, clean(err, secretsIn(t.Fields, on.Settings)))
+		state, problem := StateConnected, ""
+		if errors.Is(err, ErrFull) {
+			state = StateFull
+		} else if err != nil {
+			state, problem = StateUnreachable, clean(err, secretsIn(t.Fields, on.Settings))
+		}
+		b.reached(ctx, r, state, problem)
 	}
 }
 
-// reached saves whether a backend that was set up can be reached. problem is empty if so.
-func (b *Backends) reached(ctx context.Context, r *ent.StorageBackend, problem string) {
-	state := StateConnected
-	if problem != "" {
-		state = StateUnreachable
-	}
+// reached saves how a backend that was set up is doing. problem is why it can't be reached.
+func (b *Backends) reached(ctx context.Context, r *ent.StorageBackend, state State, problem string) {
 	if State(r.State) == state && (problem == "" || r.Problem == problem) {
 		return
 	}
