@@ -33,6 +33,9 @@ export const signIn = (server: string) => invoke<Account | null>("sign_in", { se
 export const cancelSignIn = () => invoke("cancel_sign_in")
 /** Returns what went wrong on the server. The account is gone from here in any case. */
 export const signOut = (key: string) => invoke<string | null>("sign_out", { key })
+/** Returns the status and the text of the answer. */
+export const request = (key: string, method: string, path: string, body?: string) =>
+  invoke<[number, string]>("request", { key, method, path, body })
 export const openWeb = (key: string, path: string) => invoke("open_web", { key, path })
 export const openFolder = (key: string) => invoke("open_folder", { key })
 export const agent = () => invoke<Agent>("status")

@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { Check, ChevronsUpDown, ExternalLink, LogOut, Plus } from "lucide-react"
+import { Check, ExternalLink, LogOut, Plus } from "lucide-react"
 import {
   Avatar,
   AvatarFallback,
@@ -10,19 +10,30 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
+  PlatriumLogo,
   ThemeSwitch,
 } from "web"
 import { openWeb, signOut, type Account } from "./native"
+import { useProfile } from "./useProfile"
+
+function Picture({ name }: { name: string }) {
+  const words = name.split(/[\s@]+/).filter(Boolean)
+  const initials = words.length > 1 ? words[0][0] + words[1][0] : name.slice(0, 2)
+  return (
+    <Avatar>
+      <AvatarFallback>{initials.toUpperCase()}</AvatarFallback>
+    </Avatar>
+  )
+}
 
 function Person({ account }: { account: Account }) {
+  const { name, organization } = useProfile(account)
   return (
     <>
-      <Avatar>
-        <AvatarFallback>{account.email.slice(0, 2).toUpperCase()}</AvatarFallback>
-      </Avatar>
-      <span className="grid min-w-0 flex-1 text-left leading-tight">
-        <span className="truncate text-sm font-medium">{account.email}</span>
-        <span className="truncate text-xs font-normal text-muted-foreground">{account.server.replace(/^https:\/\//, "")}</span>
+      <Picture name={name} />
+      <span className="grid min-w-0 flex-1 text-left leading-tight" title={`${account.email}, ${account.server}`}>
+        <span className="truncate text-sm font-medium">{name}</span>
+        <span className="truncate text-xs font-normal text-muted-foreground">{organization}</span>
       </span>
     </>
   )
@@ -42,15 +53,20 @@ export function AccountMenu({
   /** With what went wrong, if something did. */
   onSignedOut: (warning: string | null) => void
 }) {
+  const { name, organization } = useProfile(account)
   const [leaving, setLeaving] = useState(false)
   return (
-    <header className="border-b p-2">
+    <header className="flex items-center gap-2.5 border-b px-4 py-3">
+      <PlatriumLogo className="size-6 shrink-0" />
+      <h1 className="min-w-0 flex-1 truncate font-semibold tracking-tight">{organization}</h1>
       <DropdownMenu>
-        <DropdownMenuTrigger className="flex w-full items-center gap-3 rounded-2xl p-2 outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/30">
-          <Person account={account} />
-          <ChevronsUpDown className="size-4 shrink-0 text-muted-foreground" />
+        <DropdownMenuTrigger
+          aria-label={`Account of ${name}`}
+          className="rounded-full transition-opacity outline-none hover:opacity-80 focus-visible:ring-3 focus-visible:ring-ring/50"
+        >
+          <Picture name={name} />
         </DropdownMenuTrigger>
-        <DropdownMenuContent>
+        <DropdownMenuContent align="end" className="w-72">
           <DropdownMenuGroup>
             {all.map((a) => (
               <DropdownMenuItem key={a.key} onClick={() => onChoose(a.key)}>
