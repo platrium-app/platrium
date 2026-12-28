@@ -30,7 +30,7 @@ The page is loaded from `platrium://localhost`, and `site.rs` answers everything
 
 The page never gets a token. Office apps run in a frame, and what a frame sends to this address has another `Origin`, so it is refused.
 
-An address like this can't have a WebSocket. For live updates, `socket.ts` stands in for the browser's: the Rust part makes the connection. Uploads go through the SDK in the Rust part too, which reads the files from the disk and tells the page how far it is. There is no service worker and no WebAssembly SDK.
+An address like this can't have a WebSocket. For live updates, `socket.ts` stands in for the browser's: the Rust part makes the connection. Uploads go through the SDK in the Rust part too, which reads the files from the disk and tells the page how far it is. There is no service worker and no WebAssembly SDK. The build fails if either gets in, for example because a page starts to import it.
 
 One account is shown at a time. Choosing another one loads the page again, so nothing of one account can be left in the other.
 

@@ -13,8 +13,30 @@ const packagesOfWeb: Plugin = {
   },
 }
 
+/** What web has for browsers. The Rust part does all of this in the app. */
+const BROWSER_ONLY = /^platrium-sdk($|\/)|^virtual:pwa|\/sdk\/_ffi\/|\/serviceworker\/|\.wasm($|\?)/
+
+/** Fails the build if any of it gets in, also through a page of web that imports it. */
+const nothingForBrowsers: Plugin = {
+  name: "nothing-for-browsers",
+  enforce: "pre",
+  resolveId(id, importer) {
+    if (BROWSER_ONLY.test(id)) this.error(`The desktop app must not have ${id}, which ${importer} imports.`)
+  },
+  // Whatever got in another way, such as from a package.
+  generateBundle(_, bundle) {
+    for (const [name, file] of Object.entries(bundle)) {
+      const isWorker = file.type === "chunk" && /serviceWorker\s*\.\s*register\(/.test(file.code)
+      const module = file.type === "chunk" && Object.keys(file.modules).find((id) => BROWSER_ONLY.test(id))
+      if (name.endsWith(".wasm") || isWorker || module) {
+        this.error(`The desktop app must have no WebAssembly and no service worker, but ${module || name} is in it.`)
+      }
+    }
+  },
+}
+
 export default defineConfig({
-  plugins: [packagesOfWeb, react(), tailwindcss()],
+  plugins: [nothingForBrowsers, packagesOfWeb, react(), tailwindcss()],
   resolve: {
     alias: [
       { find: /^web$/, replacement: shared },
