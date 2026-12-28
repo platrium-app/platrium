@@ -44,7 +44,7 @@ What the user keeps offline is a list of IDs in `kept.json` in the same folder. 
 
 The agent writes what it is doing to `status.json` in its state folder: a problem with the server, the changes that the server doesn't have yet, and how many files are still to be downloaded. It is replaced only if something has changed. The agent also keeps the file `lock` locked as long as it runs, so a status that a crashed agent left behind doesn't count.
 
-The window reads both while it can be seen, and starts the agent if it isn't running.
+The window reads both while it can be seen, and starts the agent if it isn't running. While nobody uses the files, the agent asks the server only every few minutes. So the window also checks by itself when a request fails or its connection for live updates ends.
 
 To open an item in another program, the window needs its place on the disk, which it finds in the agent's list of files. The agent learns what is in a folder when somebody looks into it, so the window looks into those above first. What others shared isn't in the agent's folder. It is downloaded as a file that can only be read, since changes to it would not be sent.
 

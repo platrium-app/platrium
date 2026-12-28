@@ -1,3 +1,4 @@
+import { checkConnection } from "./connection"
 import { socketClose, socketOpen, socketSend } from "./native"
 
 /**
@@ -42,6 +43,7 @@ class Socket {
 
   private ended(code: number) {
     this.readyState = Socket.CLOSED
+    if (code !== 1000) void checkConnection()
     this.onclose?.({ code, reason: "", wasClean: code === 1000 })
   }
 }

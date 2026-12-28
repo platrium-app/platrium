@@ -1,6 +1,7 @@
 import { ApolloLink, Observable } from "@apollo/client"
 import { ServerError } from "@apollo/client/errors"
 import { client, FOLDER_PAGE_SIZE, GET_FOLDER_CONTENTS, GET_FOLDER_INFO } from "web"
+import { checkConnection } from "./connection"
 import { readLists, saveLists } from "./native"
 
 const SAVE_EVERY = 5000
@@ -16,6 +17,7 @@ const known = new ApolloLink(
           const { query, variables } = operation
           // Further pages would be added to a list that has them already.
           if (!ServerError.is(error) || error.statusCode < 502) return observer.error(error)
+          void checkConnection()
           const data = operation.operationType === "query" && !variables.after ? client.readQuery({ query, variables }) : null
           if (!data) return observer.error(new Error("The server can't be reached."))
           observer.next({ data })

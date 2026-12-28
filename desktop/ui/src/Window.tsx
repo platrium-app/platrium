@@ -24,6 +24,7 @@ import {
   useSetBreadcrumbs,
 } from "web"
 import { AccountMenu } from "./AccountMenu"
+import { useIsAway } from "./connection"
 import { learn } from "./lists"
 import { agent, openWeb, type Account } from "./native"
 import { SyncStatus } from "./SyncStatus"
@@ -51,7 +52,9 @@ export function Window({
   onSignedOut: (warning: string | null) => void
 }) {
   const { answer: running, refresh } = usePolled(agent)
-  const status = running?.status?.accounts.find((a) => a.key === account.key)
+  const isAway = useIsAway()
+  const known = running?.status?.accounts.find((a) => a.key === account.key)
+  const status = known && isAway && !known.problem ? { ...known, problem: "unreachable" as const } : known
   const [notice, setNotice] = useState("")
   const onError = useCallback((error: unknown) => setNotice(error instanceof Error ? error.message : String(error)), [])
   const host = useFiles(account.server, running, refresh, onError)
@@ -88,8 +91,8 @@ export function Window({
     <RootLayout
       sidebar={
         <SidebarShell
-          header={<SearchButton className="w-full rounded-lg sm:w-full" />}
-          footer={<AccountMenu {...{ all, account, status, onChoose, onAdd, onSignedOut }} />}
+          header={<SearchButton className="w-full rounded-sm sm:w-full" />}
+          footer={<AccountMenu {...{ all, account, onChoose, onAdd, onSignedOut }} />}
         >
           <MainSidebarPanel />
         </SidebarShell>

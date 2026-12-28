@@ -34,15 +34,20 @@ export default function RootLayout({
   const { isApp } = useHost()
   const isMobile = useIsMobile()
   return (
-    <SidebarProvider>
+    <SidebarProvider open={isApp || undefined}>
       {sidebar}
       <SidebarInset className="flex h-screen flex-col overflow-hidden">
         <header className={cn("flex shrink-0 items-center gap-2 border-b px-4", isApp ? "h-12" : "h-16")}>
-          <SidebarTrigger className="-ml-1" />
-          <Separator
-            orientation="vertical"
-            className="mr-2 data-[orientation=vertical]:h-full"
-          />
+          {/* The sidebar of the desktop app always stays, if there is room. */}
+          {(!isApp || isMobile) && (
+            <>
+              <SidebarTrigger className="-ml-1" />
+              <Separator
+                orientation="vertical"
+                className="mr-2 data-[orientation=vertical]:h-full"
+              />
+            </>
+          )}
           <div className="min-w-0 flex-1">
             <AppBreadcrumbs />
           </div>

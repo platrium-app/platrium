@@ -14,7 +14,7 @@ import {
   SidebarMenuItem,
   ThemeSwitch,
 } from "web"
-import { setTitle, signOut, type Account, type AccountStatus } from "./native"
+import { setTitle, signOut, type Account } from "./native"
 import { Picture } from "./Picture"
 import { profileOf, useProfile } from "./useProfile"
 
@@ -30,19 +30,16 @@ function Person({ name, below }: { name: string; below: string }) {
   )
 }
 
-/** Below the sidebar: who is signed in where, and the other accounts. */
+/** Below the sidebar: who is signed in, and the other accounts. */
 export function AccountMenu({
   all,
   account,
-  status,
   onChoose,
   onAdd,
   onSignedOut,
 }: {
   all: Account[]
   account: Account
-  /** Nothing if there is no agent that could know. */
-  status?: AccountStatus
   onChoose: (key: string) => void
   onAdd: () => void
   /** With what went wrong, if something did. */
@@ -52,21 +49,13 @@ export function AccountMenu({
   const { name, organization } = useProfile(account)
   useEffect(() => void setTitle(`Platrium (${organization})`), [organization])
   const [leaving, setLeaving] = useState(false)
-  const host = new URL(account.server).host
-  const connection = !status
-    ? host
-    : status.problem === "unreachable"
-      ? "Server unavailable"
-      : status.problem === "signed-out"
-        ? "Signed out"
-        : `Connected to ${host}`
   return (
     <SidebarMenu>
       <SidebarMenuItem>
         <DropdownMenu>
           <DropdownMenuTrigger className="w-full outline-none">
             <SidebarMenuButton render={<div />} size="lg">
-              <Person name={name} below={connection} />
+              <Person name={name} below={account.email} />
               <MoreVertical className="ml-auto size-4" />
             </SidebarMenuButton>
           </DropdownMenuTrigger>
