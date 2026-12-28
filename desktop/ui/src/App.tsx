@@ -1,63 +1,73 @@
-import { useState } from "react"
-import { Button } from "web"
-import { AccountMenu } from "./AccountMenu"
-import { Files } from "./Files"
-import { accounts, agent } from "./native"
+import { useEffect, useState } from "react"
+import { Button, Spinner } from "web"
+import { restoreLists } from "./lists"
+import { accounts, choose, setTitle } from "./native"
 import { SignIn } from "./SignIn"
 import { usePolled } from "./usePolled"
+import { Window } from "./Window"
+
+const CHOSEN = "account"
+
+/** Everything on the page belongs to one account, so another one gets a new page. */
+function show(key: string) {
+  localStorage.setItem(CHOSEN, key)
+  window.location.replace("/home")
+}
 
 export function App() {
   // `platrium login` changes them too.
   const { answer: all, error, refresh } = usePolled(accounts)
-  const running = usePolled(agent)
-  const [chosen, setChosen] = useState(() => localStorage.getItem("account"))
   const [adding, setAdding] = useState(false)
+  const [ready, setReady] = useState<string | null>(null)
   const [warning, setWarning] = useState<string | null>(null)
+  const [problem, setProblem] = useState("")
 
-  const choose = (key: string) => {
-    localStorage.setItem("account", key)
-    setChosen(key)
-  }
+  const chosen = localStorage.getItem(CHOSEN)
+  const account = all?.find((a) => a.key === chosen) ?? all?.[0]
+  const key = account?.key
 
-  if (error) return <p className="p-6 text-sm text-destructive">{error}</p>
-  if (warning) {
-    return (
-      <main className="flex h-screen flex-col items-center justify-center gap-4 p-6 text-center">
-        <p className="text-sm break-words">You are signed out here, but {warning}</p>
-        <Button onClick={() => setWarning(null)}>OK</Button>
-      </main>
-    )
-  }
+  useEffect(() => {
+    if (!key || key === ready) return
+    // The account that was shown is gone.
+    if (ready) return show(key)
+    localStorage.setItem(CHOSEN, key)
+    choose(key)
+      .then(restoreLists)
+      .then(
+        () => setReady(key),
+        (e) => setProblem(String(e))
+      )
+  }, [key, ready])
+
+  const isSignedOut = !!all && !account
+  useEffect(() => {
+    if (isSignedOut) void setTitle("Platrium")
+  }, [isSignedOut])
+
+  if (error || problem) return <Message text={error || problem} />
+  if (warning) return <Message text={`You are signed out here, but ${warning}`} onDone={() => setWarning(null)} />
   if (!all) return null
-
-  const account = all.find((a) => a.key === chosen) ?? all[0]
-  if (!account || adding) {
-    return (
-      <SignIn
-        onDone={async (key) => {
-          await refresh()
-          choose(key)
-          setAdding(false)
-        }}
-        onBack={account && (() => setAdding(false))}
-      />
-    )
-  }
+  if (!account || adding) return <SignIn onDone={show} onBack={account && (() => setAdding(false))} />
+  if (key !== ready) return <Message />
   return (
-    <div className="flex h-screen flex-col">
-      <AccountMenu
-        key={`menu ${account.key}`}
-        all={all}
-        account={account}
-        status={running.answer?.status?.accounts.find((a) => a.key === account.key)}
-        onChoose={choose}
-        onAdd={() => setAdding(true)}
-        onSignedOut={(warning) => {
-          setWarning(warning)
-          return refresh()
-        }}
-      />
-      <Files key={account.key} account={account} agent={running.answer} refresh={running.refresh} onSignIn={() => setAdding(true)} />
-    </div>
+    <Window
+      all={all}
+      account={account}
+      onChoose={show}
+      onAdd={() => setAdding(true)}
+      onSignedOut={(warning) => {
+        setWarning(warning)
+        return refresh()
+      }}
+    />
+  )
+}
+
+function Message({ text, onDone }: { text?: string; onDone?: () => void }) {
+  return (
+    <main className="flex h-screen flex-col items-center justify-center gap-4 p-6 text-center">
+      {text ? <p className="max-w-md text-sm break-words">{text}</p> : <Spinner className="size-6 text-muted-foreground" />}
+      {onDone && <Button onClick={onDone}>OK</Button>}
+    </main>
   )
 }

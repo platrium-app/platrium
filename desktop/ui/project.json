@@ -15,7 +15,7 @@
             "continuous": true,
             "executor": "nx:run-commands",
             "options": {
-                "command": "npx tauri dev",
+                "command": "npm run build && cargo run --manifest-path src-tauri/Cargo.toml --features tauri/custom-protocol",
                 "cwd": "desktop/ui"
             }
         },

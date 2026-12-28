@@ -2,7 +2,6 @@ import { useState, type FormEvent } from "react"
 import { ArrowLeft } from "lucide-react"
 import { Button, Input, Label, PlatriumLogo, Spinner } from "web"
 import { cancelSignIn, checkServer, signIn } from "./native"
-import { TopBar } from "./TopBar"
 
 type Step = "address" | "not-encrypted" | "browser"
 
@@ -37,14 +36,14 @@ export function SignIn({ onDone, onBack }: { onDone: (key: string) => void; onBa
 
   return (
     <main className="flex h-screen flex-col">
-      <TopBar>
+      <div className="flex h-12 shrink-0 items-center px-4">
         {onBack && step !== "browser" && (
           <Button variant="ghost" size="icon-sm" aria-label="Back" onClick={onBack}>
             <ArrowLeft />
           </Button>
         )}
-      </TopBar>
-      <div className="flex flex-1 flex-col justify-center gap-6 px-6 pb-14">
+      </div>
+      <div className="mx-auto flex w-full max-w-sm flex-1 flex-col justify-center gap-6 px-6 pb-16">
         <div className="flex flex-col items-center gap-3 text-center">
           <PlatriumLogo className="size-14" />
           <h1 className="text-xl font-semibold tracking-tight">

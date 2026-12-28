@@ -15,8 +15,14 @@ const packagesOfWeb: Plugin = {
 
 export default defineConfig({
   plugins: [packagesOfWeb, react(), tailwindcss()],
-  resolve: { alias: [{ find: /^web$/, replacement: shared }, { find: /^@\//, replacement: `${path.resolve(shared, "../..")}/` }] },
-  // The port is also in src-tauri/tauri.conf.json.
-  server: { port: 1420, strictPort: true, fs: { allow: [".", "../../web"] } },
-  clearScreen: false,
+  resolve: {
+    alias: [
+      { find: /^web$/, replacement: shared },
+      // There is no admin console, which is all that the editions differ in.
+      { find: /^@edition$/, replacement: path.resolve(shared, "../../edition/community.ts") },
+      { find: /^@\//, replacement: `${path.resolve(shared, "../..")}/` },
+    ],
+  },
+  // The page is a part of the program, so nothing is downloaded.
+  build: { chunkSizeWarningLimit: 5000 },
 })

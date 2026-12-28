@@ -1,35 +1,53 @@
 ---
 title: The Desktop App
-description: How the window and the tray icon are built, and what they share with the web app.
+description: How the window shows the pages of the web app, and what it does without a browser.
 ---
 
-`platrium-desktop` is a small window made with [Tauri](https://tauri.app): a page in TypeScript, and a part in Rust that opens the window and does everything the page can't. It shows who is signed in and what the agent is doing. The files themselves are up to [the agent](/architecture/desktop/files), which goes on without the window.
+`platrium-desktop` shows the pages of the web app in a window of its own, for all accounts on the computer. It is made with [Tauri](https://tauri.app): the pages in TypeScript, and a part in Rust that does what a browser does for the web app, and what a browser can't do. The files on the computer are up to [the agent](/architecture/desktop/files), which goes on without the window.
 
 | Where | What it does |
 |---|---|
-| `desktop/ui/src/` | The page. |
-| `desktop/ui/src-tauri/` | The window, the tray icon, and what the page can ask for. |
+| `desktop/ui/src/` | The frame around the pages: accounts, signing in, settings, and the line that says whether everything is sent. |
+| `desktop/ui/src-tauri/` | The window, the tray icon, and what the pages can ask for. |
 | `desktop/src/` | Accounts, signing in and the agent's status, shared with the other programs. |
-| `web/src/universal/` | What the page uses of the web app. |
+| `web/src/universal/` | What the window uses of the web app. |
 
-## Parts of the Web App
+## Pages of the Web App
 
-The web app belongs to one server and one session, and this window to all accounts of the user. So the window has screens of its own, made of the web app's parts: buttons, menus, dialogs, icons and the theme.
+`web/src/universal/index.ts` lists the pages and parts that the window uses, and it imports them from `"web"`. A lint rule refuses anything else from there. Nothing is copied: Vite builds the source in `web/`, and packages such as React come from `web/node_modules`, so there is one version of each.
 
-`web/src/universal/index.ts` lists these parts, and the page imports them from `"web"`. A lint rule refuses anything else from there. Nothing is copied: Vite builds the source in `web/`, and packages such as React come from `web/node_modules`, so there is one version of each.
+The pages are the same in both. Where they differ, they ask `useHost()`: which address links have, what can be done with a file, and whether they are in the app at all. In a browser, a file can be downloaded. In the app, it can be opened in another program, shown in its folder or kept offline. The app has no admin console.
 
-A part that talks to the server uses `useServer()` instead of `fetch`. In the web app, that is the server the page came from.
+## Requests
 
-## Tokens
+The page is loaded from `platrium://localhost`, and `site.rs` answers everything that it asks there. So the pages use the same paths as in a browser:
 
-The page never gets a token. It names an account, and the Rust part adds the token to the request. It only passes on GraphQL and the list of devices, and it doesn't follow redirects.
+| Path | Answer |
+|---|---|
+| `/graphql` and some of `/api/` | The server's. The Rust part adds the token of the account, and passes on nothing that isn't in its list. |
+| `/rawcontent/ID` | The contents of a file, also in parts: from the agent's folder if it is there, or else from the server with the SDK. |
+| Everything else | The page itself. |
+
+The page never gets a token. Office apps run in a frame, and what a frame sends to this address has another `Origin`, so it is refused.
+
+An address like this can't have a WebSocket. For live updates, `socket.ts` stands in for the browser's: the Rust part makes the connection. Uploads go through the SDK in the Rust part too, which reads the files from the disk and tells the page how far it is. There is no service worker and no WebAssembly SDK.
+
+One account is shown at a time. Choosing another one loads the page again, so nothing of one account can be left in the other.
+
+## Without a Connection
+
+The page saves the lists of files that it has seen in the account's state folder, and has them again when it starts. It shows them at once and then asks the server. If that can't be reached, a query is answered with what is known.
+
+What the user keeps offline is a list of IDs in `kept.json` in the same folder. The agent looks at it, downloads everything in these items and marks the contents so that they stay in its cache. It does so again whenever something has changed on the server, and stops while the disk is almost full. The page learns the lists of these folders as well.
 
 ## The Agent's Status
 
-The agent writes what it is doing to `status.json` in its state folder: a problem with the server, and the changes that the server doesn't have yet. It is replaced only if something has changed. The agent also keeps the file `lock` locked as long as it runs, so a status that a crashed agent left behind doesn't count.
+The agent writes what it is doing to `status.json` in its state folder: a problem with the server, the changes that the server doesn't have yet, and how many files are still to be downloaded. It is replaced only if something has changed. The agent also keeps the file `lock` locked as long as it runs, so a status that a crashed agent left behind doesn't count.
 
 The window reads both while it can be seen, and starts the agent if it isn't running.
 
+To open an item in another program, the window needs its place on the disk, which it finds in the agent's list of files. The agent learns what is in a folder when somebody looks into it, so the window looks into those above first. What others shared isn't in the agent's folder. It is downloaded as a file that can only be read, since changes to it would not be sent.
+
 ## The Window
 
-A click on the tray icon opens the window next to it, until the user clicks somewhere else. Opened from the menu or by starting the app again, it is a window like others. Closing it only hides it. It has no title bar of the system in either case: the page draws its own, which moves and closes the window. On Linux, the tray icon tells nothing about clicks, so it has a menu instead.
+Closing the window only hides it, and the tray icon opens it again, as does starting the app a second time. On Linux, the tray icon tells nothing about clicks, so it has a menu instead.

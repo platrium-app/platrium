@@ -1,22 +1,20 @@
-//! What the page can ask for. It never gets a token: requests to a server go through here, and only
-//! those that the page needs.
+//! Accounts, for the page. It never gets a token.
 
 use std::sync::Mutex;
-use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 use platrium::accounts::{Account, Accounts};
-use platrium::{signin, status};
-use reqwest::{Client, Method};
+use platrium::signin;
 use serde::Serialize;
 use tauri::async_runtime::JoinHandle;
 use tauri::{AppHandle, State};
 
+use crate::session::{Current, Session};
 use crate::window;
 
-type Answer<T> = std::result::Result<T, String>;
+pub type Answer<T> = std::result::Result<T, String>;
 
-fn readable(e: anyhow::Error) -> String {
+pub fn readable(e: anyhow::Error) -> String {
     format!("{e:#}")
 }
 
@@ -25,11 +23,12 @@ pub struct Person {
     key: String,
     server: String,
     email: String,
+    user_id: String,
 }
 
 impl From<Account> for Person {
     fn from(account: Account) -> Self {
-        Self { key: account.key(), server: account.server, email: account.email }
+        Self { key: account.key(), server: account.server, email: account.email, user_id: account.user_id }
     }
 }
 
@@ -94,7 +93,9 @@ pub fn cancel_sign_in(signing_in: State<'_, SigningIn>) {
 
 /// The account is gone from here even if its token still works. Returns why it does.
 #[tauri::command]
-pub async fn sign_out(key: String) -> Answer<Option<String>> {
+pub async fn sign_out(session: State<'_, Current>, key: String) -> Answer<Option<String>> {
+    // Before its folder goes, so that the page puts nothing there again.
+    session.set(None);
     let remove = || {
         let account = account(&key)?;
         Accounts::open()?.remove(&account)?;
@@ -103,39 +104,11 @@ pub async fn sign_out(key: String) -> Answer<Option<String>> {
     Ok(remove().map_err(readable)?.end_token().await.err().map(readable))
 }
 
-pub fn http() -> Client {
-    // Elsewhere the token has no business.
-    let client = Client::builder().redirect(reqwest::redirect::Policy::none()).timeout(Duration::from_secs(30));
-    client.build().expect("TLS is there")
-}
-
-/// A request to the server of an account. Returns the status and the text of the answer.
+/// From now on, the page shows the files of this account.
 #[tauri::command]
-pub async fn request(http: State<'_, Client>, key: String, method: String, path: String, body: Option<String>) -> Answer<(u16, String)> {
-    let send = async {
-        if !is_allowed(&method, &path) {
-            bail!("{method} {path} is not for this window");
-        }
-        let account = account(&key)?;
-        let mut request = http.request(Method::from_bytes(method.as_bytes())?, account.server + &path).bearer_auth(account.token);
-        if let Some(body) = body {
-            request = request.header("Content-Type", "application/json").body(body);
-        }
-        let answer = request.send().await.context("the server can't be reached")?;
-        Ok((answer.status().as_u16(), answer.text().await?))
-    };
-    send.await.map_err(readable)
-}
-
-fn is_allowed(method: &str, path: &str) -> bool {
-    let is_id = |id: &str| !id.is_empty() && id.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b));
-    let client = path.strip_prefix("/api/auth/clients/");
-    match method {
-        "GET" => path == "/api/auth/clients",
-        "POST" => path == "/graphql" || client.and_then(|c| c.strip_suffix("/test_push")).is_some_and(is_id),
-        "DELETE" => client.is_some_and(is_id),
-        _ => false,
-    }
+pub fn choose(session: State<'_, Current>, key: &str) -> Answer<()> {
+    session.set(Some(account(key).and_then(Session::new).map_err(readable)?));
+    Ok(())
 }
 
 /// Opens a page of the web app in the browser.
@@ -150,36 +123,15 @@ pub fn open_web(key: &str, path: &str) -> Answer<()> {
     open().map_err(readable)
 }
 
-/// Opens the folder with the files of an account.
-#[tauri::command(async)]
-pub fn open_folder(key: &str) -> Answer<()> {
-    let open = || {
-        let status = status::read().context("your files are not shown right now")?;
-        let account = status.accounts.iter().find(|a| a.key == key).context("the files of this account are not there yet")?;
-        Ok(open::that_detached(status.mount.join(&account.folder))?)
-    };
-    open().map_err(readable)
+#[derive(Serialize)]
+pub struct About {
+    version: String,
+    system: String,
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn only_some_requests_are_for_the_window() {
-        for (method, path) in [("POST", "/graphql"), ("GET", "/api/auth/clients"), ("DELETE", "/api/auth/clients/a-B_1"), ("POST", "/api/auth/clients/a/test_push")] {
-            assert!(is_allowed(method, path), "{method} {path}");
-        }
-        for (method, path) in [
-            ("GET", "/graphql"),
-            ("POST", "/api/auth/clients"),
-            ("GET", "/api/auth/clients/a"),
-            ("DELETE", "/api/auth/clients/"),
-            ("DELETE", "/api/auth/clients/../me"),
-            ("DELETE", "/api/auth/clients/a?b"),
-            ("POST", ".evil.example/graphql"),
-        ] {
-            assert!(!is_allowed(method, path), "{method} {path}");
-        }
-    }
+#[tauri::command(async)]
+pub fn about(app: AppHandle) -> About {
+    let info = os_info::get();
+    let system = format!("{} {} ({})", info.os_type(), info.version(), std::env::consts::ARCH);
+    About { version: app.package_info().version.to_string(), system }
 }

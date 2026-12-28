@@ -1,8 +1,7 @@
-import { useState } from "react"
-import { Check, LogOut, Plus } from "lucide-react"
+import { useEffect, useState } from "react"
+import { Check, LogOut, MoreVertical, Plus, Settings } from "lucide-react"
+import { useNavigate } from "react-router-dom"
 import {
-  Avatar,
-  AvatarFallback,
   ConfirmModal,
   DropdownMenu,
   DropdownMenuContent,
@@ -10,36 +9,28 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-  PlatriumLogo,
+  SidebarMenu,
+  SidebarMenuButton,
+  SidebarMenuItem,
   ThemeSwitch,
 } from "web"
-import { signOut, type Account, type AccountStatus } from "./native"
-import { TopBar } from "./TopBar"
-import { useProfile } from "./useProfile"
+import { setTitle, signOut, type Account, type AccountStatus } from "./native"
+import { Picture } from "./Picture"
+import { profileOf, useProfile } from "./useProfile"
 
-function Picture({ name }: { name: string }) {
-  const words = name.split(/[\s@]+/).filter(Boolean)
-  const initials = words.length > 1 ? words[0][0] + words[1][0] : name.slice(0, 2)
-  return (
-    <Avatar>
-      <AvatarFallback>{initials.toUpperCase()}</AvatarFallback>
-    </Avatar>
-  )
-}
-
-function Person({ account }: { account: Account }) {
-  const { name, organization } = useProfile(account)
+function Person({ name, below }: { name: string; below: string }) {
   return (
     <>
       <Picture name={name} />
-      <span className="grid min-w-0 flex-1 text-left leading-tight" title={`${account.email}, ${account.server}`}>
-        <span className="truncate text-sm font-medium">{name}</span>
-        <span className="truncate text-xs font-normal text-muted-foreground">{organization}</span>
+      <span className="grid min-w-0 flex-1 text-left text-sm leading-tight">
+        <span className="truncate font-medium">{name}</span>
+        <span className="truncate text-xs font-normal text-muted-foreground">{below}</span>
       </span>
     </>
   )
 }
 
+/** Below the sidebar: who is signed in where, and the other accounts. */
 export function AccountMenu({
   all,
   account,
@@ -57,7 +48,10 @@ export function AccountMenu({
   /** With what went wrong, if something did. */
   onSignedOut: (warning: string | null) => void
 }) {
+  const navigate = useNavigate()
   const { name, organization } = useProfile(account)
+  useEffect(() => void setTitle(`Platrium (${organization})`), [organization])
+  const [leaving, setLeaving] = useState(false)
   const host = new URL(account.server).host
   const connection = !status
     ? host
@@ -66,45 +60,49 @@ export function AccountMenu({
       : status.problem === "signed-out"
         ? "Signed out"
         : `Connected to ${host}`
-  const [leaving, setLeaving] = useState(false)
   return (
-    <TopBar className="border-b">
-      <PlatriumLogo className="size-7 shrink-0" />
-      <div className="min-w-0 flex-1 leading-tight">
-        <h1 className="truncate font-semibold tracking-tight">{organization}</h1>
-        <p className="truncate text-xs text-muted-foreground">{connection}</p>
-      </div>
-      <DropdownMenu>
-        <DropdownMenuTrigger
-          aria-label={`Account of ${name}`}
-          className="rounded-full transition-opacity outline-none hover:opacity-80 focus-visible:ring-3 focus-visible:ring-ring/50"
-        >
-          <Picture name={name} />
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-72">
-          <DropdownMenuGroup>
-            {all.map((a) => (
-              <DropdownMenuItem key={a.key} onClick={() => onChoose(a.key)}>
-                <Person account={a} />
-                {a.key === account.key && <Check aria-label="Shown now" />}
+    <SidebarMenu>
+      <SidebarMenuItem>
+        <DropdownMenu>
+          <DropdownMenuTrigger className="w-full outline-none">
+            <SidebarMenuButton render={<div />} size="lg">
+              <Person name={name} below={connection} />
+              <MoreVertical className="ml-auto size-4" />
+            </SidebarMenuButton>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent side="top" align="start" className="w-72">
+            <DropdownMenuGroup>
+              {all.map((a) => {
+                const isShown = a.key === account.key
+                const { name, organization } = profileOf(a)
+                return (
+                  <DropdownMenuItem key={a.key} title={`${a.email}, ${a.server}`} onClick={() => isShown || onChoose(a.key)}>
+                    <Person name={name} below={organization} />
+                    {isShown && <Check aria-label="Shown now" />}
+                  </DropdownMenuItem>
+                )
+              })}
+              <DropdownMenuItem onClick={onAdd}>
+                <Plus />
+                Add an account
               </DropdownMenuItem>
-            ))}
-            <DropdownMenuItem onClick={onAdd}>
-              <Plus />
-              Add an account
-            </DropdownMenuItem>
-          </DropdownMenuGroup>
-          <DropdownMenuSeparator />
-          <ThemeSwitch />
-          <DropdownMenuSeparator />
-          <DropdownMenuGroup>
-            <DropdownMenuItem onClick={() => setLeaving(true)}>
-              <LogOut />
-              Sign out
-            </DropdownMenuItem>
-          </DropdownMenuGroup>
-        </DropdownMenuContent>
-      </DropdownMenu>
+            </DropdownMenuGroup>
+            <DropdownMenuSeparator />
+            <ThemeSwitch />
+            <DropdownMenuSeparator />
+            <DropdownMenuGroup>
+              <DropdownMenuItem onClick={() => navigate("/settings")}>
+                <Settings />
+                Settings
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => setLeaving(true)}>
+                <LogOut />
+                Sign out
+              </DropdownMenuItem>
+            </DropdownMenuGroup>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </SidebarMenuItem>
       <ConfirmModal
         isOpen={leaving}
         onClose={() => setLeaving(false)}
@@ -114,6 +112,6 @@ export function AccountMenu({
         confirmLabel="Sign out"
         destructive
       />
-    </TopBar>
+    </SidebarMenu>
   )
 }

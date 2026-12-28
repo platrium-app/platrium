@@ -16,6 +16,7 @@ pub use locks::*;
 pub use upload::*;
 #[cfg(not(target_arch = "wasm32"))]
 pub use crate::xplat::file::{Descriptor, from_descriptor, into_descriptor};
+pub use crate::net::transfers::NetTransferEvent;
 
 use crate::net::manager::NetworkTransferManager;
 use platrium_restapi::apis::configuration::Configuration;

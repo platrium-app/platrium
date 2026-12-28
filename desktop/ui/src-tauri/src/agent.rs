@@ -6,8 +6,11 @@ use std::process::{Command, Stdio};
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
-use platrium::{accounts, status};
+use platrium::{accounts, kept, status};
 use serde::Serialize;
+use tauri::State;
+
+use crate::session::Current;
 
 #[derive(Serialize)]
 pub struct Agent {
@@ -15,11 +18,14 @@ pub struct Agent {
     exists: bool,
     /// Nothing if it isn't running.
     status: Option<status::Status>,
+    /// The items that the user of this window wants to have on this computer.
+    kept: Vec<String>,
 }
 
 #[tauri::command(async)]
-pub fn status() -> Agent {
-    Agent { exists: cfg!(target_os = "linux"), status: status::read() }
+pub fn status(session: State<'_, Current>) -> Agent {
+    let kept = session.get().ok().and_then(|session| kept::read(&session.account.key()).ok());
+    Agent { exists: cfg!(target_os = "linux"), status: status::read(), kept: kept.unwrap_or_default() }
 }
 
 /// It goes on when this program ends.
