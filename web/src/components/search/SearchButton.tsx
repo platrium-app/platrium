@@ -69,7 +69,7 @@ export function SearchButton({ isRow = false }: {
         className={cn(
           "text-muted-foreground",
           isRow
-            ? "h-12 w-full justify-start gap-2 rounded-none border-0 border-b border-sidebar-border bg-transparent px-4 hover:bg-sidebar-accent focus-visible:ring-inset active:not-aria-[haspopup]:translate-y-0 dark:bg-transparent"
+            ? "mb-1 h-12 w-full justify-start gap-2 rounded-none border-0 border-b border-sidebar-border bg-transparent px-4 hover:bg-sidebar-accent focus-visible:ring-inset active:not-aria-[haspopup]:translate-y-0 dark:bg-transparent"
             : "sm:w-52 sm:justify-start"
         )}
       >
