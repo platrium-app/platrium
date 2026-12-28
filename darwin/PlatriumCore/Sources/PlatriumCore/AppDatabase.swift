@@ -13,7 +13,7 @@ public enum AppDatabaseError: LocalizedError {
 
 /// The SQLite file shared by the app and the File Provider extension.
 public final class AppDatabase: Sendable {
-    public static let defaultAppGroup = "group.org.platrium"
+    public static let defaultAppGroup = "group.platrium.org"
 
     public let writer: any DatabaseWriter
 
