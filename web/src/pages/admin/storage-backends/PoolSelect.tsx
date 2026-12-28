@@ -16,7 +16,7 @@ export function PoolSelect({
   onChange,
   disabled,
 }: {
-  pools: PoolNode[]
+  pools: Pick<PoolNode, "id" | "name">[]
   value: string
   onChange: (id: string) => void
   disabled?: boolean

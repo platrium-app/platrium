@@ -44,6 +44,12 @@ export const moveTargets = (b: BackendNode, all: BackendNode[]) =>
     (o) => o.id !== b.id && o.pool === b.pool && o.state === "CONNECTED"
   )
 
+/** Those that new files go to. The server chooses in the same way. */
+export const uploadTargets = (pool: PoolNode, backends: BackendNode[]) => {
+  const all = backends.filter((b) => b.state === "CONNECTED")
+  return pool.strategy === "FILL" ? all.slice(0, 1) : all
+}
+
 /** The pool that everything is in that has no other one. */
 export const DEFAULT_POOL = "default"
 

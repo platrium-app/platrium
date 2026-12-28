@@ -134,6 +134,7 @@ function RowMenu({
 /** What there is to say about the state, in one line. */
 function detail(b: BackendNode): string | null | undefined {
   if (b.state === "UNREACHABLE") return b.problem
+  if (b.state === "FULL") return "No room for new files"
   if (b.move && isMoving(b)) {
     const { state, problem, size } = b.move
     if (problem && state === "RUNNING") return problem
@@ -156,6 +157,8 @@ function tint(b: BackendNode) {
   switch (b.state) {
     case "CONNECTED":
       return "bg-emerald-500/10 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-400"
+    case "FULL":
+      return "bg-amber-500/15 text-amber-700 dark:text-amber-400"
     case "UNREACHABLE":
     case "PROVISIONING_FAILED":
     case "DEPROVISIONING_FAILED":

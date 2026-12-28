@@ -14,10 +14,12 @@ import {
 import { cn } from "@/lib/utils"
 import { BackendTile, type BackendAction } from "./BackendTile"
 import { PoolSection } from "./PoolSection"
+import { StrategyButton } from "./StrategyButton"
 import {
   DEFAULT_POOL,
   moveTargets,
   poolName,
+  uploadTargets,
   type BackendNode,
   type PoolNode,
 } from "./types"
@@ -44,13 +46,12 @@ export function PoolTray({
   onAdd?: () => void
   onAction: (action: BackendAction, backend: BackendNode) => void
 }) {
-  // The server chooses in the same way.
-  const target = backends.find((b) => b.state === "CONNECTED")
+  const targets = uploadTargets(pool, backends)
   const name = poolName(pool)
   const [all, setAll] = useState(false)
-  // The one that takes new files and those that need a look come first.
+  // Those that take new files and those that need a look come first.
   const first = (b: BackendNode) =>
-    b === target || (b.state !== "CONNECTED" && b.state !== "DISABLED")
+    targets.includes(b) || (b.state !== "CONNECTED" && b.state !== "DISABLED")
   const shown =
     backends.length > SHOWN
       ? [...backends.filter(first), ...backends.filter((b) => !first(b))].slice(
@@ -62,7 +63,7 @@ export function PoolTray({
     <BackendTile
       key={b.id}
       backend={b}
-      takesFiles={b === target && backends.length > 1}
+      takesFiles={targets.includes(b) && backends.length > 1}
       canMove={moveTargets(b, backends).length > 0}
       hasPools={hasPools}
       hasKeys={hasKeys(b)}
@@ -105,9 +106,12 @@ export function PoolTray({
       {backends.length > 0 ? (
         <div className="flex flex-col gap-5 p-4">
           {edition.PoolTenants && (
-            <edition.PoolTenants pool={pool} canAdd={target !== undefined} />
+            <edition.PoolTenants pool={pool} canAdd={targets.length > 0} />
           )}
-          <PoolSection title="Storage backends">
+          <PoolSection
+            title="Storage backends"
+            action={<StrategyButton pool={pool} />}
+          >
             <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,19rem),1fr))] gap-3">
               {shown.map(tile)}
             </ul>
