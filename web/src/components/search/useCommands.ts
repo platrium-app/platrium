@@ -13,6 +13,7 @@ import { THEMES } from "@/components/themes"
 import { usePermissions } from "@/hooks/usePermissions"
 import { logout } from "@/lib/logout"
 import { simplify } from "@/lib/simplify"
+import { useHost } from "@/universal/host"
 import { useDrives } from "@/pages/drives/useDrives"
 
 /** Something other than a file that the search window offers. It opens a page or does something. */
@@ -33,6 +34,7 @@ export function useCommands(): AppCommand[] {
   const { can } = usePermissions()
   const { drives } = useDrives()
   const { setTheme } = useTheme()
+  const { isApp } = useHost()
 
   const pages = (group: string, items: NavItem[]): AppCommand[] =>
     items
@@ -59,15 +61,20 @@ export function useCommands(): AppCommand[] {
       icon,
       run: () => setTheme(value),
     })),
-    {
-      id: "log-out",
-      group: "Settings",
-      label: "Log out",
-      icon: LogOutIcon,
-      // "log" and Enter may be meant for a file.
-      onlyFor: ["log out", "logout", "sign out"],
-      run: () => void logout(),
-    },
+    // The desktop app can have several accounts, and signs out in its own menu.
+    ...(isApp
+      ? []
+      : [
+          {
+            id: "log-out",
+            group: "Settings",
+            label: "Log out",
+            icon: LogOutIcon,
+            // "log" and Enter may be meant for a file.
+            onlyFor: ["log out", "logout", "sign out"],
+            run: () => void logout(),
+          },
+        ]),
     ...pages(
       "Admin Console",
       ADMIN_NAV.flatMap((section) => section.items)

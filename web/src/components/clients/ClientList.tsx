@@ -9,7 +9,6 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Spinner } from "@/components/ui/spinner"
-import { useServer } from "@/universal/server"
 import type { ClientInfo, useClients } from "./useClients"
 
 function formatWhen(iso: string) {
@@ -24,10 +23,9 @@ function ClientIcon({ client }: { client: ClientInfo }) {
 /** Has a notification sent to the device, to see whether they arrive there. */
 function TestPushButton({ client }: { client: ClientInfo }) {
   const [state, setState] = useState<"idle" | "sending" | "sent" | "failed">("idle")
-  const server = useServer()
   const send = async () => {
     setState("sending")
-    const res = await server.request(`/api/auth/clients/${encodeURIComponent(client.id)}/test_push`, { method: "POST" })
+    const res = await fetch(`/api/auth/clients/${encodeURIComponent(client.id)}/test_push`, { method: "POST" })
       .catch(() => null)
     setState(res?.ok ? "sent" : "failed")
   }
@@ -83,7 +81,6 @@ export function ClientList({
   /** Somebody wants a new token. */
   onCreate: () => void
 }) {
-  const server = useServer()
   const [revoking, setRevoking] = useState<ClientInfo | null>(null)
   const [revokeError, setRevokeError] = useState("")
   const [busy, setBusy] = useState(false)
@@ -91,8 +88,7 @@ export function ClientList({
   const revoke = async () => {
     if (!revoking) return
     setBusy(true)
-    const res = await server
-      .request(`/api/auth/clients/${encodeURIComponent(revoking.id)}`, { method: "DELETE" })
+    const res = await fetch(`/api/auth/clients/${encodeURIComponent(revoking.id)}`, { method: "DELETE" })
       .catch(() => null)
     setBusy(false)
     if (res?.ok || res?.status === 404) {

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useHost } from "@/universal/host";
 
 export interface ServiceWorkerStatus {
   isSupported: boolean;
@@ -12,14 +13,16 @@ export interface ServiceWorkerStatus {
  * once the Service Worker becomes active and controlling the page.
  */
 export function useServiceWorkerReady(autoReloadOnReady = true): ServiceWorkerStatus {
+  // The desktop app answers the requests itself.
+  const { isApp } = useHost();
   const [status, setStatus] = useState<ServiceWorkerStatus>(() => {
     const isSupported = typeof window !== "undefined" && "serviceWorker" in navigator;
-    const isControlling = isSupported && !!navigator.serviceWorker.controller;
+    const isControlling = isApp || (isSupported && !!navigator.serviceWorker.controller);
     return {
       isSupported,
       isReady: isControlling,
       isControlling,
-      hasError: !isSupported,
+      hasError: !isApp && !isSupported,
     };
   });
 

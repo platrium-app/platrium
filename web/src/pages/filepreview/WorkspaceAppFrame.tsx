@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from "react"
 import { useMutation } from "@apollo/client/react"
-import { CloudAlertIcon, Download } from "lucide-react"
+import { CloudAlertIcon } from "lucide-react"
 import { PlaceholderView } from "@/components/custom/PlaceholderView"
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
 import { graphql } from "@/graphql"
 import type { OpenInWorkspaceAppMutation } from "@/graphql/graphql"
 import { errorMessage } from "@/lib/errors"
-import { triggerFileDownload } from "@/lib/utils"
+import type { FilePreviewInfo } from "./PluginDefinition"
+import { useFileActions } from "./useFileActions"
 
 const OPEN_IN_WORKSPACE_APP = graphql(`
   mutation OpenInWorkspaceApp($fileId: ID!) {
@@ -50,12 +51,14 @@ function submitTo(frame: string, { link, token, endsAt }: Opened) {
 
 /** A file open in the WorkSpace app that the server chooses for it. */
 export function WorkspaceAppFrame({
-  fileId,
+  info,
   appName,
 }: {
-  fileId: string
+  info: FilePreviewInfo
   appName: string
 }) {
+  const { fileId } = info
+  const [action] = useFileActions(info)
   // The token stays out of Apollo's cache.
   const [open] = useMutation(OPEN_IN_WORKSPACE_APP, { fetchPolicy: "no-cache" })
   const [opened, setOpened] = useState<Opened | null>(null)
@@ -86,9 +89,9 @@ export function WorkspaceAppFrame({
         title={`Couldn't open the file in ${appName}`}
         description={error}
         action={
-          <Button size="lg" onClick={() => triggerFileDownload(fileId)}>
-            <Download className="mr-2 h-4 w-4" />
-            Download File
+          <Button size="lg" onClick={action.run}>
+            <action.icon className="mr-2 h-4 w-4" />
+            {action.label}
           </Button>
         }
       />

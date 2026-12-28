@@ -1,6 +1,7 @@
 import { useQuery } from "@apollo/client/react"
 import { graphql } from "@/graphql"
 import type { Permission } from "@/graphql/graphql"
+import { useHost } from "@/universal/host"
 
 export const GET_ME = graphql(`
   query GetMe {
@@ -24,8 +25,10 @@ export const GET_ME = graphql(`
  */
 export function usePermissions() {
   const { data, loading } = useQuery(GET_ME)
+  const { isApp } = useHost()
   const me = data?.me
-  const granted = new Set<Permission>(me?.permissions ?? [])
+  // All of them are about the admin console, which is only in the browser.
+  const granted = new Set<Permission>(isApp ? [] : me?.permissions)
 
   return {
     me,

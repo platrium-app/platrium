@@ -40,7 +40,7 @@ export function FileTransferStack() {
     : `Transfers (${transfers.length})`
 
   return (
-    <div className="fixed z-50 select-none bg-background/95 p-0 shadow-2xl backdrop-blur-xl transition-all duration-300 dark:bg-zinc-900/95 bottom-0 inset-x-0 w-full rounded-none border-t border-border/60 dark:border-white/10 sm:bottom-5 sm:right-5 sm:left-auto sm:w-96 sm:rounded-2xl sm:border">
+    <div className="fixed z-50 select-none bg-background/95 p-0 shadow-2xl backdrop-blur-xl transition-all duration-300 dark:bg-zinc-900/95 bottom-0 inset-x-0 w-full rounded-none border-t border-border/60 dark:border-white/10 sm:bottom-(--below-transfers,--spacing(5)) sm:right-5 sm:left-auto sm:w-96 sm:rounded-2xl sm:border">
       {/* Header */}
       <div
         onClick={() => setIsExpanded(!isExpanded)}

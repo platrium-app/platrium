@@ -4,14 +4,17 @@ import { SearchIcon } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
+import { useHost } from "@/universal/host"
+import { cn } from "@/lib/utils"
 import { isMac } from "@/lib/platform"
 import { FilePreviewDialog } from "@/pages/folder/FilePreviewDialog"
 import { SearchWindow, type FoundItem } from "./SearchWindow"
 import type { AppCommand } from "./useCommands"
 
 /** Opens the search, and so does Cmd+K, or Ctrl+K where there is no Cmd. */
-export function SearchButton() {
+export function SearchButton({ className }: { className?: string }) {
   const navigate = useNavigate()
+  const { isApp } = useHost()
   const input = React.useRef<HTMLInputElement>(null)
   const [open, setOpen] = React.useState(false)
   const [previewFileId, setPreviewFileId] = React.useState<string | null>(null)
@@ -29,7 +32,7 @@ export function SearchButton() {
   }, [open])
 
   const visit = (path: string, newTab: boolean) => {
-    if (newTab) {
+    if (newTab && !isApp) {
       window.open(path, "_blank", "noopener")
       return
     }
@@ -38,7 +41,7 @@ export function SearchButton() {
   }
   const openItem = (item: FoundItem, newTab: boolean) => {
     if (item.type === "FOLDER") visit(`/folder/${item.id}`, newTab)
-    else if (newTab) visit(`/file/${item.id}`, true)
+    else if (newTab && !isApp) visit(`/file/${item.id}`, true)
     else {
       setOpen(false)
       setPreviewFileId(item.id)
@@ -60,7 +63,7 @@ export function SearchButton() {
         size="sm"
         aria-label="Search"
         onClick={() => setOpen(true)}
-        className="text-muted-foreground sm:w-52 sm:justify-start"
+        className={cn("text-muted-foreground sm:w-52 sm:justify-start", className)}
       >
         <SearchIcon />
         <span className="hidden sm:inline">Search</span>

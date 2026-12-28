@@ -2,8 +2,8 @@ import React, { useEffect } from "react";
 import type { FilePreviewPluginProps, PluginDefinition } from "../PluginDefinition";
 import { Button } from "@/components/ui/button";
 import { PlaceholderView } from "@/components/custom/PlaceholderView";
-import { triggerFileDownload } from "@/lib/utils";
-import { Download, AlertTriangle } from "lucide-react";
+import { useFileActions } from "../useFileActions";
+import { AlertTriangle } from "lucide-react";
 
 const EMPTY_FEATURES = {};
 
@@ -21,14 +21,12 @@ const FallbackPluginComponent: React.FC<FilePreviewPluginProps> = ({
     onLoaded();
   }, [registerFeatures, onLoaded]);
 
-  const handleDownload = () => {
-    triggerFileDownload(info.fileId);
-  };
+  const [action] = useFileActions(info);
 
   const displayTitle = title || "No Preview Available";
   const displayDescription =
     description ||
-    `We don't support previewing this file type. Please download it to view the contents.`;
+    "There is no preview for this type of file.";
 
   return (
     <PlaceholderView
@@ -38,9 +36,9 @@ const FallbackPluginComponent: React.FC<FilePreviewPluginProps> = ({
       variant="warning"
       className="h-full w-full"
       action={
-        <Button onClick={handleDownload} size="lg">
-          <Download className="mr-2 h-4 w-4" />
-          Download File
+        <Button onClick={action.run} size="lg">
+          <action.icon className="mr-2 h-4 w-4" />
+          {action.label}
         </Button>
       }
     />

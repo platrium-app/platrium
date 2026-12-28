@@ -46,7 +46,7 @@ import {
   type Subject,
 } from "./share/shareUtils"
 import { ItemName } from "@/components/custom/ItemName"
-import { useServer } from "@/universal/server"
+import { useHost } from "@/universal/host"
 
 export interface ShareableItem {
   id: string
@@ -113,7 +113,7 @@ function ShareItemBody({
   onClose: () => void
 }) {
   const itemId = item.id
-  const server = useServer()
+  const { address } = useHost()
 
   const access = useQuery(ITEM_ACCESS, {
     variables: { itemId },
@@ -275,7 +275,7 @@ function ShareItemBody({
 
   const copyLink = async () => {
     try {
-      await navigator.clipboard.writeText(itemLink(server.address, item.id, item.type))
+      await navigator.clipboard.writeText(itemLink(address, item.id, item.type))
       dispatch({ type: "copied", copied: true })
       setTimeout(() => dispatch({ type: "copied", copied: false }), 2000)
     } catch {
