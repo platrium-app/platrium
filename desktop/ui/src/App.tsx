@@ -2,13 +2,14 @@ import { useState } from "react"
 import { Button } from "web"
 import { AccountMenu } from "./AccountMenu"
 import { Files } from "./Files"
-import { accounts } from "./native"
+import { accounts, agent } from "./native"
 import { SignIn } from "./SignIn"
 import { usePolled } from "./usePolled"
 
 export function App() {
   // `platrium login` changes them too.
   const { answer: all, error, refresh } = usePolled(accounts)
+  const running = usePolled(agent)
   const [chosen, setChosen] = useState(() => localStorage.getItem("account"))
   const [adding, setAdding] = useState(false)
   const [warning, setWarning] = useState<string | null>(null)
@@ -48,6 +49,7 @@ export function App() {
         key={`menu ${account.key}`}
         all={all}
         account={account}
+        status={running.answer?.status?.accounts.find((a) => a.key === account.key)}
         onChoose={choose}
         onAdd={() => setAdding(true)}
         onSignedOut={(warning) => {
@@ -55,7 +57,7 @@ export function App() {
           return refresh()
         }}
       />
-      <Files key={account.key} account={account} onSignIn={() => setAdding(true)} />
+      <Files key={account.key} account={account} agent={running.answer} refresh={running.refresh} onSignIn={() => setAdding(true)} />
     </div>
   )
 }

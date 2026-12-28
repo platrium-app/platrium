@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState } from "react"
-import { CircleAlert, CircleCheck, CloudOff, FolderOpen, LogIn, RefreshCw, type LucideIcon } from "lucide-react"
+import { CircleAlert, CircleCheck, CloudOff, ExternalLink, FolderOpen, LogIn, RefreshCw, type LucideIcon } from "lucide-react"
 import { Button, ItemName, Spinner } from "web"
-import { agent, openFolder, openWeb, startAgent, type Account, type AccountStatus } from "./native"
-import { usePolled } from "./usePolled"
+import { openFolder, openWeb, startAgent, type Account, type AccountStatus, type Agent } from "./native"
 
 interface Message {
   icon: LucideIcon
@@ -27,8 +26,18 @@ function messageOf({ problem, waiting, unsent }: AccountStatus): Message {
 }
 
 /** What the agent is doing for an account. */
-export function Files({ account, onSignIn }: { account: Account; onSignIn: () => void }) {
-  const { answer, refresh } = usePolled(agent)
+export function Files({
+  account,
+  agent,
+  refresh,
+  onSignIn,
+}: {
+  account: Account
+  /** Nothing until it was asked. */
+  agent?: Agent
+  refresh: () => Promise<void>
+  onSignIn: () => void
+}) {
   const [error, setError] = useState("")
   const [starting, setStarting] = useState(false)
   const started = useRef(false)
@@ -41,7 +50,7 @@ export function Files({ account, onSignIn }: { account: Account; onSignIn: () =>
     setStarting(false)
   }
 
-  const isMissing = answer?.exists && !answer.status
+  const isMissing = agent?.exists && !agent.status
   useEffect(() => {
     // Once by itself, and then only if the user wants it.
     if (!isMissing || started.current) return
@@ -49,16 +58,23 @@ export function Files({ account, onSignIn }: { account: Account; onSignIn: () =>
     void start()
   })
 
-  if (!answer) return null
-  if (!answer.exists) {
+  const webApp = (
+    <Button variant="outline" onClick={() => openWeb(account.key, "/").catch((e) => setError(String(e)))}>
+      <ExternalLink />
+      Open the web app
+    </Button>
+  )
+
+  if (!agent) return null
+  if (!agent.exists) {
     return (
       <Notice icon={FolderOpen} title="Files are not on this computer yet" text="They will come to this system later.">
-        <Button onClick={() => void openWeb(account.key, "/")}>Open the web app</Button>
+        {webApp}
       </Notice>
     )
   }
 
-  const status = answer.status?.accounts.find((a) => a.key === account.key)
+  const status = agent.status?.accounts.find((a) => a.key === account.key)
   if (!status) {
     if (error || (isMissing && !starting)) {
       return (
@@ -85,6 +101,7 @@ export function Files({ account, onSignIn }: { account: Account; onSignIn: () =>
             Open the folder
           </Button>
         )}
+        {webApp}
         {error && <p className="text-sm text-destructive">{error}</p>}
       </Notice>
       {status.unsent.length > 0 && <Unsent {...status} />}
@@ -101,7 +118,7 @@ function Notice({ icon: Icon, title, text, tone, children }: Message & { childre
         <h2 className="text-lg font-semibold tracking-tight">{title}</h2>
         {text && <p className="text-sm text-muted-foreground">{text}</p>}
       </div>
-      {children}
+      <div className="flex flex-col gap-2">{children}</div>
     </section>
   )
 }

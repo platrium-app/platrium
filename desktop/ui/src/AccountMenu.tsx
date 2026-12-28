@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { Check, ExternalLink, LogOut, Plus } from "lucide-react"
+import { Check, LogOut, Plus } from "lucide-react"
 import {
   Avatar,
   AvatarFallback,
@@ -10,10 +10,9 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-  PlatriumLogo,
   ThemeSwitch,
 } from "web"
-import { openWeb, signOut, type Account } from "./native"
+import { signOut, type Account, type AccountStatus } from "./native"
 import { useProfile } from "./useProfile"
 
 function Picture({ name }: { name: string }) {
@@ -42,23 +41,36 @@ function Person({ account }: { account: Account }) {
 export function AccountMenu({
   all,
   account,
+  status,
   onChoose,
   onAdd,
   onSignedOut,
 }: {
   all: Account[]
   account: Account
+  /** Nothing if there is no agent that could know. */
+  status?: AccountStatus
   onChoose: (key: string) => void
   onAdd: () => void
   /** With what went wrong, if something did. */
   onSignedOut: (warning: string | null) => void
 }) {
   const { name, organization } = useProfile(account)
+  const host = new URL(account.server).host
+  const connection = !status
+    ? host
+    : status.problem === "unreachable"
+      ? "Server unavailable"
+      : status.problem === "signed-out"
+        ? "Signed out"
+        : `Connected to ${host}`
   const [leaving, setLeaving] = useState(false)
   return (
-    <header className="flex items-center gap-2.5 border-b px-4 py-3">
-      <PlatriumLogo className="size-6 shrink-0" />
-      <h1 className="min-w-0 flex-1 truncate font-semibold tracking-tight">{organization}</h1>
+    <header className="flex items-center gap-3 border-b px-4 py-3">
+      <div className="min-w-0 flex-1 leading-tight">
+        <h1 className="truncate font-semibold tracking-tight">{organization}</h1>
+        <p className="truncate text-xs text-muted-foreground">{connection}</p>
+      </div>
       <DropdownMenu>
         <DropdownMenuTrigger
           aria-label={`Account of ${name}`}
@@ -83,10 +95,6 @@ export function AccountMenu({
           <ThemeSwitch />
           <DropdownMenuSeparator />
           <DropdownMenuGroup>
-            <DropdownMenuItem onClick={() => void openWeb(account.key, "/")}>
-              <ExternalLink />
-              Open the web app
-            </DropdownMenuItem>
             <DropdownMenuItem onClick={() => setLeaving(true)}>
               <LogOut />
               Sign out
