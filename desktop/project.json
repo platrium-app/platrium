@@ -1,0 +1,52 @@
+{
+    "name": "desktop",
+    "projectType": "application",
+    "sourceRoot": "desktop/src",
+    "implicitDependencies": [
+        "sdk",
+        "sync"
+    ],
+    "targets": {
+        "build": {
+            "executor": "nx:run-commands",
+            "cache": true,
+            "options": {
+                "command": "cargo build --release",
+                "cwd": "desktop"
+            },
+            "inputs": [
+                "{projectRoot}/src/**/*",
+                "{projectRoot}/build.rs",
+                "{projectRoot}/Cargo.toml",
+                "{projectRoot}/Cargo.lock",
+                "{workspaceRoot}/api/graphql/core/*.graphql",
+                "{workspaceRoot}/sync/src/**/*",
+                "{workspaceRoot}/sync/build.rs",
+                "{workspaceRoot}/sync/Cargo.toml",
+                "{workspaceRoot}/sdk/src/**/*.rs",
+                "{workspaceRoot}/sdk/Cargo.toml",
+                "{workspaceRoot}/sdk/_generated/**/*.rs"
+            ],
+            "outputs": [
+                "{projectRoot}/target/release/platrium",
+                "{projectRoot}/target/release/platrium-agent"
+            ]
+        },
+        "test": {
+            "executor": "nx:run-commands",
+            "options": {
+                "command": "cargo test",
+                "cwd": "desktop"
+            }
+        },
+        "e2e": {
+            "executor": "nx:run-commands",
+            "dependsOn": [
+                "engine:_generate_ent"
+            ],
+            "options": {
+                "command": "./sdk/e2e/run.sh cargo test --manifest-path desktop/Cargo.toml --tests -- --ignored"
+            }
+        }
+    }
+}
