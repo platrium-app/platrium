@@ -1,0 +1,45 @@
+{
+    "name": "desktop",
+    "projectType": "application",
+    "sourceRoot": "desktop/src",
+    "implicitDependencies": [
+        "sdk"
+    ],
+    "targets": {
+        "build": {
+            "executor": "nx:run-commands",
+            "cache": true,
+            "options": {
+                "command": "cargo build --release",
+                "cwd": "desktop"
+            },
+            "inputs": [
+                "{projectRoot}/src/**/*",
+                "{projectRoot}/Cargo.toml",
+                "{projectRoot}/Cargo.lock",
+                "{workspaceRoot}/sdk/src/**/*.rs",
+                "{workspaceRoot}/sdk/Cargo.toml",
+                "{workspaceRoot}/sdk/_generated/**/*.rs"
+            ],
+            "outputs": [
+                "{projectRoot}/target/release/platrium"
+            ]
+        },
+        "test": {
+            "executor": "nx:run-commands",
+            "options": {
+                "command": "cargo test",
+                "cwd": "desktop"
+            }
+        },
+        "e2e": {
+            "executor": "nx:run-commands",
+            "dependsOn": [
+                "engine:_generate_ent"
+            ],
+            "options": {
+                "command": "./sdk/e2e/run.sh cargo test --manifest-path desktop/Cargo.toml --test e2e -- --ignored"
+            }
+        }
+    }
+}

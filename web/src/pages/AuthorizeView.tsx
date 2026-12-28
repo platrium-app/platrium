@@ -16,6 +16,8 @@ const PLATFORM_LABELS: Record<string, string> = {
   IOS: "iPhone or iPad",
   MACOS: "Mac",
   ANDROID: "Android device",
+  LINUX: "Linux computer",
+  WINDOWS: "Windows PC",
 }
 
 /** Where the approval will be sent, shown so users can spot a lookalike app. */
