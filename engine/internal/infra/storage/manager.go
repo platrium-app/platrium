@@ -34,6 +34,8 @@ type Manager struct {
 	PoolOf func(ctx context.Context, owner string) (string, error)
 	// Uploading is told before upload URLs of a backend are given out. It may be nil.
 	Uploading func(ctx context.Context, backendID string) error
+	// Full is told when a chunk had no room in a backend.
+	Full func(ctx context.Context, backendID string)
 }
 
 // NewManager returns a Manager without backends. What arrives in one is reported in a

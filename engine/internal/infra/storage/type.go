@@ -62,8 +62,8 @@ type Driver[S any] interface {
 	// Open returns a backend that was set up. It is called again whenever its settings
 	// change.
 	Open(context.Context, On[S]) (Backend, error)
-	// Check returns why a backend can't be reached right now, or ErrFull. It is called every
-	// minute or so.
+	// Check returns why a backend can't be reached right now. It is called every minute or
+	// so.
 	Check(context.Context, On[S]) error
 }
 
@@ -91,8 +91,8 @@ type On[S any] struct {
 	ByHand  bool
 }
 
-// ErrFull is what Check returns if there is no room for new files.
-var ErrFull = errors.New("the storage is full")
+// ErrFull says that a chunk could not be stored because there is no room for it.
+var ErrFull = errors.New("the storage of this server is full")
 
 // Step is one thing to do before a backend can be used.
 type Step struct {

@@ -2,6 +2,8 @@ package jobs
 
 import (
 	"errors"
+	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -34,6 +36,32 @@ func (m *moving) uploads(t *testing.T, chunks int) (disk, bucket int) {
 	return disk, bucket
 }
 
+// fillDisk has an upload to the disk fail for want of room.
+func (m *moving) fillDisk(t *testing.T) {
+	t.Helper()
+	chunk := chunkOf(hashN(0))
+	urls, err := m.Storage.GenerateChunkUploadURLs(t.Context(), map[fsops.ChunkID]int64{chunk: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.full.Store(true)
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPut, urls[chunk].URL, strings.NewReader("x"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusInsufficientStorage {
+		t.Errorf("an upload without room: %s", res.Status)
+	}
+	if got := m.get(t, "default"); got.State != storage.StateFull {
+		t.Errorf("the disk is %s", got.State)
+	}
+}
+
 func (m *moving) strategy(t *testing.T, pool string, to storage.Strategy) {
 	t.Helper()
 	if got, err := m.b.SetStrategy(t.Context(), pool, to); err != nil || got.ID != pool || got.Strategy != to {
@@ -49,8 +77,7 @@ func TestStorageFillsInOrder(t *testing.T) {
 	if disk, bucket := m.uploads(t, 20); disk != 20 || bucket != 0 {
 		t.Errorf("%d go to the disk and %d to the bucket", disk, bucket)
 	}
-	m.full.Store(true)
-	m.check(t, storage.StateFull)
+	m.fillDisk(t)
 	m.look(t, "default")
 	if disk, bucket := m.uploads(t, 20); disk != 0 || bucket != 20 {
 		t.Errorf("%d go to the full disk and %d to the bucket", disk, bucket)
@@ -58,16 +85,20 @@ func TestStorageFillsInOrder(t *testing.T) {
 	if err := m.readAll(t.Context()); err != nil {
 		t.Errorf("the files on a full disk: %v", err)
 	}
+	// Only an administrator can say that there is room again.
 	m.full.Store(false)
-	m.check(t, storage.StateConnected)
+	m.check(t, storage.StateFull)
+	if err := m.b.SetEnabled(t.Context(), "default", true); err != nil {
+		t.Fatal(err)
+	}
+	m.until(t, "default", "connected", in(storage.StateConnected))
 	m.look(t, "default")
 	if disk, bucket := m.uploads(t, 20); disk != 20 || bucket != 0 {
 		t.Errorf("%d go to the disk that has room again and %d to the bucket", disk, bucket)
 	}
 
 	// Moving its files is how to make room.
-	m.full.Store(true)
-	m.check(t, storage.StateFull)
+	m.fillDisk(t)
 	if err := m.b.Move(t.Context(), "default", m.to); err != nil {
 		t.Fatal(err)
 	}

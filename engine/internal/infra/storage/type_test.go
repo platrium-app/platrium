@@ -3,7 +3,6 @@ package storage
 import (
 	"context"
 	"errors"
-	"math"
 	"net/url"
 	"strings"
 	"testing"
@@ -86,17 +85,5 @@ func TestErrorsLoseTheirSecrets(t *testing.T) {
 	}
 	if long := clean(errors.New(strings.Repeat("ä", 5000)), secretsIn(fields, settings)); len([]rune(long)) > maxMessage+1 {
 		t.Errorf("%d letters", len([]rune(long)))
-	}
-}
-
-func TestADiskWithoutRoom(t *testing.T) {
-	if err := hasRoom(t.TempDir(), 1); err != nil {
-		t.Errorf("a disk with room: %v", err)
-	}
-	if err := hasRoom(t.TempDir(), math.MaxUint64); !errors.Is(err, ErrFull) {
-		t.Errorf("a disk without room: %v", err)
-	}
-	if err := hasRoom("/nothing/here", 1); err == nil || errors.Is(err, ErrFull) {
-		t.Errorf("a disk that isn't there: %v", err)
 	}
 }

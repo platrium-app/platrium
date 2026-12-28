@@ -3,6 +3,7 @@ import {
   ArrowRightLeftIcon,
   BanIcon,
   BoxesIcon,
+  CircleCheckIcon,
   CloudIcon,
   HardDriveIcon,
   InfoIcon,
@@ -119,6 +120,8 @@ function RowMenu({
         {backend.state === "DISABLED" &&
           !moves &&
           item("enable", PlayIcon, "Enable")}
+        {backend.state === "FULL" &&
+          item("enable", CircleCheckIcon, "Mark as not full")}
         {setUp && !off && !moves && item("disable", BanIcon, "Disable")}
         {(inSetup(backend) || (backend.state === "DISABLED" && !moves)) && (
           <>

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -39,6 +40,19 @@ type setup struct {
 	url      string
 	mu       sync.Mutex
 	requests []string
+}
+
+// fullDisk fails uploads like a disk without room, while full is set.
+type fullDisk struct {
+	storage.AttachedFSStore
+	full *atomic.Bool
+}
+
+func (f fullDisk) GetUpload(ctx context.Context, id string) (storage.UploadSession, error) {
+	if f.full.Load() {
+		return storage.UploadSession{}, &os.PathError{Op: "write", Path: id, Err: syscall.ENOSPC}
+	}
+	return f.AttachedFSStore.GetUpload(ctx, id)
 }
 
 // serve takes the events of storage, as the engine does.
@@ -72,13 +86,10 @@ func newSetup(t *testing.T) *setup {
 	s.DB.Cluster.Create().SetSlot(1).SetState("ready").SetDeploymentType("standalone").SetKeyFingerprint("k").SaveX(t.Context())
 	keys := secrets.New("k")
 	disks := storage.AttachedFS{
-		Store: storage.NewAttachedFSStore(s.kv), Queues: s.queues, AppURL: s.url, Keys: keys,
+		Store: fullDisk{storage.NewAttachedFSStore(s.kv), &s.full}, Queues: s.queues, AppURL: s.url, Keys: keys,
 		Disks: storagetest.Disks{Problem: func() error {
 			if s.unmounted.Load() {
 				return errors.New("the disk isn't mounted")
-			}
-			if s.full.Load() {
-				return storage.ErrFull
 			}
 			return nil
 		}},

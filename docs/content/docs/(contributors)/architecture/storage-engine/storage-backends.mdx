@@ -46,7 +46,7 @@ Only this first start uses the setting. After that, the table says where files a
 | **Provisioning failed** | A step didn't work, and says why. It can be tried again. |
 | **Connected** | It works. |
 | **Unreachable** | It worked before and doesn't now. Once a minute, one of the servers looks whether it does again. |
-| **Full** | It has no room for new files. Those in it still open. The same check finds out, also when there is room again. |
+| **Full** | A chunk had no room in it. It gets no new files, and those in it still open. It stays full until an administrator chooses **Mark as not full**. Only [AttachedFS](./supported-backends#attachedfs) reports this. |
 | **Disabled** | An administrator turned it off. It gets no new files, and those in it still open. |
 | **Migrating** | Its files are [moving](#how-files-move) to another backend. |
 | **Deprovisioning** | It is being removed. |
