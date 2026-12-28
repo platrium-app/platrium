@@ -106,7 +106,7 @@ export const ADMIN_NAV: NavGroup[] = withEdition([
     ],
   },
   {
-    label: "Auth & Directory Sync",
+    label: "Security",
     items: [
       {
         id: "admin-identity-providers",
