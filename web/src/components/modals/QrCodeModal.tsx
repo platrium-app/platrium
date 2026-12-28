@@ -9,6 +9,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { ItemName } from "@/components/custom/ItemName"
+import { useServer } from "@/universal/server"
 import { itemLink } from "./share/shareUtils"
 
 /** The item's link as a QR code. Opening it still needs access to the item. */
@@ -22,7 +23,7 @@ export default function QrCodeModal({
   const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">(
     "idle"
   )
-  const link = itemLink(item.id, item.type)
+  const link = itemLink(useServer().address, item.id, item.type)
 
   const copy = async () => {
     try {

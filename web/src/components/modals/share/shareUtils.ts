@@ -79,7 +79,7 @@ export function friendlyError(err: unknown): string {
   return message ? message : "Something went wrong. Try again."
 }
 
-/** The link that opens an item: its own page. */
-export function itemLink(id: string, type: "FILE" | "FOLDER"): string {
-  return `${window.location.origin}/${type === "FOLDER" ? "folder" : "file"}/${id}`
+/** The link that opens an item: its own page on a server. */
+export function itemLink(server: string, id: string, type: "FILE" | "FOLDER"): string {
+  return `${server}/${type === "FOLDER" ? "folder" : "file"}/${id}`
 }
