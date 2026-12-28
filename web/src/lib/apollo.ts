@@ -1,7 +1,8 @@
-import { ApolloClient, InMemoryCache, HttpLink, ApolloLink } from "@apollo/client";
-import { getMainDefinition, relayStylePagination } from "@apollo/client/utilities";
+import { ApolloClient, HttpLink, ApolloLink } from "@apollo/client";
+import { getMainDefinition } from "@apollo/client/utilities";
 import { GraphQLWsLink } from "@apollo/client/link/subscriptions";
 import { createClient } from "graphql-ws";
+import { createCache } from "./apolloCache";
 import { getGraphQLEndpoint, getGraphQLWSEndpoint } from "../config/backends";
 
 const httpLink = new HttpLink({
@@ -34,22 +35,4 @@ const splitLink = ApolloLink.split(
   httpLink
 );
 
-export const client = new ApolloClient({
-  link: splitLink,
-  cache: new InMemoryCache({
-    typePolicies: {
-      Query: {
-        fields: {
-          // Pages of the admin user list accumulate under one key per filter set.
-          adminUsers: relayStylePagination(["search", "sourceId", "status"]),
-          adminDrives: relayStylePagination(["search", "driveType"]),
-          sharedWithMe: relayStylePagination(),
-          recentFiles: relayStylePagination(),
-          search: relayStylePagination(["text", "filter", "currentFolderId", "typing"]),
-          folderContents: relayStylePagination(["folderId", "type", "sort"]),
-          trash: relayStylePagination(["driveId"]),
-        },
-      },
-    },
-  }),
-});
+export const client = new ApolloClient({ link: splitLink, cache: createCache() });
