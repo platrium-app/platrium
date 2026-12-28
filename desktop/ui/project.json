@@ -26,6 +26,13 @@
                 "cwd": "desktop/ui/src-tauri"
             }
         },
+        "package": {
+            "executor": "nx:run-commands",
+            "dependsOn": ["build", "desktop:build"],
+            "options": {
+                "command": "node desktop/windows/pack.mjs desktop/ui/src-tauri/target/release desktop/target/release"
+            }
+        },
         "lint": {
             "executor": "nx:run-commands",
             "options": {

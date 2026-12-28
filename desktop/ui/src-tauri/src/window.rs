@@ -14,6 +14,7 @@ pub fn open(app: &AppHandle) -> Result<()> {
         .inner_size(1100.0, 720.0)
         .min_inner_size(360.0, 480.0)
         .center()
+        .visible(!is_login())
         // Links lead to the browser.
         .on_new_window(|address, _| {
             if matches!(address.scheme(), "http" | "https" | "mailto") {
@@ -41,6 +42,21 @@ pub fn open(app: &AppHandle) -> Result<()> {
         })
         .build(app)?;
     Ok(())
+}
+
+/// Whether the system started us because the user signed in to the computer. Then there is only the
+/// icon in the tray.
+#[cfg(windows)]
+fn is_login() -> bool {
+    use windows::ApplicationModel::{Activation::ActivationKind, AppInstance};
+    // An error if we were not installed as a package.
+    let kind = AppInstance::GetActivatedEventArgs().and_then(|why| why.Kind());
+    kind.is_ok_and(|kind| kind == ActivationKind::StartupTask)
+}
+
+#[cfg(not(windows))]
+fn is_login() -> bool {
+    false
 }
 
 pub fn show(app: &AppHandle) {

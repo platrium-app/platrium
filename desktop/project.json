@@ -29,13 +29,15 @@
             ],
             "outputs": [
                 "{projectRoot}/target/release/platrium",
-                "{projectRoot}/target/release/platrium-agent"
+                "{projectRoot}/target/release/platrium-agent",
+                "{projectRoot}/target/release/platrium.exe",
+                "{projectRoot}/target/release/platrium-agent.exe"
             ]
         },
         "test": {
             "executor": "nx:run-commands",
             "options": {
-                "command": "cargo test",
+                "command": "cargo test --no-fail-fast",
                 "cwd": "desktop"
             }
         },

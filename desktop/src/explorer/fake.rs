@@ -33,7 +33,7 @@ pub struct Disk {
 
 impl Disk {
     pub fn all(&self) -> Vec<String> {
-        self.files.borrow().iter().map(|(path, node)| format!("{} {}", path.to_str().unwrap(), node.content).trim_end().into()).collect()
+        self.files.borrow().iter().map(|(path, node)| format!("{} {}", path.to_str().unwrap().replace('\\', "/"), node.content).trim_end().into()).collect()
     }
 
     fn now(&self) -> i64 {

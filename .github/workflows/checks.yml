@@ -379,6 +379,15 @@ jobs:
       - run: ./nx lint desktop-ui
       - run: ./nx build desktop-ui
       - run: ./nx test desktop-ui
+      - if: runner.os == 'Windows'
+        run: ./nx package desktop-ui
+      # Windows checks more of it than the program that packs it.
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          reg add HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock /t REG_DWORD /f /v AllowDevelopmentWithoutDevLicense /d 1
+          Add-AppxPackage -Register desktop/target/windows/Platrium/AppxManifest.xml
+          platrium.exe --version
 
   android:
     name: Android
