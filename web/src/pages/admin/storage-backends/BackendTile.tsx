@@ -185,7 +185,7 @@ export function BackendTile({
   const about = detail(b) ?? (takesFiles ? "Takes new files" : null)
   const Icon = b.type === "attachedfs" ? HardDriveIcon : CloudIcon
   return (
-    <li className="flex min-h-24 overflow-hidden rounded-2xl bg-card ring-1 ring-foreground/10">
+    <li className="flex min-h-24 shrink-0 overflow-hidden rounded-sm bg-card ring-1 ring-foreground/10">
       <div
         className={cn(
           "flex w-14 shrink-0 items-center justify-center",
