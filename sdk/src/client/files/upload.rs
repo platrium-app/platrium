@@ -18,12 +18,14 @@ use crate::fs::chunks::{CHUNK_SIZE_BYTES, ChunkProcessor};
 use crate::net::manager::Limits;
 use crate::net::transfers::{TransferDirection, TransferMetadata};
 use crate::xplat::file::XPlatFile;
+#[cfg(not(target_arch = "wasm32"))]
+use crate::xplat::file::{Descriptor, from_descriptor};
 use futures::stream::{FuturesUnordered, StreamExt};
 use platrium_restapi::apis::files_api;
 use platrium_restapi::models;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, VecDeque};
-#[cfg(unix)]
+#[cfg(not(target_arch = "wasm32"))]
 use std::sync::Arc;
 use std::sync::Mutex;
 
@@ -202,18 +204,18 @@ into_js_value!(UploadResult, BatchUploadResult);
 /// Opens files on demand. The platform implements this, so the SDK holds a file
 /// open only while it is uploading it: operating systems cap open descriptors,
 /// and a folder can hold far more files than that.
-#[cfg(unix)]
+#[cfg(not(target_arch = "wasm32"))]
 #[uniffi::export(callback_interface)]
 pub trait FileOpener: Send + Sync {
     /// Opens the file registered under `token` for reading and returns its
     /// descriptor, which the SDK then owns and closes. Returns -1 if it cannot.
-    fn open_file(&self, token: String) -> i32;
+    fn open_file(&self, token: String) -> Descriptor;
 }
 
 #[derive(Clone)]
 pub(crate) enum FileSource {
     /// Opened by the platform when the SDK gets to it.
-    #[cfg(unix)]
+    #[cfg(not(target_arch = "wasm32"))]
     Opener { opener: Arc<dyn FileOpener>, token: String },
     /// Already open (the single-file API).
     Ready(XPlatFile),
@@ -232,14 +234,14 @@ impl FileSource {
 
     async fn open(&self) -> Result<XPlatFile, String> {
         match self {
-            #[cfg(unix)]
+            #[cfg(not(target_arch = "wasm32"))]
             FileSource::Opener { opener, token } => {
                 let fd = opener.open_file(token.clone());
                 if fd < 0 {
                     return Err("the platform could not open the file".to_string());
                 }
                 // SAFETY: the platform hands over a descriptor it no longer uses, per `FileOpener::open`.
-                let file = unsafe { std::os::unix::io::FromRawFd::from_raw_fd(fd) };
+                let file = unsafe { from_descriptor(fd) };
                 Ok(XPlatFile::new(file))
             }
             FileSource::Ready(f) => Ok(f.clone()),
@@ -252,7 +254,7 @@ impl FileSource {
 #[derive(uniffi::Object)]
 pub struct UploadBatch {
     entries: Mutex<Vec<InEntry<FileSource>>>,
-    #[cfg(unix)]
+    #[cfg(not(target_arch = "wasm32"))]
     opener: Arc<dyn FileOpener>,
 }
 
@@ -262,7 +264,7 @@ impl UploadBatch {
     }
 }
 
-#[cfg(unix)]
+#[cfg(not(target_arch = "wasm32"))]
 #[uniffi::export]
 impl UploadBatch {
     /// Starts an empty batch. `opener` is asked for each file when its turn comes.
@@ -313,12 +315,12 @@ pub struct UploadSource {
     pub(crate) xplat: XPlatFile,
 }
 
-#[cfg(unix)]
+#[cfg(not(target_arch = "wasm32"))]
 #[uniffi::export]
 impl UploadSource {
     #[uniffi::constructor]
-    pub fn new(file_name: String, fd: i32) -> Self {
-        let file = unsafe { std::os::unix::io::FromRawFd::from_raw_fd(fd) };
+    pub fn new(file_name: String, fd: Descriptor) -> Self {
+        let file = unsafe { from_descriptor(fd) };
         Self { file_name, xplat: XPlatFile::new(file) }
     }
 }

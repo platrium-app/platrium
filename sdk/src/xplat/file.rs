@@ -97,6 +97,38 @@ impl ReadStream {
     }
 }
 
+/// An open file, as a platform hands it to the SDK: a file descriptor, or a handle on Windows.
+/// -1 is none.
+#[cfg(unix)]
+pub type Descriptor = i32;
+#[cfg(windows)]
+pub type Descriptor = i64;
+
+/// For Rust programs. Whoever gets the descriptor has to close it.
+#[cfg(unix)]
+pub fn into_descriptor(file: File) -> Descriptor {
+    std::os::fd::IntoRawFd::into_raw_fd(file)
+}
+
+#[cfg(windows)]
+pub fn into_descriptor(file: File) -> Descriptor {
+    std::os::windows::io::IntoRawHandle::into_raw_handle(file) as Descriptor
+}
+
+/// # Safety
+/// The descriptor has to be open, and nobody else may use it from now on.
+#[cfg(unix)]
+pub unsafe fn from_descriptor(descriptor: Descriptor) -> File {
+    unsafe { std::os::fd::FromRawFd::from_raw_fd(descriptor) }
+}
+
+/// # Safety
+/// The descriptor has to be open, and nobody else may use it from now on.
+#[cfg(windows)]
+pub unsafe fn from_descriptor(descriptor: Descriptor) -> File {
+    unsafe { std::os::windows::io::FromRawHandle::from_raw_handle(descriptor as _) }
+}
+
 #[cfg(unix)]
 fn read_exact_at(file: &File, buffer: &mut [u8], offset: u64) -> std::io::Result<()> {
     file.read_exact_at(buffer, offset)
