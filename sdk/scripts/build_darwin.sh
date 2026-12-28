@@ -82,4 +82,6 @@ echo "Cleaning up intermediate build files..."
 rm -rf _ffi/darwin/build
 
 echo "Successfully built Darwin framework at _ffi/darwin/PlatriumSDKFFI.xcframework"
-swift package --package-path _ffi/darwin describe
+
+# Xcode sets SDKROOT to the SDK of the app, such as the one for iPhones. This runs on the Mac.
+env -u SDKROOT swift package --package-path _ffi/darwin describe
