@@ -22,7 +22,7 @@ import { cn } from "@/lib/utils"
 import { DEFAULT_POOL } from "@/pages/admin/storage-backends/types"
 import type { TenantStorageNode } from "../storage/poolQueries"
 import { TenantPoolDialog } from "../storage/TenantPoolDialog"
-import { stageOf, useTenantStorage } from "../storage/useTenantStorage"
+import { stageOf, useFollowTenantStorage } from "../storage/useTenantStorage"
 import { CreateTenantDialog, EditTenantDialog } from "./TenantDialogs"
 import { TENANTS, type TenantNode } from "./tenantQueries"
 
@@ -43,7 +43,7 @@ export default function AdminTenantsView() {
   ])
   const { data, loading, error } = useQuery(TENANTS, { fetchPolicy: "cache-and-network" })
   const [search, setSearch] = useState("")
-  const { data: storage } = useTenantStorage()
+  const { data: storage } = useFollowTenantStorage()
   const [dialog, setDialog] = useState<"create" | TenantNode | null>(null)
   const [poolOf, setPoolOf] = useState<TenantNode | null>(null)
 

@@ -28,6 +28,15 @@ export const TENANT_STORAGE = graphql(`
   }
 `)
 
+export const TENANT_NAMES = graphql(`
+  query TenantNames {
+    tenants {
+      id
+      name
+    }
+  }
+`)
+
 /** Says when to read it again. */
 export const TENANT_STORAGE_CHANGED = graphql(`
   subscription TenantStorageChanged {

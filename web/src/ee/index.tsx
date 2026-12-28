@@ -3,7 +3,9 @@ import { Building2, ScrollText } from "lucide-react"
 import type { Edition } from "@/edition/types"
 import { TenantLogin } from "./login/TenantLogin"
 import { StorageActions } from "./storage/StorageActions"
-import { ChangePoolDialog, StoragePool } from "./storage/StoragePool"
+import { poolFacts } from "./storage/poolFacts"
+import { ChangePoolDialog, PoolMenu } from "./storage/PoolMenu"
+import { PoolTenants } from "./storage/PoolTenants"
 
 /** What the enterprise edition adds to the web app. */
 const edition: Edition = {
@@ -28,7 +30,9 @@ const edition: Edition = {
     },
   ],
   StorageActions,
-  StoragePool,
+  poolFacts,
+  PoolMenu,
+  PoolTenants,
   ChangePoolDialog,
   Login: TenantLogin,
 }

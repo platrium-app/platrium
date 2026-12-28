@@ -54,7 +54,7 @@ Every chunk has an **owner**, which is part of its name: the ID of the organizat
 | Within each tenant (default) | The organization's ID | Is stored twice |
 | Across all tenants | `shared` | Is stored once |
 
-The setting is the column `shares_chunks` of the `cluster` table. The Enterprise Edition has it at *Cluster Administration → Storage Backends → Deduplication*. The Community Edition always uses the organization's ID.
+The setting is the column `shares_chunks` of the `cluster` table. The Enterprise Edition has it at *Cluster Administration → Storage → Deduplication*. The Community Edition always uses the organization's ID.
 
 **The setting can change at any time, and counts for new uploads.** The one exception is that tenants can't share chunks while one of them has its own [storage pool](./storage-backends#storage-pools). Planning an upload decides the owner, which the upload ticket then carries. The [manifest](./manifests#the-ref) of the version keeps it, so every file always knows whose chunks it has. After a change, contents that only exist under another owner are uploaded once more.
 

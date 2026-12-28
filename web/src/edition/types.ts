@@ -17,8 +17,12 @@ export type Edition = {
   adminPages: EditionAdminPage[]
   /** Buttons at the top of the page with the storage backends. */
   StorageActions?: ComponentType
-  /** What a storage pool shows next to its name, once there are several. */
-  StoragePool?: ComponentType<{ pool: StoragePool; isEmpty: boolean }>
+  /** What else there is to know about storage. */
+  poolFacts?: string[]
+  /** What can be done with a storage pool. */
+  PoolMenu?: ComponentType<{ pool: StoragePool; isEmpty: boolean }>
+  /** The part of a pool's card with the tenants that use it. */
+  PoolTenants?: ComponentType<{ pool: StoragePool; canAdd: boolean }>
   /** Asks for another pool for a storage backend. */
   ChangePoolDialog?: ComponentType<{
     backend: { id: string; name: string; pool: string }

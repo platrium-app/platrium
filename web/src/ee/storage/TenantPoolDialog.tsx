@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { useMutation, useQuery } from "@apollo/client/react"
+import { useMutation } from "@apollo/client/react"
 import { dialogLayout } from "@/components/custom/dialogLayout"
 import { FormDialog } from "@/components/custom/FormDialog"
 import { Button } from "@/components/ui/button"
@@ -17,27 +17,34 @@ import { cn } from "@/lib/utils"
 import { MoveProgress } from "@/pages/admin/storage-backends/MoveFilesDialog"
 import { PoolSelect } from "@/pages/admin/storage-backends/PoolSelect"
 import { DEFAULT_POOL, poolName } from "@/pages/admin/storage-backends/types"
-import { DEDUPLICATION_SCOPE } from "./deduplicationQueries"
 import {
   PAUSE_TENANT_STORAGE_MOVE,
   RESUME_TENANT_STORAGE_MOVE,
   SET_TENANT_STORAGE_POOL,
   type TenantStorageNode,
 } from "./poolQueries"
-import { isMoving, REFETCH, useTenantStorage } from "./useTenantStorage"
+import {
+  isMoving,
+  REFETCH,
+  useSharesFiles,
+  useTenantStorage,
+} from "./useTenantStorage"
 
 type Tenant = { id: string; name: string }
 
 /** Shows how far moving the files of a tenant is, or asks which pool it uses. */
 export function TenantPoolDialog({
   tenant,
+  to,
   onClose,
 }: {
   tenant: Tenant
+  /** Asks right away, with this pool chosen at first. */
+  to?: string
   onClose: () => void
 }) {
   const { data } = useTenantStorage()
-  const [choosing, setChoosing] = useState(false)
+  const [choosing, setChoosing] = useState(to !== undefined)
   if (!data) return null
   const current = data.tenantStorage.find((t) => t.tenantId === tenant.id)
   const shows = isMoving(current) || (current?.move?.unreadable.length ?? 0) > 0
@@ -55,6 +62,7 @@ export function TenantPoolDialog({
       tenant={tenant}
       pools={data.storagePools}
       current={current?.pool ?? DEFAULT_POOL}
+      to={to}
       onClose={onClose}
     />
   )
@@ -64,18 +72,17 @@ function ChooseDialog({
   tenant,
   pools,
   current,
+  to = current,
   onClose,
 }: {
   tenant: Tenant
   pools: Tenant[]
   current: string
+  to?: string
   onClose: () => void
 }) {
-  const { data } = useQuery(DEDUPLICATION_SCOPE, {
-    fetchPolicy: "cache-and-network",
-  })
-  const shares = data?.deduplicationScope === "CLUSTER"
-  const [pool, setPool] = useState(current)
+  const shares = useSharesFiles()
+  const [pool, setPool] = useState(to)
   const [save] = useMutation(SET_TENANT_STORAGE_POOL, REFETCH)
   return (
     <FormDialog
@@ -95,10 +102,7 @@ function ChooseDialog({
             disabled={saving}
           />
           {shares ? (
-            <p className="text-sm text-muted-foreground">
-              Deduplication is across all tenants, so they share stored files.
-              Set it to within each tenant to give one its own pool.
-            </p>
+            <SharesFiles />
           ) : (
             <p className="text-sm text-muted-foreground">
               If no storage in its pool is connected, the tenant can&apos;t
@@ -108,6 +112,16 @@ function ChooseDialog({
         </>
       )}
     </FormDialog>
+  )
+}
+
+/** Why no tenant can have its own pool right now. */
+export function SharesFiles() {
+  return (
+    <p className="text-sm text-muted-foreground">
+      Deduplication is across all tenants, so they share stored files. Set it to
+      within each tenant to give one its own pool.
+    </p>
   )
 }
 

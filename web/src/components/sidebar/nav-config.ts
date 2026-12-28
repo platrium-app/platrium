@@ -122,7 +122,7 @@ export const ADMIN_NAV: NavGroup[] = withEdition([
     items: [
       {
         id: "admin-storage",
-        label: "Storage Quota",
+        label: "Quotas",
         icon: HardDrive,
         path: `${ADMIN_PATH_PREFIX}/storage`,
         requires: "STORAGE_MANAGE",
@@ -149,7 +149,7 @@ export const ADMIN_NAV: NavGroup[] = withEdition([
     items: [
       {
         id: "admin-storage-backends",
-        label: "Storage Backends",
+        label: "Storage",
         icon: Server,
         path: `${ADMIN_PATH_PREFIX}/storage-backends`,
         requires: "STORAGE_BACKENDS_MANAGE",

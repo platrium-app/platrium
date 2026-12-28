@@ -1,5 +1,6 @@
 import { useQuery, useSubscription } from "@apollo/client/react"
 import { moveStage } from "@/pages/admin/storage-backends/types"
+import { DEDUPLICATION_SCOPE } from "./deduplicationQueries"
 import {
   TENANT_STORAGE,
   TENANT_STORAGE_CHANGED,
@@ -9,8 +10,11 @@ import {
 /** Should the live connection be gone. */
 const POLL_MS = 30_000
 
-/** Which storage pools the tenants have, always as it is right now. */
-export function useTenantStorage() {
+/** Which storage pools the tenants have. */
+export const useTenantStorage = () => useQuery(TENANT_STORAGE)
+
+/** The same, always as it is right now. A page needs this once. */
+export function useFollowTenantStorage() {
   const result = useQuery(TENANT_STORAGE, {
     fetchPolicy: "cache-and-network",
     pollInterval: POLL_MS,
@@ -20,6 +24,14 @@ export function useTenantStorage() {
     onData: () => void result.refetch(),
   })
   return result
+}
+
+/** Whether tenants share stored files, so that none can have its own pool. */
+export function useSharesFiles(): boolean {
+  const { data } = useQuery(DEDUPLICATION_SCOPE, {
+    fetchPolicy: "cache-and-network",
+  })
+  return data?.deduplicationScope === "CLUSTER"
 }
 
 /** What to refetch after a change. */

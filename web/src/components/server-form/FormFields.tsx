@@ -1,13 +1,6 @@
-import { InfoIcon } from "lucide-react"
-import { Button } from "@/components/ui/button"
+import { InfoPopover } from "@/components/custom/InfoPopover"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import {
-  Popover,
-  PopoverContent,
-  PopoverTitle,
-  PopoverTrigger,
-} from "@/components/ui/popover"
 import {
   Select,
   SelectContent,
@@ -17,33 +10,6 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { isAsked, type FieldNode, type Values } from "./values"
-
-/** Explains a field to those who ask. */
-function Info({ field }: { field: FieldNode }) {
-  return (
-    <Popover>
-      <PopoverTrigger
-        render={
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            className="-my-1 size-6 text-muted-foreground"
-            aria-label={`About ${field.label}`}
-          />
-        }
-      >
-        <InfoIcon className="size-4" />
-      </PopoverTrigger>
-      <PopoverContent align="start" className="w-80 gap-2">
-        <PopoverTitle>{field.label}</PopoverTitle>
-        <p className="break-words whitespace-pre-line text-muted-foreground">
-          {field.info}
-        </p>
-      </PopoverContent>
-    </Popover>
-  )
-}
 
 /** Draws the fields that the server describes. */
 export function FormFields({
@@ -78,7 +44,9 @@ export function FormFields({
                 </span>
               )}
             </Label>
-            {field.info && <Info field={field} />}
+            {field.info && (
+              <InfoPopover title={field.label}>{field.info}</InfoPopover>
+            )}
           </div>
           {field.kind === "CHOICE" ? (
             <Select

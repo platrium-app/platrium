@@ -47,6 +47,7 @@ type Documents = {
     "\n  query DeduplicationScope {\n    deduplicationScope\n  }\n": typeof types.DeduplicationScopeDocument,
     "\n  mutation SetDeduplicationScope($scope: DeduplicationScope!) {\n    setDeduplicationScope(scope: $scope)\n  }\n": typeof types.SetDeduplicationScopeDocument,
     "\n  query TenantStorage {\n    storagePools {\n      id\n      name\n    }\n    tenantStorage {\n      tenantId\n      tenantName\n      pool\n      move {\n        to\n        state\n        progress\n        waitsUntil\n        size\n        unreadable\n        problem\n        retryAt\n        startedAt\n      }\n    }\n  }\n": typeof types.TenantStorageDocument,
+    "\n  query TenantNames {\n    tenants {\n      id\n      name\n    }\n  }\n": typeof types.TenantNamesDocument,
     "\n  subscription TenantStorageChanged {\n    storageBackendsChanged\n  }\n": typeof types.TenantStorageChangedDocument,
     "\n  mutation AddStoragePool($name: String!) {\n    addStoragePool(name: $name) {\n      id\n    }\n  }\n": typeof types.AddStoragePoolDocument,
     "\n  mutation RenameStoragePool($id: ID!, $name: String!) {\n    renameStoragePool(id: $id, name: $name) {\n      id\n      name\n    }\n  }\n": typeof types.RenameStoragePoolDocument,
@@ -161,6 +162,7 @@ const documents: Documents = {
     "\n  query DeduplicationScope {\n    deduplicationScope\n  }\n": types.DeduplicationScopeDocument,
     "\n  mutation SetDeduplicationScope($scope: DeduplicationScope!) {\n    setDeduplicationScope(scope: $scope)\n  }\n": types.SetDeduplicationScopeDocument,
     "\n  query TenantStorage {\n    storagePools {\n      id\n      name\n    }\n    tenantStorage {\n      tenantId\n      tenantName\n      pool\n      move {\n        to\n        state\n        progress\n        waitsUntil\n        size\n        unreadable\n        problem\n        retryAt\n        startedAt\n      }\n    }\n  }\n": types.TenantStorageDocument,
+    "\n  query TenantNames {\n    tenants {\n      id\n      name\n    }\n  }\n": types.TenantNamesDocument,
     "\n  subscription TenantStorageChanged {\n    storageBackendsChanged\n  }\n": types.TenantStorageChangedDocument,
     "\n  mutation AddStoragePool($name: String!) {\n    addStoragePool(name: $name) {\n      id\n    }\n  }\n": types.AddStoragePoolDocument,
     "\n  mutation RenameStoragePool($id: ID!, $name: String!) {\n    renameStoragePool(id: $id, name: $name) {\n      id\n      name\n    }\n  }\n": types.RenameStoragePoolDocument,
@@ -388,6 +390,10 @@ export function graphql(source: "\n  mutation SetDeduplicationScope($scope: Dedu
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
 export function graphql(source: "\n  query TenantStorage {\n    storagePools {\n      id\n      name\n    }\n    tenantStorage {\n      tenantId\n      tenantName\n      pool\n      move {\n        to\n        state\n        progress\n        waitsUntil\n        size\n        unreadable\n        problem\n        retryAt\n        startedAt\n      }\n    }\n  }\n"): (typeof documents)["\n  query TenantStorage {\n    storagePools {\n      id\n      name\n    }\n    tenantStorage {\n      tenantId\n      tenantName\n      pool\n      move {\n        to\n        state\n        progress\n        waitsUntil\n        size\n        unreadable\n        problem\n        retryAt\n        startedAt\n      }\n    }\n  }\n"];
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query TenantNames {\n    tenants {\n      id\n      name\n    }\n  }\n"): (typeof documents)["\n  query TenantNames {\n    tenants {\n      id\n      name\n    }\n  }\n"];
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */

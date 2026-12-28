@@ -150,12 +150,15 @@ function WhoSetsUp({
 export function SetupWizard({
   types,
   pools,
+  pool: startPool = DEFAULT_POOL,
   backend,
   onAdded,
   onClose,
 }: {
   types: BackendType[]
   pools: PoolNode[]
+  /** The ID of the one that is chosen at first. */
+  pool?: string
   /** The one that is being set up; omitted until it was added. */
   backend?: BackendNode
   onAdded: (id: string) => void
@@ -179,7 +182,7 @@ export function SetupWizard({
   const type = types.find((t) => t.id === typeId)
   const fields = type?.fields ?? []
   const [name, setName] = useState("")
-  const [pool, setPool] = useState(DEFAULT_POOL)
+  const [pool, setPool] = useState(startPool)
   const [values, setValues] = useState<Values>(() =>
     startValues(fields, backend?.settings)
   )
