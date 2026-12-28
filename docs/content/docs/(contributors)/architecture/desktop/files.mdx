@@ -7,7 +7,7 @@ description: How the agent shows an account's files as a folder and keeps them u
 
 | Where | What it does |
 |---|---|
-| `sync/` | Knows what is in an account's drives, follows the server's change feed, and reads contents. It knows nothing about FUSE. |
+| `sync/` | Knows what is in an account's drives, follows the server's change feed, reads contents, and sends changes. It knows nothing about FUSE. |
 | `desktop/src/bin/platrium-agent` | Follows who is signed in, and answers the questions of the kernel with what `sync` knows. |
 
 ## What Is Known
@@ -37,7 +37,7 @@ On the server, two items in a folder can have the same name. Here, the oldest ke
 
 ## Inodes and Versions
 
-An inode number is made of the account and a number from the SQLite file. A file gets a new number with each new version, as if the new one had been moved over the old one. A program that has a file open therefore keeps reading the version it opened, and what the kernel has cached of an inode never becomes wrong.
+An inode number is made of the account and a number from the SQLite file. A file gets a new number when somebody else saves a new version, as if the new one had been moved over the old one. A program that has a file open therefore keeps reading the version it opened, and what the kernel has cached of an inode never becomes wrong.
 
 The kernel remembers for a second which inode a name leads to. If that one is gone, the agent answers `ESTALE`, and the kernel looks the name up again before the program notices.
 
@@ -47,6 +47,33 @@ Every question that may wait for the server is answered by a task of its own wit
 
 Contents are read in pieces of 4 MiB and kept in the cache folder by version and piece. A version never changes, so a piece is never outdated. When several programs need the same piece, it is fetched once. If a file is read in order, the next two pieces are fetched ahead. When the cache is full, the pieces that were not used for the longest time are deleted.
 
+## Changing Files
+
+A change is made here first and shows at once. The SQLite file has two sides for each item: what the server has, and what is shown here. A new name or place, a deletion, and new contents only change the second side. New contents are in a file of their own next to the database, and the whole file is downloaded before its first change. So everything works offline and survives a restart.
+
+There is no list of changes to send. The sender compares the two sides and sends the difference, a few items at a time. A file that was renamed five times is renamed once, and one that came and went is never sent. It waits until an item was left alone for two seconds, or for 30 seconds while a program still writes to the file. If the file changes during an upload, the upload starts over.
+
+Some things have an order: a folder is created before what is in it, and it is deleted only after everything that was moved out of it has left on the server.
+
+| What happens | Result |
+|---|---|
+| The server can't be reached | It is tried again, at the latest after 30 seconds. |
+| The server refuses a name, a move or a deletion | It is put back. |
+| The server refuses contents | They stay here and are tried again every ten minutes. |
+| Somebody else saved the file meanwhile | The contents from here become the current version. The other version stays in the history. |
+| Somebody else deleted the file or its folder | The file is restored with the contents from here. If that isn't possible, it becomes a new file in the nearest folder that is left. |
+| The drive is gone, or the user signs out | The contents are moved to `~/.local/share/platrium/unsent`. |
+
+An answer can get lost after the server did what was asked. Before something is created a second time, the agent looks in the folder for what the first try may have made.
+
+### How Programs Save
+
+Many programs don't write into the file. They write a new file and rename it over the old one, or they move the old one away and delete it at the end. In both cases, the agent gives the new contents to the item that the server knows. Its history, links and permissions stay.
+
+A file that is saved here keeps its inode and its time, also when the server has it. Otherwise editors would warn that somebody else changed it.
+
+Files that programs only have while they work, such as `.file.swp` or `.~lock.file#`, are never sent.
+
 ## Signing Out
 
-The agent looks at the list of accounts every few seconds. When one is gone, its folder disappears, and what was stored of it is deleted.
+The agent looks at the list of accounts every few seconds. When one is gone, its folder disappears, and what was stored of it is deleted. Contents that the server doesn't have are kept, see above.

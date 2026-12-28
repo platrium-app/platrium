@@ -5,6 +5,7 @@ fragment Known on DriveItem {
   name
   createdAt
   updatedAt
+  myCapabilities
   ... on File {
     size
     versionId
@@ -28,5 +29,39 @@ query FolderContents($folderId: ID!, $first: Int!, $after: String) {
 query OneItem($id: ID!) {
   item(id: $id) {
     ...Known
+  }
+}
+
+mutation CreateFolder($parentId: ID!, $name: String!) {
+  createFolder(parentId: $parentId, name: $name) {
+    id
+  }
+}
+
+mutation RenameItem($id: ID!, $name: String!) {
+  renameItem(id: $id, newName: $name) {
+    __typename
+    id
+  }
+}
+
+mutation MoveItem($id: ID!, $parentId: ID!) {
+  moveItem(id: $id, newParentId: $parentId) {
+    __typename
+    id
+  }
+}
+
+mutation DeleteItem($id: ID!) {
+  failures: deleteItems(ids: [$id]) {
+    code
+    message
+  }
+}
+
+mutation RestoreItem($id: ID!) {
+  failures: restoreItems(ids: [$id]) {
+    code
+    message
   }
 }

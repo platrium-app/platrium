@@ -5,8 +5,7 @@
 
 use std::collections::HashMap;
 use std::fs::{self, File};
-use std::io::Write;
-use std::os::unix::fs::FileExt;
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::SystemTime;
@@ -15,7 +14,7 @@ use platrium_sdk::CHUNK_SIZE as PIECE;
 use tokio::sync::{Mutex as AsyncMutex, OnceCell};
 
 use super::server::Server;
-use super::{Entry, Error, Result, Sync};
+use super::{Error, Result};
 
 /// How many pieces are fetched before they are asked for, when a file is read in order.
 const AHEAD: u64 = 2;
@@ -85,6 +84,27 @@ impl Cache {
         Ok(file)
     }
 
+    /// Keeps contents that were saved from here, so that they needn't be downloaded.
+    pub fn keep(&self, version: &str, content: File) -> Result<()> {
+        if content.metadata()?.len() > self.limit / 2 {
+            return Ok(());
+        }
+        let mut index = 0;
+        loop {
+            let mut piece = Vec::new();
+            (&content).take(PIECE).read_to_end(&mut piece)?;
+            if piece.is_empty() {
+                return Ok(());
+            }
+            self.add(&self.folder.join(version).join(index.to_string()), &piece)?;
+            index += 1;
+        }
+    }
+
+    pub fn drop_version(&self, version: &str) {
+        let _ = fs::remove_dir_all(self.folder.join(version));
+    }
+
     fn turn(&self, path: &Path) -> Arc<AsyncMutex<()>> {
         let mut fetching = self.fetching.lock().expect("fetching lock");
         fetching.retain(|_, turn| turn.strong_count() > 0);
@@ -97,7 +117,7 @@ impl Cache {
     }
 }
 
-/// A file that was opened. It shows the version from then, also if somebody saves meanwhile.
+/// A version of a file that is being read.
 pub struct Reader<S: Server> {
     server: Arc<S>,
     cache: Arc<Cache>,
@@ -109,22 +129,23 @@ pub struct Reader<S: Server> {
     current: Mutex<Option<(u64, Arc<File>)>>,
 }
 
-impl<S: Server> Sync<S> {
-    pub fn reader(&self, cache: &Arc<Cache>, entry: Entry) -> Result<Arc<Reader<S>>> {
-        let version = entry.version.ok_or_else(|| Error::Failed("a folder has no contents".into()))?;
-        Ok(Arc::new(Reader {
-            server: self.server().clone(),
+impl<S: Server> Reader<S> {
+    pub fn new(server: &Arc<S>, cache: &Arc<Cache>, id: &str, version: &str, size: u64) -> Arc<Self> {
+        Arc::new(Self {
+            server: server.clone(),
             cache: cache.clone(),
-            id: entry.id,
-            version,
-            size: entry.size,
+            id: id.into(),
+            version: version.into(),
+            size,
             remote: OnceCell::new(),
             current: Mutex::new(None),
-        }))
+        })
     }
-}
 
-impl<S: Server> Reader<S> {
+    pub fn size(&self) -> u64 {
+        self.size
+    }
+
     /// Fills the buffer from the file, and returns how much there was before its end.
     pub async fn read(self: &Arc<Self>, offset: u64, buffer: &mut [u8]) -> Result<usize> {
         let end = self.size.min(offset + buffer.len() as u64);
@@ -133,7 +154,7 @@ impl<S: Server> Reader<S> {
             let index = at / PIECE;
             let piece = self.piece(index).await?;
             let part = &mut buffer[(at - offset) as usize..(end.min((index + 1) * PIECE) - offset) as usize];
-            piece.read_exact_at(part, at % PIECE)?;
+            read_exact_at(&piece, part, at % PIECE)?;
             at += part.len() as u64;
         }
         Ok(end.saturating_sub(offset) as usize)
@@ -177,4 +198,48 @@ impl<S: Server> Reader<S> {
         }
         self.cache.add(&path, &content)
     }
+}
+
+#[cfg(unix)]
+fn read_at(file: &File, buffer: &mut [u8], offset: u64) -> io::Result<usize> {
+    std::os::unix::fs::FileExt::read_at(file, buffer, offset)
+}
+
+#[cfg(unix)]
+fn write_at(file: &File, buffer: &[u8], offset: u64) -> io::Result<usize> {
+    std::os::unix::fs::FileExt::write_at(file, buffer, offset)
+}
+
+#[cfg(windows)]
+fn read_at(file: &File, buffer: &mut [u8], offset: u64) -> io::Result<usize> {
+    std::os::windows::fs::FileExt::seek_read(file, buffer, offset)
+}
+
+#[cfg(windows)]
+fn write_at(file: &File, buffer: &[u8], offset: u64) -> io::Result<usize> {
+    std::os::windows::fs::FileExt::seek_write(file, buffer, offset)
+}
+
+fn read_exact_at(file: &File, buffer: &mut [u8], offset: u64) -> io::Result<()> {
+    if read_full_at(file, buffer, offset)? < buffer.len() { Err(io::ErrorKind::UnexpectedEof.into()) } else { Ok(()) }
+}
+
+/// Fills the buffer, unless the file ends before.
+pub fn read_full_at(file: &File, buffer: &mut [u8], offset: u64) -> io::Result<usize> {
+    let mut done = 0;
+    while done < buffer.len() {
+        match read_at(file, &mut buffer[done..], offset + done as u64)? {
+            0 => break,
+            read => done += read,
+        }
+    }
+    Ok(done)
+}
+
+pub fn write_all_at(file: &File, buffer: &[u8], offset: u64) -> io::Result<()> {
+    let mut done = 0;
+    while done < buffer.len() {
+        done += write_at(file, &buffer[done..], offset + done as u64)?;
+    }
+    Ok(())
 }

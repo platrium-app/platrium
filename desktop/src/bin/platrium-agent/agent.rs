@@ -10,7 +10,7 @@ use std::time::Duration;
 use anyhow::{Context, Result, bail};
 use clap::Parser;
 use platrium::accounts::{self, Account, Accounts};
-use platrium_sync::{Cache, Error, RemoteServer, Sync, clean};
+use platrium_sync::{Error, Folders, RemoteServer, Sync, Timing, clean, rescue_all, unsent};
 use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::Notify;
 use tokio::task::AbortHandle;
@@ -32,6 +32,9 @@ pub struct Args {
     /// How many gigabytes of contents to keep on this computer, for each account
     #[arg(long, env = "PLATRIUM_CACHE_GB", default_value_t = 10)]
     cache_gb: u64,
+    /// List the changes that the server doesn't have yet, and end
+    #[arg(long)]
+    unsent: bool,
 }
 
 /// The files of an account.
@@ -39,7 +42,6 @@ pub struct Files {
     /// Tells accounts apart as long as the agent runs.
     pub index: u64,
     pub sync: Sync<RemoteServer>,
-    pub cache: Arc<Cache>,
     used: AtomicBool,
     wake: Notify,
 }
@@ -53,7 +55,8 @@ impl Files {
     }
 
     async fn follow(&self) {
-        let mut said = None;
+        // Something may be left from the last time.
+        let mut said = Some(Error::Gone);
         loop {
             let used = self.used.swap(false, Ordering::Relaxed);
             let problem = self.sync.refresh().await.err();
@@ -62,6 +65,9 @@ impl Files {
                 && let Some(e) = &problem
             {
                 eprintln!("Changes on the server can't be read: {e}");
+            }
+            if problem.is_none() && said.is_some() {
+                self.sync.send_soon();
             }
             let signed_out = problem == Some(Error::SignedOut);
             said = problem;
@@ -82,6 +88,7 @@ pub type Shown = Arc<RwLock<Vec<(String, Arc<Files>)>>>;
 struct Agent {
     state: PathBuf,
     cache: PathBuf,
+    rescue: PathBuf,
     cache_limit: u64,
     shown: Shown,
     /// Everybody who was signed in since the start.
@@ -98,6 +105,9 @@ pub async fn run(args: Args) -> Result<()> {
     let accounts = Accounts::open()?;
     let state = accounts::xdg_folder("XDG_STATE_HOME", ".local/state")?;
     let cache = accounts::xdg_folder("XDG_CACHE_HOME", ".cache")?;
+    if args.unsent {
+        return list_unsent(&accounts, &state);
+    }
     accounts::create_private(&state)?;
     accounts::create_private(&cache)?;
     let lock = File::create(state.join("lock"))?;
@@ -111,13 +121,14 @@ pub async fn run(args: Args) -> Result<()> {
     let mut agent = Agent {
         state: state.join("accounts"),
         cache: cache.join("accounts"),
+        rescue: accounts::xdg_folder("XDG_DATA_HOME", ".local/share")?.join("unsent"),
         cache_limit: args.cache_gb * 1_000_000_000,
         shown: shown.clone(),
         known: HashMap::new(),
     };
     agent.update(accounts.all()?)?;
     let over = Arc::new(Notify::new());
-    let _mounted = fuse::mount(&mount, shown, over.clone()).with_context(|| format!("{} can't be used", mount.display()))?;
+    let _mounted = fuse::mount(&mount, state.clone(), shown, over.clone()).with_context(|| format!("{} can't be used", mount.display()))?;
     println!("Your files are in {}", mount.display());
 
     let (mut interrupt, mut terminate) = (signal(SignalKind::interrupt())?, signal(SignalKind::terminate())?);
@@ -158,26 +169,40 @@ impl Agent {
             }
             let state = self.state.join(key);
             accounts::create_private(&state)?;
+            let folders = Folders { state, cache: self.cache.join(key), rescue: self.rescue.clone() };
+            let server = RemoteServer::new(&account.server, &account.token)?;
             let files = Arc::new(Files {
                 index: known.index,
-                sync: Sync::open(Arc::new(RemoteServer::new(&account.server, &account.token)?), &state.join("files.db"))?,
-                cache: Arc::new(Cache::open(&self.cache.join(key), self.cache_limit)?),
+                sync: Sync::open(Arc::new(server), &folders, self.cache_limit, Timing::default())?,
                 used: AtomicBool::new(true),
                 wake: Notify::new(),
             });
             let followed = files.clone();
-            let following = tokio::spawn(async move { followed.follow().await }).abort_handle();
+            let following = tokio::spawn(async move { tokio::join!(followed.follow(), followed.sync.send_all()) }).abort_handle();
             known.running = Some((account.token.clone(), files, following));
         }
 
         let files = |key: &String| self.known[key].running.as_ref().expect("it was started above").1.clone();
         *self.shown.write().expect("shown lock") = names(&accounts).into_iter().zip(keys.iter().map(files)).collect();
         // Last, when nothing shows them any more.
-        for folder in [&self.state, &self.cache] {
-            delete_others(folder, &keys)?;
-        }
-        Ok(())
+        delete_others(&self.state, &keys, |account| Ok(rescue_all(account, &self.rescue)?))?;
+        delete_others(&self.cache, &keys, |_| Ok(()))
     }
+}
+
+fn list_unsent(accounts: &Accounts, state: &Path) -> Result<()> {
+    let accounts = accounts.all()?;
+    for (account, name) in accounts.iter().zip(names(&accounts)) {
+        let folder = state.join("accounts").join(key(account));
+        if !folder.exists() {
+            continue;
+        }
+        for change in unsent(&folder)? {
+            let problem = change.problem.map(|why| format!(": {why}")).unwrap_or_default();
+            println!("{name}/{}{problem}", change.path);
+        }
+    }
+    Ok(())
 }
 
 /// The name of the folder with what belongs to an account.
@@ -200,13 +225,14 @@ fn names(accounts: &[Account]) -> Vec<String> {
     names
 }
 
-fn delete_others(folder: &Path, keys: &[String]) -> Result<()> {
+fn delete_others(folder: &Path, keys: &[String], before: impl Fn(&Path) -> Result<()>) -> Result<()> {
     if !folder.exists() {
         return Ok(());
     }
     for account in fs::read_dir(folder)? {
         let account = account?;
         if !keys.iter().any(|key| account.file_name() == key.as_str()) {
+            before(&account.path())?;
             fs::remove_dir_all(account.path())?;
         }
     }

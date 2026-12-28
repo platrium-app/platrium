@@ -8,12 +8,18 @@
 //! question that was asked before that is thrown away, and the item is looked up again.
 
 use std::collections::{HashMap, HashSet};
-use std::path::Path;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Duration;
 
 use futures::future::BoxFuture;
 use futures::{FutureExt, StreamExt, TryStreamExt, stream};
+use tokio::sync::Notify;
 
+use super::cache::Cache;
+use super::files::OpenFile;
+use super::names::composed;
+use super::sending::Touched;
 use super::server::{Change, Item, Server};
 use super::store::{Entry, Listed, Store};
 use super::{Error, Result};
@@ -21,106 +27,143 @@ use super::{Error, Result};
 /// Folders listed at once when a big one has to be listed again.
 const AT_ONCE: usize = 6;
 
-pub struct Sync<S: Server> {
-    server: Arc<S>,
-    known: Mutex<Known>,
-    /// Only one at a time reads the feed.
-    reading: tokio::sync::Mutex<()>,
+/// Where an account's files are on this computer.
+pub struct Folders {
+    /// What is known, and contents that the server doesn't have yet.
+    pub state: PathBuf,
+    /// Contents that can be downloaded again.
+    pub cache: PathBuf,
+    /// Contents that can't be saved on the server any more. The user looks here.
+    pub rescue: PathBuf,
 }
 
-struct Known {
-    store: Store,
+/// How long to wait before something is sent.
+#[derive(Clone, Copy)]
+pub struct Timing {
+    /// After the last change to an item. Programs save in several steps, and only the result counts.
+    pub settle: Duration,
+    /// The same for a file that a program still has open.
+    pub settle_open: Duration,
+    /// After it failed.
+    pub retry: Duration,
+    /// After the server refused.
+    pub retry_refused: Duration,
+}
+
+impl Default for Timing {
+    fn default() -> Self {
+        let seconds = Duration::from_secs;
+        Self { settle: seconds(2), settle_open: seconds(30), retry: seconds(30), retry_refused: seconds(600) }
+    }
+}
+
+pub struct Sync<S: Server> {
+    pub(crate) server: Arc<S>,
+    pub(crate) cache: Arc<Cache>,
+    pub(crate) timing: Timing,
+    state: Mutex<State<S>>,
+    /// Only one at a time reads the feed.
+    reading: tokio::sync::Mutex<()>,
+    /// Told when something was changed here.
+    pub(crate) changed: Notify,
+}
+
+pub(crate) struct State<S: Server> {
+    pub store: Store,
     /// Goes up by one whenever something is learned about an item.
-    clock: u64,
+    pub clock: u64,
     learned: HashMap<String, u64>,
     /// How many are asking the server. `learned` is only needed meanwhile.
     asking: usize,
+    /// By their number.
+    pub open: HashMap<u64, OpenFile<S>>,
+    /// What was changed here since the start, by the item's key.
+    pub touched: HashMap<i64, Touched>,
 }
 
-impl Known {
+impl<S: Server> State<S> {
     fn put(&mut self, item: &Item, drive: &str) -> Result<()> {
         self.learn(&item.id);
-        self.store.put(item, drive)
+        self.store.together(|| self.store.put(item, drive))
     }
 
     fn remove(&mut self, id: &str) -> Result<()> {
         self.learn(id);
-        self.store.remove(id)
+        self.store.together(|| self.store.remove(id))
     }
 
-    fn learn(&mut self, id: &str) {
+    pub fn learn(&mut self, id: &str) {
         self.clock += 1;
         self.learned.insert(id.into(), self.clock);
     }
 
-    fn learned_since(&self, id: &str, began: u64) -> bool {
+    pub fn learned_since(&self, id: &str, began: u64) -> bool {
         self.learned.get(id).is_some_and(|at| *at > began)
     }
 }
 
 /// Around everything that asks the server and uses the answer.
-struct Asking<'a, S: Server>(&'a Sync<S>);
+pub(crate) struct Asking<'a, S: Server>(&'a Sync<S>);
 
 impl<S: Server> Drop for Asking<'_, S> {
     fn drop(&mut self) {
-        let mut known = self.0.known();
-        known.asking -= 1;
-        if known.asking == 0 {
-            known.learned.clear();
+        let mut state = self.0.state();
+        state.asking -= 1;
+        if state.asking == 0 {
+            state.learned.clear();
         }
     }
 }
 
 impl<S: Server> Sync<S> {
-    pub fn open(server: Arc<S>, database: &Path) -> Result<Self> {
-        let known = Known { store: Store::open(database)?, clock: 0, learned: HashMap::new(), asking: 0 };
-        Ok(Self { server, known: Mutex::new(known), reading: Default::default() })
+    /// `cache_limit` is in bytes.
+    pub fn open(server: Arc<S>, folders: &Folders, cache_limit: u64, timing: Timing) -> Result<Self> {
+        let store = Store::open(&folders.state, &folders.rescue)?;
+        let state = State { store, clock: 0, learned: HashMap::new(), asking: 0, open: HashMap::new(), touched: HashMap::new() };
+        let cache = Arc::new(Cache::open(&folders.cache, cache_limit)?);
+        Ok(Self { server, cache, timing, state: Mutex::new(state), reading: Default::default(), changed: Notify::new() })
     }
 
-    fn known(&self) -> MutexGuard<'_, Known> {
-        self.known.lock().expect("known lock")
+    pub(crate) fn state(&self) -> MutexGuard<'_, State<S>> {
+        self.state.lock().expect("state lock")
     }
 
-    fn asking(&self) -> Asking<'_, S> {
-        self.known().asking += 1;
+    pub(crate) fn asking(&self) -> Asking<'_, S> {
+        self.state().asking += 1;
         Asking(self)
     }
 
     // For the system. Folders and files go by their number, and `None` is where the drives are.
 
-    pub fn entry(&self, number: u64) -> Result<Entry> {
-        self.known().store.entry(number)
-    }
-
     pub fn parent(&self, number: u64) -> Result<Option<u64>> {
-        self.known().store.parent(number)
+        self.state().store.parent(number)
     }
 
     /// What is in a folder. Only the first time, the server is asked.
     pub async fn children(&self, folder: Option<u64>) -> Result<Vec<Entry>> {
         let id = self.listed(folder).await?;
-        self.known().store.children(id.as_deref())
+        self.state().store.children(id.as_deref())
     }
 
     pub async fn child(&self, folder: Option<u64>, name: &str) -> Result<Entry> {
         let id = self.listed(folder).await?;
-        self.known().store.child(id.as_deref(), name)?.ok_or(Error::Gone)
+        self.state().store.child(id.as_deref(), &composed(name))?.ok_or(Error::Gone)
     }
 
     /// Makes sure that everything in a folder is known, and returns its ID.
-    async fn listed(&self, folder: Option<u64>) -> Result<Option<String>> {
+    pub(crate) async fn listed(&self, folder: Option<u64>) -> Result<Option<String>> {
         let Some(number) = folder else {
-            if self.known().store.children(None)?.is_empty() {
+            if self.state().store.children(None)?.is_empty() {
                 self.refresh().await?;
             }
             return Ok(None);
         };
-        let id = self.entry(number)?.id;
-        let listed = self.known().store.listed(&id)?;
+        let id = self.state().store.entry(number)?.id;
+        let listed = self.state().store.listed(&id)?;
         if listed != Listed::Fully {
             // Without a token for the drive, changes from now on would be missed.
-            let drive = self.known().store.drive_of(&id)?.ok_or(Error::Gone)?;
-            let followed = self.known().store.token(&drive)?.is_some();
+            let drive = self.state().store.drive_of(&id)?.ok_or(Error::Gone)?;
+            let followed = self.state().store.token(&drive)?.is_some();
             if !followed {
                 self.refresh().await?;
             }
@@ -137,26 +180,26 @@ impl<S: Server> Sync<S> {
         // past what they want to know.
         let _one = self.reading.lock().await;
         let _asking = self.asking();
-        let began = self.known().clock;
+        let began = self.state().clock;
         let drives = self.server.drives().await?;
-        let mut gone: HashSet<String> = self.known().store.children(None)?.into_iter().map(|e| e.id).collect();
+        let mut gone: HashSet<String> = self.state().store.children(None)?.into_iter().map(|e| e.id).collect();
         for drive in drives {
             let id = drive.item.id.clone();
             gone.remove(&id);
             self.apply(drive.item, began).await?;
-            let token = self.known().store.token(&id)?;
+            let token = self.state().store.token(&id)?;
             match token {
                 Some(token) if token == drive.token => {}
                 Some(token) => self.read_changes(&id, token, drive.token).await?,
                 // Nothing in it was listed yet, so there is nothing to catch up with.
-                None => self.known().store.set_token(&id, &drive.token)?,
+                None => self.state().store.set_token(&id, &drive.token)?,
             }
         }
         // Drives don't move: one that isn't there any more is gone for this user.
-        let mut known = self.known();
+        let mut state = self.state();
         for id in gone {
-            if !known.learned_since(&id, began) {
-                known.remove(&id)?;
+            if !state.learned_since(&id, began) {
+                state.remove(&id)?;
             }
         }
         Ok(())
@@ -166,7 +209,7 @@ impl<S: Server> Sync<S> {
         let mut changes: HashMap<String, (Change, u64)> = HashMap::new();
         let mut expired = false;
         loop {
-            let began = self.known().clock;
+            let began = self.state().clock;
             match self.server.changes(drive, &token).await {
                 Ok(page) => {
                     // The last one about an item counts.
@@ -206,10 +249,10 @@ impl<S: Server> Sync<S> {
         }
         for (id, began) in gone {
             let newer = {
-                let mut known = self.known();
-                let newer = known.learned_since(&id, began);
+                let mut state = self.state();
+                let newer = state.learned_since(&id, began);
                 if !newer {
-                    known.remove(&id)?;
+                    state.remove(&id)?;
                 }
                 newer
             };
@@ -221,7 +264,7 @@ impl<S: Server> Sync<S> {
             relist = vec![drive.into()];
         }
         for folder in relist {
-            let followed = self.known().store.followed_in(&folder)?;
+            let followed = self.state().store.followed_in(&folder)?;
             let list = |id: String| async move {
                 match self.list(&id).await {
                     Err(Error::Gone) => self.look_up(&id).await,
@@ -229,30 +272,32 @@ impl<S: Server> Sync<S> {
                 }
             };
             stream::iter(followed).map(list).buffer_unordered(AT_ONCE).try_collect::<()>().await?;
-            let unlisted = self.known().store.unlisted_in(&folder)?;
+            let unlisted = self.state().store.unlisted_in(&folder)?;
             self.look_up_all(unlisted).await?;
         }
-        let known = self.known();
-        known.store.remove_unreachable()?;
+        let mut state = self.state();
+        for id in state.store.unreachable()? {
+            state.remove(&id)?;
+        }
         // Last. If anything failed, the next run starts from the old token.
-        known.store.set_token(drive, &token)
+        state.store.set_token(drive, &token)
     }
 
     /// Whether an item has to be known here: it is already, or its folder is followed.
     fn matters(&self, item: &Item) -> Result<bool> {
-        let store = &self.known().store;
+        let store = &self.state().store;
         let Some(parent) = &item.parent else { return Ok(true) };
-        Ok(store.number(&item.id)?.is_some() || store.listed(parent)? > Listed::No)
+        Ok(store.is_known(&item.id)? || store.listed(parent)? > Listed::No)
     }
 
     /// Lists a whole folder and compares.
-    async fn list(&self, folder: &str) -> Result<()> {
+    pub(crate) async fn list(&self, folder: &str) -> Result<()> {
         // Before its contents are read, so that no change is missed.
-        self.known().store.set_listed(folder, Listed::Followed)?;
-        let mut missing: HashSet<String> = self.known().store.children(Some(folder))?.into_iter().map(|e| e.id).collect();
+        self.state().store.set_listed(folder, Listed::Followed)?;
+        let mut missing: HashSet<String> = self.state().store.children_there(folder)?.into_iter().collect();
         let mut after = None;
         loop {
-            let began = self.known().clock;
+            let began = self.state().clock;
             let page = self.server.contents(folder, after).await?;
             for item in page.items {
                 missing.remove(&item.id);
@@ -265,7 +310,7 @@ impl<S: Server> Sync<S> {
         }
         // Each was deleted or moved, or came up between two pages.
         self.look_up_all(missing).await?;
-        self.known().store.set_listed(folder, Listed::Fully)
+        self.state().store.set_listed(folder, Listed::Fully)
     }
 
     /// Remembers what the server said to a question that was asked at `began`.
@@ -273,21 +318,21 @@ impl<S: Server> Sync<S> {
         async move {
             // The folder it is in comes first.
             if let Some(parent) = &item.parent {
-                let unknown = self.known().store.number(parent)?.is_none();
+                let unknown = !self.state().store.is_known(parent)?;
                 if unknown {
                     self.look_up(parent).await?;
                 }
             }
             {
-                let mut known = self.known();
-                if !known.learned_since(&item.id, began) {
+                let mut state = self.state();
+                if !state.learned_since(&item.id, began) {
                     let drive = match &item.parent {
                         None => Some(item.id.clone()),
-                        Some(parent) => known.store.drive_of(parent)?,
+                        Some(parent) => state.store.drive_of(parent)?,
                     };
                     return match drive {
-                        Some(drive) => known.put(&item, &drive),
-                        None => known.remove(&item.id),
+                        Some(drive) => state.put(&item, &drive),
+                        None => state.remove(&item.id),
                     };
                 }
             }
@@ -297,20 +342,20 @@ impl<S: Server> Sync<S> {
     }
 
     /// Asks for an item by itself and remembers the answer.
-    async fn look_up(&self, id: &str) -> Result<()> {
+    pub(crate) async fn look_up(&self, id: &str) -> Result<()> {
         loop {
-            let began = self.known().clock;
+            let began = self.state().clock;
             let item = match self.server.item(id).await {
                 Err(Error::Gone) => None,
                 item => Some(item?),
             };
             {
-                let mut known = self.known();
-                if known.learned_since(id, began) {
+                let mut state = self.state();
+                if state.learned_since(id, began) {
                     continue;
                 }
                 if item.is_none() {
-                    return known.remove(id);
+                    return state.remove(id);
                 }
             }
             if let Some(item) = item {
@@ -324,10 +369,5 @@ impl<S: Server> Sync<S> {
             self.look_up(&id).await?;
         }
         Ok(())
-    }
-
-    #[cfg_attr(windows, allow(dead_code))]
-    pub(crate) fn server(&self) -> &Arc<S> {
-        &self.server
     }
 }

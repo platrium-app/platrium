@@ -1502,6 +1502,7 @@ dependencies = [
  "platrium-sync",
  "reqwest 0.12.28",
  "rpassword",
+ "rustix",
  "serde",
  "serde_json",
  "sha2",
@@ -1572,6 +1573,7 @@ dependencies = [
  "syn 3.0.12",
  "tempfile",
  "tokio",
+ "unicode-normalization",
 ]
 
 [[package]]
