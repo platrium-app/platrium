@@ -20,14 +20,22 @@ pub struct Account {
 }
 
 impl Account {
+    /// Tells accounts apart, and is the name of the folder with what belongs to one.
+    pub fn key(&self) -> String {
+        format!("{}@{}", self.user_id, self.host().replace([':', '/'], "_"))
+    }
+
+    pub fn host(&self) -> &str {
+        self.server.split_once("://").map_or(&self.server, |(_, host)| host)
+    }
+
     fn is_same(&self, other: &Self) -> bool {
         (&self.server, &self.user_id) == (&other.server, &other.user_id)
     }
 
     /// Whether this is who somebody means by "ada@example.org" or "ada@example.org@files.example.org".
     fn is_called(&self, name: &str) -> bool {
-        let host = self.server.split_once("://").map_or("", |(_, host)| host);
-        name.strip_prefix(&self.email).is_some_and(|rest| rest.is_empty() || rest.strip_prefix('@') == Some(host))
+        name.strip_prefix(&self.email).is_some_and(|rest| rest.is_empty() || rest.strip_prefix('@') == Some(self.host()))
     }
 
     /// Makes the token useless everywhere. For an account that is gone from here.
@@ -122,6 +130,11 @@ pub fn create_private(folder: &Path) -> std::io::Result<()> {
     #[cfg(unix)]
     std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
     builder.recursive(true).create(folder)
+}
+
+/// Where the agent keeps what it knows.
+pub fn state_folder() -> Result<PathBuf> {
+    if cfg!(windows) { config_folder() } else { xdg_folder("XDG_STATE_HOME", ".local/state") }
 }
 
 fn config_folder() -> Result<PathBuf> {

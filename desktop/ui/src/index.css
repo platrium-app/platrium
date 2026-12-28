@@ -1,0 +1,7 @@
+@import "../../../web/src/index.css";
+@source "../../../web/src";
+
+body {
+  overflow: hidden;
+  user-select: none;
+}

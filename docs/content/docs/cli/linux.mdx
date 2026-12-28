@@ -26,6 +26,12 @@ If the same address is signed in to two servers, the second folder has the name 
 | `--mount FOLDER` | `PLATRIUM_MOUNT` | Show the files in another folder, which must be empty or not exist. |
 | `--cache-gb NUMBER` | `PLATRIUM_CACHE_GB` | How many gigabytes of contents to keep for each account. The default is 10. |
 
+## With a Window
+
+`platrium-desktop` is a small app for the same files. You sign in with a button there instead of `platrium login`, switch between accounts, and see whether everything has been sent. It starts `platrium-agent` by itself and stays in the tray when you close it.
+
+`npx nx build desktop-ui` builds it in `desktop/ui/src-tauri/target/release`. Put `platrium-agent` next to it or in your `PATH`.
+
 ## Changes
 
 What you change is sent to the server a few seconds after a program has saved it. Deleted files go to the trash of the drive, where you can restore them in the web app. Drives themselves can only be managed in the web app.

@@ -21,7 +21,7 @@ use super::files::OpenFile;
 use super::names::composed;
 use super::sending::Touched;
 use super::server::{Change, Item, Server};
-use super::store::{Entry, Listed, Store};
+use super::store::{Entry, Listed, Store, Unsent};
 use super::{Error, Result};
 
 /// Folders listed at once when a big one has to be listed again.
@@ -134,6 +134,10 @@ impl<S: Server> Sync<S> {
     }
 
     // For the system. Folders and files go by their number, and `None` is where the drives are.
+
+    pub fn waiting(&self, limit: usize) -> Result<(usize, Vec<Unsent>)> {
+        self.state().store.waiting(limit)
+    }
 
     pub fn parent(&self, number: u64) -> Result<Option<u64>> {
         self.state().store.parent(number)
