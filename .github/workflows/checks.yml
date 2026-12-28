@@ -23,6 +23,7 @@ jobs:
       engine: ${{ steps.filter.outputs.engine }}
       web: ${{ steps.filter.outputs.web }}
       rust: ${{ steps.filter.outputs.rust }}
+      windows: ${{ steps.filter.outputs.windows }}
       android: ${{ steps.filter.outputs.android }}
       apple: ${{ steps.filter.outputs.apple }}
       docs: ${{ steps.filter.outputs.docs }}
@@ -58,8 +59,13 @@ jobs:
               - "sdk/**"
               - "conduit/**"
               - "cli/**"
+              - "desktop/**"
               - "engine/**"
               - "api/**"
+            windows:
+              - *ci
+              - "desktop/**"
+              - "sdk/**"
             android:
               - *ci
               - "android/**"
@@ -290,8 +296,8 @@ jobs:
       - run: ./nx test engine -c ce --excludeTaskDependencies
       - run: ./nx _generate_restapi_bindings sdk -c ce --excludeTaskDependencies
       - run: ./nx build:wasm sdk -c ce --excludeTaskDependencies
-      - name: Check Conduit and the command line app
-        run: cargo check --manifest-path conduit/Cargo.toml && cargo check --manifest-path cli/Cargo.toml
+      - name: Check Conduit, the command line app and the desktop app
+        run: for app in conduit cli desktop; do cargo check --manifest-path $app/Cargo.toml || exit 1; done
       - run: npm ci
         working-directory: web
       - run: ./nx _generate_graphql_bindings web
@@ -306,7 +312,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        project: [sdk, conduit, cli]
+        project: [sdk, conduit, cli, desktop]
     steps:
       - *checkout
       - *go
@@ -318,6 +324,19 @@ jobs:
       - name: Check that openapi.yaml is up to date
         if: matrix.project == 'conduit'
         run: ./nx openapi conduit && git diff --exit-code
+
+  windows:
+    name: Windows
+    needs: changes
+    if: needs.changes.outputs.windows == 'true'
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - *checkout
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: desktop
+      - run: ./nx.bat test desktop --excludeTaskDependencies
 
   android:
     name: Android
@@ -459,7 +478,7 @@ jobs:
 
   result:
     name: Result
-    needs: [changes, engine, cluster, web, community, rust, android, apple, docs, generated, images, chart]
+    needs: [changes, engine, cluster, web, community, rust, windows, android, apple, docs, generated, images, chart]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
