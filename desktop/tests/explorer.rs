@@ -15,7 +15,7 @@ use std::time::Duration;
 use futures::FutureExt;
 use futures::future::BoxFuture;
 use platrium::explorer::changes::Theirs;
-use platrium::explorer::shown::Disk;
+use platrium::explorer::shown::{Disk, Item};
 use platrium::explorer::{self, Contents, Explorer, Looked, Root};
 use platrium_sync::{Entry, Error, Rights, Staged, Unsent, Version};
 use tempfile::TempDir;
@@ -484,6 +484,63 @@ async fn files_can_be_renamed_replaced_and_deleted() {
     calls.sort();
     assert_eq!(calls, ["delete 1", "delete plans"]);
     assert_eq!(test.names("My Drive").await, ["Empty"]);
+}
+
+/// Windows has more trouble with them than any other system.
+#[tokio::test(flavor = "multi_thread")]
+async fn difficult_names_work() {
+    let made = plans();
+    let long = "a long name ".repeat(7).trim().to_string();
+    made.has("drive", &[("1", "con", "v1", b"1"), ("5", "a.txt", "v5", b"5"), ("6", "A.txt", "v6", b"6"), ("7", "Dr.", "v7", b"7")], &[("f1", &long)]);
+    for number in 1..4 {
+        made.has(&format!("f{number}"), &[], &[(&format!("f{}", number + 1), &long)]);
+    }
+    made.has("f4", &[("8", "Deep.txt", "v8", b"8")], &[]);
+    let test = Test::start(made);
+    test.refresh().await;
+    let names = test.names("My Drive").await;
+    let mut sorted = names.clone();
+    sorted.sort();
+    assert_eq!(sorted, ["A (2).txt", "Dr_", "_con", "a long name", "a.txt"].map(|name| name.replace("a long name", &long)));
+    assert_eq!(test.read("My Drive\\_con").await, b"1");
+
+    // More than 260 characters.
+    let mut path = "My Drive".to_string();
+    for _ in 0..4 {
+        path = format!("{path}\\{long}");
+        test.cmd(&format!("dir \"\\\\?\\%R%\\{path}\"")).await;
+    }
+    test.look().await;
+    test.made.has("f4", &[("8", "Deeper.txt", "v8", b"8"), ("9", "New.txt", "v9", b"9")], &[]);
+    test.look().await;
+    let output = test.cmd(&format!("dir /b \"\\\\?\\%R%\\{path}\"")).await;
+    assert_eq!(String::from_utf8(output.stdout).unwrap(), "Deeper.txt\r\nNew.txt\r\n");
+    test.cmd(&format!("echo changed>\"\\\\?\\%R%\\{path}\\New.txt\"")).await;
+    test.look().await;
+    // The names that Windows needed are not sent.
+    assert_eq!(test.made.calls(), ["save 9"]);
+}
+
+/// That is why we change names: Windows doesn't do it for us.
+#[tokio::test(flavor = "multi_thread")]
+async fn windows_does_not_change_names() {
+    let test = Test::start(plans());
+    test.refresh().await;
+    test.names("My Drive").await;
+    let root = Root(test.home.path().join("root"));
+    let mut found = Vec::new();
+    for name in ["What?.txt", "a:b", "con", "Dr.", "end ", "COM1.txt"] {
+        let item = Item { name: name.into(), ..Item::new("drive", &Made::entry("x", name, Some(("v1", 1)))) };
+        let is_made = root.create(&Path::new("My Drive").join(name), "x", &item).is_ok();
+        let names = fs::read_dir(root.0.join("My Drive")).unwrap().map(|entry| entry.unwrap().file_name().into_string().unwrap());
+        let new: Vec<_> = names.filter(|name| !["Empty", "Ideas.txt", "Plans"].contains(&name.as_str())).collect();
+        for name in &new {
+            // With this in front, Windows takes the name as it is.
+            fs::remove_file(format!(r"\\?\{}\My Drive\{name}", root.0.display())).unwrap();
+        }
+        found.push(format!("{name}|{is_made}|{}", new.join(",")));
+    }
+    assert_eq!(found, ["What?.txt|false|", "a:b|false|", "con|true|con", "Dr.|true|Dr.", "end |true|end ", "COM1.txt|true|COM1.txt"]);
 }
 
 /// Nobody looked into the folder before.

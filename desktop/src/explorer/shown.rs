@@ -156,7 +156,7 @@ pub fn windows_name(name: &str) -> String {
     }
     let stem = name.split('.').next().unwrap_or_default().trim_end().to_uppercase();
     let is_port = |start: &str| stem.strip_prefix(start).is_some_and(|n| n.chars().count() == 1 && n.chars().all(|c| "123456789¹²³".contains(c)));
-    if ["CON", "PRN", "AUX", "NUL"].contains(&stem.as_str()) || is_port("COM") || is_port("LPT") {
+    if ["CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"].contains(&stem.as_str()) || is_port("COM") || is_port("LPT") {
         name.insert(0, '_');
     }
     name
@@ -445,6 +445,12 @@ mod tests {
             ("com1.log", "_com1.log"),
             ("com10", "com10"),
             ("Console", "Console"),
+            ("COM¹", "_COM¹"),
+            ("aux.tar.gz", "_aux.tar.gz"),
+            ("nul .txt", "_nul .txt"),
+            ("CONIN$", "_CONIN$"),
+            ("...", ".._"),
+            ("a\tb", "a_b"),
         ] {
             assert_eq!(windows_name(name), expected);
         }

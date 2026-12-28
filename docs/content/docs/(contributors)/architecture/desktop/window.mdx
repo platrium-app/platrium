@@ -3,7 +3,7 @@ title: The Desktop App
 description: How the window shows the pages of the web app, and what it does without a browser.
 ---
 
-`platrium-desktop` shows the pages of the web app in a window of its own, for all accounts on the computer. It is made with [Tauri](https://tauri.app): the pages in TypeScript, and a part in Rust that does what a browser does for the web app, and what a browser can't do. The files on the computer are up to [the agent](/architecture/desktop/files), which goes on without the window.
+`platrium-desktop` shows the pages of the web app in a window of its own, for all accounts on the computer. It is made with [Tauri](https://tauri.app): the pages in TypeScript, and a part in Rust that does what a browser does for the web app, and what a browser can't do. The files on the computer are up to the agent, on [Linux](/architecture/desktop/files) and [Windows](/architecture/desktop/explorer), which goes on without the window.
 
 | Where | What it does |
 |---|---|
@@ -51,3 +51,5 @@ To open an item in another program, the window needs its place on the disk, whic
 ## The Window
 
 Closing the window only hides it, and the tray icon opens it again, as does starting the app a second time. On Linux, the tray icon tells nothing about clicks, so it has a menu instead.
+
+On Windows, the app also starts when the user signs in to the computer. Then only the tray icon appears, and the window stays hidden until somebody opens it.

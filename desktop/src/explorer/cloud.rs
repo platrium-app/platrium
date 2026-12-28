@@ -36,6 +36,7 @@ const PROVIDER: GUID = GUID::from_u128(0x1d0a4f0e_7c55_4d0f_a0a4_52f1a6a7c0b3);
 const AT_ONCE: usize = 500;
 /// The error if another program has a file open.
 const SHARING_VIOLATION: i32 = 32;
+const SHORT: usize = 240;
 const LEFT_ALONE: Duration = Duration::from_secs(30);
 
 /// What Windows keeps for us with an item and says when it asks for its contents.
@@ -402,6 +403,11 @@ fn note(file: &File, id: &str, item: &Item, flags: CF_UPDATE_FLAGS) -> io::Resul
     unsafe { CfUpdatePlaceholder(handle(file), None, start, identity.len() as u32, None, flags, None, None) }.map_err(io)
 }
 
+/// Many functions of Windows take only 260 characters, except with this in front.
+fn text(path: &Path) -> HSTRING {
+    if path.as_os_str().len() < SHORT { path.into() } else { format!(r"\\?\{}", path.display()).into() }
+}
+
 fn seen(about: &fs::Metadata) -> Seen {
     Seen { size: about.file_size(), time: about.last_write_time() as i64 }
 }
@@ -414,7 +420,7 @@ fn set_pin(file: &File, keep: bool) -> windows::core::Result<()> {
 impl Disk for Root {
     fn create(&self, path: &Path, id: &str, item: &Item) -> io::Result<()> {
         let parent = path.parent().ok_or(ErrorKind::InvalidInput)?;
-        let folder = HSTRING::from(self.0.join(parent).as_path());
+        let folder = text(&self.0.join(parent));
         self.adding(parent, || {
             with_new(&[(id, item)], |new| {
                 unsafe { CfCreatePlaceholders(&folder, new, CF_CREATE_FLAG_NONE, None) }.map_err(io)?;
@@ -478,7 +484,7 @@ impl Disk for Root {
 
     fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
         let folder = to.parent().ok_or(ErrorKind::InvalidInput)?;
-        let (from, to) = (HSTRING::from(self.0.join(from).as_path()), HSTRING::from(self.0.join(to).as_path()));
+        let (from, to) = (text(&self.0.join(from)), text(&self.0.join(to)));
         // Without permission to replace anything.
         self.adding(folder, || unsafe { MoveFileExW(&from, &to, MOVE_FILE_FLAGS(0)) }.map_err(io))
     }
