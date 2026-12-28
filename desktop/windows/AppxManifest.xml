@@ -21,7 +21,7 @@
     <Resource Language="en-us" />
   </Resources>
   <Applications>
-    <Application Id="Platrium" Executable="platrium-desktop.exe" EntryPoint="Windows.FullTrustApplication">
+    <Application Id="Platrium" Executable="platrium-desktop.exe" EntryPoint="Windows.FullTrustApplication" desktop4:SupportsMultipleInstances="true">
       <uap:VisualElements
         DisplayName="Platrium"
         Description="Your files in Platrium"

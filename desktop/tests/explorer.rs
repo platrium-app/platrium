@@ -269,6 +269,17 @@ impl Test {
         self.cmd(&format!("type \"%R%\\{file}\"")).await.stdout
     }
 
+    /// Windows may still be busy with the end of a file when somebody has read all of it.
+    async fn arrives(&self, file: &str) -> bool {
+        for _ in 0..50 {
+            if self.is_here(file) {
+                return true;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        false
+    }
+
     fn is_here(&self, file: &str) -> bool {
         fs::symlink_metadata(self.home.path().join("root").join(file)).unwrap().file_attributes() & NOT_HERE == 0
     }
@@ -315,7 +326,7 @@ async fn files_come_when_somebody_opens_them() {
     assert_eq!(test.made.fetched.load(Ordering::SeqCst), 0);
 
     assert_eq!(test.read("My Drive\\Ideas.txt").await, b"One idea");
-    assert!(test.is_here("My Drive/Ideas.txt"));
+    assert!(test.arrives("My Drive/Ideas.txt").await);
     let fetched = test.made.fetched.load(Ordering::SeqCst);
     assert_eq!(test.read("My Drive\\Ideas.txt").await, b"One idea");
     assert_eq!(test.made.fetched.load(Ordering::SeqCst), fetched);
@@ -650,7 +661,7 @@ async fn files_can_be_kept_and_freed_in_explorer() {
     // A new version is fetched by itself.
     test.made.has("drive", &[("1", "Ideas.txt", "v2", b"Two ideas now")], &[("plans", "Plans"), ("empty", "Empty")]);
     test.look().await;
-    assert!(test.is_here("My Drive/Ideas.txt"));
+    assert!(test.arrives("My Drive/Ideas.txt").await);
     assert_eq!(test.read("My Drive\\Ideas.txt").await, b"Two ideas now");
 
     for _ in 0..2 {
@@ -674,7 +685,7 @@ async fn a_folder_that_is_kept_in_the_app_comes_with_everything() {
     // What comes later too.
     test.made.has("plans", &[("2", "What?.txt", "w1", b"Something"), ("4", "New.txt", "n1", b"New")], &[]);
     test.look().await;
-    assert!(test.is_here("My Drive/Plans/New.txt"));
+    assert!(test.arrives("My Drive/Plans/New.txt").await);
     assert_eq!(test.names("My Drive\\Plans").await, ["New.txt", "What_.txt"]);
 
     // One of them can go.
