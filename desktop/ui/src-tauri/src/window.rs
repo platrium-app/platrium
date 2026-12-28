@@ -1,6 +1,8 @@
 //! The window and the icon in the tray. A click on the icon opens the window next to it, until the
 //! user clicks somewhere else. Opened in any other way, it is a window like others.
 //!
+//! The page draws the bar at its top, so that it looks right in both cases.
+//!
 //! Linux doesn't tell about clicks on the icon, so its menu can open the window too.
 
 use std::sync::Mutex;
@@ -51,6 +53,17 @@ pub fn show(app: &AppHandle) {
     let _ = window.unminimize();
     let _ = window.show();
     let _ = window.set_focus();
+}
+
+#[tauri::command]
+pub fn drag_window(window: WebviewWindow) {
+    let _ = window.start_dragging();
+}
+
+/// It stays in the tray.
+#[tauri::command]
+pub fn close_window(window: WebviewWindow) {
+    let _ = window.hide();
 }
 
 /// The window lost the focus.

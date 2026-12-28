@@ -4,4 +4,6 @@
 body {
   overflow: hidden;
   user-select: none;
+  /* The window has no frame of the system. */
+  box-shadow: inset 0 0 0 1px var(--border);
 }

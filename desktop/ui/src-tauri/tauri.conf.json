@@ -10,7 +10,7 @@
   },
   "app": {
     "windows": [
-      { "title": "Platrium", "width": 380, "height": 640, "minWidth": 340, "minHeight": 480, "visible": false }
+      { "title": "Platrium", "width": 380, "height": 640, "minWidth": 340, "minHeight": 480, "decorations": false, "center": true, "visible": false }
     ],
     "security": {
       "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src ipc: http://ipc.localhost",

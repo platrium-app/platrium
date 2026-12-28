@@ -25,6 +25,8 @@ fn main() {
             commands::request,
             commands::open_web,
             commands::open_folder,
+            window::drag_window,
+            window::close_window,
             agent::status,
             agent::start_agent,
         ])

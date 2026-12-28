@@ -39,4 +39,8 @@ export const request = (key: string, method: string, path: string, body?: string
 export const openWeb = (key: string, path: string) => invoke("open_web", { key, path })
 export const openFolder = (key: string) => invoke("open_folder", { key })
 export const agent = () => invoke<Agent>("status")
+/** Moves the window with the mouse, until the button is up. */
+export const dragWindow = () => invoke("drag_window")
+/** It stays in the tray. */
+export const closeWindow = () => invoke("close_window")
 export const startAgent = () => invoke("start_agent")

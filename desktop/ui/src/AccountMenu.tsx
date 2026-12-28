@@ -10,9 +10,11 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
+  PlatriumLogo,
   ThemeSwitch,
 } from "web"
 import { signOut, type Account, type AccountStatus } from "./native"
+import { TopBar } from "./TopBar"
 import { useProfile } from "./useProfile"
 
 function Picture({ name }: { name: string }) {
@@ -66,7 +68,8 @@ export function AccountMenu({
         : `Connected to ${host}`
   const [leaving, setLeaving] = useState(false)
   return (
-    <header className="flex items-center gap-3 border-b px-4 py-3">
+    <TopBar className="border-b">
+      <PlatriumLogo className="size-7 shrink-0" />
       <div className="min-w-0 flex-1 leading-tight">
         <h1 className="truncate font-semibold tracking-tight">{organization}</h1>
         <p className="truncate text-xs text-muted-foreground">{connection}</p>
@@ -111,6 +114,6 @@ export function AccountMenu({
         confirmLabel="Sign out"
         destructive
       />
-    </header>
+    </TopBar>
   )
 }
