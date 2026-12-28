@@ -46,18 +46,19 @@ Only this first start uses the setting. After that, the table says where files a
 | **Provisioning failed** | A step didn't work, and says why. It can be tried again. |
 | **Connected** | It works. |
 | **Unreachable** | It worked before and doesn't now. Once a minute, one of the servers looks whether it does again. |
+| **Full** | It has no room for new files. Those in it still open. The same check finds out, also when there is room again. |
 | **Disabled** | An administrator turned it off. It gets no new files, and those in it still open. |
 | **Migrating** | Its files are [moving](#how-files-move) to another backend. |
 | **Deprovisioning** | It is being removed. |
 | **Deprovisioning failed** | A step of the removal didn't work, and says why. |
 
-- **New files go to the oldest backend in their [pool](#storage-pools) that is connected.** If it is unreachable or disabled, they go to the next one there. The last one in a pool that they can go to can't be disabled.
+- **New files only go to backends that are connected**, and only to those in their [pool](#storage-pools). Its [strategy](#strategies) chooses which. The last one in a pool that they can go to can't be disabled.
 - **Only an empty backend can be removed.** One that was set up has to be disabled first, and the [index of its chunks](./chunks#which-chunks-a-backend-has) has to be empty. In a bucket, all upload URLs have to be over too, which takes up to 14 hours after the last one: until then, something could still arrive.
 - **Every process notices changes.** A change is announced on the [live bus](../notifications-broker/live-updates.mdx), and every process also looks at the table every 30 seconds, and whenever it meets a backend it doesn't know. Nothing has to be restarted.
 
 ## Storage Pools
 
-Every backend is in one **storage pool**, and every tenant uses one. The new files of a tenant go to a backend in its pool. If none there works, the tenant can't upload until one does. Its files never go to another pool.
+Every backend is in one **storage pool**, and every tenant uses one. The new files of a tenant go to the backends in its pool. If none there works, the tenant can't upload until one does. Its files never go to another pool.
 
 ```mermaid
 flowchart TD
@@ -88,6 +89,22 @@ The **default pool** always exists and has no row. The web app calls it the *Sta
 - **The pool is read from the database** each time a client asks for upload URLs, once for all chunks it asks about. No server remembers an old one.
 - **Only a backend without files can change its pool.** One that was set up has to be disabled first.
 - **A pool can be removed** once it has no backends and no tenants. Foreign keys enforce that too.
+
+### Strategies
+
+The strategy of a pool says which of its connected backends get the new chunks. Both editions have it, and every pool has its own:
+
+| Strategy | Where new chunks go |
+|---|---|
+| **Fill in order** | To the oldest backend. Once that is full, unreachable or disabled, to the next one. This is the default. |
+| **Round robin** | To all of them in turn, so that each gets the same number. |
+
+- **Round robin is no backup.** The chunks of a file are spread over several backends, but each chunk is in one of them only. If one is lost, so are parts of the files that were spread over it.
+- **The turns are per request.** When a client asks for the upload URLs of several chunks, they are dealt out evenly, from a random backend on. So the servers need no counter that they share.
+- **A change counts for new chunks.** Those that are stored already stay where they are.
+- **The files of a tenant that moves to the pool** follow the strategy too. Up to 100 chunks at a time go to the same backend.
+
+`storage_pools.strategy` has it, and `cluster.storage_strategy` that of the default pool.
 
 ### How a Tenant Changes Its Pool
 
@@ -197,7 +214,7 @@ type Driver[S any] interface {
 	Setup() []StepOf[S]                    // how a backend is set up
 	Teardown() Teardown[S]                 // how that is undone
 	Open(ctx, on On[S]) (Backend, error)   // called again when the settings change
-	Check(ctx, on On[S]) error             // why it can't be reached right now
+	Check(ctx, on On[S]) error             // why it can't be reached right now, or ErrFull
 }
 ```
 
