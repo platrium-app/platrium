@@ -1,0 +1,32 @@
+fragment Known on DriveItem {
+  __typename
+  id
+  parentId
+  name
+  createdAt
+  updatedAt
+  ... on File {
+    size
+    versionId
+  }
+}
+
+query FolderContents($folderId: ID!, $first: Int!, $after: String) {
+  folderContents(folderId: $folderId, first: $first, after: $after) {
+    edges {
+      node {
+        ...Known
+      }
+    }
+    pageInfo {
+      hasNextPage
+      endCursor
+    }
+  }
+}
+
+query OneItem($id: ID!) {
+  item(id: $id) {
+    ...Known
+  }
+}

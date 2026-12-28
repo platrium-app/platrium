@@ -13,6 +13,7 @@ getrandom = "0.4"
 graphql_client = { version = "0.16", default-features = false }
 open = "5"
 platrium-sdk = { path = "../sdk" }
+platrium-sync = { path = "../sync" }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 rpassword = "8"
 serde = { version = "1", features = ["derive"] }
@@ -22,6 +23,9 @@ tempfile = "3"
 tokio = { version = "1", features = ["io-util", "macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
 unicode-normalization = "0.1"
 url = "2"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+fuser = "0.23"
 
 [build-dependencies]
 graphql_client_codegen = "0.16"

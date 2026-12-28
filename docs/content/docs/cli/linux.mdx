@@ -1,0 +1,31 @@
+---
+title: Your Files as a Folder
+description: See your files in Platrium in any program on Linux.
+---
+
+`platrium-agent` shows your files as a normal folder on Linux. They can be opened and copied, but not changed. Contents are downloaded when a program reads them.
+
+It needs the package `fuse3`, which most distributions have installed already. `npx nx build desktop` builds it next to `platrium`, in `desktop/target/release`.
+
+[Sign in](/cli#signing-in) with `platrium login`, then start it:
+
+```bash
+platrium-agent
+```
+
+Your files are now in `~/Platrium`, with a folder for each account:
+
+```text
+~/Platrium/ada@example.org/My Drive/Photos/beach.jpg
+```
+
+If the same address is signed in to two servers, the second folder has the name of its server too. Accounts that you add or remove while the agent runs appear and disappear within a few seconds.
+
+| Option | Variable | Meaning |
+|---|---|---|
+| `--mount FOLDER` | `PLATRIUM_MOUNT` | Show the files in another folder, which must be empty or not exist. |
+| `--cache-gb NUMBER` | `PLATRIUM_CACHE_GB` | How many gigabytes of contents to keep for each account. The default is 10. |
+
+What somebody changes on the server appears here within about 20 seconds while you use the files. Folders and contents that you opened before are also there without a connection.
+
+Contents are kept in `~/.cache/platrium` and the list of files in `~/.local/state/platrium`, where only you can read them. Signing out deletes both for that account.

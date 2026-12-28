@@ -15,6 +15,7 @@
         "notifications-broker",
         "web-interface",
         "darwin",
-        "android"
+        "android",
+        "desktop"
     ]
 }

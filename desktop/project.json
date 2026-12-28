@@ -3,7 +3,8 @@
     "projectType": "application",
     "sourceRoot": "desktop/src",
     "implicitDependencies": [
-        "sdk"
+        "sdk",
+        "sync"
     ],
     "targets": {
         "build": {
@@ -19,12 +20,16 @@
                 "{projectRoot}/Cargo.toml",
                 "{projectRoot}/Cargo.lock",
                 "{workspaceRoot}/api/graphql/core/*.graphql",
+                "{workspaceRoot}/sync/src/**/*",
+                "{workspaceRoot}/sync/build.rs",
+                "{workspaceRoot}/sync/Cargo.toml",
                 "{workspaceRoot}/sdk/src/**/*.rs",
                 "{workspaceRoot}/sdk/Cargo.toml",
                 "{workspaceRoot}/sdk/_generated/**/*.rs"
             ],
             "outputs": [
-                "{projectRoot}/target/release/platrium"
+                "{projectRoot}/target/release/platrium",
+                "{projectRoot}/target/release/platrium-agent"
             ]
         },
         "test": {
