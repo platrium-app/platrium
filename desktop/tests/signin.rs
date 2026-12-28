@@ -1,4 +1,4 @@
-//! Tests of the `platrium` program against a real engine. They are `#[ignore]`d because they need
+//! Tests of signing in with `platrium` against a real engine. They are `#[ignore]`d because they need
 //! one. `npx nx e2e desktop` starts a throwaway engine for them, with `sdk/e2e/run.sh`.
 
 use std::io::{BufRead, BufReader, Write};
@@ -69,9 +69,7 @@ impl Computer {
         let back = browser.get(agreed["redirect_to"].as_str().unwrap()).send().await.unwrap();
         assert!(back.text().await.unwrap().contains("signed in"));
 
-        let output = child.wait_with_output().unwrap();
-        assert!(output.status.success());
-        assert_eq!(String::from_utf8(output.stdout).unwrap(), format!("Signed in to {} as {EMAIL}\n", server()));
+        assert!(child.wait().unwrap().success());
     }
 }
 

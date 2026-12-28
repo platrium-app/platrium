@@ -70,16 +70,16 @@ A custom URL scheme like `platrium://` is not private to one app: another app ca
 `redirect_uri` is validated before a code is created:
 
 - a custom app scheme (`platrium://callback`; the iOS, macOS and Android apps use `platrium://auth/callback`)
-- `http` on a loopback host with any port (`127.0.0.1`, `[::1]`, `localhost`), used by the program for Linux and Windows, which listens for the callback
+- `http` on a loopback host with any port (`127.0.0.1`, `[::1]`, `localhost`), used by `platrium login`, which listens for the callback
 - `https` URLs starting with an entry of `AUTH_NATIVE_HTTPS_REDIRECTS` (comma separated), used for universal links on iOS and app links on Android
 
 Everything else, such as `javascript:`, `file:` or `http://example.com`, is refused.
 
-### Linux, Windows and the CLI
+### The Command Line
 
-The program for Linux and Windows (`desktop/`) opens the browser at `/authorize` with `redirect_uri=http://127.0.0.1:<port>/callback`, listens on that port, and exchanges the code, the same way `gh` and `gcloud` do. Any program or web page on the computer can send requests to that port, so it turns away whatever doesn't carry its `state`, and keeps waiting.
+`platrium login` (`desktop/`) opens the browser at `/authorize` with `redirect_uri=http://127.0.0.1:<port>/callback`, listens on that port, and exchanges the code, the same way `gh` and `gcloud` do. Any program or web page on the computer can send requests to that port, so it turns away whatever doesn't carry its `state`, and keeps waiting.
 
-The CLI, CI and computers without a browser use a token that was created by hand under **Devices & Apps**.
+CI and computers without a browser use a token that was created by hand under **Devices & Apps**.
 
 ## Using a Token
 

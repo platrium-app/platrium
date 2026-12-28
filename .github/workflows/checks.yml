@@ -58,7 +58,6 @@ jobs:
               - *ci
               - "sdk/**"
               - "conduit/**"
-              - "cli/**"
               - "desktop/**"
               - "engine/**"
               - "api/**"
@@ -66,6 +65,7 @@ jobs:
               - *ci
               - "desktop/**"
               - "sdk/**"
+              - "api/graphql/**"
             android:
               - *ci
               - "android/**"
@@ -296,8 +296,8 @@ jobs:
       - run: ./nx test engine -c ce --excludeTaskDependencies
       - run: ./nx _generate_restapi_bindings sdk -c ce --excludeTaskDependencies
       - run: ./nx build:wasm sdk -c ce --excludeTaskDependencies
-      - name: Check Conduit, the command line app and the desktop app
-        run: for app in conduit cli desktop; do cargo check --manifest-path $app/Cargo.toml || exit 1; done
+      - name: Check Conduit and the desktop programs
+        run: for app in conduit desktop; do cargo check --manifest-path $app/Cargo.toml || exit 1; done
       - run: npm ci
         working-directory: web
       - run: ./nx _generate_graphql_bindings web
@@ -312,7 +312,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        project: [sdk, conduit, cli, desktop]
+        project: [sdk, conduit, desktop]
     steps:
       - *checkout
       - *go

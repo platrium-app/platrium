@@ -2,34 +2,39 @@
 
 use std::io::{IsTerminal, stdin};
 
-use crate::shared::account::{Account, server_address, setting};
+use platrium::accounts::{Account, Accounts};
+use platrium::signin;
+use platrium_sdk::client::PlatriumClient;
+
 use crate::shared::error::{Error, Result};
 use crate::shared::output;
-use crate::shared::server::Server;
 
-pub async fn run(server: &str) -> Result<()> {
-    let server = server_address(server)?;
-    if is_open_to_others(&server) {
+pub async fn run(server: &str, by_token: bool, no_browser: bool) -> Result<()> {
+    let server = signin::server_address(server).map_err(Error::usage)?;
+    if signin::is_open_to_others(&server) {
         output::note("this address is not encrypted, so others on the network can read the token");
     }
-    let account = Account { token: read_token(&server)?, server };
-    let email = Server::new(account.clone())?.email().await?;
-    account.save()?;
-    output::tell(&format!("Signed in to {} as {email}", account.server));
+    let token = if by_token {
+        read_token(&server)?
+    } else {
+        let show = |page: &str| eprintln!("Sign in at this address:\n\n{page}\n");
+        signin::in_browser(&server, !no_browser, show).await?
+    };
+    let client = PlatriumClient::with_token(&format!("{server}/api"), &token).map_err(|_| Error::usage("that is not a token"))?;
+    let me = client.auth().me().await?;
+    let replaced = Accounts::open()?.add(Account { server, user_id: me.user_id, email: me.email.clone(), token: token.clone() })?;
+    if let Some(old) = replaced.filter(|old| old.token != token)
+        && let Err(e) = old.end_token().await
+    {
+        output::note(&e.to_string());
+    }
+    output::tell(&format!("Signed in as {}", me.email));
     Ok(())
-}
-
-/// Whether the token crosses a network in the clear.
-fn is_open_to_others(server: &str) -> bool {
-    let url = reqwest::Url::parse(server).ok();
-    url.is_some_and(|u| u.scheme() == "http" && !matches!(u.host_str(), Some("localhost" | "127.0.0.1" | "[::1]")))
 }
 
 /// Not an argument, which would end up in the history of the shell.
 fn read_token(server: &str) -> Result<String> {
-    let token = if let Some(token) = setting("PLATRIUM_TOKEN") {
-        token
-    } else if stdin().is_terminal() {
+    let token = if stdin().is_terminal() {
         eprintln!("Create an app token at {server}/settings/devices and paste it here. It stays hidden.");
         rpassword::prompt_password("Token: ").map_err(Error::new)?
     } else {
@@ -40,18 +45,5 @@ fn read_token(server: &str) -> Result<String> {
     match token.trim() {
         "" => Err(Error::usage("no token was given")),
         token => Ok(token.into()),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn only_a_network_can_listen() {
-        assert!(is_open_to_others("http://files.example.org"));
-        for server in ["https://files.example.org", "http://localhost:3000", "http://127.0.0.1", "http://[::1]:3000"] {
-            assert!(!is_open_to_others(server), "{server}");
-        }
     }
 }

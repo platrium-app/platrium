@@ -5,11 +5,10 @@ use crate::shared::output;
 use crate::shared::path;
 use crate::shared::server::{Item, Server};
 
-pub async fn run(path: Option<&str>, json: bool) -> Result<()> {
-    let server = Server::current()?;
+pub async fn run(server: &Server, path: Option<&str>, json: bool) -> Result<()> {
     let mut items = match path.map(|p| path::on_server(p).unwrap_or(p)) {
         None | Some("") => server.drives().await?,
-        Some(path) => match path::find_item(&server, path).await? {
+        Some(path) => match path::find_item(server, path).await? {
             file if file.is_file() => vec![file],
             folder => server.contents(&folder).await?,
         },

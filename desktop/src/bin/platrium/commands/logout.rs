@@ -1,19 +1,19 @@
 //! `platrium logout`
 
-use crate::shared::account::Account;
-use crate::shared::error::{Error, Result};
-use crate::shared::output;
-use crate::shared::server::Server;
+use platrium::accounts::Accounts;
 
-pub async fn run() -> Result<()> {
-    let Some(account) = Account::saved()? else {
+use crate::shared::error::Result;
+use crate::shared::output;
+
+pub async fn run(chosen: Option<&str>) -> Result<()> {
+    let accounts = Accounts::open()?;
+    if accounts.all()?.is_empty() {
         output::tell("Not signed in");
         return Ok(());
-    };
-    let page = format!("{}/settings/devices", account.server);
-    let ended = Server::new(account)?.end_token().await;
-    Account::forget()?;
-    ended.map_err(|e| Error::new(format!("signed out here, but the token still works until you remove it at {page}: {e}")))?;
+    }
+    let account = accounts.choose(chosen)?;
+    accounts.remove(&account)?;
+    account.end_token().await?;
     output::tell("Signed out");
     Ok(())
 }

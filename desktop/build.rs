@@ -5,7 +5,7 @@ use std::path::Path;
 use graphql_client_codegen::{CodegenMode, GraphQLClientCodegenOptions, generate_module_token_stream};
 
 const SCHEMA: &str = "../api/graphql/core";
-const QUERIES: &str = "src/shared/queries.graphql";
+const QUERIES: &str = "src/bin/platrium/shared/queries.graphql";
 
 fn main() {
     println!("cargo:rerun-if-changed={SCHEMA}");

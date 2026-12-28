@@ -6,13 +6,12 @@
 
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
-use std::os::fd::IntoRawFd;
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use futures::StreamExt;
-use platrium_sdk::client::files::{FileOpener, UploadBatch, UploadOptions, UploadSource, UploadStatus};
+use platrium_sdk::client::files::{Descriptor, FileOpener, UploadBatch, UploadOptions, UploadSource, UploadStatus, into_descriptor};
 use platrium_sdk::errors::PlatriumError;
 
 use super::{Failure, report};
@@ -170,7 +169,7 @@ impl Plan {
         let failure = |reason: String| Failure { path: path.into(), reason };
         self.opened.count.fetch_add(1, Ordering::Relaxed);
         let content = File::open(path).map_err(|e| failure(e.to_string()))?;
-        let source = UploadSource::new(file.name.clone(), content.into_raw_fd());
+        let source = UploadSource::new(file.name.clone(), into_descriptor(content));
         let base = file.version_id.clone().unwrap_or_default();
         match server.sdk.files().upload_version(file.id.clone(), base, &source, None).await {
             Ok(_) => Ok(()),
@@ -216,10 +215,10 @@ struct Opened {
 }
 
 impl FileOpener for Opener {
-    fn open_file(&self, path: String) -> i32 {
+    fn open_file(&self, path: String) -> Descriptor {
         self.0.count.fetch_add(1, Ordering::Relaxed);
         match File::open(&path) {
-            Ok(file) => file.into_raw_fd(),
+            Ok(file) => into_descriptor(file),
             Err(e) => {
                 self.0.failures.lock().expect("failures lock").insert(path, e.to_string());
                 -1
@@ -238,11 +237,13 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         fs::write(folder.path().join("b.txt"), "b").unwrap();
         fs::create_dir(folder.path().join("a")).unwrap();
+        #[cfg(unix)]
         std::os::unix::fs::symlink("b.txt", folder.path().join("link")).unwrap();
         let names: Vec<_> = inside(folder.path().to_str().unwrap()).unwrap().into_iter().map(|l| l.name).collect();
         assert_eq!(names, ["a", "b.txt"]);
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_name_the_server_would_take_apart_is_refused() {
         let folder = tempfile::tempdir().unwrap();

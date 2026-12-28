@@ -1,9 +1,3 @@
-query Me {
-  me {
-    email
-  }
-}
-
 query Drives {
   drives {
     id

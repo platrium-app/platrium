@@ -7,7 +7,8 @@ use platrium_sdk::client::PlatriumClient;
 use reqwest::StatusCode;
 use serde::Serialize;
 
-use super::account::Account;
+use platrium::accounts::{Account, Accounts, setting};
+use platrium::signin::server_address;
 use super::error::{Error, Result};
 use queries::*;
 
@@ -23,7 +24,8 @@ const PAGE: i64 = 500;
 
 pub struct Server {
     pub sdk: PlatriumClient,
-    account: Account,
+    address: String,
+    token: String,
     http: reqwest::Client,
 }
 
@@ -57,31 +59,29 @@ impl Item {
 }
 
 impl Server {
-    pub fn current() -> Result<Self> {
-        Self::new(Account::current()?)
+    /// For the account in the environment, or else a saved one.
+    pub fn current(chosen: Option<&str>) -> Result<Self> {
+        if let Some(server) = setting("PLATRIUM_URL") {
+            let token = setting("PLATRIUM_TOKEN").ok_or_else(|| Error::signed_out("PLATRIUM_URL is set, but PLATRIUM_TOKEN is not"))?;
+            return Self::new(server_address(&server).map_err(Error::usage)?, token);
+        }
+        let accounts = Accounts::open()?;
+        if accounts.all()?.is_empty() {
+            return Err(Error::signed_out("not signed in, start with \"platrium login\""));
+        }
+        let Account { server, token, .. } = accounts.choose(chosen)?;
+        Self::new(server, token)
     }
 
-    pub fn new(account: Account) -> Result<Self> {
-        let sdk = PlatriumClient::with_token(&format!("{}/api", account.server), &account.token)
+    fn new(address: String, token: String) -> Result<Self> {
+        let sdk = PlatriumClient::with_token(&format!("{address}/api"), &token)
             .map_err(|_| Error::usage("that is not a token"))?;
-        Ok(Self { sdk, account, http: reqwest::Client::new() })
-    }
-
-    /// The email address of who is signed in.
-    pub async fn email(&self) -> Result<String> {
-        Ok(self.ask::<Me>(me::Variables).await?.me.email)
-    }
-
-    /// Ends the token, so it doesn't work anywhere any more.
-    pub async fn end_token(&self) -> Result<()> {
-        let answer = self.http.post(format!("{}/api/auth/logout", self.account.server)).bearer_auth(&self.account.token).send();
-        answer.await.and_then(|a| a.error_for_status()).map_err(Error::new)?;
-        Ok(())
+        Ok(Self { sdk, address, token, http: reqwest::Client::new() })
     }
 
     /// The link that opens an item in the web app.
     pub fn link(&self, item: &Item) -> String {
-        format!("{}/{}/{}", self.account.server, if item.is_file() { "file" } else { "folder" }, item.id)
+        format!("{}/{}/{}", self.address, if item.is_file() { "file" } else { "folder" }, item.id)
     }
 
     pub async fn drives(&self) -> Result<Vec<Item>> {
@@ -139,15 +139,15 @@ impl Server {
     }
 
     async fn ask<Q: GraphQLQuery>(&self, variables: Q::Variables) -> Result<Q::ResponseData> {
-        let request = self.http.post(format!("{}/graphql", self.account.server)).bearer_auth(&self.account.token);
+        let request = self.http.post(format!("{}/graphql", self.address)).bearer_auth(&self.token);
         let answer = request.json(&Q::build_query(variables)).send().await;
-        let answer = answer.map_err(|e| Error::new(format!("{} can't be reached: {}", self.account.server, cause(&e))))?;
+        let answer = answer.map_err(|e| Error::new(format!("{} can't be reached: {}", self.address, cause(&e))))?;
         let status = answer.status();
         if status == StatusCode::UNAUTHORIZED {
             return Err(Error::token_refused());
         }
         let answer: Response<Q::ResponseData> =
-            answer.json().await.map_err(|_| Error::new(format!("{} gave an answer that makes no sense (HTTP {status})", self.account.server)))?;
+            answer.json().await.map_err(|_| Error::new(format!("{} gave an answer that makes no sense (HTTP {status})", self.address)))?;
         if let Some(e) = answer.errors.unwrap_or_default().into_iter().next() {
             return Err(refusal(&e.message, e.extensions));
         }

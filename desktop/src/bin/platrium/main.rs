@@ -1,4 +1,4 @@
-//! `platrium`, the command line tool for scripts, servers and machines without a screen.
+//! `platrium`, for quick work with files from a terminal or a script. It talks to the server itself.
 
 mod args;
 mod commands;

@@ -3,30 +3,38 @@
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
-use tokio::signal::unix::{SignalKind, signal};
-
-use crate::commands::{cp, login, logout, ls, share};
+use crate::commands::{accounts, cp, login, logout, ls, share};
 use crate::shared::error::Result;
+use crate::shared::server::Server;
 
 #[derive(Parser)]
 #[command(name = "platrium", version, about = "Files on a Platrium server, from the command line")]
 #[command(after_help = "A path on the server starts with a colon and a drive: \":Team/Reports/q4.pdf\"")]
 struct Args {
+    /// Whose files, if several accounts are signed in: an email address, or email@server
+    #[arg(long, global = true, env = "PLATRIUM_ACCOUNT")]
+    account: Option<String>,
     #[command(subcommand)]
     command: Command,
 }
 
 #[derive(Subcommand)]
 enum Command {
-    /// Sign in with an app token
-    ///
-    /// The token is read from PLATRIUM_TOKEN, from standard input, or from a prompt.
+    /// Sign in to a server, in the browser
     Login {
         /// The address of the server, such as https://files.example.org
         server: String,
+        /// Read an app token from standard input or a prompt instead, for computers without a browser
+        #[arg(long)]
+        token: bool,
+        /// Print the address of the sign-in page and don't open it
+        #[arg(long, conflicts_with = "token")]
+        no_browser: bool,
     },
     /// Sign out and end the token
     Logout,
+    /// List who is signed in
+    Accounts,
     /// List the drives, or what is in a folder
     Ls {
         /// A path on the server, with or without the colon
@@ -59,7 +67,7 @@ pub async fn run() -> ExitCode {
     let result = tokio::select! {
         // First the command, so that Ctrl+C still ends the program by itself while `login` reads.
         biased;
-        result = start(args.command) => result,
+        result = start(args) => result,
         // Leaving this way drops the command, which removes what it had only half written.
         code = interrupted() => return ExitCode::from(code),
     };
@@ -72,23 +80,35 @@ pub async fn run() -> ExitCode {
     }
 }
 
-async fn start(command: Command) -> Result<()> {
-    match command {
-        Command::Login { server } => login::run(&server).await,
-        Command::Logout => logout::run().await,
-        Command::Ls { path, json } => ls::run(path.as_deref(), json).await,
-        Command::Cp { from, to } => cp::run(&from, &to).await,
-        Command::Share { path, public } => share::run(&path, public).await,
+async fn start(args: Args) -> Result<()> {
+    let account = args.account.as_deref();
+    match args.command {
+        Command::Login { server, token, no_browser } => login::run(&server, token, no_browser).await,
+        Command::Logout => logout::run(account).await,
+        Command::Accounts => accounts::run(),
+        Command::Ls { path, json } => ls::run(&Server::current(account)?, path.as_deref(), json).await,
+        Command::Cp { from, to } => cp::run(account, &from, &to).await,
+        Command::Share { path, public } => share::run(&Server::current(account)?, &path, public).await,
     }
 }
 
 /// Waits for Ctrl+C or a request to stop, and returns the exit code that shells use for it.
+#[cfg(unix)]
 async fn interrupted() -> u8 {
+    use tokio::signal::unix::{SignalKind, signal};
     let (Ok(mut interrupt), Ok(mut terminate)) = (signal(SignalKind::interrupt()), signal(SignalKind::terminate())) else {
         return std::future::pending().await;
     };
     tokio::select! {
         _ = interrupt.recv() => 130,
         _ = terminate.recv() => 143,
+    }
+}
+
+#[cfg(windows)]
+async fn interrupted() -> u8 {
+    match tokio::signal::ctrl_c().await {
+        Ok(()) => 130,
+        Err(_) => std::future::pending().await,
     }
 }

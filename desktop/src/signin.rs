@@ -36,14 +36,15 @@ pub fn is_open_to_others(server: &str) -> bool {
     })
 }
 
-/// Returns a token for whoever signs in and agrees.
-pub async fn in_browser(server: &str, open: bool) -> Result<String> {
+/// Returns a token for whoever signs in and agrees. `show` gets the address of the page, in case no
+/// browser opens.
+pub async fn in_browser(server: &str, open: bool, show: impl Fn(&str)) -> Result<String> {
     let listener = TcpListener::bind("127.0.0.1:0").await?;
     let (verifier, state) = (random()?, random()?);
     let page = page(server, listener.local_addr()?.port(), &verifier, &state)?;
-    eprintln!("Sign in at this address:\n\n{page}\n");
-    if open && let Err(e) = open::that_detached(page.as_str()) {
-        eprintln!("The browser can't be opened: {e}");
+    show(page.as_str());
+    if open {
+        let _ = open::that_detached(page.as_str());
     }
 
     let code = wait_for_code(&listener, &state).await?;

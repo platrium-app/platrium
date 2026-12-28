@@ -8,10 +8,10 @@ use crate::shared::output;
 use crate::shared::path::on_server;
 use crate::shared::server::Server;
 
-pub async fn run(from: &str, to: &str) -> Result<()> {
+pub async fn run(account: Option<&str>, from: &str, to: &str) -> Result<()> {
     match (on_server(from), on_server(to)) {
-        (None, Some(to)) => upload::run(&Server::current()?, from, to).await,
-        (Some(from), None) => download::run(&Server::current()?, from, to).await,
+        (None, Some(to)) => upload::run(&Server::current(account)?, from, to).await,
+        (Some(from), None) => download::run(&Server::current(account)?, from, to).await,
         _ => Err(Error::usage("one of the two has to be on the server, and starts with a colon: \":My Drive/Photos\"")),
     }
 }
