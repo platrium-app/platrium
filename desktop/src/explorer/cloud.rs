@@ -467,8 +467,9 @@ impl Disk for Root {
         if seen(&file.metadata()?) != was {
             return Err(ErrorKind::WouldBlock.into());
         }
+        note(&file, id, item, CF_UPDATE_FLAG_NONE)?;
         // If somebody is writing to it right now, Windows notes that when they are done.
-        note(&file, id, item, CF_UPDATE_FLAG_MARK_IN_SYNC)
+        unsafe { CfSetInSyncState(handle(&file), CF_IN_SYNC_STATE_IN_SYNC, CF_SET_IN_SYNC_FLAG_NONE, None) }.map_err(io)
     }
 
     fn adopt(&self, path: &Path, id: &str, item: &Item) -> io::Result<()> {

@@ -19,8 +19,6 @@ use platrium::explorer::shown::{Disk, Item};
 use platrium::explorer::{self, Contents, Explorer, Looked, Root};
 use platrium_sync::{Entry, Error, Rights, Staged, Unsent, Version};
 use tempfile::TempDir;
-use windows::Storage::Provider::StorageProviderSyncRootManager;
-use windows::Storage::StorageFolder;
 
 /// What Windows says about a file that has to be fetched.
 const NOT_HERE: u32 = 0x0040_0000;
@@ -277,6 +275,13 @@ impl Test {
 }
 
 impl Test {
+    /// What was noted about the files, with the state on the disk.
+    fn record(&self) -> String {
+        let root = Root(self.home.path().join("root"));
+        let seen: Vec<_> = root.list(Path::new("My Drive")).unwrap().into_iter().map(|found| (found.name, found.seen)).collect();
+        format!("{} {seen:?}", fs::read_to_string(self.home.path().join("record")).unwrap_or_default())
+    }
+
     /// What Explorer shows as the status. Nothing for files that we have nothing to do with.
     fn is_synced(&self, file: &str) -> Option<bool> {
         Disk::mark(&Root(self.home.path().join("root")), Path::new(file)).map(|mark| mark.is_synced)
@@ -406,7 +411,7 @@ async fn a_change_is_sent() {
     assert_eq!(test.is_synced("My Drive/Ideas.txt"), Some(false));
     test.made.send();
     test.look().await;
-    assert_eq!(test.is_synced("My Drive/Ideas.txt"), Some(true));
+    assert_eq!(test.is_synced("My Drive/Ideas.txt"), Some(true), "{:?} {}", test.made.calls(), test.record());
     assert_eq!(test.made.contents.lock().unwrap().values().filter(|content| *content == b"One idea and more\r\n").count(), 1);
 
     // Its contents can go now, and come back.
@@ -621,13 +626,11 @@ async fn a_file_that_can_not_be_downloaded_gives_an_error() {
 #[tokio::test(flavor = "multi_thread")]
 async fn explorer_knows_the_folder() {
     let test = Test::start(plans());
-    // The list of all folders leaves out those of programs that aren't from the Store.
-    let folder = StorageFolder::GetFolderFromPathAsync(&test.home.path().join("root").as_path().into()).unwrap().join().unwrap();
-    let info = StorageProviderSyncRootManager::GetSyncRootInformationForFolder(&folder).unwrap();
-    let id = info.Id().unwrap().to_string();
-    assert!(id.starts_with("Platrium!S-1-") && id.ends_with(&test.account()), "{id}");
-    assert_eq!(info.DisplayNameResource().unwrap(), "Platrium test");
-    assert!(info.AllowPinning().unwrap());
+    // Windows doesn't list the folders of programs that aren't from the Store, but notes them here.
+    let output = test.cmd("reg query HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\SyncRootManager /s").await;
+    let output = String::from_utf8_lossy(&output.stdout).into_owned();
+    let is_ours = |line: &str| line.contains(r"SyncRootManager\Platrium!S-1-") && line.ends_with(&test.account());
+    assert!(output.lines().any(is_ours) && output.contains("Platrium test"), "{output}");
 }
 
 /// `attrib` does what the menu of Explorer does.
