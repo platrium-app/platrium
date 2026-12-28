@@ -59,11 +59,13 @@ jobs:
               - "sdk/**"
               - "conduit/**"
               - "desktop/**"
+              - "sync/**"
               - "engine/**"
               - "api/**"
             windows:
               - *ci
               - "desktop/**"
+              - "sync/**"
               - "sdk/**"
               - "api/graphql/**"
             android:
@@ -320,6 +322,10 @@ jobs:
         with:
           workspaces: ${{ matrix.project }}
       - run: ./nx test ${{ matrix.project }} --excludeTaskDependencies
+      - run: ./nx test sync --excludeTaskDependencies
+        if: matrix.project == 'desktop'
+      - run: sudo apt-get update && sudo apt-get install -y fuse3
+        if: matrix.project == 'desktop'
       - run: ./nx e2e ${{ matrix.project }}
       - name: Check that openapi.yaml is up to date
         if: matrix.project == 'conduit'
@@ -337,6 +343,7 @@ jobs:
         with:
           workspaces: desktop
       - run: ./nx.bat test desktop --excludeTaskDependencies
+      - run: ./nx.bat test sync --excludeTaskDependencies
 
   android:
     name: Android

@@ -117,7 +117,7 @@ pub fn setting(name: &str) -> Option<String> {
     std::env::var(name).ok().filter(|v| !v.is_empty())
 }
 
-fn create_private(folder: &Path) -> std::io::Result<()> {
+pub fn create_private(folder: &Path) -> std::io::Result<()> {
     let mut builder = fs::DirBuilder::new();
     #[cfg(unix)]
     std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
@@ -125,12 +125,22 @@ fn create_private(folder: &Path) -> std::io::Result<()> {
 }
 
 fn config_folder() -> Result<PathBuf> {
-    let folder = |name: &str| setting(name).map(PathBuf::from);
     if cfg!(windows) {
-        return Ok(folder("LOCALAPPDATA").context("LOCALAPPDATA is not set")?.join("Platrium"));
+        return Ok(Path::new(&setting("LOCALAPPDATA").context("LOCALAPPDATA is not set")?).join("Platrium"));
     }
-    let config = folder("XDG_CONFIG_HOME").or_else(|| Some(folder("HOME")?.join(".config")));
-    Ok(config.context("HOME is not set, so there is no place for the accounts")?.join("platrium"))
+    xdg_folder("XDG_CONFIG_HOME", ".config")
+}
+
+/// Our folder in one of the places that Linux has for each kind of file.
+pub fn xdg_folder(name: &str, usual: &str) -> Result<PathBuf> {
+    match setting(name) {
+        Some(folder) => Ok(Path::new(&folder).join("platrium")),
+        None => Ok(home()?.join(usual).join("platrium")),
+    }
+}
+
+pub fn home() -> Result<PathBuf> {
+    Ok(setting("HOME").context("HOME is not set")?.into())
 }
 
 #[cfg(test)]

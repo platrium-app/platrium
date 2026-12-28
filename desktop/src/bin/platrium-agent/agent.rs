@@ -1,0 +1,227 @@
+//! Follows who is signed in, and keeps their files up to date.
+
+use std::collections::{HashMap, HashSet};
+use std::fs::{self, File, TryLockError};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, RwLock};
+use std::time::Duration;
+
+use anyhow::{Context, Result, bail};
+use clap::Parser;
+use platrium::accounts::{self, Account, Accounts};
+use platrium_sync::{Cache, Error, RemoteServer, Sync, clean};
+use tokio::signal::unix::{SignalKind, signal};
+use tokio::sync::Notify;
+use tokio::task::AbortHandle;
+
+use crate::fuse;
+
+/// How often the list of accounts is looked at.
+const ACCOUNTS: Duration = Duration::from_secs(3);
+/// How often the server is asked for changes while somebody uses the files, and while nobody does.
+const IN_USE: Duration = Duration::from_secs(20);
+const IDLE: Duration = Duration::from_secs(300);
+
+#[derive(Parser)]
+#[command(name = "platrium-agent", version, about = "Shows your files in Platrium as a folder on this computer")]
+pub struct Args {
+    /// The folder to show them in [default: ~/Platrium]
+    #[arg(long, env = "PLATRIUM_MOUNT")]
+    mount: Option<PathBuf>,
+    /// How many gigabytes of contents to keep on this computer, for each account
+    #[arg(long, env = "PLATRIUM_CACHE_GB", default_value_t = 10)]
+    cache_gb: u64,
+}
+
+/// The files of an account.
+pub struct Files {
+    /// Tells accounts apart as long as the agent runs.
+    pub index: u64,
+    pub sync: Sync<RemoteServer>,
+    pub cache: Arc<Cache>,
+    used: AtomicBool,
+    wake: Notify,
+}
+
+impl Files {
+    /// Somebody looks at them, so changes on the server matter now.
+    pub fn touch(&self) {
+        if !self.used.swap(true, Ordering::Relaxed) {
+            self.wake.notify_one();
+        }
+    }
+
+    async fn follow(&self) {
+        let mut said = None;
+        loop {
+            let used = self.used.swap(false, Ordering::Relaxed);
+            let problem = self.sync.refresh().await.err();
+            // Once, and not every time.
+            if problem != said
+                && let Some(e) = &problem
+            {
+                eprintln!("Changes on the server can't be read: {e}");
+            }
+            let signed_out = problem == Some(Error::SignedOut);
+            said = problem;
+            if used && !signed_out {
+                tokio::time::sleep(IN_USE).await;
+            } else {
+                let _ = tokio::time::timeout(IDLE, self.wake.notified()).await;
+                // Whoever keeps looking must not make us ask all the time.
+                tokio::time::sleep(Duration::from_secs(1)).await;
+            }
+        }
+    }
+}
+
+/// By the name of the folder that shows them.
+pub type Shown = Arc<RwLock<Vec<(String, Arc<Files>)>>>;
+
+struct Agent {
+    state: PathBuf,
+    cache: PathBuf,
+    cache_limit: u64,
+    shown: Shown,
+    /// Everybody who was signed in since the start.
+    known: HashMap<String, Known>,
+}
+
+struct Known {
+    index: u64,
+    /// Nothing after signing out.
+    running: Option<(String, Arc<Files>, AbortHandle)>,
+}
+
+pub async fn run(args: Args) -> Result<()> {
+    let accounts = Accounts::open()?;
+    let state = accounts::xdg_folder("XDG_STATE_HOME", ".local/state")?;
+    let cache = accounts::xdg_folder("XDG_CACHE_HOME", ".cache")?;
+    accounts::create_private(&state)?;
+    accounts::create_private(&cache)?;
+    let lock = File::create(state.join("lock"))?;
+    match lock.try_lock() {
+        Err(TryLockError::WouldBlock) => bail!("platrium-agent runs already"),
+        locked => locked?,
+    }
+
+    let mount = args.mount.map_or_else(|| Ok(accounts::home()?.join("Platrium")), anyhow::Ok)?;
+    let shown = Shown::default();
+    let mut agent = Agent {
+        state: state.join("accounts"),
+        cache: cache.join("accounts"),
+        cache_limit: args.cache_gb * 1_000_000_000,
+        shown: shown.clone(),
+        known: HashMap::new(),
+    };
+    agent.update(accounts.all()?)?;
+    let over = Arc::new(Notify::new());
+    let _mounted = fuse::mount(&mount, shown, over.clone()).with_context(|| format!("{} can't be used", mount.display()))?;
+    println!("Your files are in {}", mount.display());
+
+    let (mut interrupt, mut terminate) = (signal(SignalKind::interrupt())?, signal(SignalKind::terminate())?);
+    let mut tick = tokio::time::interval(ACCOUNTS);
+    loop {
+        tokio::select! {
+            _ = tick.tick() => {
+                if let Err(e) = accounts.all().and_then(|all| agent.update(all)) {
+                    eprintln!("{e:#}");
+                }
+            }
+            _ = over.notified() => bail!("{} was unmounted", mount.display()),
+            _ = interrupt.recv() => return Ok(()),
+            _ = terminate.recv() => return Ok(()),
+        }
+    }
+}
+
+impl Agent {
+    /// Starts and stops what is needed for these accounts, and deletes what is left of others.
+    fn update(&mut self, accounts: Vec<Account>) -> Result<()> {
+        let keys: Vec<String> = accounts.iter().map(key).collect();
+        for (key, known) in &mut self.known {
+            if !keys.contains(key)
+                && let Some((_, _, following)) = known.running.take()
+            {
+                following.abort();
+            }
+        }
+        for (account, key) in accounts.iter().zip(&keys) {
+            let next = self.known.len() as u64 + 1;
+            let known = self.known.entry(key.clone()).or_insert(Known { index: next, running: None });
+            if known.running.as_ref().is_some_and(|(token, ..)| *token == account.token) {
+                continue;
+            }
+            if let Some((_, _, following)) = known.running.take() {
+                following.abort();
+            }
+            let state = self.state.join(key);
+            accounts::create_private(&state)?;
+            let files = Arc::new(Files {
+                index: known.index,
+                sync: Sync::open(Arc::new(RemoteServer::new(&account.server, &account.token)?), &state.join("files.db"))?,
+                cache: Arc::new(Cache::open(&self.cache.join(key), self.cache_limit)?),
+                used: AtomicBool::new(true),
+                wake: Notify::new(),
+            });
+            let followed = files.clone();
+            let following = tokio::spawn(async move { followed.follow().await }).abort_handle();
+            known.running = Some((account.token.clone(), files, following));
+        }
+
+        let files = |key: &String| self.known[key].running.as_ref().expect("it was started above").1.clone();
+        *self.shown.write().expect("shown lock") = names(&accounts).into_iter().zip(keys.iter().map(files)).collect();
+        // Last, when nothing shows them any more.
+        for folder in [&self.state, &self.cache] {
+            delete_others(folder, &keys)?;
+        }
+        Ok(())
+    }
+}
+
+/// The name of the folder with what belongs to an account.
+fn key(account: &Account) -> String {
+    format!("{}@{}", account.user_id, host(account).replace([':', '/'], "_"))
+}
+
+fn host(account: &Account) -> &str {
+    account.server.split_once("://").map_or(&account.server, |(_, host)| host)
+}
+
+/// What the accounts are called: by their address, and by their server too if that isn't enough.
+fn names(accounts: &[Account]) -> Vec<String> {
+    let mut taken = HashSet::new();
+    let mut names = Vec::new();
+    for account in accounts {
+        let alone = taken.insert(&account.email);
+        names.push(clean(&if alone { account.email.clone() } else { format!("{} ({})", account.email, host(account)) }));
+    }
+    names
+}
+
+fn delete_others(folder: &Path, keys: &[String]) -> Result<()> {
+    if !folder.exists() {
+        return Ok(());
+    }
+    for account in fs::read_dir(folder)? {
+        let account = account?;
+        if !keys.iter().any(|key| account.file_name() == key.as_str()) {
+            fs::remove_dir_all(account.path())?;
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn accounts_have_names_of_their_own() {
+        let account = |server: &str, email: &str| Account { server: server.into(), user_id: "1".into(), email: email.into(), token: String::new() };
+        let accounts = [account("https://a.example", "ada@x"), account("https://b.example:8443", "ada@x"), account("https://b.example", "bob@x")];
+        assert_eq!(names(&accounts), ["ada@x", "ada@x (b.example:8443)", "bob@x"]);
+        assert_eq!(key(&accounts[1]), "1@b.example_8443");
+    }
+}

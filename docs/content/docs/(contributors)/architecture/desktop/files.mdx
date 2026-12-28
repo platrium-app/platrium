@@ -1,0 +1,52 @@
+---
+title: Files on Linux
+description: How the agent shows an account's files as a folder and keeps them up to date.
+---
+
+`platrium-agent` runs in the background and shows the files of everybody who is signed in as one folder, through FUSE. It has two layers:
+
+| Where | What it does |
+|---|---|
+| `sync/` | Knows what is in an account's drives, follows the server's change feed, and reads contents. It knows nothing about FUSE. |
+| `desktop/src/bin/platrium-agent` | Follows who is signed in, and answers the questions of the kernel with what `sync` knows. |
+
+## What Is Known
+
+Each account has an SQLite file with the drives, folders and files that were seen. A folder is listed on the server the first time somebody opens it. From then on it is *followed*: the change feed keeps it right, and opening it asks the server nothing. A drive that nobody opens costs one line in the list of drives.
+
+A folder counts as followed before its listing starts, so a change during the listing is not lost. It counts as complete only after the last page. If the listing fails in between, opening the folder shows an error, and never half of what is in it.
+
+## Following the Feed
+
+The agent asks for the drives with their current tokens. Where the token is the one from the last time, nothing changed. Otherwise it reads the changes since the old token and applies them in this order:
+
+1. Items that are there. If the folder of one is not known, that is looked up first.
+2. Items that are gone, with everything still in them. Something that was moved out of a deleted folder is safe by then.
+3. Folders that the feed says to list again, for example after they came back from the trash.
+4. The new token. If anything before fails, the next run starts from the old one.
+
+If the server says that a token is too old, the folders that are followed are all listed again.
+
+Several requests run at the same time, so an old answer can arrive after a newer one. The engine notes when it learned about each item. An answer to a question from before that is thrown away, and the item is asked for by itself.
+
+It asks every 20 seconds while the files are in use, and every 5 minutes otherwise.
+
+## Names
+
+On the server, two items in a folder can have the same name. Here, the oldest keeps it and the others are shown with a number, such as `Logo (2).png`. An item that is really called that wins over one that only got the name this way. Characters that Linux doesn't allow become `_`.
+
+## Inodes and Versions
+
+An inode number is made of the account and a number from the SQLite file. A file gets a new number with each new version, as if the new one had been moved over the old one. A program that has a file open therefore keeps reading the version it opened, and what the kernel has cached of an inode never becomes wrong.
+
+The kernel remembers for a second which inode a name leads to. If that one is gone, the agent answers `ESTALE`, and the kernel looks the name up again before the program notices.
+
+Every question that may wait for the server is answered by a task of its own with a time limit. A slow server holds up only the program that asked.
+
+## Contents
+
+Contents are read in pieces of 4 MiB and kept in the cache folder by version and piece. A version never changes, so a piece is never outdated. When several programs need the same piece, it is fetched once. If a file is read in order, the next two pieces are fetched ahead. When the cache is full, the pieces that were not used for the longest time are deleted.
+
+## Signing Out
+
+The agent looks at the list of accounts every few seconds. When one is gone, its folder disappears, and what was stored of it is deleted.
