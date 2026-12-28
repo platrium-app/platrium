@@ -36,10 +36,8 @@ type OpenDialog = {
 }
 
 const FACTS = [
-  "Files are kept in storage backends, such as a disk or a bucket. Each one is in a storage pool.",
-  "The strategy of a pool says which of its storage gets new files: all of them in turn, or the oldest until it is full. New files never go to another pool.",
-  "Neither strategy is a backup, because everything is stored once.",
-  "The last connected storage of a pool in use can't be disabled. The standard pool always counts as in use.",
+  "New files never go to another pool.",
+  "Files are stored once, so keep backups.",
 ]
 
 /** Where the bytes of files are kept, for administrators of the native tenant. */
@@ -95,10 +93,13 @@ export default function AdminStorageBackendsView() {
   return (
     <div className="flex h-full w-full flex-1 flex-col overflow-hidden">
       <div className="flex shrink-0 flex-wrap items-center gap-2 pb-3">
-        <div className="flex items-center gap-1.5">
-          <p className="text-sm text-muted-foreground">
-            The disks and buckets that hold all files on this server.
-          </p>
+        <div className="flex items-center gap-2">
+          <div className="text-sm text-muted-foreground">
+            <p>The disks and buckets that hold all files on this server.</p>
+            <p className="max-sm:hidden">
+              Each pool keeps the files of its tenants.
+            </p>
+          </div>
           <InfoPopover title="How storage works">
             <InfoList facts={[...FACTS, ...(edition.poolFacts ?? [])]} />
           </InfoPopover>

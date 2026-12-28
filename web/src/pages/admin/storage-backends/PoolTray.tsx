@@ -75,18 +75,20 @@ export function PoolTray({
   )
   return (
     <section aria-label={name} className="overflow-hidden rounded-3xl border">
-      <header className="flex min-h-14 items-center gap-2.5 border-b bg-muted/60 px-4">
+      <header className="flex min-h-14 items-center gap-2.5 border-b bg-muted/60 px-4 py-2">
         <BoxesIcon className="size-4.5 shrink-0 text-muted-foreground" />
-        <h2 className="truncate font-heading font-medium" title={name}>
-          {name}
-        </h2>
+        <div className="min-w-0">
+          <h2 className="truncate font-heading font-medium" title={name}>
+            {name}
+          </h2>
+          {hasPools && pool.id === DEFAULT_POOL && (
+            <p className="truncate text-xs text-muted-foreground max-sm:hidden">
+              For tenants without their own pool
+            </p>
+          )}
+        </div>
         {edition.PoolMenu && (
           <edition.PoolMenu pool={pool} isEmpty={backends.length === 0} />
-        )}
-        {hasPools && pool.id === DEFAULT_POOL && (
-          <p className="min-w-0 truncate text-xs text-muted-foreground max-xl:hidden">
-            For every tenant without a pool of its own
-          </p>
         )}
         <div className="ml-auto flex shrink-0 items-center gap-2">
           <StrategyButton pool={pool} />
