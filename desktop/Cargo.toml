@@ -35,6 +35,9 @@ syn = { version = "3", default-features = false }
 [dev-dependencies]
 reqwest = { version = "0.12", default-features = false, features = ["cookies", "json"] }
 
+[target.'cfg(windows)'.dev-dependencies]
+windows = { version = "0.62", features = ["Win32_Storage_CloudFilters", "Win32_Storage_FileSystem", "Win32_System_CorrelationVector", "Win32_System_IO"] }
+
 [profile.release]
 lto = "thin"
 strip = true
