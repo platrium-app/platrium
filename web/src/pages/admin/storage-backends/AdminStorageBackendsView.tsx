@@ -93,13 +93,10 @@ export default function AdminStorageBackendsView() {
   return (
     <div className="flex h-full w-full flex-1 flex-col overflow-hidden">
       <div className="flex shrink-0 flex-wrap items-center gap-2 pb-3">
-        <div className="flex items-center gap-2">
-          <div className="text-sm text-muted-foreground">
-            <p>The disks and buckets that hold all files on this server.</p>
-            <p className="max-sm:hidden">
-              Each pool keeps the files of its tenants.
-            </p>
-          </div>
+        <div className="flex items-center gap-1.5">
+          <p className="text-sm text-muted-foreground">
+            Storage backends, pools and strategies
+          </p>
           <InfoPopover title="How storage works">
             <InfoList facts={[...FACTS, ...(edition.poolFacts ?? [])]} />
           </InfoPopover>
