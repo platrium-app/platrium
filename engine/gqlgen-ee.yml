@@ -102,6 +102,11 @@ models:
       DEPROVISIONING: { value: platrium/internal/infra/storage.StateDeprovisioning }
       DEPROVISIONING_FAILED: { value: platrium/internal/infra/storage.StateDeprovisioningFailed }
       MIGRATING: { value: platrium/internal/infra/storage.StateMigrating }
+  DeduplicationScope:
+    model: platrium/internal/ee/tenantstorage.Scope
+    enum_values:
+      TENANT: { value: platrium/internal/ee/tenantstorage.ScopeTenant }
+      CLUSTER: { value: platrium/internal/ee/tenantstorage.ScopeCluster }
   StorageMoveState:
     model: platrium/internal/infra/storage.MoveState
     enum_values:

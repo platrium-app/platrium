@@ -10,6 +10,7 @@ import (
 	"math"
 	"platrium/internal/authz"
 	"platrium/internal/ee/tenants"
+	"platrium/internal/ee/tenantstorage"
 	"platrium/internal/framework/form"
 	"platrium/internal/fsops"
 	graphql1 "platrium/internal/graphql"
@@ -384,6 +385,7 @@ type ComplexityRoot struct {
 		SaveAuditDestination       func(childComplexity int, typeArg string, settings []*graphql1.FormValueInput) int
 		SetAuditLogEnabled         func(childComplexity int, enabled bool) int
 		SetConfidentiality         func(childComplexity int, itemID string, tagID *string) int
+		SetDeduplicationScope      func(childComplexity int, scope tenantstorage.Scope) int
 		SetDriveLimit              func(childComplexity int, driveID string, kind orchestrator.DriveLimitKind, bytes *int64) int
 		SetFolderColor             func(childComplexity int, id string, color *fsops.Color) int
 		SetGeneralAccess           func(childComplexity int, input graphql1.GeneralAccessInput) int
@@ -449,6 +451,7 @@ type ComplexityRoot struct {
 		BackgroundJobs          func(childComplexity int) int
 		CanCreateSharedDrive    func(childComplexity int) int
 		ConfidentialityTags     func(childComplexity int) int
+		DeduplicationScope      func(childComplexity int) int
 		Drives                  func(childComplexity int) int
 		FolderContents          func(childComplexity int, folderID string, typeArg *graphql1.DriveItemType, sort *graphql1.ItemSort, first *int, after *string) int
 		GeneralAccessOptions    func(childComplexity int, itemID string) int
@@ -782,6 +785,7 @@ type MutationResolver interface {
 	SetAuditLogEnabled(ctx context.Context, enabled bool) (*AuditDestination, error)
 	TestAuditLog(ctx context.Context) (bool, error)
 	DeleteAuditDestination(ctx context.Context) (bool, error)
+	SetDeduplicationScope(ctx context.Context, scope tenantstorage.Scope) (tenantstorage.Scope, error)
 	CreateTenant(ctx context.Context, input tenants.New) (*tenants.Tenant, error)
 	UpdateTenant(ctx context.Context, id string, name string, storageLimit *int64) (*tenants.Tenant, error)
 }
@@ -817,6 +821,7 @@ type QueryResolver interface {
 	WorkspaceReady(ctx context.Context) (bool, error)
 	WorkspaceApps(ctx context.Context) ([]*graphql1.WorkspaceApp, error)
 	AuditLog(ctx context.Context) (*AuditLog, error)
+	DeduplicationScope(ctx context.Context) (tenantstorage.Scope, error)
 	TenantAuthConfigByAlias(ctx context.Context, alias string) (*graphql1.TenantAuthConfig, error)
 	Tenants(ctx context.Context) ([]*tenants.Tenant, error)
 }
@@ -2489,6 +2494,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.SetConfidentiality(childComplexity, args["itemId"].(string), args["tagId"].(*string)), true
+	case "Mutation.setDeduplicationScope":
+		if e.ComplexityRoot.Mutation.SetDeduplicationScope == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_setDeduplicationScope_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.SetDeduplicationScope(childComplexity, args["scope"].(tenantstorage.Scope)), true
 	case "Mutation.setDriveLimit":
 		if e.ComplexityRoot.Mutation.SetDriveLimit == nil {
 			break
@@ -2899,6 +2915,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Query.ConfidentialityTags(childComplexity), true
+	case "Query.deduplicationScope":
+		if e.ComplexityRoot.Query.DeduplicationScope == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Query.DeduplicationScope(childComplexity), true
 	case "Query.drives":
 		if e.ComplexityRoot.Query.Drives == nil {
 			break
@@ -5535,6 +5557,23 @@ extend type Subscription {
   auditLogChanged: Boolean! @requires(permission: AUDIT_MANAGE)
 }
 `, BuiltIn: false},
+	{Name: "../../../../api/graphql/ee/storage.graphql", Input: `"Between whom files with the same contents are stored only once."
+enum DeduplicationScope {
+  "Within each organization. No two organizations share stored contents."
+  TENANT
+  "Between all organizations on this server."
+  CLUSTER
+}
+
+extend type Query {
+  deduplicationScope: DeduplicationScope! @requires(permission: STORAGE_BACKENDS_MANAGE)
+}
+
+extend type Mutation {
+  "Counts for what is uploaded from now on. Files that are already there stay as they are."
+  setDeduplicationScope(scope: DeduplicationScope!): DeduplicationScope! @requires(permission: STORAGE_BACKENDS_MANAGE)
+}
+`, BuiltIn: false},
 	{Name: "../../../../api/graphql/ee/tenant.graphql", Input: `"An organization on this server: how large it is, and nothing that is in it."
 type Tenant {
   id: ID!
@@ -7581,6 +7620,20 @@ func (ec *executionContext) field_Mutation_setConfidentiality_args(ctx context.C
 		return nil, err
 	}
 	args["tagId"] = arg1
+	return args, nil
+}
+
+func (ec *executionContext) field_Mutation_setDeduplicationScope_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "scope",
+		func(ctx context.Context, v any) (tenantstorage.Scope, error) {
+			return ec.unmarshalNDeduplicationScope2platriumᚋinternalᚋeeᚋtenantstorageᚐScope(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["scope"] = arg0
 	return args, nil
 }
 
@@ -16525,6 +16578,68 @@ func (ec *executionContext) fieldContext_Mutation_deleteAuditDestination(_ conte
 	return graphql.NewScalarFieldContext("Mutation", field, true, true, errors.New("field of type Boolean does not have child fields"))
 }
 
+func (ec *executionContext) _Mutation_setDeduplicationScope(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_setDeduplicationScope(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().SetDeduplicationScope(ctx, fc.Args["scope"].(tenantstorage.Scope))
+		},
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				permission, err := ec.unmarshalNPermission2platriumᚋinternalᚋauthzᚐPermission(ctx, "STORAGE_BACKENDS_MANAGE")
+				if err != nil {
+					var zeroVal tenantstorage.Scope
+					return zeroVal, err
+				}
+				if ec.Directives.Requires == nil {
+					var zeroVal tenantstorage.Scope
+					return zeroVal, errors.New("directive requires is not implemented")
+				}
+				return ec.Directives.Requires(ctx, nil, directive0, permission)
+			}
+
+			next = directive1
+			return next
+		},
+		func(ctx context.Context, selections ast.SelectionSet, v tenantstorage.Scope) graphql.Marshaler {
+			return ec.marshalNDeduplicationScope2platriumᚋinternalᚋeeᚋtenantstorageᚐScope(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_setDeduplicationScope(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type DeduplicationScope does not have child fields")
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_setDeduplicationScope_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Mutation_createTenant(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -18588,6 +18703,47 @@ func (ec *executionContext) fieldContext_Query_auditLog(_ context.Context, field
 		},
 	}
 	return fc, nil
+}
+
+func (ec *executionContext) _Query_deduplicationScope(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Query_deduplicationScope(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.Query().DeduplicationScope(ctx)
+		},
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				permission, err := ec.unmarshalNPermission2platriumᚋinternalᚋauthzᚐPermission(ctx, "STORAGE_BACKENDS_MANAGE")
+				if err != nil {
+					var zeroVal tenantstorage.Scope
+					return zeroVal, err
+				}
+				if ec.Directives.Requires == nil {
+					var zeroVal tenantstorage.Scope
+					return zeroVal, errors.New("directive requires is not implemented")
+				}
+				return ec.Directives.Requires(ctx, nil, directive0, permission)
+			}
+
+			next = directive1
+			return next
+		},
+		func(ctx context.Context, selections ast.SelectionSet, v tenantstorage.Scope) graphql.Marshaler {
+			return ec.marshalNDeduplicationScope2platriumᚋinternalᚋeeᚋtenantstorageᚐScope(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Query_deduplicationScope(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("Query", field, true, true, errors.New("field of type DeduplicationScope does not have child fields"))
 }
 
 func (ec *executionContext) _Query_tenantAuthConfigByAlias(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
@@ -27066,6 +27222,13 @@ func (ec *executionContext) _Mutation(ctx context.Context, sel ast.SelectionSet)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
+		case "setDeduplicationScope":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_setDeduplicationScope(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
 		case "createTenant":
 			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
 				return ec._Mutation_createTenant(ctx, field)
@@ -28038,6 +28201,28 @@ func (ec *executionContext) _Query(ctx context.Context, sel ast.SelectionSet) gr
 					}
 				}()
 				res = ec._Query_auditLog(ctx, field)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			rrm := func(ctx context.Context) graphql.Marshaler {
+				return ec.OperationContext.RootResolverMiddleware(ctx,
+					func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
+		case "deduplicationScope":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Query_deduplicationScope(ctx, field)
 				if res == graphql.Null {
 					atomic.AddUint32(&fs.Invalids, 1)
 				}
@@ -30554,6 +30739,34 @@ func (ec *executionContext) marshalNDateTime2timeᚐTime(ctx context.Context, se
 	}
 	return res
 }
+
+func (ec *executionContext) unmarshalNDeduplicationScope2platriumᚋinternalᚋeeᚋtenantstorageᚐScope(ctx context.Context, v any) (tenantstorage.Scope, error) {
+	tmp, err := graphql.UnmarshalString(v)
+	res := unmarshalNDeduplicationScope2platriumᚋinternalᚋeeᚋtenantstorageᚐScope[tmp]
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNDeduplicationScope2platriumᚋinternalᚋeeᚋtenantstorageᚐScope(ctx context.Context, sel ast.SelectionSet, v tenantstorage.Scope) graphql.Marshaler {
+	_ = sel
+	res := graphql.MarshalString(marshalNDeduplicationScope2platriumᚋinternalᚋeeᚋtenantstorageᚐScope[v])
+	if res == graphql.Null {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+	}
+	return res
+}
+
+var (
+	unmarshalNDeduplicationScope2platriumᚋinternalᚋeeᚋtenantstorageᚐScope = map[string]tenantstorage.Scope{
+		"TENANT":  tenantstorage.ScopeTenant,
+		"CLUSTER": tenantstorage.ScopeCluster,
+	}
+	marshalNDeduplicationScope2platriumᚋinternalᚋeeᚋtenantstorageᚐScope = map[tenantstorage.Scope]string{
+		tenantstorage.ScopeTenant:  "TENANT",
+		tenantstorage.ScopeCluster: "CLUSTER",
+	}
+)
 
 func (ec *executionContext) marshalNDirectorySubject2ᚕᚖplatriumᚋinternalᚋgraphqlᚐDirectorySubjectᚄ(ctx context.Context, sel ast.SelectionSet, v []*graphql1.DirectorySubject) graphql.Marshaler {
 	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {

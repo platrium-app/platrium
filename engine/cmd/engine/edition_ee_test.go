@@ -46,6 +46,7 @@ func (s *server) edition() {
 	id := s.mutate(fmt.Sprintf(`createTenant(input: {name: "Acme", alias: "acme", adminName: "Eve", adminEmail: "eve@example.com", adminPassword: %q}) { id }`,
 		s.secret("the first of eve")), audit.TenantCreated)
 	s.mutate(fmt.Sprintf(`updateTenant(id: %q, name: "Acme Inc", storageLimit: 1000000) { id }`, id), audit.TenantChanged, audit.TenantChanged) // for both organizations
+	s.mutate("setDeduplicationScope(scope: CLUSTER)", audit.DeduplicationChanged)
 }
 
 // siem is a destination that takes OTLP. It knows who sends by a header.

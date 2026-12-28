@@ -52,7 +52,7 @@ func newTokenEnv(t *testing.T) *tokenEnv {
 		reached := func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusTeapot) }
 		r.Get("/health", reached)
 		r.Put("/attachedfs/{backendId}/{stagingId}", reached)
-		r.Get("/attachedfs/{backendId}/{name}", reached)
+		r.Get("/attachedfs/{backendId}/{owner}/{name}", reached)
 		r.Post("/files/added-later", reached)
 		restapi.HandlerFromMux(restapi.NewStrictHandler(f.api, nil), r)
 	})

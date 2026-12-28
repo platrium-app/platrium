@@ -8,7 +8,9 @@ import (
 	"platrium/internal/app"
 	"platrium/internal/ee/auditlog"
 	eegraphql "platrium/internal/ee/graphql"
+	"platrium/internal/ee/licensing"
 	"platrium/internal/ee/tenants"
+	"platrium/internal/ee/tenantstorage"
 	"platrium/internal/graphql"
 	"platrium/internal/infra/db"
 	"platrium/internal/orchestrator"
@@ -25,8 +27,10 @@ func (e *edition) extend(a *app.App) app.Extension {
 // schema plugs in what the edition adds to the engine and returns its GraphQL API.
 func (e *edition) schema(core *graphql.Resolver, database *db.DB, setup *orchestrator.TenantOrchestrator) gqlgraphql.ExecutableSchema {
 	core.FSOps.TenantLimit = tenants.Limit
+	license := licensing.New()
 	return eegraphql.NewSchema(&eegraphql.Resolver{
-		Core: core, TenantAdmin: tenants.NewAdmin(database, core.UserStore, setup),
-		AuditLogAdmin: auditlog.NewAdmin(e.auditLog, core.UserStore),
+		Core: core, TenantAdmin: tenants.NewAdmin(database, core.UserStore, setup, license),
+		AuditLogAdmin: auditlog.NewAdmin(e.auditLog, core.UserStore, license),
+		TenantStorage: tenantstorage.NewAdmin(database, core.UserStore, license),
 	})
 }

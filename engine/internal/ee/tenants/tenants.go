@@ -10,6 +10,7 @@ import (
 
 	"platrium/internal/audit"
 	"platrium/internal/authz"
+	"platrium/internal/ee/licensing"
 	"platrium/internal/fsops"
 	"platrium/internal/identity"
 	"platrium/internal/infra/db"
@@ -21,13 +22,14 @@ import (
 
 // Admin manages the organizations of a server. It checks the permission itself.
 type Admin struct {
-	db    *db.DB
-	users *identity.UserStore
-	setup *orchestrator.TenantOrchestrator
+	db      *db.DB
+	users   *identity.UserStore
+	setup   *orchestrator.TenantOrchestrator
+	license *licensing.License
 }
 
-func NewAdmin(d *db.DB, us *identity.UserStore, to *orchestrator.TenantOrchestrator) *Admin {
-	return &Admin{db: d, users: us, setup: to}
+func NewAdmin(d *db.DB, us *identity.UserStore, to *orchestrator.TenantOrchestrator, l *licensing.License) *Admin {
+	return &Admin{db: d, users: us, setup: to, license: l}
 }
 
 // Tenant is an organization as an administrator of the server sees it: how large it is,
@@ -61,6 +63,14 @@ func (a *Admin) require(ctx context.Context, p authz.Principal) error {
 	return orchestrator.Require(ctx, a.users, p, authz.PermTenantsManage)
 }
 
+// change is require for what needs the feature in the license.
+func (a *Admin) change(ctx context.Context, p authz.Principal) error {
+	if err := a.require(ctx, p); err != nil {
+		return err
+	}
+	return a.license.Require(licensing.Tenants)
+}
+
 // List returns every organization, by name.
 func (a *Admin) List(ctx context.Context, p authz.Principal) ([]*Tenant, error) {
 	if err := a.require(ctx, p); err != nil {
@@ -75,7 +85,7 @@ func (a *Admin) List(ctx context.Context, p authz.Principal) ([]*Tenant, error) 
 
 // Create adds an organization with its first administrator.
 func (a *Admin) Create(ctx context.Context, p authz.Principal, n New) (*Tenant, error) {
-	if err := a.require(ctx, p); err != nil {
+	if err := a.change(ctx, p); err != nil {
 		return nil, err
 	}
 	if err := orchestrator.CheckLimit(n.StorageLimit); err != nil {
@@ -113,7 +123,7 @@ func (a *Admin) Create(ctx context.Context, p authz.Principal, n New) (*Tenant, 
 
 // Update replaces the name and the limit of an organization.
 func (a *Admin) Update(ctx context.Context, p authz.Principal, id, name string, limit *int64) (*Tenant, error) {
-	if err := a.require(ctx, p); err != nil {
+	if err := a.change(ctx, p); err != nil {
 		return nil, err
 	}
 	name, err := identity.TenantName(name)

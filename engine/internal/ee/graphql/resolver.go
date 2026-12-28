@@ -7,6 +7,7 @@ import (
 
 	"platrium/internal/ee/auditlog"
 	"platrium/internal/ee/tenants"
+	"platrium/internal/ee/tenantstorage"
 	core "platrium/internal/graphql"
 )
 
@@ -17,6 +18,8 @@ type Resolver struct {
 	TenantAdmin *tenants.Admin
 	// AuditLogAdmin is where audit logs are set up.
 	AuditLogAdmin *auditlog.Admin
+	// TenantStorage is how the files of organizations are kept apart.
+	TenantStorage *tenantstorage.Admin
 }
 
 // NewSchema returns the enterprise GraphQL API.

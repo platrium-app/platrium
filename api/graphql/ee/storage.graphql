@@ -1,0 +1,16 @@
+"Between whom files with the same contents are stored only once."
+enum DeduplicationScope {
+  "Within each organization. No two organizations share stored contents."
+  TENANT
+  "Between all organizations on this server."
+  CLUSTER
+}
+
+extend type Query {
+  deduplicationScope: DeduplicationScope! @requires(permission: STORAGE_BACKENDS_MANAGE)
+}
+
+extend type Mutation {
+  "Counts for what is uploaded from now on. Files that are already there stay as they are."
+  setDeduplicationScope(scope: DeduplicationScope!): DeduplicationScope! @requires(permission: STORAGE_BACKENDS_MANAGE)
+}

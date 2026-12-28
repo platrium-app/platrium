@@ -1,6 +1,7 @@
 import { useState } from "react"
 import { useSearchParams } from "react-router-dom"
 import { useMutation, useQuery } from "@apollo/client/react"
+import edition from "@edition"
 import { CircleAlertIcon, Plus, Server, ShieldCheck } from "lucide-react"
 import { PlaceholderView } from "@/components/custom/PlaceholderView"
 import { ChangeKeysModal } from "@/components/modals/ChangeKeysModal"
@@ -85,14 +86,15 @@ export default function AdminStorageBackendsView() {
         <p className="max-w-xl text-sm text-muted-foreground">
           Where this server keeps the contents of files.
         </p>
-        {types.length > 0 && (
-          <div className="ml-auto">
+        <div className="ml-auto flex items-center gap-2">
+          {edition.StorageActions && <edition.StorageActions />}
+          {types.length > 0 && (
             <Button onClick={() => setDialog({ kind: "setup" })}>
               <Plus className="size-4" />
               <span>Add storage</span>
             </Button>
-          </div>
-        )}
+          )}
+        </div>
       </div>
 
       {actionError && (
