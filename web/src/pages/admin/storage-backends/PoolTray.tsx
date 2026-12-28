@@ -79,28 +79,27 @@ export function PoolTray({
         <h2 className="truncate font-heading font-medium" title={name}>
           {name}
         </h2>
+        {edition.PoolMenu && (
+          <edition.PoolMenu pool={pool} isEmpty={backends.length === 0} />
+        )}
         {hasPools && pool.id === DEFAULT_POOL && (
           <p className="min-w-0 truncate text-xs text-muted-foreground max-sm:hidden">
             For every tenant without a pool of its own
           </p>
         )}
-        <div className="ml-auto flex shrink-0 items-center gap-1">
-          {onAdd && (
-            <Button
-              variant="outline"
-              size="sm"
-              aria-label={`Add Storage Backend to ${name}`}
-              onClick={onAdd}
-            >
-              <Plus />
-              Add
-              <span className="max-sm:hidden">Storage Backend</span>
-            </Button>
-          )}
-          {edition.PoolMenu && (
-            <edition.PoolMenu pool={pool} isEmpty={backends.length === 0} />
-          )}
-        </div>
+        {onAdd && (
+          <Button
+            variant="outline"
+            size="sm"
+            className="ml-auto"
+            aria-label={`Add Storage Backend to ${name}`}
+            onClick={onAdd}
+          >
+            <Plus />
+            Add
+            <span className="max-sm:hidden">Storage Backend</span>
+          </Button>
+        )}
       </header>
 
       {backends.length > 0 ? (

@@ -45,14 +45,14 @@ export function PoolMenu({
             <Button
               variant="ghost"
               size="icon"
-              className="size-7"
+              className="-ml-1 size-7 shrink-0"
               aria-label={`Actions for the pool ${pool.name}`}
             />
           }
         >
           <MoreHorizontal className="size-4 text-muted-foreground" />
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="min-w-44">
+        <DropdownMenuContent align="start" className="min-w-44">
           <DropdownMenuItem onClick={() => setOpen("rename")}>
             <Pencil />
             Rename
