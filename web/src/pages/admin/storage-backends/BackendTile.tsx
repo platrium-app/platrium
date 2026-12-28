@@ -1,6 +1,5 @@
 import edition from "@edition"
 import {
-  ArrowDownToLineIcon,
   ArrowRightLeftIcon,
   BanIcon,
   BoxesIcon,
@@ -25,7 +24,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { Progress } from "@/components/ui/progress"
 import { cn } from "@/lib/utils"
-import { formatBytes } from "@/lib/format"
+import { formatBytes, formatDate } from "@/lib/format"
 import { BackendStateBadge } from "./BackendStateBadge"
 import {
   currentStep,
@@ -152,6 +151,20 @@ function detail(b: BackendNode): string | null | undefined {
   return `Step ${steps.indexOf(step) + 1} of ${steps.length}: ${step.title}`
 }
 
+/** The colors of the strip, which are those of the badge. */
+function tint(b: BackendNode) {
+  switch (b.state) {
+    case "CONNECTED":
+      return "bg-emerald-500/10 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-400"
+    case "UNREACHABLE":
+    case "PROVISIONING_FAILED":
+    case "DEPROVISIONING_FAILED":
+      return "bg-destructive/10 text-destructive dark:bg-destructive/20"
+    default:
+      return "bg-muted text-muted-foreground"
+  }
+}
+
 /** A disk or bucket in its pool. */
 export function BackendTile({
   backend: b,
@@ -169,29 +182,26 @@ export function BackendTile({
   hasKeys: boolean
   onAction: (action: BackendAction, backend: BackendNode) => void
 }) {
-  const about = detail(b)
-  const place = b.name ? placeOf(b) : undefined
+  const about = detail(b) ?? (takesFiles ? "Takes new files" : null)
   const Icon = b.type === "attachedfs" ? HardDriveIcon : CloudIcon
   return (
-    <li className="flex min-h-32 flex-col rounded-3xl bg-card p-4 shadow-sm ring-1 ring-foreground/5 dark:ring-foreground/10">
-      <div className="flex items-start gap-3">
-        <span
-          className={cn(
-            "flex size-9 shrink-0 items-center justify-center rounded-2xl bg-muted",
-            b.state === "DISABLED" && "text-muted-foreground"
-          )}
-        >
-          <Icon className="size-4.5" />
-        </span>
-        <div className="min-w-0 flex-1">
-          <div className="truncate text-sm font-medium" title={nameOf(b)}>
+    <li className="flex min-h-24 overflow-hidden rounded-2xl bg-card ring-1 ring-foreground/10">
+      <div
+        className={cn(
+          "flex w-14 shrink-0 items-center justify-center",
+          tint(b)
+        )}
+      >
+        <Icon className="size-5" />
+      </div>
+      <div className="flex min-w-0 flex-1 flex-col justify-center py-3 pr-2 pl-4">
+        <div className="flex items-center gap-2">
+          <span
+            className="min-w-0 flex-1 truncate text-sm font-medium"
+            title={placeOf(b) ?? nameOf(b)}
+          >
             {nameOf(b)}
-          </div>
-          <div className="truncate text-xs text-muted-foreground" title={place}>
-            {place ? `${b.typeTitle}, ${place}` : b.typeTitle}
-          </div>
-        </div>
-        <div className="-mt-1 -mr-1.5">
+          </span>
           <RowMenu
             backend={b}
             canMove={canMove}
@@ -200,32 +210,27 @@ export function BackendTile({
             onAction={onAction}
           />
         </div>
-      </div>
-      <div className="mt-auto flex flex-col gap-2 pt-4">
-        {about && (
-          <p
-            className="line-clamp-2 text-xs text-muted-foreground first-letter:uppercase"
-            title={about}
-          >
-            {about}
-          </p>
-        )}
+        <p className="truncate pr-2 text-xs text-muted-foreground">
+          {b.typeTitle}, added {formatDate(b.createdAt)}
+        </p>
+        <div className="mt-2 flex items-center gap-2 pr-2 text-xs">
+          <BackendStateBadge backend={b} />
+          {about && (
+            <span
+              className="min-w-0 truncate text-muted-foreground first-letter:uppercase"
+              title={about}
+            >
+              {about}
+            </span>
+          )}
+        </div>
         {b.move && isMoving(b) && (
           <Progress
             value={Math.floor(b.move.progress * 100)}
             aria-label={`Migration of ${nameOf(b)}`}
-            className="**:data-[slot=progress-track]:h-1.5"
+            className="mt-2 pr-2 **:data-[slot=progress-track]:h-1"
           />
         )}
-        <div className="flex min-h-5 items-center justify-between gap-2 text-xs">
-          <BackendStateBadge backend={b} />
-          {takesFiles && (
-            <span className="flex items-center gap-1 text-muted-foreground">
-              <ArrowDownToLineIcon className="size-3.5" />
-              Takes new files
-            </span>
-          )}
-        </div>
       </div>
     </li>
   )

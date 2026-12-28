@@ -31,3 +31,8 @@ export function formatAgo(value: unknown): string {
   if (seconds < 7 * 86_400) return format.format(-Math.floor(seconds / 86_400), "day")
   return `on ${date.toLocaleDateString(undefined, { dateStyle: "medium" })}`
 }
+
+/** Only the day, for things where the time says nothing. */
+export function formatDate(value: unknown): string {
+  return new Date(String(value)).toLocaleDateString(undefined, { dateStyle: "medium" })
+}

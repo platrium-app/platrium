@@ -1,5 +1,6 @@
 import edition from "@edition"
 import { BoxesIcon, Plus } from "lucide-react"
+import { Button } from "@/components/ui/button"
 import { BackendTile, type BackendAction } from "./BackendTile"
 import {
   DEFAULT_POOL,
@@ -9,7 +10,7 @@ import {
   type PoolNode,
 } from "./types"
 
-/** A storage pool: a tray with its disks and buckets, and a free slot for the next one. */
+/** A storage pool: whose files it is for, and its disks and buckets. */
 export function PoolTray({
   pool,
   hasPools,
@@ -32,55 +33,59 @@ export function PoolTray({
   const target = backends.find((b) => b.state === "CONNECTED")
   const name = poolName(pool)
   return (
-    <section
-      aria-label={name}
-      className="rounded-4xl bg-muted/50 p-2 dark:bg-muted/30"
-    >
-      <header className="flex min-h-14 items-center gap-3 px-3 py-2">
-        <BoxesIcon className="size-5 shrink-0 text-muted-foreground" />
-        <div className="min-w-0 flex-1">
+    <section aria-label={name} className="overflow-hidden rounded-3xl border">
+      <header className="flex flex-col gap-3 border-b bg-muted/60 px-4 py-3.5">
+        <div className="flex min-h-7 items-center gap-2.5">
+          <BoxesIcon className="size-4.5 shrink-0 text-muted-foreground" />
           <h2 className="truncate font-heading font-medium" title={name}>
             {name}
           </h2>
           {hasPools && pool.id === DEFAULT_POOL && (
-            <p className="truncate text-xs text-muted-foreground">
+            <p className="min-w-0 truncate text-xs text-muted-foreground max-sm:hidden">
               For every tenant without a pool of its own
             </p>
           )}
+          <div className="ml-auto flex shrink-0 items-center gap-1">
+            {onAdd && (
+              <Button
+                variant="outline"
+                size="sm"
+                aria-label={`Add Storage Backend to ${name}`}
+                onClick={onAdd}
+              >
+                <Plus />
+                Add
+                <span className="max-sm:hidden">Storage Backend</span>
+              </Button>
+            )}
+            {edition.PoolMenu && (
+              <edition.PoolMenu pool={pool} isEmpty={backends.length === 0} />
+            )}
+          </div>
         </div>
-        {edition.PoolMenu && (
-          <edition.PoolMenu pool={pool} isEmpty={backends.length === 0} />
+        {edition.PoolTenants && (
+          <edition.PoolTenants pool={pool} canAdd={target !== undefined} />
         )}
       </header>
 
-      <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,17rem),1fr))] gap-2">
-        {backends.map((b) => (
-          <BackendTile
-            key={b.id}
-            backend={b}
-            takesFiles={b === target && backends.length > 1}
-            canMove={moveTargets(b, backends).length > 0}
-            hasPools={hasPools}
-            hasKeys={hasKeys(b)}
-            onAction={onAction}
-          />
-        ))}
-        {onAdd && (
-          <li className="flex min-h-24">
-            <button
-              type="button"
-              onClick={onAdd}
-              className="flex flex-1 flex-col items-center justify-center gap-2 rounded-3xl border border-dashed border-foreground/15 p-4 text-sm font-medium text-muted-foreground transition-colors outline-none hover:border-foreground/30 hover:bg-card hover:text-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/30"
-            >
-              <Plus className="size-5" />
-              Add Storage Backend
-            </button>
-          </li>
-        )}
-      </ul>
-
-      {edition.PoolTenants && (
-        <edition.PoolTenants pool={pool} canAdd={target !== undefined} />
+      {backends.length > 0 ? (
+        <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,19rem),1fr))] gap-3 p-3">
+          {backends.map((b) => (
+            <BackendTile
+              key={b.id}
+              backend={b}
+              takesFiles={b === target && backends.length > 1}
+              canMove={moveTargets(b, backends).length > 0}
+              hasPools={hasPools}
+              hasKeys={hasKeys(b)}
+              onAction={onAction}
+            />
+          ))}
+        </ul>
+      ) : (
+        <p className="p-4 text-sm text-muted-foreground">
+          No storage yet. Add a disk or bucket, then choose its tenants.
+        </p>
       )}
     </section>
   )

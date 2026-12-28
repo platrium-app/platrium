@@ -13,8 +13,9 @@ export type BackendType =
 export const placeOf = (b: BackendNode) =>
   b.settings.find((s) => s.name === "mount_path" || s.name === "bucket")?.value
 
-/** What to call it. One without a name goes by its folder or bucket. */
-export const nameOf = (b: BackendNode) => b.name || placeOf(b) || b.id
+/** What to call it. One without a name goes by its bucket, or the end of its path. */
+export const nameOf = (b: BackendNode) =>
+  b.name || placeOf(b)?.replace(/^.+(\/[^/]+\/[^/]+)\/?$/, "…$1") || b.id
 
 /** Whether it still has to be set up. */
 export const inSetup = (b: BackendNode) =>

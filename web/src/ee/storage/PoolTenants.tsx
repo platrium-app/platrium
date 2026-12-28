@@ -1,16 +1,18 @@
-import { useState } from "react"
+import { useState, type ReactElement, type ReactNode } from "react"
 import { useMutation, useQuery } from "@apollo/client/react"
 import {
   ArrowRightLeftIcon,
+  Building2Icon,
   ChartNoAxesColumnIcon,
   MoreHorizontal,
+  Plus,
   Search,
   Undo2Icon,
 } from "lucide-react"
 import { dialogLayout } from "@/components/custom/dialogLayout"
 import { FormDialog } from "@/components/custom/FormDialog"
 import { InfoList, InfoPopover } from "@/components/custom/InfoPopover"
-import { Avatar, AvatarFallback, AvatarGroup } from "@/components/ui/avatar"
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -41,7 +43,6 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { Spinner } from "@/components/ui/spinner"
-import { initials } from "@/components/modals/share/shareUtils"
 import { cn } from "@/lib/utils"
 import type { StoragePool } from "@/edition/types"
 import { DEFAULT_POOL, poolName } from "@/pages/admin/storage-backends/types"
@@ -60,7 +61,7 @@ import {
 } from "./useTenantStorage"
 
 /** How many tenants a pool names. The others are in the list. */
-const NAMED = 3
+const NAMED = 6
 
 const FACTS = [
   "Every tenant uses exactly one pool, and its files can be in any storage there.",
@@ -100,49 +101,55 @@ export function PoolTenants({
   const others = (names?.tenants.length ?? 0) - tenants.length
   const hasPools = (data?.storagePools.length ?? 0) > 1
 
-  const moving = tenants.filter((t) => isMoving(t.storage))
   const named = tenants.slice(0, NAMED)
   const more = tenants.length - named.length
+  const canAddOne = canAdd && others > 0
 
-  if (!data || !names) return <div className="h-12" />
+  if (!data || !names) return <div className="h-6" />
+  if (tenants.length === 0 && !canAdd) return null
   return (
-    <footer className="flex min-h-12 items-center gap-3 px-3 pt-2 pb-1 text-sm">
-      {tenants.length > 0 ? (
-        <>
-          <AvatarGroup className="-space-x-1.5">
-            {named.map((t) => (
-              <TenantAvatar key={t.id} name={t.name} />
-            ))}
-          </AvatarGroup>
-          <div className="min-w-0 flex-1">
-            <p className="truncate">
-              {listed([
-                ...named.map((t) => t.name),
-                ...(more > 0 ? [`${more} more`] : []),
-              ])}
-            </p>
-            {moving.length > 0 && (
-              <p className="truncate text-xs text-muted-foreground tabular-nums">
-                {moving.length === 1
-                  ? `Moving ${moving[0].name}: ${stageOf(moving[0].storage)}`
-                  : `Moving ${moving.length} tenants`}
-              </p>
-            )}
-          </div>
-        </>
-      ) : (
-        <p className="flex-1 text-muted-foreground">
-          {canAdd ? "No tenants yet" : "Add storage first, then tenants"}
-        </p>
+    <div className="flex min-h-6 flex-wrap items-center gap-1.5">
+      {named.map((t) =>
+        hasPools ? (
+          <TenantMenu
+            key={t.id}
+            tenant={t}
+            inDefault={pool.id === DEFAULT_POOL}
+            onOpen={(to) => setOpen({ tenant: t, to })}
+            trigger={
+              <Button
+                variant="outline"
+                size="xs"
+                className="max-w-full min-w-0"
+              />
+            }
+          >
+            <TenantLabel tenant={t} />
+          </TenantMenu>
+        ) : (
+          <Badge key={t.id} variant="outline" className="h-6 max-w-full">
+            <TenantLabel tenant={t} />
+          </Badge>
+        )
       )}
-      {hasPools && (tenants.length > 0 || canAdd) && (
+      {more > 0 && (
+        <Button variant="outline" size="xs" onClick={() => setOpen("list")}>
+          {more.toLocaleString()} more
+        </Button>
+      )}
+      {tenants.length === 0 && (
+        <p className="text-xs text-muted-foreground">No tenants yet</p>
+      )}
+      {canAddOne && (
         <Button
-          variant="outline"
-          size="sm"
-          aria-label={`Tenants of ${poolName(pool)}`}
-          onClick={() => setOpen(tenants.length > 0 ? "list" : "add")}
+          variant="ghost"
+          size="xs"
+          className="text-muted-foreground"
+          aria-label={`Add a tenant to ${poolName(pool)}`}
+          onClick={() => setOpen("add")}
         >
-          {tenants.length > 0 ? "Manage" : "Add tenant"}
+          <Plus />
+          Add tenant
         </Button>
       )}
 
@@ -150,7 +157,7 @@ export function PoolTenants({
         <TenantsDialog
           pool={pool}
           tenants={tenants}
-          onAdd={canAdd && others > 0 ? () => setOpen("add") : undefined}
+          onAdd={canAddOne ? () => setOpen("add") : undefined}
           onOpen={(tenant, to) => setOpen({ tenant, to })}
           onClose={() => setOpen(null)}
         />
@@ -169,18 +176,27 @@ export function PoolTenants({
           onClose={() => setOpen(null)}
         />
       )}
-    </footer>
+    </div>
   )
 }
 
-const listed = (names: string[]) =>
-  new Intl.ListFormat("en", { type: "conjunction" }).format(names)
-
-function TenantAvatar({ name }: { name: string }) {
+/** The name of a tenant, and how far its files are if they move. */
+function TenantLabel({ tenant }: { tenant: Tenant }) {
+  const stage = stageOf(tenant.storage)
   return (
-    <Avatar size="sm">
-      <AvatarFallback>{initials(name)[0]}</AvatarFallback>
-    </Avatar>
+    <>
+      {isMoving(tenant.storage) && tenant.storage?.move?.state === "RUNNING" ? (
+        <Spinner className="size-3" />
+      ) : (
+        <Building2Icon className="text-muted-foreground" />
+      )}
+      <span className="truncate">{tenant.name}</span>
+      {stage && (
+        <span className="font-normal text-muted-foreground tabular-nums">
+          {stage}
+        </span>
+      )}
+    </>
   )
 }
 
@@ -235,7 +251,7 @@ function TenantsDialog({
           <ul className="flex flex-col">
             {found.map((t) => (
               <li key={t.id} className="flex items-center gap-3 py-1.5">
-                <TenantAvatar name={t.name} />
+                <Building2Icon className="size-4 shrink-0 text-muted-foreground" />
                 <span className="min-w-0 flex-1 truncate text-sm">
                   {t.name}
                 </span>
@@ -257,7 +273,17 @@ function TenantsDialog({
                   tenant={t}
                   inDefault={pool.id === DEFAULT_POOL}
                   onOpen={(to) => onOpen(t, to)}
-                />
+                  trigger={
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="size-7"
+                      aria-label={`Actions for ${t.name}`}
+                    />
+                  }
+                >
+                  <MoreHorizontal className="size-4 text-muted-foreground" />
+                </TenantMenu>
               </li>
             ))}
             {found.length === 0 && (
@@ -283,29 +309,23 @@ function TenantMenu({
   tenant,
   inDefault,
   onOpen,
+  trigger,
+  children,
 }: {
   tenant: Tenant
   inDefault: boolean
   /** Without a pool, it shows how far the files are if they move. */
   onOpen: (to?: string) => void
+  /** The button that opens it. */
+  trigger: ReactElement
+  children: ReactNode
 }) {
   const { storage } = tenant
   const stage = stageOf(storage)
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger
-        render={
-          <Button
-            variant="ghost"
-            size="icon"
-            className="size-7"
-            aria-label={`Actions for ${tenant.name}`}
-          />
-        }
-      >
-        <MoreHorizontal className="size-4 text-muted-foreground" />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="min-w-60">
+      <DropdownMenuTrigger render={trigger}>{children}</DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="min-w-60">
         {stage && (
           <DropdownMenuItem onClick={() => onOpen()}>
             <ChartNoAxesColumnIcon />
