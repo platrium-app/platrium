@@ -1,5 +1,9 @@
 //! Names as this computer can show them. The server's names never change because of it.
 
+use unicode_normalization::UnicodeNormalization;
+
+use super::{Error, Result};
+
 /// The longest name that Linux takes, in bytes.
 const LONGEST: usize = 255;
 
@@ -7,8 +11,28 @@ const LONGEST: usize = 255;
 pub fn clean(name: &str) -> String {
     match name {
         "" | "." | ".." => "_".into(),
-        _ => numbered(&name.replace(['/', '\0'], "_"), None),
+        _ => numbered(&composed(name).replace(['/', '\0'], "_"), None),
     }
+}
+
+/// Accents can be written in two ways. The server has only this one.
+pub fn composed(name: &str) -> String {
+    name.nfc().collect()
+}
+
+/// A name that somebody gives here, as the server will have it.
+pub fn given(name: &str) -> Result<String> {
+    if name.contains(|c: char| c == '\\' || c == '/' || c.is_ascii_control()) {
+        return Err(Error::Invalid);
+    }
+    Ok(composed(name))
+}
+
+/// Whether programs use such names only while they work. These files stay on this computer.
+pub fn is_temporary(name: &str) -> bool {
+    let starts = ["~$", ".~lock.", ".goutputstream-", ".fuse_hidden", ".Trash-", ".nfs", ".#"];
+    let ends = [".swp", ".swo", ".swx", ".part", ".crdownload", ".tmp"];
+    starts.iter().any(|s| name.starts_with(s)) || ends.iter().any(|e| name.ends_with(e)) || name == "4913"
 }
 
 /// The name for the second item called the same, the third and so on: "Logo (2).png".

@@ -3,7 +3,7 @@ title: Your Files as a Folder
 description: See your files in Platrium in any program on Linux.
 ---
 
-`platrium-agent` shows your files as a normal folder on Linux. They can be opened and copied, but not changed. Contents are downloaded when a program reads them.
+`platrium-agent` shows your files as a normal folder on Linux. Open, change, move and delete them there as anywhere else. Contents are downloaded when a program needs them.
 
 It needs the package `fuse3`, which most distributions have installed already. `npx nx build desktop` builds it next to `platrium`, in `desktop/target/release`.
 
@@ -26,6 +26,20 @@ If the same address is signed in to two servers, the second folder has the name 
 | `--mount FOLDER` | `PLATRIUM_MOUNT` | Show the files in another folder, which must be empty or not exist. |
 | `--cache-gb NUMBER` | `PLATRIUM_CACHE_GB` | How many gigabytes of contents to keep for each account. The default is 10. |
 
-What somebody changes on the server appears here within about 20 seconds while you use the files. Folders and contents that you opened before are also there without a connection.
+## Changes
 
-Contents are kept in `~/.cache/platrium` and the list of files in `~/.local/state/platrium`, where only you can read them. Signing out deletes both for that account.
+What you change is sent to the server a few seconds after a program has saved it. Deleted files go to the trash of the drive, where you can restore them in the web app. Drives themselves can only be managed in the web app.
+
+What somebody changes on the server appears here within about 20 seconds while you use the files. Folders and contents that you opened before are also there without a connection. You can change them too, and the changes are sent when the server can be reached again. This lists what the server doesn't have yet, and why if it refused something:
+
+```bash
+platrium-agent --unsent
+```
+
+If somebody else changed the same file meanwhile, your version becomes the current one, and theirs stays in the version history. Temporary files of programs, such as `.~lock.report.odt#`, stay on this computer.
+
+Links and permissions as on a Linux disk don't exist here, so `ln` fails and `chmod` changes nothing.
+
+## Where It Is Kept
+
+Contents are kept in `~/.cache/platrium` and the list of files in `~/.local/state/platrium`, where only you can read them. Signing out deletes both for that account. If there are changes that the server doesn't have by then, those files are moved to `~/.local/share/platrium/unsent`.

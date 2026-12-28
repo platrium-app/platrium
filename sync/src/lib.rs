@@ -1,21 +1,25 @@
-//! Keeps a picture of an account's files on this computer and follows the server's change feed.
-//! What shows the files to the system, such as FUSE, is a thin layer on top.
+//! Keeps a picture of an account's files on this computer, follows the server's change feed, and
+//! sends what is changed here. What shows the files to the system, such as FUSE, is a thin layer
+//! on top.
 
-#[cfg(unix)]
-mod cache; // Windows keeps contents itself.
+mod cache;
 mod engine;
 #[cfg(test)]
 mod engine_tests;
+mod files;
 mod names;
+mod sending;
+#[cfg(test)]
+mod sending_tests;
 mod server;
 mod store;
+#[cfg(test)]
+mod testing;
 
-#[cfg(unix)]
-pub use cache::{Cache, Reader};
-pub use engine::Sync;
+pub use engine::{Folders, Sync, Timing};
 pub use names::clean;
-pub use server::{Change, Changes, Item, Page, RemoteServer, Root, Server};
-pub use store::Entry;
+pub use server::{Change, Changes, Item, Page, RemoteServer, Rights, Root, Server};
+pub use store::{Entry, Unsent, rescue_all, unsent};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Error {
@@ -25,6 +29,16 @@ pub enum Error {
     SignedOut,
     /// The feed can't say what changed since a token, so everything has to be listed again.
     Expired,
+    /// The server said no and will say so again, or would if it was asked.
+    Refused(String),
+    /// Something else has that name.
+    Exists,
+    /// A folder that is to go has something in it.
+    NotEmpty,
+    /// No item can have that name.
+    Invalid,
+    /// There is no room left on this computer.
+    Full,
     /// It may work later, for example when the server can be reached again.
     Failed(String),
 }
@@ -37,7 +51,11 @@ impl std::fmt::Display for Error {
             Self::Gone => "it is not there",
             Self::SignedOut => "the server doesn't accept the token any more",
             Self::Expired => "the token of the feed is too old",
-            Self::Failed(why) => why,
+            Self::Exists => "there is something with that name",
+            Self::NotEmpty => "the folder is not empty",
+            Self::Full => "the disk is full",
+            Self::Invalid => "that name is not allowed",
+            Self::Refused(why) | Self::Failed(why) => why,
         })
     }
 }
@@ -52,6 +70,6 @@ impl From<rusqlite::Error> for Error {
 
 impl From<std::io::Error> for Error {
     fn from(e: std::io::Error) -> Self {
-        Self::Failed(e.to_string())
+        if e.kind() == std::io::ErrorKind::StorageFull { Self::Full } else { Self::Failed(e.to_string()) }
     }
 }

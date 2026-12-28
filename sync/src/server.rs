@@ -1,6 +1,7 @@
 //! What the sync of an account asks of its server.
 
 use std::collections::HashMap;
+use std::fs::File;
 use std::future::Future;
 
 use graphql_client::{GraphQLQuery, Response};
@@ -8,12 +9,12 @@ use platrium_restapi::apis::configuration::Configuration;
 use platrium_restapi::apis::{self, sync_api};
 use platrium_restapi::models;
 use platrium_sdk::client::PlatriumClient;
-use platrium_sdk::client::files::DownloadSession;
+use platrium_sdk::client::files::{DownloadSession, UploadSource, into_descriptor};
 use platrium_sdk::errors::PlatriumError;
 use reqwest::StatusCode;
 
 use super::{Error, Result};
-use queries::{FolderContents, OneItem, folder_contents, one_item};
+use queries::*;
 
 /// A drive, a folder or a file as the server has it.
 #[derive(Clone, Debug, PartialEq)]
@@ -27,6 +28,30 @@ pub struct Item {
     /// In milliseconds since 1970.
     pub created: i64,
     pub updated: i64,
+    pub rights: Rights,
+}
+
+/// What the user may do with an item, as far as it matters here.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Rights(pub u8);
+
+impl Rights {
+    /// Add something to a folder.
+    pub const CREATE: Self = Self(1);
+    /// Change the contents or the name.
+    pub const EDIT: Self = Self(2);
+    pub const MOVE: Self = Self(4);
+    pub const TRASH: Self = Self(8);
+    pub const ALL: Self = Self(15);
+
+    pub fn include(self, right: Self) -> bool {
+        self.0 & right.0 == right.0
+    }
+
+    fn named(names: &[String]) -> Self {
+        let rights = [("CREATE", Self::CREATE), ("EDIT", Self::EDIT), ("MOVE", Self::MOVE), ("TRASH", Self::TRASH)];
+        Self(rights.iter().filter(|(name, _)| names.iter().any(|n| n == name)).map(|(_, right)| right.0).sum())
+    }
 }
 
 /// A drive, with a token that stands for how it is now.
@@ -68,6 +93,17 @@ pub trait Server: Send + Sync + 'static {
     fn open(&self, id: &str, version: &str) -> impl Future<Output = Result<Self::File>> + Send;
     /// The bytes from `start` up to and with `end`.
     fn read(&self, file: &Self::File, start: u64, end: u64) -> impl Future<Output = Result<Vec<u8>>> + Send;
+
+    /// Returns the ID of the new folder.
+    fn create_folder(&self, parent: &str, name: &str) -> impl Future<Output = Result<String>> + Send;
+    /// Returns the ID of the new file, and its version.
+    fn create_file(&self, parent: &str, name: &str, content: File) -> impl Future<Output = Result<(String, String)>> + Send;
+    /// Returns the new version. If somebody saved since `base`, theirs stays in the history.
+    fn save(&self, id: &str, base: Option<String>, content: File) -> impl Future<Output = Result<String>> + Send;
+    fn rename(&self, id: &str, name: &str) -> impl Future<Output = Result<()>> + Send;
+    fn move_to(&self, id: &str, parent: &str) -> impl Future<Output = Result<()>> + Send;
+    fn trash(&self, id: &str) -> impl Future<Output = Result<()>> + Send;
+    fn restore(&self, id: &str) -> impl Future<Output = Result<()>> + Send;
 }
 
 /// Made from `queries.graphql` and the schema by `build.rs`.
@@ -113,11 +149,7 @@ impl RemoteServer {
         let answer: Response<Q::ResponseData> = answer.json().await.map_err(|e| Error::Failed(e.to_string()))?;
         if let Some(e) = answer.errors.unwrap_or_default().into_iter().next() {
             let code = e.extensions.as_ref().and_then(|e: &HashMap<_, _>| e.get("code")).and_then(|c| c.as_str());
-            return Err(match code {
-                Some("NOT_FOUND" | "FORBIDDEN") => Error::Gone,
-                Some("UNAUTHENTICATED") => Error::SignedOut,
-                _ => Error::Failed(e.message),
-            });
+            return Err(graphql_error(code.unwrap_or_default(), e.message));
         }
         answer.data.ok_or_else(|| Error::Failed("the server gave an empty answer".into()))
     }
@@ -140,7 +172,7 @@ impl Server for RemoteServer {
 
     async fn contents(&self, folder: &str, after: Option<String>) -> Result<Page> {
         let variables = folder_contents::Variables { folder_id: folder.into(), first: PAGE, after };
-        let contents = self.ask::<FolderContents>(variables).await?.folder_contents;
+        let contents = self.ask::<FolderContents>(variables).await.map_err(unseen)?.folder_contents;
         Ok(Page {
             items: contents.edges.into_iter().map(|e| e.node.into()).collect(),
             next: contents.page_info.end_cursor.filter(|_| contents.page_info.has_next_page),
@@ -148,15 +180,49 @@ impl Server for RemoteServer {
     }
 
     async fn item(&self, id: &str) -> Result<Item> {
-        Ok(self.ask::<OneItem>(one_item::Variables { id: id.into() }).await?.item.ok_or(Error::Gone)?.into())
+        Ok(self.ask::<OneItem>(one_item::Variables { id: id.into() }).await.map_err(unseen)?.item.ok_or(Error::Gone)?.into())
     }
 
     async fn open(&self, id: &str, version: &str) -> Result<DownloadSession> {
-        self.sdk.files().create_download_session(id.into(), Some(version.into())).await.map_err(sdk_error)
+        self.sdk.files().create_download_session(id.into(), Some(version.into())).await.map_err(sdk_error).map_err(unseen)
     }
 
     async fn read(&self, file: &DownloadSession, start: u64, end: u64) -> Result<Vec<u8>> {
-        file.read_range(start, end).await.map_err(sdk_error)
+        file.read_range(start, end).await.map_err(sdk_error).map_err(unseen)
+    }
+
+    async fn create_folder(&self, parent: &str, name: &str) -> Result<String> {
+        let variables = create_folder::Variables { parent_id: parent.into(), name: name.into() };
+        Ok(self.ask::<CreateFolder>(variables).await?.create_folder.id)
+    }
+
+    async fn create_file(&self, parent: &str, name: &str, content: File) -> Result<(String, String)> {
+        let source = UploadSource::new(name.into(), into_descriptor(content));
+        let made = self.sdk.files().upload(parent.into(), &source, None).await.map_err(sdk_error)?;
+        Ok((made.file_id, made.version_id))
+    }
+
+    async fn save(&self, id: &str, base: Option<String>, content: File) -> Result<String> {
+        let source = UploadSource::new(String::new(), into_descriptor(content));
+        Ok(self.sdk.files().overwrite(id.into(), &source, None, base).await.map_err(sdk_error)?.version_id)
+    }
+
+    async fn rename(&self, id: &str, name: &str) -> Result<()> {
+        self.ask::<RenameItem>(rename_item::Variables { id: id.into(), name: name.into() }).await.map(|_| ())
+    }
+
+    async fn move_to(&self, id: &str, parent: &str) -> Result<()> {
+        self.ask::<MoveItem>(move_item::Variables { id: id.into(), parent_id: parent.into() }).await.map(|_| ())
+    }
+
+    async fn trash(&self, id: &str) -> Result<()> {
+        let failures = self.ask::<DeleteItem>(delete_item::Variables { id: id.into() }).await?.failures;
+        failures.into_iter().next().map_or(Ok(()), |f| Err(graphql_error(&f.code, f.message)))
+    }
+
+    async fn restore(&self, id: &str) -> Result<()> {
+        let failures = self.ask::<RestoreItem>(restore_item::Variables { id: id.into() }).await?.failures;
+        failures.into_iter().next().map_or(Ok(()), |f| Err(graphql_error(&f.code, f.message)))
     }
 }
 
@@ -169,6 +235,7 @@ impl From<models::SyncItem> for Item {
             file: item.version_id.map(|version| (version, item.size.unwrap_or(0).max(0) as u64)),
             created: item.created_at.timestamp_millis(),
             updated: item.updated_at.timestamp_millis(),
+            rights: Rights::named(&item.capabilities),
         }
     }
 }
@@ -187,6 +254,7 @@ macro_rules! from_graphql {
                     },
                     created: item.created_at.timestamp_millis(),
                     updated: item.updated_at.timestamp_millis(),
+                    rights: Rights::named(&item.my_capabilities),
                 }
             }
         }
@@ -194,6 +262,20 @@ macro_rules! from_graphql {
 }
 from_graphql!(folder_contents);
 from_graphql!(one_item);
+
+/// What the user may not see looks as if it wasn't there.
+fn unseen(e: Error) -> Error {
+    if matches!(e, Error::Refused(_)) { Error::Gone } else { e }
+}
+
+fn graphql_error(code: &str, message: String) -> Error {
+    match code {
+        "NOT_FOUND" => Error::Gone,
+        "UNAUTHENTICATED" => Error::SignedOut,
+        "FORBIDDEN" | "CONFLICT" | "BAD_REQUEST" | "STORAGE_FULL" => Error::Refused(message),
+        _ => Error::Failed(message),
+    }
+}
 
 fn rest_error<T>(e: apis::Error<T>) -> Error {
     match e {
@@ -210,7 +292,8 @@ fn rest_error<T>(e: apis::Error<T>) -> Error {
 fn sdk_error(e: PlatriumError) -> Error {
     match e {
         PlatriumError::Unauthorized(_) => Error::SignedOut,
-        PlatriumError::Forbidden(_) | PlatriumError::NotFound(_) => Error::Gone,
+        PlatriumError::NotFound(_) => Error::Gone,
+        PlatriumError::Forbidden(why) | PlatriumError::Conflict(why) | PlatriumError::BadRequest(why) | PlatriumError::StorageFull(why) => Error::Refused(why),
         e => Error::Failed(e.message().into()),
     }
 }

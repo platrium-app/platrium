@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::fs;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -13,10 +13,11 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result, bail};
 use fuser::{
-    BackgroundSession, Config, Errno, FileAttr, FileHandle, FileType, Filesystem, FopenFlags, Generation, INodeNo, InitFlags, KernelConfig, LockOwner,
-    MountOption, OpenFlags, ReplyAttr, ReplyData, ReplyDirectory, ReplyDirectoryPlus, ReplyEmpty, ReplyEntry, ReplyOpen, Request,
+    BackgroundSession, Config, Errno, FileAttr, FileHandle, FileType, Filesystem, FopenFlags, Generation, INodeNo, InitFlags, KernelConfig, LockOwner, Mode,
+    MountOption, OpenAccMode, OpenFlags, Owner, RenameFlags, ReplyAttr, ReplyCreate, ReplyData, ReplyDirectory, ReplyDirectoryPlus, ReplyEmpty,
+    ReplyEntry, ReplyOpen, ReplyStatfs, ReplyWrite, Request, SecurityContext, SetAttr, TimeOrNow, WriteFlags,
 };
-use platrium_sync::{Entry, Error, Reader, RemoteServer};
+use platrium_sync::{Entry, Error, Rights};
 use tokio::runtime::Handle;
 use tokio::sync::Notify;
 
@@ -33,7 +34,8 @@ const PATIENCE_READING: Duration = Duration::from_secs(120);
 const ITEM_BITS: u32 = 40;
 
 /// Shows them until the session is dropped. `over` is told when somebody else unmounts it.
-pub fn mount(folder: &Path, shown: Shown, over: Arc<Notify>) -> Result<BackgroundSession> {
+/// `disk` is a folder where contents are kept.
+pub fn mount(folder: &Path, disk: PathBuf, shown: Shown, over: Arc<Notify>) -> Result<BackgroundSession> {
     // One that was left behind by an agent that crashed.
     if fs::metadata(folder).is_err_and(|e| e.raw_os_error() == Some(107 /* ENOTCONN */)) {
         unmount(folder)?;
@@ -45,10 +47,10 @@ pub fn mount(folder: &Path, shown: Shown, over: Arc<Notify>) -> Result<Backgroun
     // The folder belongs to whoever runs the agent, and so does everything in it.
     let owner = fs::metadata(folder)?;
     let (uid, gid) = (std::os::unix::fs::MetadataExt::uid(&owner), std::os::unix::fs::MetadataExt::gid(&owner));
-    let view = View { shown, open: Default::default(), next: AtomicU64::new(1), started: SystemTime::now(), uid, gid };
+    let view = View { shown, disk, open: Default::default(), next: AtomicU64::new(1), started: SystemTime::now(), uid, gid };
     let mut config = Config::default();
     config.mount_options = vec![
-        MountOption::RO,
+        MountOption::DefaultPermissions,
         MountOption::NoSuid,
         MountOption::NoDev,
         MountOption::FSName("platrium".into()),
@@ -74,6 +76,7 @@ struct Fuse {
 
 struct View {
     shown: Shown,
+    disk: PathBuf,
     open: Mutex<HashMap<u64, Open>>,
     /// The next handle.
     next: AtomicU64,
@@ -87,7 +90,7 @@ struct View {
 enum Open {
     /// What was in it at that moment, so that nothing is left out or comes twice.
     Folder(Arc<Vec<(String, FileAttr)>>),
-    File(FileAttr, Arc<Reader<RemoteServer>>),
+    File { files: Arc<Files>, number: u64, writing: bool },
 }
 
 type Answer<T> = std::result::Result<T, Errno>;
@@ -106,9 +109,13 @@ fn inode(files: &Files, number: u64) -> INodeNo {
 fn errno(e: Error) -> Errno {
     match e {
         Error::Gone => Errno::ENOENT,
-        Error::SignedOut => Errno::EACCES,
+        Error::SignedOut | Error::Refused(_) => Errno::EACCES,
+        Error::Exists => Errno::EEXIST,
+        Error::NotEmpty => Errno::ENOTEMPTY,
+        Error::Invalid => Errno::EINVAL,
+        Error::Full => Errno::ENOSPC,
         Error::Expired | Error::Failed(_) => {
-            eprintln!("The server can't be asked: {e}");
+            eprintln!("Something went wrong with a file: {e}");
             Errno::EIO
         }
     }
@@ -149,7 +156,7 @@ impl View {
             ctime: self.started,
             crtime: self.started,
             kind: FileType::Directory,
-            perm: 0o500,
+            perm: 0o500, // The accounts and drives themselves can't be changed.
             nlink: 2,
             uid: self.uid,
             gid: self.gid,
@@ -163,21 +170,19 @@ impl View {
         let time = |milliseconds: i64| UNIX_EPOCH + Duration::from_millis(milliseconds.max(0) as u64);
         let updated = time(entry.updated);
         let item = FileAttr { atime: updated, mtime: updated, ctime: updated, crtime: time(entry.created), ..self.folder(inode(files, entry.number)) };
-        if entry.is_folder() {
-            return item;
+        let may_change = |right| if entry.rights.include(right) { 0o200 } else { 0 };
+        if entry.is_folder {
+            return FileAttr { perm: 0o500 | may_change(Rights::CREATE), ..item };
         }
-        FileAttr { size: entry.size, blocks: entry.size.div_ceil(512), kind: FileType::RegularFile, perm: 0o400, nlink: 1, ..item }
+        let perm = 0o400 | may_change(Rights::EDIT);
+        FileAttr { size: entry.size, blocks: entry.size.div_ceil(512), kind: FileType::RegularFile, perm, nlink: 1, ..item }
     }
 
     fn attributes(&self, inode: INodeNo) -> Answer<FileAttr> {
-        let known = match self.place(inode)? {
-            Place::In(files, Some(number)) => files.sync.entry(number).map(|entry| self.item(&files, &entry)),
-            _ => return Ok(self.folder(inode)),
-        };
-        // It is gone or has other contents, but whoever has it open still sees it.
-        let open = self.open.lock().expect("open lock");
-        let still_open = || open.values().find_map(|open| if let Open::File(file, _) = open && file.ino == inode { Some(*file) } else { None });
-        known.or_else(|e| still_open().ok_or_else(|| stale(e)))
+        match self.place(inode)? {
+            Place::In(files, Some(number)) => files.sync.entry(number).map(|entry| self.item(&files, &entry)).map_err(stale),
+            _ => Ok(self.folder(inode)),
+        }
     }
 
     async fn child(&self, folder: INodeNo, name: &OsStr) -> Answer<FileAttr> {
@@ -217,11 +222,66 @@ impl View {
         Ok(children)
     }
 
-    fn file(&self, inode: INodeNo) -> Answer<Open> {
-        let Place::In(files, Some(number)) = self.place(inode)? else { return Err(Errno::EISDIR) };
-        let entry = files.sync.entry(number).map_err(stale)?;
-        let attributes = self.item(&files, &entry);
-        Ok(Open::File(attributes, files.sync.reader(&files.cache, entry).map_err(errno)?))
+    fn item_at(&self, inode: INodeNo) -> Answer<(Arc<Files>, u64)> {
+        match self.place(inode)? {
+            Place::In(files, Some(number)) => Ok((files, number)),
+            _ => Err(Errno::EACCES),
+        }
+    }
+
+    fn open_file(&self, inode: INodeNo, writing: bool) -> Answer<Open> {
+        let (files, number) = self.item_at(inode)?;
+        files.sync.open_file(number, writing).map_err(stale)?;
+        Ok(Open::File { files, number, writing })
+    }
+
+    fn close(&self, handle: FileHandle) {
+        if let Some(Open::File { files, number, writing }) = self.open.lock().expect("open lock").remove(&handle.0) {
+            files.sync.close_file(number, writing);
+        }
+    }
+
+    async fn create(&self, folder: INodeNo, name: &OsStr, is_file: bool) -> Answer<(FileAttr, Arc<Files>, u64)> {
+        let (files, folder) = self.item_at(folder)?;
+        let name = name.to_str().ok_or(Errno::EINVAL)?;
+        let create = async { if is_file { files.sync.create_file(folder, name).await } else { files.sync.create_folder(folder, name).await } };
+        let entry = in_time(PATIENCE, create).await?;
+        Ok((self.item(&files, &entry), files, entry.number))
+    }
+
+    async fn delete(&self, folder: INodeNo, name: &OsStr) -> Answer<()> {
+        let (files, folder) = self.item_at(folder)?;
+        in_time(PATIENCE, files.sync.delete(folder, name.to_str().ok_or(Errno::ENOENT)?)).await
+    }
+
+    async fn rename(&self, from: (INodeNo, &OsStr), to: (INodeNo, &OsStr), flags: RenameFlags) -> Answer<()> {
+        if !RenameFlags::RENAME_NOREPLACE.contains(flags) {
+            return Err(Errno::EINVAL);
+        }
+        let ((files, folder), (other_files, other)) = (self.item_at(from.0)?, self.item_at(to.0)?);
+        if files.index != other_files.index {
+            // Programs then copy it.
+            return Err(Errno::EXDEV);
+        }
+        let from = (folder, from.1.to_str().ok_or(Errno::ENOENT)?);
+        let to = (other, to.1.to_str().ok_or(Errno::EINVAL)?);
+        in_time(PATIENCE, files.sync.rename(from, to, flags.is_empty())).await
+    }
+
+    /// The size and the time. Who may do what is up to the server, so that is left alone.
+    async fn change(&self, inode: INodeNo, changes: &SetAttr) -> Answer<FileAttr> {
+        let (files, number) = self.item_at(inode)?;
+        if let Some(size) = changes.size {
+            files.sync.open_file(number, true).map_err(stale)?;
+            let resized = in_time(PATIENCE_READING, files.sync.resize(number, size)).await;
+            files.sync.close_file(number, true);
+            resized?;
+        }
+        if let Some(time) = changes.mtime {
+            let time = if let TimeOrNow::SpecificTime(time) = time { time } else { SystemTime::now() };
+            files.sync.set_modified(number, time).map_err(stale)?;
+        }
+        self.attributes(inode)
     }
 
     fn opened(&self, what: Open) -> FileHandle {
@@ -235,15 +295,26 @@ impl View {
     }
 
     async fn read(&self, handle: FileHandle, offset: u64, size: u32) -> Answer<Vec<u8>> {
-        let Open::File(_, reader) = self.handle(handle)? else { return Err(Errno::EISDIR) };
+        let Open::File { files, number, .. } = self.handle(handle)? else { return Err(Errno::EISDIR) };
         let mut buffer = vec![0; size as usize];
-        let read = match in_time(PATIENCE_READING, reader.read(offset, &mut buffer)).await {
+        let read = match in_time(PATIENCE_READING, files.sync.read(number, offset, &mut buffer)).await {
             // The file is there, but may not be read, or no longer.
             Err(e) if e.code() == Errno::ENOENT.code() => return Err(Errno::EACCES),
             read => read?,
         };
         buffer.truncate(read);
         Ok(buffer)
+    }
+
+    async fn write(&self, handle: FileHandle, offset: u64, content: &[u8]) -> Answer<()> {
+        let Open::File { files, number, .. } = self.handle(handle)? else { return Err(Errno::EISDIR) };
+        // The first time, the whole file has to be here.
+        in_time(PATIENCE_READING, files.sync.write(number, offset, content)).await
+    }
+
+    fn sync(&self, handle: FileHandle) -> Answer<()> {
+        let Open::File { files, number, .. } = self.handle(handle)? else { return Err(Errno::EISDIR) };
+        files.sync.sync_file(number).map_err(errno)
     }
 
     /// What comes after an offset in a folder, each with the offset that follows it.
@@ -255,6 +326,13 @@ impl View {
             }
         }
         Ok(())
+    }
+}
+
+fn finish(done: Answer<()>, reply: ReplyEmpty) {
+    match done {
+        Ok(()) => reply.ok(),
+        Err(e) => reply.error(e),
     }
 }
 
@@ -315,8 +393,88 @@ impl Filesystem for Fuse {
         reply.ok();
     }
 
-    fn open(&self, _: &Request, inode: INodeNo, _: OpenFlags, _: bool, reply: ReplyOpen) {
-        match self.view.file(inode) {
+    fn setattr(&self, _: &Request, inode: INodeNo, changes: SetAttr, _: Option<FileHandle>, _: bool, reply: ReplyAttr) {
+        let view = self.view.clone();
+        self.runtime.spawn(async move {
+            match view.change(inode, &changes).await {
+                Ok(attributes) => reply.attr(&FRESH, &attributes),
+                Err(e) => reply.error(e),
+            }
+        });
+    }
+
+    fn create(
+        &self, _: &Request, folder: INodeNo, name: &OsStr, _: Mode, _: Mode, _: OpenFlags, _: bool, _: Owner, _: &[SecurityContext<'_>], reply: ReplyCreate,
+    ) {
+        let (view, name) = (self.view.clone(), name.to_owned());
+        self.runtime.spawn(async move {
+            match view.create(folder, &name, true).await {
+                Ok((about, files, number)) => {
+                    let handle = view.opened(Open::File { files, number, writing: true });
+                    reply.created(&FRESH, &about, Generation(0), handle, FopenFlags::FOPEN_KEEP_CACHE);
+                }
+                Err(e) => reply.error(e),
+            }
+        });
+    }
+
+    fn mkdir(&self, _: &Request, folder: INodeNo, name: &OsStr, _: Mode, _: Mode, _: Owner, _: &[SecurityContext<'_>], reply: ReplyEntry) {
+        let (view, name) = (self.view.clone(), name.to_owned());
+        self.runtime.spawn(async move {
+            match view.create(folder, &name, false).await {
+                Ok((about, ..)) => reply.entry(&FRESH, &about, Generation(0)),
+                Err(e) => reply.error(e),
+            }
+        });
+    }
+
+    fn unlink(&self, _: &Request, folder: INodeNo, name: &OsStr, reply: ReplyEmpty) {
+        let (view, name) = (self.view.clone(), name.to_owned());
+        self.runtime.spawn(async move { finish(view.delete(folder, &name).await, reply) });
+    }
+
+    fn rmdir(&self, request: &Request, folder: INodeNo, name: &OsStr, reply: ReplyEmpty) {
+        self.unlink(request, folder, name, reply);
+    }
+
+    fn rename(
+        &self, _: &Request, from: INodeNo, name: &OsStr, to: INodeNo, new_name: &OsStr, flags: RenameFlags, _: Option<Owner>, reply: ReplyEmpty,
+    ) {
+        let (view, name, new_name) = (self.view.clone(), name.to_owned(), new_name.to_owned());
+        self.runtime.spawn(async move { finish(view.rename((from, &name), (to, &new_name), flags).await, reply) });
+    }
+
+    fn write(
+        &self, _: &Request, _: INodeNo, handle: FileHandle, offset: u64, content: &[u8], _: WriteFlags, _: OpenFlags, _: Option<LockOwner>, reply: ReplyWrite,
+    ) {
+        let (view, content) = (self.view.clone(), content.to_vec());
+        self.runtime.spawn(async move {
+            match view.write(handle, offset, &content).await {
+                Ok(()) => reply.written(content.len() as u32),
+                Err(e) => reply.error(e),
+            }
+        });
+    }
+
+    fn flush(&self, _: &Request, _: INodeNo, _: FileHandle, _: LockOwner, reply: ReplyEmpty) {
+        reply.ok();
+    }
+
+    fn fsync(&self, _: &Request, _: INodeNo, handle: FileHandle, _: bool, reply: ReplyEmpty) {
+        let view = self.view.clone();
+        self.runtime.spawn_blocking(move || finish(view.sync(handle), reply));
+    }
+
+    /// The room on this computer, because that is where everything is written first.
+    fn statfs(&self, _: &Request, _: INodeNo, reply: ReplyStatfs) {
+        match rustix::fs::statvfs(&self.view.disk) {
+            Ok(s) => reply.statfs(s.f_blocks, s.f_bfree, s.f_bavail, s.f_files, s.f_ffree, s.f_bsize as u32, 255, s.f_frsize as u32),
+            Err(_) => reply.error(Errno::EIO),
+        }
+    }
+
+    fn open(&self, _: &Request, inode: INodeNo, flags: OpenFlags, _: bool, reply: ReplyOpen) {
+        match self.view.open_file(inode, flags.acc_mode() != OpenAccMode::O_RDONLY) {
             // An inode always has the same contents, so what the kernel has of it stays right.
             Ok(file) => reply.opened(self.view.opened(file), FopenFlags::FOPEN_KEEP_CACHE),
             Err(e) => reply.error(e),
@@ -334,7 +492,7 @@ impl Filesystem for Fuse {
     }
 
     fn release(&self, _: &Request, _: INodeNo, handle: FileHandle, _: OpenFlags, _: Option<LockOwner>, _: bool, reply: ReplyEmpty) {
-        self.view.open.lock().expect("open lock").remove(&handle.0);
+        self.view.close(handle);
         reply.ok();
     }
 }
