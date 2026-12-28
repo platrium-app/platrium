@@ -84,23 +84,25 @@ export function PoolTray({
           <edition.PoolMenu pool={pool} isEmpty={backends.length === 0} />
         )}
         {hasPools && pool.id === DEFAULT_POOL && (
-          <p className="min-w-0 truncate text-xs text-muted-foreground max-sm:hidden">
+          <p className="min-w-0 truncate text-xs text-muted-foreground max-xl:hidden">
             For every tenant without a pool of its own
           </p>
         )}
-        {onAdd && (
-          <Button
-            variant="outline"
-            size="sm"
-            className="ml-auto"
-            aria-label={`Add Storage Backend to ${name}`}
-            onClick={onAdd}
-          >
-            <Plus />
-            Add
-            <span className="max-sm:hidden">Storage Backend</span>
-          </Button>
-        )}
+        <div className="ml-auto flex shrink-0 items-center gap-2">
+          <StrategyButton pool={pool} />
+          {onAdd && (
+            <Button
+              variant="outline"
+              size="sm"
+              aria-label={`Add Storage Backend to ${name}`}
+              onClick={onAdd}
+            >
+              <Plus />
+              Add
+              <span className="max-sm:hidden">Storage Backend</span>
+            </Button>
+          )}
+        </div>
       </header>
 
       {backends.length > 0 ? (
@@ -108,10 +110,7 @@ export function PoolTray({
           {edition.PoolTenants && (
             <edition.PoolTenants pool={pool} canAdd={targets.length > 0} />
           )}
-          <PoolSection
-            title="Storage backends"
-            action={<StrategyButton pool={pool} />}
-          >
+          <PoolSection title="Storage backends">
             <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,19rem),1fr))] gap-3">
               {shown.map(tile)}
             </ul>

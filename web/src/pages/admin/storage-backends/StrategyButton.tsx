@@ -1,6 +1,6 @@
 import { useState } from "react"
 import { useMutation } from "@apollo/client/react"
-import { ListOrderedIcon, RepeatIcon } from "lucide-react"
+import { SplitIcon } from "lucide-react"
 import { FormDialog } from "@/components/custom/FormDialog"
 import { OptionCards, type Option } from "@/components/custom/OptionCards"
 import { Button } from "@/components/ui/button"
@@ -23,21 +23,20 @@ const OPTIONS: Option<StorageStrategy>[] = [
   },
 ]
 
-/** Shows how a pool spreads new files over its storage, and changes it. */
+/** Changes how a pool spreads new files over its storage. */
 export function StrategyButton({ pool }: { pool: PoolNode }) {
   const [open, setOpen] = useState(false)
   const title = OPTIONS.find((o) => o.value === pool.strategy)?.title
-  const Icon = pool.strategy === "FILL" ? ListOrderedIcon : RepeatIcon
   return (
     <>
       <Button
         variant="outline"
-        size="xs"
-        aria-label={`Strategy of ${poolName(pool)}: ${title}`}
+        size="sm"
+        aria-label={`Storage Strategy of ${poolName(pool)}: ${title}`}
         onClick={() => setOpen(true)}
       >
-        <Icon />
-        {title}
+        <SplitIcon />
+        <span className="max-sm:hidden">Storage Strategy</span>
       </Button>
       {open && <StrategyDialog pool={pool} onClose={() => setOpen(false)} />}
     </>
@@ -55,7 +54,7 @@ function StrategyDialog({
   const [save] = useMutation(SET_STORAGE_POOL_STRATEGY)
   return (
     <FormDialog
-      title="Storage strategy"
+      title="Storage Strategy"
       description={`Choose which storage in ${poolName(pool)} gets new files.`}
       canSubmit={strategy !== pool.strategy}
       onClose={onClose}
