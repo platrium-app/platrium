@@ -17,6 +17,7 @@ Each backend is a row:
 | `settings` | What the type has to know, such as a path. |
 | `secrets` | The settings that are [secret](#secrets), sealed. |
 | `state`, `problem` | [How it is doing](#states), and why it is unreachable. |
+| `pool_id` | The [pool](#storage-pools) it is in. `NULL` is the default one. |
 | `enabled` | Whether an administrator left it on. |
 | `steps` | How far each step of the setup is, with its results. |
 | `teardown` | The same for the [removal](#how-a-removal-runs). |
@@ -50,9 +51,52 @@ Only this first start uses the setting. After that, the table says where files a
 | **Deprovisioning** | It is being removed. |
 | **Deprovisioning failed** | A step of the removal didn't work, and says why. |
 
-- **New files go to the oldest backend that is connected.** If it is unreachable or disabled, they go to the next one. The last one that they can go to can't be disabled.
+- **New files go to the oldest backend in their [pool](#storage-pools) that is connected.** If it is unreachable or disabled, they go to the next one there. The last one in a pool that they can go to can't be disabled.
 - **Only an empty backend can be removed.** One that was set up has to be disabled first, and the [index of its chunks](./chunks#which-chunks-a-backend-has) has to be empty. In a bucket, all upload URLs have to be over too, which takes up to 14 hours after the last one: until then, something could still arrive.
 - **Every process notices changes.** A change is announced on the [live bus](../notifications-broker/live-updates.mdx), and every process also looks at the table every 30 seconds, and whenever it meets a backend it doesn't know. Nothing has to be restarted.
+
+## Storage Pools
+
+Every backend is in one **storage pool**, and every tenant uses one. The new files of a tenant go to a backend in its pool. If none there works, the tenant can't upload until one does. Its files never go to another pool.
+
+```mermaid
+flowchart TD
+    classDef source fill:#3b82f6,stroke:#2563eb,stroke-width:2px,color:#fff,rx:6px,ry:6px;
+    classDef core fill:#10b981,stroke:#059669,stroke-width:2px,color:#fff,rx:6px,ry:6px;
+    classDef store fill:#f59e0b,stroke:#d97706,stroke-width:2px,color:#fff,rx:6px,ry:6px;
+
+    T1["Tenant A"]:::source
+    T2["Tenant B"]:::source
+    T3["Tenant C"]:::source
+    D["Default Pool"]:::core
+    P["Another Pool"]:::core
+    B1["Attached Disk"]:::store
+    B2["Bucket"]:::store
+    B3["Bucket"]:::store
+
+    T1 --> D
+    T2 --> D
+    T3 --> P
+    D --> B1
+    D --> B2
+    P --> B3
+```
+
+The **default pool** always exists and has no row. Backends and tenants are in it if their `pool_id` is `NULL`. All others are in `storage_pools`, and `tenant_storages` says which tenants use them. The Community Edition only has the default pool. In the Enterprise Edition, the native tenant's super admins add others and choose who uses them.
+
+- **A pool of its own needs [deduplication](./chunks#who-owns-a-chunk) within each tenant.** Chunks that tenants share belong to nobody, so they are always in the default pool. As long as a tenant has another one, deduplication can't be set to all tenants. Both changes lock the row of the `cluster` table, so only one of them can win.
+- **The pool is read from the database** each time a client asks for upload URLs, once for all chunks it asks about. No server remembers an old one.
+- **Only a backend without files can change its pool.** One that was set up has to be disabled first.
+- **A pool can be removed** once it has no backends and no tenants. Foreign keys enforce that too.
+
+### How a Tenant Changes Its Pool
+
+New files go to the new pool at once. The job `move_storage` moves the others, in the same way as [those of a backend](#how-files-move), but only the chunks that the tenant owns:
+
+1. **It gets its own copies of shared chunks.** Its files may use some from a time when deduplication was across all tenants. Each is copied to the new pool with the tenant as its owner, and then the [manifest](./manifests#the-ref) of the version names the new owner. The shared chunk stays for the others, and [`chunkgc`](../platrium-worker/scheduled-jobs#freeing-disk-space-chunkgc) deletes it if nobody uses it. This step is left out on the way to the default pool.
+2. **Its chunks leave every backend outside the pool**, one backend after the other. The [index](./chunks#which-chunks-a-backend-has) has the chunks of one owner next to each other, so nobody else's are read.
+
+`tenant_storages.move` says how far it is. It can be paused, and the tenant can get another pool at any time, also the one it came from. The files of a backend and those of a tenant can't leave the same pool at the same time.
 
 ## How the Setup Runs
 
@@ -99,7 +143,7 @@ A backend is taken down by the same job, step by step, in the state **Deprovisio
 
 ## How Files Move
 
-An administrator can move all files of a backend to another one. It gets no new files from then on, and can be removed afterwards. The job `move_storage` does the work. It knows no type of storage: it reads and writes chunks with the same [presigned URLs](./supported-backends#the-backend-contract) as any client, so the new storage checks the hash and the size of each.
+An administrator can move all files of a backend to another one in the same pool. It gets no new files from then on, and can be removed afterwards. The job `move_storage` does the work. It knows no type of storage: it reads and writes chunks with the same [presigned URLs](./supported-backends#the-backend-contract) as any client, so the new storage checks the hash and the size of each.
 
 Nobody has to stop working. Chunks never change, and each one can be read at any time, in one place or the other:
 

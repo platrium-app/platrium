@@ -86,7 +86,7 @@ Two files next to `main.go` say what an edition adds. The build tag picks one of
   	return eegraphql.NewSchema(&eegraphql.Resolver{
   		Core: core, TenantAdmin: tenants.NewAdmin(database, core.UserStore, setup, license),
   		AuditLogAdmin: auditlog.NewAdmin(e.auditLog, core.UserStore, license),
-  		TenantStorage: tenantstorage.NewAdmin(database, core.UserStore, license),
+  		TenantStorageAdmin: tenantstorage.NewAdmin(database, core.UserStore, core.Backends, license),
   	})
   }
   ```
@@ -98,7 +98,7 @@ Two files next to `main.go` say what an edition adds. The build tag picks one of
 
 Each enterprise feature has a name in `internal/ee/licensing`. It asks the license there when an administrator sets it up or changes it, and never for what is already set up.
 
-The rest of the engine is the same in both editions and doesn't know which one it is in. That goes for the database too: both have the same tables, so `tenants.storage_limit` exists in the Community Edition, where nothing reads it. `cluster.shares_chunks` is read in both, but only the Enterprise Edition can change it.
+The rest of the engine is the same in both editions and doesn't know which one it is in. That goes for the database too: both have the same tables, so `tenants.storage_limit` exists in the Community Edition, where nothing reads it. `cluster.shares_chunks` and `tenant_storages` are read in both, but only the Enterprise Edition can change them.
 
 ## The Rust SDK (Heavy Client)
 
@@ -160,7 +160,9 @@ const edition: Edition = {
       view: lazy(() => import("./tenants/AdminTenantsView")),
     },
   ],
-  StorageActions: DeduplicationButton,
+  StorageActions,
+  StoragePool,
+  ChangePoolDialog,
   Login: TenantLogin,
 }
 ```

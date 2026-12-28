@@ -38,7 +38,7 @@ Because most files are small, the common case touches the key-value store only f
 
 ### The Ref
 
-A `ManifestRef` serializes to a few bytes: a format byte, the [owner](./chunks#who-owns-a-chunk) of the chunks, then either the packed hashes (inline) or the chunk count and the 32-byte manifest ID (paged). It's stored in a single opaque column on the version row, and sealed inside [download tickets](../../e2e-flows/download-sessions), so a download never reads the database for chunk geometry. A copy of a file has the same ref, and so the same owner.
+A `ManifestRef` serializes to a few bytes: a format byte, the [owner](./chunks#who-owns-a-chunk) of the chunks, then either the packed hashes (inline) or the chunk count and the 32-byte manifest ID (paged). It's stored in a single opaque column on the version row, and sealed inside [download tickets](../../e2e-flows/download-sessions), so a download never reads the database for chunk geometry. A copy of a file has the same ref, and so the same owner. The owner of a version only changes when its tenant [gets another storage pool](./storage-backends#how-a-tenant-changes-its-pool), and its hashes never do.
 
 ## Paging Without Searching
 

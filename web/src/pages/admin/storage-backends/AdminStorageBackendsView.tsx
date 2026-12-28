@@ -91,7 +91,7 @@ export default function AdminStorageBackendsView() {
             ? "Each tenant uses one pool. Its new files go to the oldest storage there that is connected, and you can migrate files to other storage in the same pool."
             : "New files go to the oldest one that is connected, and you can migrate files from one to another."}
         </p>
-        <div className="ml-auto flex items-center gap-2">
+        <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
           {edition.StorageActions && <edition.StorageActions />}
           {types.length > 0 && (
             <Button onClick={() => setDialog({ kind: "setup" })}>
