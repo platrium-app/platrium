@@ -4,7 +4,7 @@
 
 use std::ffi::c_void;
 use std::fs::File;
-use std::os::windows::{ffi::OsStrExt, io::AsRawHandle, process::CommandExt};
+use std::os::windows::{ffi::OsStrExt, fs::OpenOptionsExt, io::AsRawHandle, process::CommandExt};
 use std::path::Path;
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -12,7 +12,9 @@ use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::{HANDLE, NTSTATUS};
 use windows::Win32::Storage::CloudFilters::*;
-use windows::Win32::Storage::FileSystem::{FILE_ATTRIBUTE_NORMAL, FILE_BASIC_INFO};
+use windows::Win32::Storage::FileSystem::{
+    FILE_ATTRIBUTE_NORMAL, FILE_BASIC_INFO, FILE_READ_ATTRIBUTES,
+};
 use windows::core::{GUID, HSTRING, PCWSTR, w};
 
 const CONTENT: &[u8] = b"Only on the server until somebody opens it.\r\n";
@@ -29,6 +31,9 @@ unsafe extern "system" fn fetch(info: *const CF_CALLBACK_INFO, _: *const CF_CALL
     let info = unsafe { &*info };
     let seen = unsafe { &*(info.CallbackContext as *const Seen) };
     seen.fetched.fetch_add(1, Ordering::SeqCst);
+    if let Some(process) = unsafe { info.ProcessInfo.as_ref() } {
+        eprintln!("fetched for {}", unsafe { process.ImagePath.display() });
+    }
     let operation = CF_OPERATION_INFO {
         StructSize: size_of::<CF_OPERATION_INFO>() as u32,
         Type: CF_OPERATION_TYPE_TRANSFER_DATA,
@@ -61,7 +66,11 @@ unsafe extern "system" fn closed(info: *const CF_CALLBACK_INFO, _: *const CF_CAL
 
 /// How many bytes are on this disk, and whether the file is the same as on the server.
 fn state(path: &Path) -> (i64, bool) {
-    let file = File::open(path).unwrap();
+    // Opening it to read would fetch it.
+    let file = File::options()
+        .access_mode(FILE_READ_ATTRIBUTES.0)
+        .open(path)
+        .unwrap();
     let mut buffer = [0u64; 128];
     unsafe {
         CfGetPlaceholderInfo(
@@ -144,7 +153,7 @@ fn a_file_is_fetched_when_it_is_opened_and_an_edit_is_noticed() {
                 &folder.0,
                 callbacks.as_ptr(),
                 Some(context),
-                CF_CONNECT_FLAG_NONE,
+                CF_CONNECT_FLAG_REQUIRE_PROCESS_INFO,
             )
             .expect("connect"),
         );
@@ -175,6 +184,7 @@ fn a_file_is_fetched_when_it_is_opened_and_an_edit_is_noticed() {
 
     // It shows with its size, and nothing was fetched.
     assert_eq!(path.metadata().unwrap().len(), CONTENT.len() as u64);
+    assert_eq!(seen.fetched.load(Ordering::SeqCst), 0);
     assert_eq!(state(&path), (0, true));
     assert_eq!(seen.fetched.load(Ordering::SeqCst), 0);
 
