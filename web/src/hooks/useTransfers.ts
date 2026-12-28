@@ -1,5 +1,5 @@
 import { useCallback, useState } from "react"
-import type { NetTransferEvent } from "platrium-sdk"
+import type { Transfer } from "@/lib/transfers"
 import { errorMessage } from "@/lib/errors"
 
 /** What became of a file. */
@@ -11,11 +11,11 @@ interface Outcome {
 
 /** The list of transfers, from the events that the SDK tells. */
 export function useTransfers() {
-  const [transfers, setTransfers] = useState<NetTransferEvent[]>([])
+  const [transfers, setTransfers] = useState<Transfer[]>([])
   // A transfer completes even if some of its files failed, so why they did is kept here.
   const [failures, setFailures] = useState<Record<string, string>>({})
 
-  const follow = useCallback((event: NetTransferEvent) => {
+  const follow = useCallback((event: Transfer) => {
     setTransfers((prev) =>
       prev.some((t) => t.transferId === event.transferId)
         ? prev.map((t) => (t.transferId === event.transferId ? event : t))
@@ -36,7 +36,7 @@ export function useTransfers() {
     setTransfers((prev) => prev.filter((t) => t.status.type === "Preparing" || t.status.type === "Transferring"))
   }
 
-  const shown = transfers.map((t): NetTransferEvent => {
+  const shown = transfers.map((t): Transfer => {
     const message = failures[t.transferId]
     return message && t.status.type === "Completed" ? { ...t, status: { type: "Error", message } } : t
   })

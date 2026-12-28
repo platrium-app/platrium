@@ -1,12 +1,12 @@
 import { createContext, useContext } from "react"
-import type { NetTransferEvent } from "platrium-sdk"
+import type { Transfer } from "@/lib/transfers"
 
 interface UploadContextType {
   triggerUpload: (folderId: string) => void
   triggerFolderUpload: (folderId: string) => void
   cancelTransfer: (transferId: string) => Promise<void>
   clearCompleted: () => void
-  transfers: NetTransferEvent[]
+  transfers: Transfer[]
 }
 
 export const UploadContext = createContext<UploadContextType | null>(null)

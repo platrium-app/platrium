@@ -1,5 +1,5 @@
 import { Channel, invoke } from "@tauri-apps/api/core"
-import type { NetTransferEvent } from "platrium-sdk"
+import type { Transfer } from "web"
 
 // What the Rust part in src-tauri/ can do for the page. An error is a text for the user.
 
@@ -69,7 +69,7 @@ export interface UploadOutcome {
 export const upload = (folder: string, transfer: string, directories: boolean) =>
   invoke<UploadOutcome[]>("upload", { folder, transfer, directories })
 export const cancelTransfer = (id: string) => invoke("cancel_transfer", { id })
-export const followTransfers = (tell: (event: NetTransferEvent) => void) =>
+export const followTransfers = (tell: (event: Transfer) => void) =>
   invoke("follow_transfers", { events: new Channel(tell) })
 
 export type SocketEvent = "open" | { text: string } | { closed: number }
