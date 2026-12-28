@@ -61,7 +61,7 @@ export function Files({
   const webApp = (
     <Button variant="outline" onClick={() => openWeb(account.key, "/").catch((e) => setError(String(e)))}>
       <ExternalLink />
-      Open the web app
+      Open in browser
     </Button>
   )
 
@@ -98,7 +98,7 @@ export function Files({
         ) : (
           <Button onClick={() => openFolder(account.key).catch((e) => setError(String(e)))}>
             <FolderOpen />
-            Open the folder
+            Open folder
           </Button>
         )}
         {webApp}
