@@ -2,34 +2,23 @@ import { useState } from "react"
 import { useMutation, useQuery } from "@apollo/client/react"
 import { BlendIcon } from "lucide-react"
 import { FormDialog } from "@/components/custom/FormDialog"
+import { OptionCards, type Option } from "@/components/custom/OptionCards"
 import { Button } from "@/components/ui/button"
-import {
-  Field,
-  FieldContent,
-  FieldDescription,
-  FieldLabel,
-  FieldTitle,
-} from "@/components/ui/field"
-import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
 import type { DeduplicationScope } from "@/graphql/graphql"
 import {
   DEDUPLICATION_SCOPE,
   SET_DEDUPLICATION_SCOPE,
 } from "./deduplicationQueries"
 
-const OPTIONS: {
-  scope: DeduplicationScope
-  title: string
-  description: string
-}[] = [
+const OPTIONS: Option<DeduplicationScope>[] = [
   {
-    scope: "TENANT",
+    value: "TENANT",
     title: "Within each tenant",
     description:
       "Every tenant has its own copy. No two tenants share stored contents.",
   },
   {
-    scope: "CLUSTER",
+    value: "CLUSTER",
     title: "Across all tenants",
     description:
       "One copy for the whole server. Saves the most space. Best when all tenants trust each other.",
@@ -79,24 +68,13 @@ function DeduplicationDialog({
     >
       {(saving) => (
         <>
-          <RadioGroup
-            aria-label="Who shares a copy"
+          <OptionCards
+            label="Who shares a copy"
+            options={OPTIONS}
             value={scope}
-            onValueChange={setScope}
+            onChange={setScope}
             disabled={saving}
-          >
-            {OPTIONS.map((o) => (
-              <FieldLabel key={o.scope} htmlFor={`scope-${o.scope}`}>
-                <Field orientation="horizontal">
-                  <FieldContent>
-                    <FieldTitle>{o.title}</FieldTitle>
-                    <FieldDescription>{o.description}</FieldDescription>
-                  </FieldContent>
-                  <RadioGroupItem value={o.scope} id={`scope-${o.scope}`} />
-                </Field>
-              </FieldLabel>
-            ))}
-          </RadioGroup>
+          />
           <p className="text-xs text-muted-foreground">
             A change counts for new uploads. Files that are already stored stay
             as they are.

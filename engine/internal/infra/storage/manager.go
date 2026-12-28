@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math/rand/v2"
 	"sync/atomic"
 
 	nanoid "github.com/matoous/go-nanoid/v2"
@@ -19,7 +20,7 @@ import (
 // is in or goes to. Which backends there are is up to Backends.
 type Manager struct {
 	activeBackends *syncx.Map[string, running]
-	uploads        atomic.Pointer[map[string]string] // the ID of the backend that new files go to, by pool
+	uploads        atomic.Pointer[map[string][]string] // the IDs of the backends that new files go to, by pool
 	chunkStore     *fsops.ChunkStore
 	queues         Queues
 
@@ -33,6 +34,8 @@ type Manager struct {
 	PoolOf func(ctx context.Context, owner string) (string, error)
 	// Uploading is told before upload URLs of a backend are given out. It may be nil.
 	Uploading func(ctx context.Context, backendID string) error
+	// Full is told when a chunk had no room in a backend.
+	Full func(ctx context.Context, backendID string)
 }
 
 // NewManager returns a Manager without backends. What arrives in one is reported in a
@@ -62,8 +65,9 @@ func (m *Manager) StartBackend(ctx context.Context, backendType, backendID strin
 // StopBackend forgets a backend that was removed.
 func (m *Manager) StopBackend(backendID string) { m.activeBackends.Delete(backendID) }
 
-// UploadTo says which backend new files go to in each pool. The default pool is the empty one.
-func (m *Manager) UploadTo(byPool map[string]string) { m.uploads.Store(&byPool) }
+// UploadTo says which backends share the new files in each pool. The default pool is the empty
+// one.
+func (m *Manager) UploadTo(byPool map[string][]string) { m.uploads.Store(&byPool) }
 
 // backend returns an open backend. If there is none, another process may have added it.
 func (m *Manager) backend(ctx context.Context, id string) (running, error) {
@@ -99,36 +103,32 @@ func (m *Manager) TakesUploads(ctx context.Context, owner string) error {
 	return err
 }
 
-// takes returns the ID of the backend for new files of an owner. If its pool has none, no
+// takes returns the IDs of the backends for new files of an owner. If its pool has none, no
 // other pool takes them.
-func (m *Manager) takes(ctx context.Context, owner string) (string, error) {
+func (m *Manager) takes(ctx context.Context, owner string) ([]string, error) {
 	pool, err := m.Pool(ctx, owner)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	in := func() string {
+	in := func() []string {
 		if ids := m.uploads.Load(); ids != nil {
 			return (*ids)[pool]
 		}
-		return ""
+		return nil
 	}
-	if in() == "" && m.Look != nil {
+	if len(in()) == 0 && m.Look != nil {
 		if err := m.Look(ctx); err != nil { // another process may have added some
-			return "", err
+			return nil, err
 		}
 	}
-	if id := in(); id != "" {
-		return id, nil
+	if ids := in(); len(ids) > 0 {
+		return ids, nil
 	}
-	return "", ErrNoStorage
+	return nil, ErrNoStorage
 }
 
-// uploadBackend chooses the backend for uploads of an owner. Nothing else does.
-func (m *Manager) uploadBackend(ctx context.Context, owner string) (running, error) {
-	id, err := m.takes(ctx, owner)
-	if err != nil {
-		return running{}, err
-	}
+// uploadBackend opens a backend for uploads.
+func (m *Manager) uploadBackend(ctx context.Context, id string) (running, error) {
 	b, err := m.backend(ctx, id)
 	if err == nil && m.Uploading != nil {
 		err = m.Uploading(ctx, id)
@@ -155,17 +155,39 @@ func (m *Manager) GenerateChunkUploadURLs(ctx context.Context, sizes map[fsops.C
 	}
 	out := make(map[fsops.ChunkID]Upload, len(sizes))
 	for owner, sizes := range byOwner {
-		urls, err := m.uploadURLs(ctx, owner, sizes)
+		ids, err := m.takes(ctx, owner)
 		if err != nil {
 			return nil, err
 		}
-		maps.Copy(out, urls)
+		for backendID, sizes := range spread(sizes, ids) {
+			urls, err := m.uploadURLs(ctx, backendID, sizes)
+			if err != nil {
+				return nil, err
+			}
+			maps.Copy(out, urls)
+		}
 	}
 	return out, nil
 }
 
-func (m *Manager) uploadURLs(ctx context.Context, owner string, sizes map[fsops.ChunkID]int64) (map[fsops.ChunkID]Upload, error) {
-	chosenBackend, err := m.uploadBackend(ctx, owner)
+// spread gives chunks to backends in turn. The first turn is random, because no process knows
+// where the others are.
+func spread(sizes map[fsops.ChunkID]int64, backendIDs []string) map[string]map[fsops.ChunkID]int64 {
+	out := map[string]map[fsops.ChunkID]int64{}
+	turn := rand.IntN(len(backendIDs))
+	for chunk, size := range sizes {
+		id := backendIDs[turn%len(backendIDs)]
+		turn++
+		if out[id] == nil {
+			out[id] = map[fsops.ChunkID]int64{}
+		}
+		out[id][chunk] = size
+	}
+	return out
+}
+
+func (m *Manager) uploadURLs(ctx context.Context, backendID string, sizes map[fsops.ChunkID]int64) (map[fsops.ChunkID]Upload, error) {
+	chosenBackend, err := m.uploadBackend(ctx, backendID)
 	if err != nil {
 		return nil, err
 	}

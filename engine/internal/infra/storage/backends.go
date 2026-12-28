@@ -39,6 +39,9 @@ const (
 	StateConnected          State = "CONNECTED"
 	// StateUnreachable is a backend that worked before and doesn't now.
 	StateUnreachable State = "UNREACHABLE"
+	// StateFull is a backend that had no room for a chunk. It stays that until an
+	// administrator enables it again.
+	StateFull State = "FULL"
 	// StateDisabled is one that an administrator turned off. It is never stored: what
 	// is stored is whether it could be used.
 	StateDisabled State = "DISABLED"
@@ -111,7 +114,7 @@ func NewBackends(d *db.DB, m *Manager, keys *secrets.Keyring, types ...Type) *Ba
 		opened: map[string]string{}, said: map[string]string{}, uploadsUntil: map[string]time.Time{},
 	}
 	m.Look = func(ctx context.Context) error { _, err := b.Look(ctx); return err }
-	m.TestArrived, m.Uploading, m.PoolOf = b.testArrived, b.uploading, b.poolOfOwner
+	m.TestArrived, m.Uploading, m.PoolOf, m.Full = b.testArrived, b.uploading, b.poolOfOwner, b.full
 	return b
 }
 
@@ -244,7 +247,7 @@ func (b *Backends) status(r *ent.StorageBackend) (Status, error) {
 		s.State = StateDisabled
 	}
 	s.Move = moveStatus(rowOf(r))
-	if s.Move != nil && s.Move.State == MoveRunning && State(r.State) == StateConnected {
+	if s.Move != nil && s.Move.State == MoveRunning && ready(r) && State(r.State) != StateUnreachable {
 		s.State = StateMigrating
 	}
 	if State(r.State) == StateUnreachable || State(r.State) == StateDeprovisioningFailed {
@@ -293,7 +296,7 @@ func viewOf(step Step, at schema.StorageStep) StepStatus {
 
 // ready says whether a backend was set up.
 func ready(r *ent.StorageBackend) bool {
-	return State(r.State) == StateConnected || State(r.State) == StateUnreachable
+	return slices.Contains([]State{StateConnected, StateFull, StateUnreachable}, State(r.State))
 }
 
 func (b *Backends) openSecrets(r *ent.StorageBackend) (map[string]string, error) {
@@ -403,7 +406,7 @@ func (b *Backends) takesFiles(r *ent.StorageBackend) bool {
 }
 
 // SetEnabled turns a backend off or on again. The last one that new files can go to stays
-// on.
+// on. Turning on one that was full has new files go to it again.
 func (b *Backends) SetEnabled(ctx context.Context, id string, enabled bool) error {
 	all, err := b.rows(ctx)
 	if err != nil {
@@ -433,6 +436,9 @@ func (b *Backends) SetEnabled(ctx context.Context, id string, enabled bool) erro
 		}
 		if enabled {
 			e = event(audit.StorageEnabled, r)
+			if State(r.State) == StateFull {
+				u.SetState(string(StateConnected))
+			}
 		} else {
 			e = event(audit.StorageDisabled, r)
 		}
@@ -508,7 +514,7 @@ func (b *Backends) uploading(ctx context.Context, id string) error {
 	// One hour from now this is saved again, and until then it is long enough.
 	saved := now.Add(t.UploadsLast + uploadsMargin + time.Hour)
 	n, err := b.db.StorageBackend.Update().
-		Where(storagebackend.ID(id), storagebackend.StateIn(string(StateConnected), string(StateUnreachable)),
+		Where(storagebackend.ID(id), storagebackend.StateIn(string(StateConnected), string(StateFull), string(StateUnreachable)),
 			storagebackend.Or(storagebackend.UploadsUntilIsNil(), storagebackend.UploadsUntilLT(saved))).
 		SetUploadsUntil(saved).AddVersion(1).Save(ctx)
 	if err != nil {
@@ -621,7 +627,10 @@ func (b *Backends) Look(ctx context.Context) (next time.Duration, err error) {
 		return 0, err
 	}
 	next = lookEvery
-	uploads := b.uploadsTo(rows)
+	uploads, err := b.uploadsTo(ctx, rows)
+	if err != nil {
+		return 0, err
+	}
 	there := map[string]bool{}
 	for _, r := range rows {
 		there[r.ID] = true
@@ -701,7 +710,7 @@ func (b *Backends) Check(ctx context.Context) {
 	}
 	for _, r := range rows {
 		t, known := b.typeOf(r.Type)
-		if !known || !ready(r) {
+		if !known || !ready(r) || State(r.State) == StateFull { // that one waits for an administrator
 			continue
 		}
 		now := b.now().UTC()
@@ -720,16 +729,16 @@ func (b *Backends) Check(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		b.reached(ctx, r, clean(err, secretsIn(t.Fields, on.Settings)))
+		state, problem := StateConnected, ""
+		if err != nil {
+			state, problem = StateUnreachable, clean(err, secretsIn(t.Fields, on.Settings))
+		}
+		b.reached(ctx, r, state, problem)
 	}
 }
 
-// reached saves whether a backend that was set up can be reached. problem is empty if so.
-func (b *Backends) reached(ctx context.Context, r *ent.StorageBackend, problem string) {
-	state := StateConnected
-	if problem != "" {
-		state = StateUnreachable
-	}
+// reached saves how a backend that was set up is doing. problem is why it can't be reached.
+func (b *Backends) reached(ctx context.Context, r *ent.StorageBackend, state State, problem string) {
 	if State(r.State) == state && (problem == "" || r.Problem == problem) {
 		return
 	}
@@ -738,11 +747,38 @@ func (b *Backends) reached(ctx context.Context, r *ent.StorageBackend, problem s
 		if !ready(now) {
 			return errors.New("it is being removed")
 		}
+		if State(now.State) == StateFull {
+			return errStillFull
+		}
 		u.SetState(string(state)).SetProblem(problem)
 		return nil
 	})
-	if err != nil && ctx.Err() == nil {
+	if err != nil && ctx.Err() == nil && !errors.Is(err, errStillFull) {
 		log.Printf("storage: %v", err)
+	}
+}
+
+var errStillFull = errors.New("it is marked as full already")
+
+// full has no more new files go to a backend, since one had no room there.
+func (b *Backends) full(ctx context.Context, id string) {
+	// Whoever sent the chunk may be gone.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), checkTimeout)
+	defer cancel()
+	err := b.update(ctx, id, func(now *ent.StorageBackend, u *ent.StorageBackendUpdate) error {
+		if State(now.State) == StateFull {
+			return errStillFull
+		}
+		if !ready(now) {
+			return errors.New("it is being removed")
+		}
+		u.SetState(string(StateFull)).SetProblem("")
+		return nil
+	})
+	if err == nil {
+		log.Printf("storage: the backend %s is full now", id)
+	} else if !errors.Is(err, errStillFull) {
+		log.Printf("storage: the backend %s is full, but that could not be saved: %v", id, err)
 	}
 }
 

@@ -1,0 +1,79 @@
+import { useState } from "react"
+import { useMutation } from "@apollo/client/react"
+import { SplitIcon } from "lucide-react"
+import { FormDialog } from "@/components/custom/FormDialog"
+import { OptionCards, type Option } from "@/components/custom/OptionCards"
+import { Button } from "@/components/ui/button"
+import type { StorageStrategy } from "@/graphql/graphql"
+import { SET_STORAGE_POOL_STRATEGY } from "./backendQueries"
+import { poolName, type PoolNode } from "./types"
+
+const OPTIONS: Option<StorageStrategy>[] = [
+  {
+    value: "ROUND_ROBIN",
+    title: "Round robin",
+    description:
+      "Splits new files evenly across all storage in the pool. This is not a backup.",
+  },
+  {
+    value: "FILL",
+    title: "Fill in order",
+    description: "Fills the oldest storage first, and then the next one.",
+  },
+]
+
+/** Changes how a pool spreads new files over its storage. */
+export function StrategyButton({ pool }: { pool: PoolNode }) {
+  const [open, setOpen] = useState(false)
+  const title = OPTIONS.find((o) => o.value === pool.strategy)?.title
+  return (
+    <>
+      <Button
+        variant="outline"
+        size="sm"
+        aria-label={`Storage Strategy of ${poolName(pool)}: ${title}`}
+        onClick={() => setOpen(true)}
+      >
+        <SplitIcon />
+        <span className="max-sm:hidden">Storage Strategy</span>
+      </Button>
+      {open && <StrategyDialog pool={pool} onClose={() => setOpen(false)} />}
+    </>
+  )
+}
+
+function StrategyDialog({
+  pool,
+  onClose,
+}: {
+  pool: PoolNode
+  onClose: () => void
+}) {
+  const [strategy, setStrategy] = useState(pool.strategy)
+  const [save] = useMutation(SET_STORAGE_POOL_STRATEGY)
+  return (
+    <FormDialog
+      title="Storage Strategy"
+      description={`Choose which storage in ${poolName(pool)} gets new files.`}
+      canSubmit={strategy !== pool.strategy}
+      onClose={onClose}
+      onSubmit={() => save({ variables: { id: pool.id, strategy } })}
+    >
+      {(saving) => (
+        <>
+          <OptionCards
+            label="Which storage gets new files"
+            options={OPTIONS}
+            value={strategy}
+            onChange={setStrategy}
+            disabled={saving}
+          />
+          <p className="text-xs text-muted-foreground">
+            A change counts for new files. Those already stored stay where they
+            are. Storage that is full, disabled or unreachable is skipped.
+          </p>
+        </>
+      )}
+    </FormDialog>
+  )
+}

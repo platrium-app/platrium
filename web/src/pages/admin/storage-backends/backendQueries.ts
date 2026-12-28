@@ -49,6 +49,7 @@ export const STORAGE_BACKENDS = graphql(`
     storagePools {
       id
       name
+      strategy
     }
     storageBackends {
       id
@@ -270,6 +271,15 @@ export const STOP_STORAGE_MOVE = graphql(`
   mutation StopStorageMove($id: ID!) {
     stopStorageMove(id: $id) {
       id
+    }
+  }
+`)
+
+export const SET_STORAGE_POOL_STRATEGY = graphql(`
+  mutation SetStoragePoolStrategy($id: ID!, $strategy: StorageStrategy!) {
+    setStoragePoolStrategy(id: $id, strategy: $strategy) {
+      id
+      strategy
     }
   }
 `)

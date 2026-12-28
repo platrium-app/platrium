@@ -12,6 +12,15 @@ import (
 	"platrium/internal/notifications"
 )
 
+// SetStoragePoolStrategy is the resolver for the setStoragePoolStrategy field.
+func (r *mutationResolver) SetStoragePoolStrategy(ctx context.Context, id string, strategy storage.Strategy) (*StoragePool, error) {
+	pool, err := r.Backends.SetStrategy(ctx, id, strategy)
+	if err != nil {
+		return nil, err
+	}
+	return MapStoragePool(pool), nil
+}
+
 // AddStorageBackend is the resolver for the addStorageBackend field.
 func (r *mutationResolver) AddStorageBackend(ctx context.Context, input AddStorageBackendInput) (*StorageBackend, error) {
 	settings, err := FormValues(input.Settings)
@@ -113,7 +122,7 @@ func (r *queryResolver) StoragePools(ctx context.Context) ([]*StoragePool, error
 	}
 	out := make([]*StoragePool, len(all))
 	for i, p := range all {
-		out[i] = &StoragePool{ID: p.ID, Name: p.Name}
+		out[i] = MapStoragePool(p)
 	}
 	return out, nil
 }

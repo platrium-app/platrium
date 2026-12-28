@@ -16,7 +16,7 @@ func mapPool(p storage.Pool, err error) (*core.StoragePool, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &core.StoragePool{ID: p.ID, Name: p.Name}, nil
+	return core.MapStoragePool(p), nil
 }
 
 func mapTenantStorage(t storage.TenantStatus) *TenantStorage {

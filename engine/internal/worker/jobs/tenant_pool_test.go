@@ -141,7 +141,7 @@ func TestATenantTurnsBackHalfway(t *testing.T) {
 // What was uploaded while tenants shared chunks gets copies of its own.
 func TestATenantGetsItsOwnCopiesOfSharedChunks(t *testing.T) {
 	p, ctx := newPooled(t, 3), t.Context()
-	p.do(t, p.DB.Cluster.Create().SetSlot(1).SetState("ready").SetDeploymentType("standalone").SetKeyFingerprint("k").SetSharesChunks(true).Exec(ctx))
+	p.do(t, p.DB.Cluster.Update().SetSharesChunks(true).Exec(ctx))
 	disk := p.look(t, "default")
 	var hashes []string
 	for i := range 130 {

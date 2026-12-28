@@ -61,7 +61,7 @@ func (a *Admin) AddPool(ctx context.Context, p authz.Principal, name string) (ou
 		if err != nil {
 			return fmt.Errorf("failed to save a storage pool: %w", err)
 		}
-		out = storage.Pool{ID: r.ID, Name: r.Name}
+		out = storage.NewPool(r)
 		audit.InTx(ctx, tx, poolEvent(audit.StoragePoolAdded, r))
 		return nil
 	})
@@ -70,26 +70,30 @@ func (a *Admin) AddPool(ctx context.Context, p authz.Principal, name string) (ou
 }
 
 // RenamePool changes the name of a pool. The default one has none.
-func (a *Admin) RenamePool(ctx context.Context, p authz.Principal, id, name string) (storage.Pool, error) {
+func (a *Admin) RenamePool(ctx context.Context, p authz.Principal, id, name string) (out storage.Pool, err error) {
 	if err := a.change(ctx, p); err != nil {
-		return storage.Pool{}, err
+		return out, err
 	}
-	name, err := poolName(name)
-	if err != nil {
-		return storage.Pool{}, err
+	if name, err = poolName(name); err != nil {
+		return out, err
 	}
 	err = a.db.WithTx(ctx, func(tx *ent.Tx) error {
 		r, err := pool(ctx, tx, id)
-		if err != nil || r.Name == name {
+		if err != nil {
 			return err
 		}
+		out = storage.NewPool(r)
+		if r.Name == name {
+			return nil
+		}
+		out.Name = name
 		e := poolEvent(audit.StoragePoolRenamed, r)
 		e.Details.Change("name", r.Name, name)
 		audit.InTx(ctx, tx, e)
 		return tx.StoragePool.UpdateOneID(id).SetName(name).Exec(ctx)
 	})
 	a.changed(err)
-	return storage.Pool{ID: id, Name: name}, err
+	return out, err
 }
 
 // RemovePool removes a pool that nothing is in.

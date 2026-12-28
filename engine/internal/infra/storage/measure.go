@@ -3,8 +3,10 @@ package storage
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
+	"syscall"
 	"time"
 
 	"platrium/internal/fsops"
@@ -64,6 +66,9 @@ func (l *AttachedFSBackend) CommitLocalWrite(ctx context.Context, stagingId stri
 	start := time.Now()
 	ctx, end := telemetry.Step(ctx, "storage write", "storage", AttachedFSType)
 	err := l.commit(ctx, stagingId, signature, stream)
+	if errors.Is(err, syscall.ENOSPC) || errors.Is(err, syscall.EDQUOT) {
+		err = fmt.Errorf("%w: %w", ErrFull, err)
+	}
 	end(telemetry.Outcome(err))
 	telemetry.Storage.Since(ctx, start, AttachedFSType, "write", telemetry.Outcome(err))
 

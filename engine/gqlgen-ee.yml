@@ -91,6 +91,11 @@ models:
       QUEUES_READ: { value: platrium/internal/authz.PermQueuesRead }
       QUEUES_MANAGE: { value: platrium/internal/authz.PermQueuesManage }
       STORAGE_BACKENDS_MANAGE: { value: platrium/internal/authz.PermStorageBackendsManage }
+  StorageStrategy:
+    model: platrium/internal/infra/storage.Strategy
+    enum_values:
+      FILL: { value: platrium/internal/infra/storage.Fill }
+      ROUND_ROBIN: { value: platrium/internal/infra/storage.RoundRobin }
   StorageBackendState:
     model: platrium/internal/infra/storage.State
     enum_values:
@@ -98,6 +103,7 @@ models:
       PROVISIONING_FAILED: { value: platrium/internal/infra/storage.StateProvisioningFailed }
       CONNECTED: { value: platrium/internal/infra/storage.StateConnected }
       UNREACHABLE: { value: platrium/internal/infra/storage.StateUnreachable }
+      FULL: { value: platrium/internal/infra/storage.StateFull }
       DISABLED: { value: platrium/internal/infra/storage.StateDisabled }
       DEPROVISIONING: { value: platrium/internal/infra/storage.StateDeprovisioning }
       DEPROVISIONING_FAILED: { value: platrium/internal/infra/storage.StateDeprovisioningFailed }

@@ -8,13 +8,17 @@ import (
 )
 
 // StoragePool is a group of storage backends for the files of some tenants. The default pool
-// has no row: backends and tenants without a pool are in that one.
+// has no row: backends and tenants without a pool are in that one, and its strategy is in Cluster.
 type StoragePool struct{ ent.Schema }
 
 func (StoragePool) Mixin() []ent.Mixin { return []ent.Mixin{IDMixin{}, TimeMixin{}} }
 
 func (StoragePool) Fields() []ent.Field {
-	return []ent.Field{field.String("name").MaxLen(nameLen).NotEmpty()}
+	return []ent.Field{
+		field.String("name").MaxLen(nameLen).NotEmpty(),
+		// See storage.Strategy.
+		field.String("strategy").MaxLen(32).Default("round_robin"),
+	}
 }
 
 func (StoragePool) Edges() []ent.Edge {

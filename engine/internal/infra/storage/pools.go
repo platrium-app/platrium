@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"math/rand/v2"
 	"slices"
 	"strconv"
 	"strings"
@@ -36,11 +37,23 @@ const DefaultPool = "default"
 // moved. Those to other storage have a known end.
 const lateUploads = uploadSessionTTL + uploadsMargin
 
+// Strategy says which backends of a pool get its new files. Those that are full, disabled or
+// can't be reached are left out.
+type Strategy string
+
+const (
+	// Fill takes the oldest one until it is full.
+	Fill Strategy = "fill"
+	// RoundRobin spreads the chunks evenly over all of them. Each is still in one place only.
+	RoundRobin Strategy = "round_robin"
+)
+
 // Pool is a group of backends.
 type Pool struct {
 	ID string
 	// Name is empty for the default pool.
-	Name string
+	Name     string
+	Strategy Strategy
 }
 
 // Pools returns the default pool, and then all others by name.
@@ -49,12 +62,19 @@ func (b *Backends) Pools(ctx context.Context) ([]Pool, error) {
 	if err != nil {
 		return nil, fmt.Errorf("failed to read the storage pools: %w", err)
 	}
-	out := []Pool{{ID: DefaultPool}}
+	c, err := b.db.Cluster.Query().Only(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read the strategy of the default storage pool: %w", err)
+	}
+	out := []Pool{{ID: DefaultPool, Strategy: Strategy(c.StorageStrategy)}}
 	for _, r := range rows {
-		out = append(out, Pool{r.ID, r.Name})
+		out = append(out, NewPool(r))
 	}
 	return out, nil
 }
+
+// NewPool returns a pool that is in the database.
+func NewPool(r *ent.StoragePool) Pool { return Pool{r.ID, r.Name, Strategy(r.Strategy)} }
 
 // poolID checks the ID of a pool, and returns it as it is in the database. That is nil for the
 // default pool.
@@ -94,15 +114,69 @@ func (b *Backends) poolOfOwner(ctx context.Context, tenantID string) (string, er
 	return poolOfTenant(t), nil
 }
 
-// uploadsTo returns the backend for new files in each pool: the oldest that takes some.
-func (b *Backends) uploadsTo(rows []*ent.StorageBackend) map[string]string {
-	out := map[string]string{}
+// uploadsTo returns the backends that share the new files in each pool. rows has the oldest
+// first.
+func (b *Backends) uploadsTo(ctx context.Context, rows []*ent.StorageBackend) (map[string][]string, error) {
+	pools, err := b.Pools(ctx)
+	if err != nil {
+		return nil, err
+	}
+	all := map[string]bool{}
+	for _, p := range pools {
+		all[p.ID] = p.Strategy == RoundRobin
+	}
+	out := map[string][]string{}
 	for _, r := range rows {
-		if pool := poolOf(r); out[pool] == "" && b.takesFiles(r) {
-			out[pool] = r.ID
+		pool := poolOf(r)
+		if b.takesFiles(r) && (len(out[pool]) == 0 || all[cmp.Or(pool, DefaultPool)]) {
+			out[pool] = append(out[pool], r.ID)
 		}
 	}
-	return out
+	return out, nil
+}
+
+// SetStrategy changes where the new files of a pool go. The others stay where they are.
+func (b *Backends) SetStrategy(ctx context.Context, id string, to Strategy) (out Pool, err error) {
+	err = b.db.WithTx(ctx, func(tx *ent.Tx) error {
+		out = Pool{ID: DefaultPool, Strategy: to}
+		var before string
+		if id == DefaultPool {
+			c, err := tx.Cluster.Query().Only(ctx)
+			if err != nil {
+				return err
+			}
+			before = c.StorageStrategy
+			if err := tx.Cluster.UpdateOne(c).SetStorageStrategy(string(to)).Exec(ctx); err != nil {
+				return err
+			}
+		} else {
+			r, err := tx.StoragePool.Get(ctx, id)
+			if ent.IsNotFound(err) {
+				return fmt.Errorf("%w: storage pool %q", apperr.ErrNotFound, id)
+			}
+			if err != nil {
+				return err
+			}
+			before, out.ID, out.Name = r.Strategy, r.ID, r.Name
+			if err := tx.StoragePool.UpdateOne(r).SetStrategy(string(to)).Exec(ctx); err != nil {
+				return err
+			}
+		}
+		if before == string(to) {
+			return nil
+		}
+		e := audit.Event{
+			Action: audit.StoragePoolStrategy, TenantID: audit.Native, Details: audit.Details{},
+			Item: audit.Party{Type: "storage_pool", ID: out.ID, Name: cmp.Or(out.Name, "Standard pool")},
+		}
+		e.Details.Change("strategy", before, string(to))
+		audit.InTx(ctx, tx, e)
+		return nil
+	})
+	if err == nil {
+		b.Changed()
+	}
+	return out, err
 }
 
 // SetPool puts a backend that has no files in another pool.
@@ -181,7 +255,7 @@ func (b *Backends) SetTenantPool(ctx context.Context, tx *ent.Tx, tenantID, pool
 	if err != nil {
 		return err
 	}
-	if b.uploadsTo(backends)[pool] == "" {
+	if !slices.ContainsFunc(backends, func(r *ent.StorageBackend) bool { return poolOf(r) == pool && b.takesFiles(r) }) {
 		return fmt.Errorf("%w: the pool has no storage that is connected and enabled", apperr.ErrInvalid)
 	}
 	now := b.now().UTC()
@@ -315,7 +389,8 @@ func (t tenantMoves) update(ctx context.Context, change func(*moveRow) error, ev
 	return errChanged
 }
 
-// outside returns the backends that the files of the tenant leave.
+// outside returns the backends that the files of the tenant leave, and one that the next of them
+// go to, if there is any.
 func (t tenantMoves) outside(ctx context.Context, pool string) (from []string, to string, err error) {
 	rows, err := t.rows(ctx)
 	if err != nil {
@@ -326,7 +401,14 @@ func (t tenantMoves) outside(ctx context.Context, pool string) (from []string, t
 			from = append(from, r.ID)
 		}
 	}
-	return from, t.uploadsTo(rows)[pool], nil
+	uploads, err := t.uploadsTo(ctx, rows)
+	if err != nil {
+		return nil, "", err
+	}
+	if in := uploads[pool]; len(in) > 0 {
+		to = in[rand.IntN(len(in))]
+	}
+	return from, to, nil
 }
 
 func (t tenantMoves) some(ctx context.Context, m schema.StorageMove, did *moved) error {

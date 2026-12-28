@@ -17,6 +17,10 @@ func mapStorageType(t storage.Type) *StorageBackendType {
 	return out
 }
 
+func MapStoragePool(p storage.Pool) *StoragePool {
+	return &StoragePool{ID: p.ID, Name: p.Name, Strategy: p.Strategy}
+}
+
 func orNil(s string) *string {
 	if s == "" {
 		return nil

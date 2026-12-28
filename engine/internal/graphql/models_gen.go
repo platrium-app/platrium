@@ -750,12 +750,13 @@ type StorageMove struct {
 	EndedAt   *time.Time `json:"endedAt,omitempty"`
 }
 
-// A group of storage backends. New files of a tenant go to one that is in its pool.
+// A group of storage backends. New files of a tenant only go to those in its pool.
 type StoragePool struct {
 	// It is "default" for the pool that every server has.
 	ID string `json:"id"`
 	// Empty for the default pool.
-	Name string `json:"name"`
+	Name     string           `json:"name"`
+	Strategy storage.Strategy `json:"strategy"`
 }
 
 // The limits that an organization sets for its drives, and what all of them hold together.

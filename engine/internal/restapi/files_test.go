@@ -88,7 +88,7 @@ func newFilesEnv(t *testing.T) *filesEnv {
 	if err := sm.StartBackend(bg, "fake", "fake", fakeBackend{}); err != nil {
 		t.Fatal(err)
 	}
-	sm.UploadTo(map[string]string{"": "fake"})
+	sm.UploadTo(map[string][]string{"": {"fake"}})
 
 	users := identity.NewUserStore(d)
 	api := restapi.NewRestAPI(restapi.AuthConfig{}, secrets.New("test-secret-key"), fs, actor.NewResolver(az, users), chunkStore, sm, nil, users, nil, session.NewManager(), nil, nil)
