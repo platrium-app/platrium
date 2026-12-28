@@ -28,6 +28,10 @@ pub struct AccountStatus {
     pub waiting: usize,
     /// Some of them. Those that the server refused come first.
     pub unsent: Vec<Unsent>,
+    /// How many files are still to be downloaded, of those that the user wants to have here.
+    pub missing: usize,
+    /// Why they can't be.
+    pub missing_because: Option<String>,
 }
 
 #[derive(Clone, Copy, PartialEq, Serialize, Deserialize)]

@@ -699,6 +699,21 @@ impl Store {
     }
 }
 
+/// Where an item is in the folder of the account, if it is known. For another program than the one
+/// that shows it.
+pub fn shown_path(folder: &Path, id: &str) -> Result<Option<PathBuf>> {
+    let db = Connection::open_with_flags(folder.join("files.db"), OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+    let store = Store { db, contents: folder.join("contents"), rescue: PathBuf::new() };
+    let (mut names, mut next) = (Vec::new(), Some(id.to_string()));
+    while let Some(id) = next {
+        let shown = store.one("SELECT shown, parent FROM item WHERE id = ? AND parent IS NOT ''", [id], |r| Ok((r.get::<_, String>(0)?, r.get(1)?)))?;
+        let Some((name, parent)) = shown else { return Ok(None) };
+        names.push(name);
+        next = parent;
+    }
+    Ok(Some(names.iter().rev().collect()))
+}
+
 /// What an account's server doesn't have yet. For another program than the one that sends it.
 pub fn unsent(folder: &Path) -> Result<Vec<Unsent>> {
     let db = Connection::open_with_flags(folder.join("files.db"), OpenFlags::SQLITE_OPEN_READ_WRITE)?;

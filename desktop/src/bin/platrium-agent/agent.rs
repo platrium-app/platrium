@@ -3,15 +3,16 @@
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 use clap::Parser;
 use platrium::accounts::{self, Account, Accounts};
+use platrium::kept;
 use platrium::status::{self, AccountStatus, Problem, Status};
-use platrium_sync::{Error, Folders, RemoteServer, Sync, Timing, clean, rescue_all, unsent};
+use platrium_sync::{Error, Folders, Keeping, RemoteServer, Sync, Timing, clean, rescue_all, unsent};
 use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::Notify;
 use tokio::task::AbortHandle;
@@ -48,6 +49,10 @@ pub struct Files {
     problem: Mutex<Option<Problem>>,
     used: AtomicBool,
     wake: Notify,
+    /// How often it was up to date with the server.
+    refreshed: AtomicU64,
+    keeping: Keeping,
+    keeping_problem: Mutex<Option<String>>,
 }
 
 impl Files {
@@ -55,6 +60,32 @@ impl Files {
     pub fn touch(&self) {
         if !self.used.swap(true, Ordering::Relaxed) {
             self.wake.notify_one();
+        }
+    }
+
+    /// Has everything here that the user wants to have here.
+    async fn keep(&self, account: &str) {
+        let mut done = None;
+        loop {
+            // First, so that nothing is missed that changes meanwhile.
+            let refreshed = self.refreshed.load(Ordering::Relaxed);
+            match kept::read(account) {
+                Ok(ids) => {
+                    let now = Some((ids, refreshed));
+                    if now != done {
+                        let kept = self.sync.keep(&now.as_ref().expect("it was set").0, &self.keeping).await;
+                        let is_done = kept.is_ok();
+                        *self.keeping_problem.lock().expect("problem lock") = kept.err().map(|e| e.to_string());
+                        if is_done {
+                            done = now;
+                            continue;
+                        }
+                        tokio::time::sleep(IN_USE).await;
+                    }
+                }
+                Err(e) => eprintln!("What to keep here can't be read: {e:#}"),
+            }
+            tokio::time::sleep(ACCOUNTS).await;
         }
     }
 
@@ -69,6 +100,9 @@ impl Files {
                 && let Some(e) = &problem
             {
                 eprintln!("Changes on the server can't be read: {e}");
+            }
+            if problem.is_none() {
+                self.refreshed.fetch_add(1, Ordering::Relaxed);
             }
             if problem.is_none() && said.is_some() {
                 self.sync.send_soon();
@@ -188,9 +222,13 @@ impl Agent {
                 problem: Mutex::default(),
                 used: AtomicBool::new(true),
                 wake: Notify::new(),
+                refreshed: AtomicU64::new(0),
+                keeping: Keeping::default(),
+                keeping_problem: Mutex::default(),
             });
             let followed = files.clone();
-            let following = tokio::spawn(async move { tokio::join!(followed.follow(), followed.sync.send_all()) }).abort_handle();
+            let key = key.clone();
+            let following = tokio::spawn(async move { tokio::join!(followed.follow(), followed.sync.send_all(), followed.keep(&key)) }).abort_handle();
             known.running = Some((account.token.clone(), files, following));
         }
 
@@ -207,7 +245,9 @@ impl Agent {
             let (key, _) = self.known.iter().find(|(_, known)| known.index == files.index).expect("it is known");
             let (waiting, unsent) = files.sync.waiting(NAMED)?;
             let problem = *files.problem.lock().expect("problem lock");
-            Ok(AccountStatus { key: key.clone(), folder, problem, waiting, unsent })
+            let missing = files.keeping.missing.load(Ordering::Relaxed);
+            let missing_because = files.keeping_problem.lock().expect("problem lock").clone().filter(|_| problem.is_none());
+            Ok(AccountStatus { key: key.clone(), folder, problem, waiting, unsent, missing, missing_because })
         });
         Ok(Status { mount: mount.into(), accounts: accounts.collect::<Result<_>>()? })
     }
