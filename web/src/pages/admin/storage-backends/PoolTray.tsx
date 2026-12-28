@@ -1,0 +1,87 @@
+import edition from "@edition"
+import { BoxesIcon, Plus } from "lucide-react"
+import { BackendTile, type BackendAction } from "./BackendTile"
+import {
+  DEFAULT_POOL,
+  moveTargets,
+  poolName,
+  type BackendNode,
+  type PoolNode,
+} from "./types"
+
+/** A storage pool: a tray with its disks and buckets, and a free slot for the next one. */
+export function PoolTray({
+  pool,
+  hasPools,
+  backends,
+  hasKeys,
+  onAdd,
+  onAction,
+}: {
+  pool: PoolNode
+  /** Whether there are others. */
+  hasPools: boolean
+  /** Those in this pool, the oldest first. */
+  backends: BackendNode[]
+  hasKeys: (backend: BackendNode) => boolean
+  /** Missing as long as nothing can be added. */
+  onAdd?: () => void
+  onAction: (action: BackendAction, backend: BackendNode) => void
+}) {
+  // The server chooses in the same way.
+  const target = backends.find((b) => b.state === "CONNECTED")
+  const name = poolName(pool)
+  return (
+    <section
+      aria-label={name}
+      className="rounded-4xl bg-muted/50 p-2 dark:bg-muted/30"
+    >
+      <header className="flex min-h-14 items-center gap-3 px-3 py-2">
+        <BoxesIcon className="size-5 shrink-0 text-muted-foreground" />
+        <div className="min-w-0 flex-1">
+          <h2 className="truncate font-heading font-medium" title={name}>
+            {name}
+          </h2>
+          {hasPools && pool.id === DEFAULT_POOL && (
+            <p className="truncate text-xs text-muted-foreground">
+              For every tenant without a pool of its own
+            </p>
+          )}
+        </div>
+        {edition.PoolMenu && (
+          <edition.PoolMenu pool={pool} isEmpty={backends.length === 0} />
+        )}
+      </header>
+
+      <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,17rem),1fr))] gap-2">
+        {backends.map((b) => (
+          <BackendTile
+            key={b.id}
+            backend={b}
+            takesFiles={b === target && backends.length > 1}
+            canMove={moveTargets(b, backends).length > 0}
+            hasPools={hasPools}
+            hasKeys={hasKeys(b)}
+            onAction={onAction}
+          />
+        ))}
+        {onAdd && (
+          <li className="flex min-h-24">
+            <button
+              type="button"
+              onClick={onAdd}
+              className="flex flex-1 flex-col items-center justify-center gap-2 rounded-3xl border border-dashed border-foreground/15 p-4 text-sm font-medium text-muted-foreground transition-colors outline-none hover:border-foreground/30 hover:bg-card hover:text-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/30"
+            >
+              <Plus className="size-5" />
+              Add Storage Backend
+            </button>
+          </li>
+        )}
+      </ul>
+
+      {edition.PoolTenants && (
+        <edition.PoolTenants pool={pool} canAdd={target !== undefined} />
+      )}
+    </section>
+  )
+}

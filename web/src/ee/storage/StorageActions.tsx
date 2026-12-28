@@ -16,7 +16,7 @@ export function StorageActions() {
   return (
     <>
       <DeduplicationButton />
-      <Button variant="outline" onClick={() => setOpen(true)}>
+      <Button onClick={() => setOpen(true)}>
         <BoxesIcon className="size-4" />
         <span>Add Storage Pool</span>
       </Button>

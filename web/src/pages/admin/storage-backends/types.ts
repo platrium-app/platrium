@@ -9,8 +9,12 @@ export type StepNode = BackendNode["steps"][number]
 export type BackendType =
   StorageBackendTypesQuery["storageBackendTypes"][number]
 
-/** What to call it. One without a name goes by its ID. */
-export const nameOf = (b: BackendNode) => b.name || b.id
+/** The folder or bucket that it is. */
+export const placeOf = (b: BackendNode) =>
+  b.settings.find((s) => s.name === "mount_path" || s.name === "bucket")?.value
+
+/** What to call it. One without a name goes by its folder or bucket. */
+export const nameOf = (b: BackendNode) => b.name || placeOf(b) || b.id
 
 /** Whether it still has to be set up. */
 export const inSetup = (b: BackendNode) =>
@@ -43,7 +47,7 @@ export const moveTargets = (b: BackendNode, all: BackendNode[]) =>
 export const DEFAULT_POOL = "default"
 
 export const poolName = (p: { id: string; name: string }) =>
-  p.id === DEFAULT_POOL ? "Default pool" : p.name
+  p.id === DEFAULT_POOL ? "Standard pool" : p.name
 
 /** How far a move is, in a word or two. */
 export const moveStage = (m: NonNullable<BackendNode["move"]>) =>

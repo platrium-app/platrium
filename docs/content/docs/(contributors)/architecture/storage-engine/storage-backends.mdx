@@ -82,7 +82,7 @@ flowchart TD
     P --> B3
 ```
 
-The **default pool** always exists and has no row. Backends and tenants are in it if their `pool_id` is `NULL`. All others are in `storage_pools`, and `tenant_storages` says which tenants use them. The Community Edition only has the default pool. In the Enterprise Edition, the native tenant's super admins add others and choose who uses them.
+The **default pool** always exists and has no row. The web app calls it the *Standard pool*. Backends and tenants are in it if their `pool_id` is `NULL`. All others are in `storage_pools`, and `tenant_storages` says which tenants use them. The Community Edition only has the default pool. In the Enterprise Edition, the native tenant's super admins add others and choose who uses them.
 
 - **A pool of its own needs [deduplication](./chunks#who-owns-a-chunk) within each tenant.** Chunks that tenants share belong to nobody, so they are always in the default pool. As long as a tenant has another one, deduplication can't be set to all tenants. Both changes lock the row of the `cluster` table, so only one of them can win.
 - **The pool is read from the database** each time a client asks for upload URLs, once for all chunks it asks about. No server remembers an old one.

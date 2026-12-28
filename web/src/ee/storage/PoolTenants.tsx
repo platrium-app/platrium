@@ -2,21 +2,35 @@ import { useState } from "react"
 import { useMutation, useQuery } from "@apollo/client/react"
 import {
   ArrowRightLeftIcon,
-  Building2Icon,
   ChartNoAxesColumnIcon,
-  Plus,
+  MoreHorizontal,
+  Search,
   Undo2Icon,
 } from "lucide-react"
+import { dialogLayout } from "@/components/custom/dialogLayout"
 import { FormDialog } from "@/components/custom/FormDialog"
 import { InfoList, InfoPopover } from "@/components/custom/InfoPopover"
-import { Badge } from "@/components/ui/badge"
+import { Avatar, AvatarFallback, AvatarGroup } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupInput,
+} from "@/components/ui/input-group"
 import { Label } from "@/components/ui/label"
 import {
   Select,
@@ -27,8 +41,9 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { Spinner } from "@/components/ui/spinner"
+import { initials } from "@/components/modals/share/shareUtils"
+import { cn } from "@/lib/utils"
 import type { StoragePool } from "@/edition/types"
-import { PoolSection } from "@/pages/admin/storage-backends/PoolCard"
 import { DEFAULT_POOL, poolName } from "@/pages/admin/storage-backends/types"
 import {
   SET_TENANT_STORAGE_POOL,
@@ -44,14 +59,14 @@ import {
   useTenantStorage,
 } from "./useTenantStorage"
 
-/** How many tenants a card shows at first. */
-const SHOWN = 8
+/** How many tenants a pool names. The others are in the list. */
+const NAMED = 3
 
 const FACTS = [
   "Every tenant uses exactly one pool, and its files can be in any storage there.",
-  "Tenants without a pool of their own are in the default pool. Taking one out of another pool moves it back there.",
+  "Tenants without a pool of their own are in the standard pool.",
   "When a tenant changes its pool, new files go to the new one right away. The others follow in the background and stay available.",
-  "A pool other than the default one needs deduplication within each tenant.",
+  "A pool of its own needs deduplication within each tenant.",
 ]
 
 type Tenant = { id: string; name: string; storage?: TenantStorageNode }
@@ -68,11 +83,9 @@ export function PoolTenants({
     fetchPolicy: "cache-and-network",
   })
   const { data } = useTenantStorage()
-  const [all, setAll] = useState(false)
-  const [adding, setAdding] = useState(false)
-  const [dialog, setDialog] = useState<{ tenant: Tenant; to?: string } | null>(
-    null
-  )
+  const [open, setOpen] = useState<
+    "list" | "add" | { tenant: Tenant; to?: string } | null
+  >(null)
 
   const storage = new Map(data?.tenantStorage.map((t) => [t.tenantId, t]))
   const tenants: Tenant[] = data
@@ -87,73 +100,181 @@ export function PoolTenants({
   const others = (names?.tenants.length ?? 0) - tenants.length
   const hasPools = (data?.storagePools.length ?? 0) > 1
 
-  return (
-    <PoolSection
-      title="Tenants"
-      count={tenants.length}
-      info={
-        <InfoPopover title="Tenants and pools">
-          <InfoList facts={FACTS} />
-        </InfoPopover>
-      }
-      action={
-        others > 0 && (
-          <Button
-            variant="ghost"
-            size="xs"
-            disabled={!canAdd}
-            aria-label={`Add a tenant to ${poolName(pool)}`}
-            onClick={() => setAdding(true)}
-          >
-            <Plus />
-            Add
-          </Button>
-        )
-      }
-    >
-      <div className="flex max-h-56 flex-wrap gap-1.5 overflow-y-auto py-1.5">
-        {names && tenants.length === 0 && (
-          <p className="text-sm text-muted-foreground">
-            No tenant uses this pool yet.
-          </p>
-        )}
-        {(all ? tenants : tenants.slice(0, SHOWN)).map((t) =>
-          hasPools ? (
-            <TenantMenu
-              key={t.id}
-              tenant={t}
-              inDefault={pool.id === DEFAULT_POOL}
-              onOpen={(to) => setDialog({ tenant: t, to })}
-            />
-          ) : (
-            <Badge key={t.id} variant="outline" className="max-w-full">
-              <Building2Icon className="text-muted-foreground" />
-              <span className="truncate">{t.name}</span>
-            </Badge>
-          )
-        )}
-        {tenants.length > SHOWN && (
-          <Button variant="ghost" size="xs" onClick={() => setAll(!all)}>
-            {all ? "Show fewer" : `${tenants.length - SHOWN} more`}
-          </Button>
-        )}
-      </div>
+  const moving = tenants.filter((t) => isMoving(t.storage))
+  const named = tenants.slice(0, NAMED)
+  const more = tenants.length - named.length
 
-      {dialog && (
-        <TenantPoolDialog
-          tenant={dialog.tenant}
-          to={dialog.to}
-          onClose={() => setDialog(null)}
+  if (!data || !names) return <div className="h-12" />
+  return (
+    <footer className="flex min-h-12 items-center gap-3 px-3 pt-2 pb-1 text-sm">
+      {tenants.length > 0 ? (
+        <>
+          <AvatarGroup className="-space-x-1.5">
+            {named.map((t) => (
+              <TenantAvatar key={t.id} name={t.name} />
+            ))}
+          </AvatarGroup>
+          <div className="min-w-0 flex-1">
+            <p className="truncate">
+              {listed([
+                ...named.map((t) => t.name),
+                ...(more > 0 ? [`${more} more`] : []),
+              ])}
+            </p>
+            {moving.length > 0 && (
+              <p className="truncate text-xs text-muted-foreground tabular-nums">
+                {moving.length === 1
+                  ? `Moving ${moving[0].name}: ${stageOf(moving[0].storage)}`
+                  : `Moving ${moving.length} tenants`}
+              </p>
+            )}
+          </div>
+        </>
+      ) : (
+        <p className="flex-1 text-muted-foreground">
+          {canAdd ? "No tenants yet" : "Add storage first, then tenants"}
+        </p>
+      )}
+      {hasPools && (tenants.length > 0 || canAdd) && (
+        <Button
+          variant="outline"
+          size="sm"
+          aria-label={`Tenants of ${poolName(pool)}`}
+          onClick={() => setOpen(tenants.length > 0 ? "list" : "add")}
+        >
+          {tenants.length > 0 ? "Manage" : "Add tenant"}
+        </Button>
+      )}
+
+      {open === "list" && (
+        <TenantsDialog
+          pool={pool}
+          tenants={tenants}
+          onAdd={canAdd && others > 0 ? () => setOpen("add") : undefined}
+          onOpen={(tenant, to) => setOpen({ tenant, to })}
+          onClose={() => setOpen(null)}
         />
       )}
-      {adding && (
+      {open === "add" && (
         <AddTenantDialog
           pool={pool}
           has={tenants.map((t) => t.id)}
-          onClose={() => setAdding(false)}
+          onClose={() => setOpen(null)}
         />
       )}
-    </PoolSection>
+      {open !== null && typeof open === "object" && (
+        <TenantPoolDialog
+          tenant={open.tenant}
+          to={open.to}
+          onClose={() => setOpen(null)}
+        />
+      )}
+    </footer>
+  )
+}
+
+const listed = (names: string[]) =>
+  new Intl.ListFormat("en", { type: "conjunction" }).format(names)
+
+function TenantAvatar({ name }: { name: string }) {
+  return (
+    <Avatar size="sm">
+      <AvatarFallback>{initials(name)[0]}</AvatarFallback>
+    </Avatar>
+  )
+}
+
+/** All tenants of a pool, to find one and move it. */
+function TenantsDialog({
+  pool,
+  tenants,
+  onAdd,
+  onOpen,
+  onClose,
+}: {
+  pool: StoragePool
+  tenants: Tenant[]
+  /** Missing if there is nobody to add, or nowhere for files to go. */
+  onAdd?: () => void
+  onOpen: (tenant: Tenant, to?: string) => void
+  onClose: () => void
+}) {
+  const [search, setSearch] = useState("")
+  const words = search.trim().toLowerCase()
+  const found = tenants.filter((t) => t.name.toLowerCase().includes(words))
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className={cn(dialogLayout.content, "sm:max-w-md")}>
+        <DialogHeader className={dialogLayout.header}>
+          <DialogTitle className="flex items-center gap-1.5 pr-8">
+            <span className="truncate">Tenants of {poolName(pool)}</span>
+            <InfoPopover title="Tenants and pools">
+              <InfoList facts={FACTS} />
+            </InfoPopover>
+          </DialogTitle>
+          <DialogDescription>
+            {tenants.length === 1
+              ? "One tenant keeps its files here."
+              : `${tenants.length.toLocaleString()} tenants keep their files here.`}
+          </DialogDescription>
+        </DialogHeader>
+        <div className={cn(dialogLayout.body, "gap-2")}>
+          {tenants.length > 6 && (
+            <InputGroup>
+              <InputGroupAddon>
+                <Search />
+              </InputGroupAddon>
+              <InputGroupInput
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search by name"
+                aria-label="Search tenants"
+              />
+            </InputGroup>
+          )}
+          <ul className="flex flex-col">
+            {found.map((t) => (
+              <li key={t.id} className="flex items-center gap-3 py-1.5">
+                <TenantAvatar name={t.name} />
+                <span className="min-w-0 flex-1 truncate text-sm">
+                  {t.name}
+                </span>
+                {stageOf(t.storage) && (
+                  <Button
+                    variant="ghost"
+                    size="xs"
+                    className="text-muted-foreground tabular-nums"
+                    onClick={() => onOpen(t)}
+                  >
+                    {isMoving(t.storage) &&
+                      t.storage?.move?.state === "RUNNING" && (
+                        <Spinner className="size-3" />
+                      )}
+                    {stageOf(t.storage)}
+                  </Button>
+                )}
+                <TenantMenu
+                  tenant={t}
+                  inDefault={pool.id === DEFAULT_POOL}
+                  onOpen={(to) => onOpen(t, to)}
+                />
+              </li>
+            ))}
+            {found.length === 0 && (
+              <li className="py-2 text-sm text-muted-foreground">
+                No tenants match.
+              </li>
+            )}
+          </ul>
+        </div>
+        <DialogFooter className={dialogLayout.footer}>
+          <Button variant="outline" onClick={onClose}>
+            Close
+          </Button>
+          {onAdd && <Button onClick={onAdd}>Add tenant</Button>}
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   )
 }
 
@@ -174,22 +295,17 @@ function TenantMenu({
     <DropdownMenu>
       <DropdownMenuTrigger
         render={
-          <Button variant="outline" size="xs" className="max-w-full min-w-0" />
+          <Button
+            variant="ghost"
+            size="icon"
+            className="size-7"
+            aria-label={`Actions for ${tenant.name}`}
+          />
         }
       >
-        {isMoving(storage) && storage?.move?.state === "RUNNING" ? (
-          <Spinner className="size-3" />
-        ) : (
-          <Building2Icon className="text-muted-foreground" />
-        )}
-        <span className="truncate">{tenant.name}</span>
-        {stage && (
-          <span className="font-normal text-muted-foreground tabular-nums">
-            {stage}
-          </span>
-        )}
+        <MoreHorizontal className="size-4 text-muted-foreground" />
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="min-w-60">
+      <DropdownMenuContent align="end" className="min-w-60">
         {stage && (
           <DropdownMenuItem onClick={() => onOpen()}>
             <ChartNoAxesColumnIcon />
@@ -203,7 +319,7 @@ function TenantMenu({
         {!inDefault && (
           <DropdownMenuItem onClick={() => onOpen(DEFAULT_POOL)}>
             <Undo2Icon />
-            Move back to the default pool
+            Move back to the standard pool
           </DropdownMenuItem>
         )}
       </DropdownMenuContent>

@@ -126,7 +126,7 @@ function poolText(pools: { id: string; name: string }[], storage?: TenantStorage
   const name =
     storage.pool === DEFAULT_POOL ? null : `Pool: ${pools.find((p) => p.id === storage.pool)?.name ?? storage.pool}`
   const stage = stageOf(storage)
-  return [name ?? (stage && "Moving to the default pool"), stage].filter(Boolean).join(" · ") || null
+  return [name ?? (stage && "Moving to the standard pool"), stage].filter(Boolean).join(" · ") || null
 }
 
 function TenantRow({

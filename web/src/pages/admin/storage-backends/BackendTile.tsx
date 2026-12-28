@@ -1,5 +1,6 @@
 import edition from "@edition"
 import {
+  ArrowDownToLineIcon,
   ArrowRightLeftIcon,
   BanIcon,
   BoxesIcon,
@@ -22,6 +23,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import { Progress } from "@/components/ui/progress"
 import { cn } from "@/lib/utils"
 import { formatBytes } from "@/lib/format"
 import { BackendStateBadge } from "./BackendStateBadge"
@@ -32,6 +34,7 @@ import {
   isRemoving,
   moveStage,
   nameOf,
+  placeOf,
   type BackendNode,
 } from "./types"
 
@@ -149,52 +152,81 @@ function detail(b: BackendNode): string | null | undefined {
   return `Step ${steps.indexOf(step) + 1} of ${steps.length}: ${step.title}`
 }
 
-/** A storage backend in the card of its pool. */
-export function BackendRow({
+/** A disk or bucket in its pool. */
+export function BackendTile({
   backend: b,
+  takesFiles,
   canMove,
   hasPools,
   hasKeys,
   onAction,
 }: {
   backend: BackendNode
+  /** Whether to say that new files go here. */
+  takesFiles: boolean
   canMove: boolean
   hasPools: boolean
   hasKeys: boolean
   onAction: (action: BackendAction, backend: BackendNode) => void
 }) {
   const about = detail(b)
+  const place = b.name ? placeOf(b) : undefined
   const Icon = b.type === "attachedfs" ? HardDriveIcon : CloudIcon
   return (
-    <li className="flex items-center gap-3 py-2.5">
-      <Icon className="size-4 shrink-0 text-muted-foreground" />
-      <div className="min-w-0 flex-1">
-        <div
+    <li className="flex min-h-32 flex-col rounded-3xl bg-card p-4 shadow-sm ring-1 ring-foreground/5 dark:ring-foreground/10">
+      <div className="flex items-start gap-3">
+        <span
           className={cn(
-            "truncate text-sm font-medium",
-            !b.name && "font-mono",
+            "flex size-9 shrink-0 items-center justify-center rounded-2xl bg-muted",
             b.state === "DISABLED" && "text-muted-foreground"
           )}
-          title={nameOf(b)}
         >
-          {nameOf(b)}
+          <Icon className="size-4.5" />
+        </span>
+        <div className="min-w-0 flex-1">
+          <div className="truncate text-sm font-medium" title={nameOf(b)}>
+            {nameOf(b)}
+          </div>
+          <div className="truncate text-xs text-muted-foreground" title={place}>
+            {place ? `${b.typeTitle}, ${place}` : b.typeTitle}
+          </div>
         </div>
-        <div
-          className="truncate text-xs text-muted-foreground"
-          title={about ?? undefined}
-        >
-          {b.typeTitle}
-          {about && ` · ${about}`}
+        <div className="-mt-1 -mr-1.5">
+          <RowMenu
+            backend={b}
+            canMove={canMove}
+            hasPools={hasPools}
+            hasKeys={hasKeys}
+            onAction={onAction}
+          />
         </div>
       </div>
-      <BackendStateBadge backend={b} />
-      <RowMenu
-        backend={b}
-        canMove={canMove}
-        hasPools={hasPools}
-        hasKeys={hasKeys}
-        onAction={onAction}
-      />
+      <div className="mt-auto flex flex-col gap-2 pt-4">
+        {about && (
+          <p
+            className="line-clamp-2 text-xs text-muted-foreground first-letter:uppercase"
+            title={about}
+          >
+            {about}
+          </p>
+        )}
+        {b.move && isMoving(b) && (
+          <Progress
+            value={Math.floor(b.move.progress * 100)}
+            aria-label={`Migration of ${nameOf(b)}`}
+            className="**:data-[slot=progress-track]:h-1.5"
+          />
+        )}
+        <div className="flex min-h-5 items-center justify-between gap-2 text-xs">
+          <BackendStateBadge backend={b} />
+          {takesFiles && (
+            <span className="flex items-center gap-1 text-muted-foreground">
+              <ArrowDownToLineIcon className="size-3.5" />
+              Takes new files
+            </span>
+          )}
+        </div>
+      </div>
     </li>
   )
 }

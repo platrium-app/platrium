@@ -2,17 +2,15 @@ import { useState } from "react"
 import { useSearchParams } from "react-router-dom"
 import { useMutation, useQuery } from "@apollo/client/react"
 import edition from "@edition"
-import { CircleAlertIcon, Plus, Server, ShieldCheck } from "lucide-react"
+import { CircleAlertIcon, Server, ShieldCheck } from "lucide-react"
 import { InfoList, InfoPopover } from "@/components/custom/InfoPopover"
 import { PlaceholderView } from "@/components/custom/PlaceholderView"
 import { ChangeKeysModal } from "@/components/modals/ChangeKeysModal"
 import { ConfirmModal } from "@/components/modals/ConfirmModal"
 import { NamePromptModal } from "@/components/modals/NamePromptModal"
-import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
 import { useSetBreadcrumbs } from "@/contexts/BreadcrumbContext"
 import { errorMessage } from "@/lib/errors"
-import { cn } from "@/lib/utils"
 import { BackendInfoDialog } from "./BackendInfoDialog"
 import {
   CHANGE_STORAGE_BACKEND_KEYS,
@@ -20,9 +18,9 @@ import {
   SET_STORAGE_BACKEND_ENABLED,
   STORAGE_BACKEND_TYPES,
 } from "./backendQueries"
-import type { BackendAction } from "./BackendRow"
+import type { BackendAction } from "./BackendTile"
 import { MoveFilesDialog } from "./MoveFilesDialog"
-import { PoolCard } from "./PoolCard"
+import { PoolTray } from "./PoolTray"
 import { RemoveBackendDialog } from "./RemoveBackendDialog"
 import { SetupWizard } from "./SetupWizard"
 import { nameOf, type BackendNode } from "./types"
@@ -41,7 +39,7 @@ const FACTS = [
   "Files are kept in storage backends, such as a disk or a bucket. Each one is in a storage pool.",
   "New files go to the oldest connected storage in the pool. If it is down, they go to the next one there, and never to another pool.",
   "You can migrate files from one storage backend to another in the same pool.",
-  "The last connected storage of a pool in use can't be disabled. The default pool always counts as in use.",
+  "The last connected storage of a pool in use can't be disabled. The standard pool always counts as in use.",
 ]
 
 /** Where the bytes of files are kept, for administrators of the native tenant. */
@@ -107,12 +105,6 @@ export default function AdminStorageBackendsView() {
         </div>
         <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
           {edition.StorageActions && <edition.StorageActions />}
-          {types.length > 0 && (
-            <Button onClick={() => setUp()}>
-              <Plus className="size-4" />
-              <span>Add Storage Backend</span>
-            </Button>
-          )}
         </div>
       </div>
 
@@ -135,14 +127,12 @@ export default function AdminStorageBackendsView() {
         />
       ) : (
         <div className="-mx-1 min-h-0 flex-1 overflow-auto px-1 pt-1 pb-4">
-          <div
-            className={cn("grid gap-4", pools.length > 1 && "xl:grid-cols-2")}
-          >
+          <div className="flex flex-col gap-4">
             {pools.map((pool) => (
-              <PoolCard
+              <PoolTray
                 key={pool.id}
                 pool={pool}
-                pools={pools}
+                hasPools={pools.length > 1}
                 backends={backends.filter((b) => b.pool === pool.id)}
                 hasKeys={(b) => keysOf(b).length > 0}
                 onAdd={types.length > 0 ? () => setUp(pool.id) : undefined}

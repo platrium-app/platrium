@@ -82,7 +82,7 @@ func (a *Admin) SetDeduplication(ctx context.Context, p authz.Principal, to Scop
 			if apart, err := tx.TenantStorage.Query().Where(tenantstorage.PoolIDNotNil()).Exist(ctx); err != nil {
 				return err
 			} else if apart {
-				return fmt.Errorf("%w: a tenant has a storage pool of its own, so it can't share its files. Put it back in the default pool first", apperr.ErrConflict)
+				return fmt.Errorf("%w: a tenant has a storage pool of its own, so it can't share its files. Put it back in the standard pool first", apperr.ErrConflict)
 			}
 		}
 		details := audit.Details{}
