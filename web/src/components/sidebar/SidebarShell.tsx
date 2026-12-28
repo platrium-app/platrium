@@ -21,7 +21,7 @@ export function SidebarShell({
   ...props
 }: ComponentProps<typeof Sidebar> & {
   children: ReactNode
-  /** In place of the logo. */
+  /** In place of the part with the logo. */
   header?: ReactNode
   /** In place of the user's menu. */
   footer?: ReactNode
@@ -32,8 +32,8 @@ export function SidebarShell({
 
   return (
     <Sidebar {...props}>
-      <SidebarHeader>
-        {header ?? (
+      {header ?? (
+        <SidebarHeader>
           <SidebarMenu>
             <SidebarMenuItem className="flex items-center">
               <div
@@ -50,8 +50,8 @@ export function SidebarShell({
               </div>
             </SidebarMenuItem>
           </SidebarMenu>
-        )}
-      </SidebarHeader>
+        </SidebarHeader>
+      )}
 
       {children}
 

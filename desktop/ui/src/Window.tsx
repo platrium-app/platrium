@@ -91,7 +91,7 @@ export function Window({
     <RootLayout
       sidebar={
         <SidebarShell
-          header={<SearchButton className="w-full rounded-sm sm:w-full" />}
+          header={<SearchButton isRow />}
           footer={<AccountMenu {...{ all, account, onChoose, onAdd, onSignedOut }} />}
         >
           <MainSidebarPanel />
