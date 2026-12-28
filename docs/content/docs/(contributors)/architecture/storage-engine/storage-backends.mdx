@@ -96,8 +96,8 @@ The strategy of a pool says which of its connected backends get the new chunks. 
 
 | Strategy | Where new chunks go |
 |---|---|
-| **Fill in order** | To the oldest backend. Once that is full, unreachable or disabled, to the next one. This is the default. |
-| **Round robin** | To all of them in turn, so that each gets the same number. |
+| **Round robin** | To all of them in turn, so that each gets the same number. This is the default. |
+| **Fill in order** | To the oldest backend. Once that is full, unreachable or disabled, to the next one. |
 
 - **Round robin is no backup.** The chunks of a file are spread over several backends, but each chunk is in one of them only. If one is lost, so are parts of the files that were spread over it.
 - **The turns are per request.** When a client asks for the upload URLs of several chunks, they are dealt out evenly, from a random backend on. So the servers need no counter that they share.

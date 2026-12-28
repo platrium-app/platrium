@@ -34,7 +34,7 @@ func (Cluster) Fields() []ent.Field {
 		// whose chunks it has. See fsops.ChunkOwner.
 		field.Bool("shares_chunks").Default(false),
 		// The strategy of the default storage pool, see StoragePool.
-		field.String("storage_strategy").MaxLen(32).Default("fill"),
+		field.String("storage_strategy").MaxLen(32).Default("round_robin"),
 		field.Time("created_at").Default(utcNow).Immutable().SchemaType(timestampType),
 	}
 }

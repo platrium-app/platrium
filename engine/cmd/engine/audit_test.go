@@ -591,7 +591,7 @@ func (s *server) storage(cloud *awstest.Cloud) {
 	disk := s.DB.StorageBackend.Query().OnlyIDX(ctx)
 	s.until(disk, in(storage.StateConnected))
 
-	s.mutate(`setStoragePoolStrategy(id: "default", strategy: ROUND_ROBIN) { id }`, audit.StoragePoolStrategy)
+	s.mutate(`setStoragePoolStrategy(id: "default", strategy: FILL) { id }`, audit.StoragePoolStrategy)
 
 	// One that works.
 	id := add("files")

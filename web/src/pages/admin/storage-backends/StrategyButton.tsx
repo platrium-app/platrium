@@ -10,16 +10,15 @@ import { poolName, type PoolNode } from "./types"
 
 const OPTIONS: Option<StorageStrategy>[] = [
   {
-    value: "FILL",
-    title: "Fill in order",
-    description:
-      "New files go to the oldest storage until it is full, and then to the next one.",
-  },
-  {
     value: "ROUND_ROBIN",
     title: "Round robin",
     description:
-      "New files are split evenly across all storage in the pool. This shares the load, but it is not a backup: if one storage is lost, files that were split across it are damaged.",
+      "Splits new files evenly across all storage in the pool. This is not a backup.",
+  },
+  {
+    value: "FILL",
+    title: "Fill in order",
+    description: "Fills the oldest storage first, and then the next one.",
   },
 ]
 

@@ -17,7 +17,7 @@ func (StoragePool) Fields() []ent.Field {
 	return []ent.Field{
 		field.String("name").MaxLen(nameLen).NotEmpty(),
 		// See storage.Strategy.
-		field.String("strategy").MaxLen(32).Default("fill"),
+		field.String("strategy").MaxLen(32).Default("round_robin"),
 	}
 }
 

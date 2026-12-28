@@ -362,6 +362,9 @@ func TestOneRunAtATime(t *testing.T) {
 
 func TestWhereNewFilesGo(t *testing.T) {
 	s := newSetup(t)
+	if _, err := s.b.SetStrategy(t.Context(), storage.DefaultPool, storage.Fill); err != nil {
+		t.Fatal(err)
+	}
 	ctx := t.Context()
 	look := func() {
 		t.Helper()

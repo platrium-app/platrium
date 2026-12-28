@@ -45,6 +45,7 @@ func (m *moving) strategy(t *testing.T, pool string, to storage.Strategy) {
 func TestStorageFillsInOrder(t *testing.T) {
 	m := newMoving(t, 3)
 	time.Sleep(50 * time.Millisecond) // the check that the server starts with is over
+	m.strategy(t, storage.DefaultPool, storage.Fill)
 	if disk, bucket := m.uploads(t, 20); disk != 20 || bucket != 0 {
 		t.Errorf("%d go to the disk and %d to the bucket", disk, bucket)
 	}
@@ -74,8 +75,7 @@ func TestStorageFillsInOrder(t *testing.T) {
 }
 
 func TestStorageTakesTurns(t *testing.T) {
-	m := newMoving(t, 0)
-	m.strategy(t, storage.DefaultPool, storage.RoundRobin)
+	m := newMoving(t, 0) // it is the default
 	if disk, bucket := m.uploads(t, 100); disk != 50 || bucket != 50 {
 		t.Errorf("%d go to the disk and %d to the bucket", disk, bucket)
 	}
@@ -117,7 +117,7 @@ func TestATenantMovesToAPoolThatTakesTurns(t *testing.T) {
 	p.do(t, p.b.SetEnabled(ctx, second, false))
 	p.do(t, p.b.SetPool(ctx, second, p.pool))
 	p.do(t, p.b.SetEnabled(ctx, second, true))
-	p.strategy(t, p.pool, storage.RoundRobin)
+	p.look(t, "default")
 
 	p.do(t, p.assign(ctx, p.pool))
 	p.untilDone(t)

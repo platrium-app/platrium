@@ -37,7 +37,7 @@ type OpenDialog = {
 
 const FACTS = [
   "Files are kept in storage backends, such as a disk or a bucket. Each one is in a storage pool.",
-  "The strategy of a pool says which of its storage gets new files: the oldest until it is full, or all of them in turn. New files never go to another pool.",
+  "The strategy of a pool says which of its storage gets new files: all of them in turn, or the oldest until it is full. New files never go to another pool.",
   "Neither strategy is a backup, because everything is stored once.",
   "The last connected storage of a pool in use can't be disabled. The standard pool always counts as in use.",
 ]
