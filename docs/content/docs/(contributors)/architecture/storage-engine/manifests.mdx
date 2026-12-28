@@ -12,11 +12,11 @@ Everything about *how* a manifest is stored lives in one file, `fsops/manifests.
 ```go
 type ManifestRef struct{ /* private */ }
 
-func (m *ManifestStore) Put(ctx, versionID string, hexHashes []string) (ManifestRef, error)
-func (m *ManifestStore) Chunks(ctx, ref ManifestRef, first, count int) ([]string, error)
+func (m *ManifestStore) Put(ctx, versionID, owner string, hexHashes []string) (ManifestRef, error)
+func (m *ManifestStore) Chunks(ctx, ref ManifestRef, first, count int) ([]ChunkID, error)
 ```
 
-Callers ask for chunks by **index**, and the answer is just hashes. Pages and keys never leak out. A byte offset is a chunk index with one division (`offset / 4 MiB`), done by whoever has the offset.
+Callers ask for chunks by **index**, and the answer is their hashes and their [owner](./chunks#who-owns-a-chunk). Pages and keys never leak out. A byte offset is a chunk index with one division (`offset / 4 MiB`), done by whoever has the offset.
 
 ## Two Shapes, One Interface
 
@@ -38,7 +38,7 @@ Because most files are small, the common case touches the key-value store only f
 
 ### The Ref
 
-A `ManifestRef` serializes to a few bytes: a format byte, then either the packed hashes (inline) or the chunk count and the 32-byte manifest ID (paged). It's stored in a single opaque column on the version row, and sealed inside [download tickets](../../e2e-flows/download-sessions), so a download never reads the database for chunk geometry.
+A `ManifestRef` serializes to a few bytes: a format byte, the [owner](./chunks#who-owns-a-chunk) of the chunks, then either the packed hashes (inline) or the chunk count and the 32-byte manifest ID (paged). It's stored in a single opaque column on the version row, and sealed inside [download tickets](../../e2e-flows/download-sessions), so a download never reads the database for chunk geometry. A copy of a file has the same ref, and so the same owner.
 
 ## Paging Without Searching
 

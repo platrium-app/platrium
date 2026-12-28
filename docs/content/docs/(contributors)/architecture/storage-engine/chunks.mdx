@@ -9,7 +9,7 @@ Platrium never stores a "file". It stores **chunks**: fixed 4 MiB slices of byte
 
 That one idea gives us a lot for free:
 
-- **Deduplication.** The same bytes have the same hash, so they are stored once, whoever uploads them and however many files contain them.
+- **Deduplication.** The same bytes have the same hash, so an [owner](#who-owns-a-chunk) stores them once, however many files contain them.
 - **Resumable, parallel transfers.** A chunk is independent. Upload them in any order, skip the ones that are already there, retry one without touching the rest.
 - **Cheap range reads.** Chunks are a fixed size, so byte `offset` lives in chunk `offset / 4 MiB`. No search, no index.
 - **Integrity.** A chunk whose bytes don't hash to its name is simply wrong, and anyone can tell.
@@ -31,7 +31,7 @@ Because chunks are fixed-size, an insertion in the middle of a file shifts every
 
 ## The Chunk Store
 
-The **chunk store** is a map in the key-value store from a chunk's hash to what the server knows about it:
+The **chunk store** is a map in the key-value store from a chunk, as `<hash>:<owner>`, to what the server knows about it:
 
 ```go
 type ChunkMetadata struct {
@@ -45,23 +45,40 @@ type ChunkMetadata struct {
 
 It's packed into a few bytes with no reflection, because it's read for every presign. Multi-gets keep it cheap: a presign for 512 chunks is one lookup.
 
+### Who Owns a Chunk
+
+Every chunk has an **owner**, which is part of its name: the ID of the organization that uploaded it, or `shared`. The same bytes with two owners are two chunks. They have their own records and objects, and deleting one leaves the other alone.
+
+| Deduplication | Owner of new chunks | The same file in two organizations |
+|---|---|---|
+| Within each organization (default) | The organization's ID | Is stored twice |
+| Across all organizations | `shared` | Is stored once |
+
+The setting is the column `shares_chunks` of the `cluster` table. The Enterprise Edition has it at *Cluster Administration → Storage Backends → Deduplication*. The Community Edition always uses the organization's ID.
+
+**The setting can change at any time, and counts for new uploads.** Planning an upload decides the owner, which the upload ticket then carries. The [manifest](./manifests#the-ref) of the version keeps it, so every file always knows whose chunks it has. After a change, contents that only exist under another owner are uploaded once more.
+
+The name begins with the hash, because hashes are spread evenly. So are the records then, over all partitions of the key-value store, however large one organization is.
+
 ### Every Upload Writes Its Own Object
 
-A chunk is stored as `<hash>.<writeId>`. The **write ID** is random, and the `StorageManager` makes a new one for every upload URL, whatever the backend. The hash says what the bytes are, and the write ID says which upload put them there.
+A chunk is stored as `<owner>/ab/cd/<hash>.<writeId>`, where `abcd` is how the hash begins. The **write ID** is random, and the `StorageManager` makes a new one for every upload URL, whatever the backend. The owner says whose it is, the hash what the bytes are, and the write ID says which upload put them there.
 
 Two people can upload the same new chunk at the same moment. Each writes their own object, and the first one that storage reports is recorded in the chunk store. The other is deleted, since nothing points at it.
 
-This is what makes it safe to [delete chunks](../platrium-worker/scheduled-jobs#freeing-disk-space-chunkgc) while people upload. If the name were only the hash, `chunkgc` could decide to delete a chunk, somebody could upload it again, and `chunkgc` would then delete the new bytes. With write IDs it deletes one exact copy, and a new upload is always a different object.
+This is what makes it safe to [delete chunks](../platrium-worker/scheduled-jobs#freeing-disk-space-chunkgc) while people upload. Without the write ID in the name, `chunkgc` could decide to delete a chunk, somebody could upload it again, and `chunkgc` would then delete the new bytes. With write IDs it deletes one exact copy, and a new upload is always a different object.
 
 ### Which Chunks a Backend Has
 
 An index lists the chunks of each [storage backend](./storage-backends), so nobody has to read all records to see whether one is empty, or to [move its files](./storage-backends#how-files-move). It follows from the records and changes in the same transaction. While a chunk has two copies, it is listed for both of their backends.
 
+An entry is `<first digit of the hash><backend>:<owner>:<hash>`. The digit spreads the entries of a backend, and those of one owner are next to each other.
+
 ### Chunk States
 
 ```mermaid
 stateDiagram-v2
-    [*] --> Unknown: hash never seen
+    [*] --> Unknown: never seen for this owner
     Unknown --> VALIDATED: storage confirms the bytes arrived
     VALIDATED --> VALIDATED: referenced again (dedupe hit)
     VALIDATED --> GC_MARKED: no file has used it for 3 days

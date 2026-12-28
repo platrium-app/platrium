@@ -51,9 +51,9 @@ const (
 	refPaged  byte = 2 // body: uvarint chunk count, 32-byte manifest ID
 )
 
-// ManifestRef identifies a manifest, and says who owns its chunks. It is a small immutable value that is
-// stored in one column and carried in download passports. Its contents are
-// private to this file.
+// ManifestRef identifies a manifest, and says who owns its chunks. It is a small
+// immutable value that is stored in one column and carried in download passports.
+// Its contents are private to this file.
 type ManifestRef struct {
 	raw []byte
 }

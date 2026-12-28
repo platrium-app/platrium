@@ -79,6 +79,8 @@ In the Enterprise Edition, the native tenant's super admins add tenants under *C
 
 Once there is more than one tenant, `/login` asks for the alias first.
 
+Files never cross from one tenant to another, and neither do stored contents: the same file in two tenants is stored twice, unless the server [deduplicates across all of them](../storage-engine/chunks#who-owns-a-chunk).
+
 ## The Tenant Orchestrator
 
 Creating a new Tenant touches several domains at once: the tenant itself, its identity provider, its first user, that user's drive and their password. All of them live in one relational database, so we guarantee atomic safety with a single transaction.
