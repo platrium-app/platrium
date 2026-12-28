@@ -38,7 +38,6 @@ type OpenDialog = {
 const FACTS = [
   "Files are kept in storage backends, such as a disk or a bucket. Each one is in a storage pool.",
   "New files go to the oldest connected storage in the pool. If it is down, they go to the next one there, and never to another pool.",
-  "You can migrate files from one storage backend to another in the same pool.",
   "The last connected storage of a pool in use can't be disabled. The standard pool always counts as in use.",
 ]
 

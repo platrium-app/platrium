@@ -11,7 +11,6 @@ import {
 } from "lucide-react"
 import { dialogLayout } from "@/components/custom/dialogLayout"
 import { FormDialog } from "@/components/custom/FormDialog"
-import { InfoList, InfoPopover } from "@/components/custom/InfoPopover"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -45,6 +44,7 @@ import {
 import { Spinner } from "@/components/ui/spinner"
 import { cn } from "@/lib/utils"
 import type { StoragePool } from "@/edition/types"
+import { PoolSection } from "@/pages/admin/storage-backends/PoolSection"
 import { DEFAULT_POOL, poolName } from "@/pages/admin/storage-backends/types"
 import {
   SET_TENANT_STORAGE_POOL,
@@ -61,14 +61,7 @@ import {
 } from "./useTenantStorage"
 
 /** How many tenants a pool names. The others are in the list. */
-const NAMED = 6
-
-const FACTS = [
-  "Every tenant uses exactly one pool, and its files can be in any storage there.",
-  "Tenants without a pool of their own are in the standard pool.",
-  "When a tenant changes its pool, new files go to the new one right away. The others follow in the background and stay available.",
-  "A pool of its own needs deduplication within each tenant.",
-]
+const NAMED = 5
 
 type Tenant = { id: string; name: string; storage?: TenantStorageNode }
 
@@ -105,53 +98,59 @@ export function PoolTenants({
   const more = tenants.length - named.length
   const canAddOne = canAdd && others > 0
 
-  if (!data || !names) return <div className="h-6" />
   if (tenants.length === 0 && !canAdd) return null
   return (
-    <div className="flex min-h-6 flex-wrap items-center gap-1.5">
-      {named.map((t) =>
-        hasPools ? (
-          <TenantMenu
-            key={t.id}
-            tenant={t}
-            inDefault={pool.id === DEFAULT_POOL}
-            onOpen={(to) => setOpen({ tenant: t, to })}
-            trigger={
-              <Button
-                variant="outline"
-                size="xs"
-                className="max-w-full min-w-0"
-              />
-            }
+    <PoolSection title="Tenants using this pool">
+      <div className="flex min-h-6 flex-wrap items-center gap-1.5">
+        {named.map((t) =>
+          hasPools ? (
+            <TenantMenu
+              key={t.id}
+              tenant={t}
+              inDefault={pool.id === DEFAULT_POOL}
+              onOpen={(to) => setOpen({ tenant: t, to })}
+              trigger={
+                <Button
+                  variant="outline"
+                  size="xs"
+                  className="max-w-full min-w-0"
+                />
+              }
+            >
+              <TenantLabel tenant={t} />
+            </TenantMenu>
+          ) : (
+            <Badge key={t.id} variant="outline" className="h-6 max-w-full">
+              <TenantLabel tenant={t} />
+            </Badge>
+          )
+        )}
+        {more > 0 && (
+          <Button
+            variant="secondary"
+            size="xs"
+            aria-label={`View all tenants of ${poolName(pool)}`}
+            onClick={() => setOpen("list")}
           >
-            <TenantLabel tenant={t} />
-          </TenantMenu>
-        ) : (
-          <Badge key={t.id} variant="outline" className="h-6 max-w-full">
-            <TenantLabel tenant={t} />
-          </Badge>
-        )
-      )}
-      {more > 0 && (
-        <Button variant="outline" size="xs" onClick={() => setOpen("list")}>
-          {more.toLocaleString()} more
-        </Button>
-      )}
-      {tenants.length === 0 && (
-        <p className="text-xs text-muted-foreground">No tenants yet</p>
-      )}
-      {canAddOne && (
-        <Button
-          variant="ghost"
-          size="xs"
-          className="text-muted-foreground"
-          aria-label={`Add a tenant to ${poolName(pool)}`}
-          onClick={() => setOpen("add")}
-        >
-          <Plus />
-          Add tenant
-        </Button>
-      )}
+            View all {tenants.length.toLocaleString()}
+          </Button>
+        )}
+        {data && names && tenants.length === 0 && (
+          <p className="text-sm text-muted-foreground">No tenants yet</p>
+        )}
+        {canAddOne && (
+          <Button
+            variant="ghost"
+            size="xs"
+            className="text-muted-foreground"
+            aria-label={`Add a tenant to ${poolName(pool)}`}
+            onClick={() => setOpen("add")}
+          >
+            <Plus />
+            Add tenant
+          </Button>
+        )}
+      </div>
 
       {open === "list" && (
         <TenantsDialog
@@ -176,7 +175,7 @@ export function PoolTenants({
           onClose={() => setOpen(null)}
         />
       )}
-    </div>
+    </PoolSection>
   )
 }
 
@@ -222,52 +221,40 @@ function TenantsDialog({
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className={cn(dialogLayout.content, "sm:max-w-md")}>
         <DialogHeader className={dialogLayout.header}>
-          <DialogTitle className="flex items-center gap-1.5 pr-8">
-            <span className="truncate">Tenants of {poolName(pool)}</span>
-            <InfoPopover title="Tenants and pools">
-              <InfoList facts={FACTS} />
-            </InfoPopover>
-          </DialogTitle>
-          <DialogDescription>
-            {tenants.length === 1
-              ? "One tenant keeps its files here."
-              : `${tenants.length.toLocaleString()} tenants keep their files here.`}
-          </DialogDescription>
+          <DialogTitle>Tenants</DialogTitle>
+          <DialogDescription className="break-words">{`${tenants.length.toLocaleString()} ${tenants.length === 1 ? "tenant keeps its" : "tenants keep their"} files in ${poolName(pool)}.`}</DialogDescription>
         </DialogHeader>
-        <div className={cn(dialogLayout.body, "gap-2")}>
-          {tenants.length > 6 && (
-            <InputGroup>
-              <InputGroupAddon>
-                <Search />
-              </InputGroupAddon>
-              <InputGroupInput
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search by name"
-                aria-label="Search tenants"
-              />
-            </InputGroup>
-          )}
-          <ul className="flex flex-col">
+        <div className={cn(dialogLayout.body, "gap-3")}>
+          <InputGroup>
+            <InputGroupAddon>
+              <Search />
+            </InputGroupAddon>
+            <InputGroupInput
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search by name"
+              aria-label="Search tenants"
+            />
+          </InputGroup>
+          {/* It keeps its height while somebody searches. */}
+          <ul className="h-72 shrink overflow-y-auto rounded-md border bg-muted/20 p-2">
             {found.map((t) => (
-              <li key={t.id} className="flex items-center gap-3 py-1.5">
+              <li
+                key={t.id}
+                className="flex h-9 items-center gap-2 rounded-md pr-1 pl-2 text-sm focus-within:bg-muted/60 hover:bg-muted/60"
+              >
                 <Building2Icon className="size-4 shrink-0 text-muted-foreground" />
-                <span className="min-w-0 flex-1 truncate text-sm">
+                <span className="min-w-0 flex-1 truncate" title={t.name}>
                   {t.name}
                 </span>
                 {stageOf(t.storage) && (
-                  <Button
-                    variant="ghost"
-                    size="xs"
-                    className="text-muted-foreground tabular-nums"
-                    onClick={() => onOpen(t)}
-                  >
+                  <span className="flex items-center gap-1.5 text-xs text-muted-foreground tabular-nums">
                     {isMoving(t.storage) &&
                       t.storage?.move?.state === "RUNNING" && (
                         <Spinner className="size-3" />
                       )}
                     {stageOf(t.storage)}
-                  </Button>
+                  </span>
                 )}
                 <TenantMenu
                   tenant={t}
@@ -287,8 +274,8 @@ function TenantsDialog({
               </li>
             ))}
             {found.length === 0 && (
-              <li className="py-2 text-sm text-muted-foreground">
-                No tenants match.
+              <li className="flex h-full items-center justify-center text-sm text-muted-foreground">
+                No tenants match
               </li>
             )}
           </ul>
