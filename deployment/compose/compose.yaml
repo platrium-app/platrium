@@ -1,7 +1,7 @@
 # Platrium on one server: the engine, Conduit and a Postgres database.
 #
 #   cp .env.example .env          and fill it in
-#   docker compose up -d --build
+#   docker compose up -d
 #
 # Files and the database are in the volumes "data" and "database". Back up both, and
 # PLATRIUM_SECRET_KEY.

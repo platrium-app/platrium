@@ -10,7 +10,18 @@
 
 `platrium/engine`, `platrium/worker` and `platrium/conduit`. A standalone engine has the worker in it, so only a cluster needs the second one. They run without root and have no shell. All settings are environment variables, which `docker run platrium/engine --help` lists.
 
-This builds them, from the root of the repository:
+The workflow [`release.yml`](../.github/workflows/release.yml) publishes the Enterprise Edition on Docker Hub, for amd64 and arm64:
+
+| Tag | What it is |
+|---|---|
+| `1.2.3` | A version |
+| `latest` | The newest version, without betas |
+| `edge` | The last build that was started by hand |
+| `83621ab` | The same, by its commit |
+
+`PLATRIUM_VERSION` in `.env` and `image.tag` of the Helm chart choose one.
+
+The Community Edition is not published, but anyone can build it. From the root of the repository:
 
 ```bash
 for image in engine worker conduit; do
@@ -18,7 +29,7 @@ for image in engine worker conduit; do
 done
 ```
 
-`--build-arg EDITION=enterprise` builds the Enterprise Edition. Without it, no enterprise code is in the images.
+No enterprise code is in these images. With `--build-arg EDITION=enterprise`, they are the Enterprise Edition.
 
 ## One server
 
@@ -30,7 +41,7 @@ cp .env.example .env
 Fill in `.env`, then:
 
 ```bash
-docker compose up -d --build
+docker compose up -d
 ```
 
 The engine listens on port 3000 and Conduit on 3100, on this server only. Put a reverse proxy with HTTPS in front, and its address into `TRUSTED_PROXIES`. The address of Conduit belongs there too, so that the audit log says who asked it.

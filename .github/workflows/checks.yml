@@ -498,7 +498,8 @@ jobs:
     steps:
       - *checkout
       - run: docker compose build
-      - run: docker build -f deployment/docker/Dockerfile --target worker .
+      # The edition that is published. It builds the engine as well.
+      - run: docker build -f deployment/docker/Dockerfile --target worker --build-arg EDITION=enterprise .
       - name: Check that they have no enterprise code
         run: |
           docker create --name engine platrium/engine

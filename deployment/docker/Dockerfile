@@ -91,6 +91,7 @@ ARG COMMIT_SHA=unknown
 LABEL org.opencontainers.image.source=https://github.com/platrium-app/platrium \
       org.opencontainers.image.version=$VERSION \
       org.opencontainers.image.revision=$COMMIT_SHA
+COPY LICENSE LICENSE-ENTERPRISE /licenses/
 
 # Everything that a single engine keeps is in /data, unless the settings say otherwise.
 FROM runtime AS engine
