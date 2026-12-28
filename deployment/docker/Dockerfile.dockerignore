@@ -6,6 +6,8 @@
 !engine
 !sdk
 !web
+!LICENSE
+!LICENSE-ENTERPRISE
 
 **/.DS_Store
 **/.env*
