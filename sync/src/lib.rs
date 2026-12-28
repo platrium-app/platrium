@@ -3,6 +3,9 @@
 //! on top.
 
 mod cache;
+mod disk;
+#[cfg(test)]
+mod disk_tests;
 mod engine;
 #[cfg(test)]
 mod engine_tests;
@@ -17,9 +20,10 @@ mod store;
 #[cfg(test)]
 mod testing;
 
+pub use disk::Staged;
 pub use engine::{Folders, Sync, Timing};
 pub use files::Version;
-pub use names::{clean, numbered};
+pub use names::{clean, is_temporary, numbered};
 pub use server::{Change, Changes, Item, Page, RemoteServer, Rights, Root, Server};
 pub use keeping::Keeping;
 pub use store::{Entry, Unsent, rescue_all, shown_path, unsent};

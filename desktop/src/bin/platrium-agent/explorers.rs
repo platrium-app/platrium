@@ -10,9 +10,10 @@ use std::time::Duration;
 use anyhow::Result;
 use futures::FutureExt;
 use futures::future::BoxFuture;
+use platrium::explorer::changes::Theirs;
+use platrium::explorer::{self, Contents, Explorer, Looked};
 use platrium::kept;
-use platrium::explorer::{self, Contents, Explorer};
-use platrium_sync::{Entry, Version};
+use platrium_sync::{Entry, Staged, Unsent, Version};
 use tokio::sync::Notify;
 use tokio::task::AbortHandle;
 
@@ -21,11 +22,43 @@ use crate::agent::Files;
 /// How often to look whether something is new, and to try again what didn't work.
 const LOOK: Duration = Duration::from_secs(1);
 const RETRY: u32 = 20;
+/// Programs save in several steps, and only the result counts.
+const SETTLE: Duration = Duration::from_secs(2);
 
 struct Source {
     files: Arc<Files>,
     /// The key of the account.
     account: String,
+}
+
+impl Theirs for Source {
+    fn epoch(&self) -> platrium_sync::Result<i64> {
+        self.files.sync.epoch()
+    }
+
+    fn knows(&self, id: &str) -> bool {
+        self.files.sync.knows(id)
+    }
+
+    fn stage(&self, from: &mut fs::File) -> platrium_sync::Result<Staged> {
+        self.files.sync.stage(from)
+    }
+
+    fn add(&self, folder: &str, name: &str, content: Option<Staged>) -> platrium_sync::Result<Entry> {
+        self.files.sync.add(folder, name, content)
+    }
+
+    fn save(&self, id: &str, base: Option<&str>, content: Staged) -> platrium_sync::Result<()> {
+        self.files.sync.save(id, base, content)
+    }
+
+    fn arrange(&self, id: &str, folder: &str, name: Option<&str>) -> platrium_sync::Result<()> {
+        self.files.sync.arrange(id, folder, name)
+    }
+
+    fn delete_all(&self, id: &str) -> platrium_sync::Result<()> {
+        self.files.sync.delete_all(id)
+    }
 }
 
 impl Contents for Source {
@@ -47,6 +80,10 @@ impl Contents for Source {
 
     fn set_kept(&self, ids: &[String]) -> Result<()> {
         kept::write(&self.account, ids)
+    }
+
+    fn say_refused(&self, refused: Vec<Unsent>) {
+        self.files.say_refused(refused);
     }
 
     fn say_missing(&self, files: usize, problem: Option<String>) {
@@ -85,12 +122,18 @@ async fn follow(account: String, files: Arc<Files>, explorer: Arc<Explorer>, is_
     loop {
         // Windows doesn't say when somebody looks at a folder that is on the disk.
         files.touch();
-        if let Err(e) = explorer.look().await {
-            eprintln!("What was chosen in Explorer can't be done: {e:#}");
-        }
-        let refreshed = Some((files.refreshed(), kept::read(&account).unwrap_or_default()));
+        let looked = explorer.look(SETTLE).await.unwrap_or_else(|e| {
+            eprintln!("What was changed in Explorer can't be read: {e:#}");
+            Looked::Busy
+        });
+        let refreshed = Some((files.refreshed(), files.sync.clock(), kept::read(&account).unwrap_or_default()));
         waited += 1;
-        if refreshed != done || !said.is_empty() && waited >= RETRY {
+        // Not while somebody moves things around.
+        if looked == Looked::Busy {
+            tokio::time::sleep(LOOK).await;
+            continue;
+        }
+        if refreshed != done || looked == Looked::Taken || !said.is_empty() && waited >= RETRY {
             waited = 0;
             let problems = explorer.refresh().await.unwrap_or_else(|e| vec![format!("{e:#}")]);
             // Once, and not every time.

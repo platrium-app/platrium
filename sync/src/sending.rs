@@ -340,6 +340,7 @@ impl<S: Server> Sync<S> {
             return Ok(());
         };
         state.store.together(|| state.store.drop_content(&now))?;
+        state.clock += 1;
         state.touched.remove(&item.key);
         if state.open.contains_key(&now.number) {
             let entry = state.store.entry(now.number)?;
@@ -401,6 +402,7 @@ impl<S: Server> State<S> {
 
     fn refuse(&mut self, key: i64, why: &str) -> Result<()> {
         let Some(item) = self.store.by_key(key)? else { return Ok(()) };
+        self.clock += 1;
         eprintln!("The server refused a change of \"{}\": {why}", item.name);
         self.store.together(|| {
             self.store.set_problem(&item, why)?;

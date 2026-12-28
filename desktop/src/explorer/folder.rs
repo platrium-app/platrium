@@ -1,23 +1,27 @@
-//! Shows the files of an account in a folder. They can only be read.
+//! Shows the files of an account in a folder, and passes on what is changed there.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::ffi::c_void;
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, anyhow};
 use futures::future::BoxFuture;
 use futures::{StreamExt, stream};
-use platrium_sync::{Entry, Error, Version};
+use platrium_sync::{Entry, Error, Rights, Unsent, Version};
 use tokio::runtime::Handle;
 use windows::Win32::Foundation::{
     NTSTATUS, STATUS_CLOUD_FILE_ACCESS_DENIED, STATUS_CLOUD_FILE_NETWORK_UNAVAILABLE, STATUS_CLOUD_FILE_UNSUCCESSFUL, STATUS_SUCCESS,
 };
 use windows::Win32::Storage::CloudFilters::*;
+use windows::core::PCWSTR;
 
+use super::access;
+use super::changes::{self, Copies, Theirs};
 use super::cloud::{self, Callback, Identity, Question, Root, Wish};
 use super::shown::{Disk, Shown, TOP, items_in};
 use super::watch::Watch;
@@ -26,7 +30,7 @@ use super::watch::Watch;
 const PART: u64 = 1024 * 1024;
 
 /// Where the files come from.
-pub trait Contents: Send + Sync {
+pub trait Contents: Theirs {
     /// What is in a folder, or the drives.
     fn children<'a>(&'a self, folder: Option<&'a str>) -> BoxFuture<'a, platrium_sync::Result<Vec<Entry>>>;
     fn version(&self, id: &str, version: &str, size: u64) -> Version;
@@ -37,10 +41,39 @@ pub trait Contents: Send + Sync {
     fn set_kept(&self, ids: &[String]) -> Result<()>;
     /// Hears how many files of those are still missing, and why.
     fn say_missing(&self, files: usize, problem: Option<String>);
+    /// Hears what stays on this computer, because it isn't allowed on the server.
+    fn say_refused(&self, refused: Vec<Unsent>);
+}
+
+/// What `Explorer::look` found.
+#[derive(Debug, PartialEq)]
+pub enum Looked {
+    Nothing,
+    /// Somebody is changing something right now.
+    Busy,
+    /// Something was changed, and it was taken to be sent.
+    Taken,
 }
 
 /// Files that are fetched at once.
 const AT_ONCE: usize = 4;
+/// Changes are taken after this many times the usual wait, also if they don't end.
+const LONGEST: u32 = 15;
+
+/// What happened in the folder and wasn't looked at yet.
+#[derive(Default)]
+struct Pending {
+    paths: HashSet<PathBuf>,
+    /// When the first and the last change came.
+    since: Option<(Instant, Instant)>,
+}
+
+impl Pending {
+    fn note(&mut self) {
+        let now = Instant::now();
+        self.since = Some((self.since.map_or(now, |(first, _)| first), now));
+    }
+}
 
 pub struct Explorer {
     inner: Arc<Inner>,
@@ -50,6 +83,9 @@ pub struct Explorer {
     freeing: Mutex<BTreeSet<String>>,
     /// Nobody looked yet at what is on the disk.
     is_new: AtomicBool,
+    pending: Mutex<Pending>,
+    /// Folders to open although nobody looked into them.
+    opening: Mutex<BTreeSet<String>>,
     /// Nothing once it stopped.
     connection: Mutex<Option<CF_CONNECTION_KEY>>,
 }
@@ -62,6 +98,8 @@ struct Inner {
     shown: Arc<tokio::sync::Mutex<Shown>>,
     runtime: Handle,
     is_over: AtomicBool,
+    /// What may be done with what is shown, for questions that can't wait. Nothing for a drive.
+    rights: Mutex<HashMap<String, Option<Rights>>>,
 }
 
 impl Explorer {
@@ -69,6 +107,7 @@ impl Explorer {
     /// `account` tells it apart from others, and `name` is what Explorer shows.
     pub fn start(root: &Path, record: &Path, contents: Arc<dyn Contents>, account: &str, name: &str) -> Result<Self> {
         fs::create_dir_all(root)?;
+        access::unlock(root)?;
         let registered = cloud::register(root, account, name).or_else(|_| {
             // An earlier version of us did it in another way.
             remove(root, record, account).map_err(|_| windows::core::Error::empty())?;
@@ -83,6 +122,12 @@ impl Explorer {
         let mut shown = Shown::read(record)?;
         // We always say what the drives are, and don't wait until Windows asks.
         shown.open.insert(TOP.into());
+        shown.locked.remove(TOP);
+        let epoch = contents.epoch()?;
+        if shown.epoch != epoch {
+            shown.epoch = epoch;
+            shown.items.values_mut().for_each(|item| item.key = 0);
+        }
         let inner = Arc::new(Inner {
             root: root.into(),
             record: record.into(),
@@ -90,7 +135,9 @@ impl Explorer {
             shown: Arc::new(shown.into()),
             runtime: Handle::current(),
             is_over: AtomicBool::new(false),
+            rights: Mutex::default(),
         });
+        inner.publish(&inner.shown.try_lock().expect("nobody else has it yet"));
         let callbacks: [(_, Callback); 4] = [
             (CF_CALLBACK_TYPE_FETCH_DATA, fetch),
             (CF_CALLBACK_TYPE_FETCH_PLACEHOLDERS, list),
@@ -98,13 +145,16 @@ impl Explorer {
             (CF_CALLBACK_TYPE_NOTIFY_DELETE, delete),
         ];
         let connection = cloud::connect(root, &callbacks, Arc::as_ptr(&inner) as *const c_void).context("Windows doesn't connect to us")?;
-        let explorer = Self { inner, watch: Mutex::default(), freeing: Mutex::default(), is_new: AtomicBool::new(true), connection: Mutex::new(Some(connection)) };
+        let explorer = Self { inner, watch: Mutex::default(), freeing: Mutex::default(), is_new: AtomicBool::new(true), pending: Mutex::default(), opening: Mutex::default(), connection: Mutex::new(Some(connection)) };
         *explorer.watch.lock().expect("watch lock") = Some(Watch::start(root)?);
+        // Also what was changed before we started.
+        explorer.pending.lock().expect("pending lock").note();
         Ok(explorer)
     }
 
-    /// Does what the user chose in Explorer since the last time. Returns whether there was something.
-    pub async fn look(&self) -> Result<bool> {
+    /// Does what the user chose in Explorer since the last time, and takes what was changed when
+    /// nothing else happened for as long as `settle`.
+    pub async fn look(&self, settle: Duration) -> Result<Looked> {
         let mut all = self.is_new.swap(false, Ordering::Relaxed);
         let mut paths = HashSet::new();
         if let Some(watch) = &mut *self.watch.lock().expect("watch lock") {
@@ -115,15 +165,75 @@ impl Explorer {
                 }
             }
         }
+        let (is_quiet, touched) = {
+            let mut pending = self.pending.lock().expect("pending lock");
+            if all || !paths.is_empty() {
+                pending.note();
+                pending.paths.extend(paths.iter().cloned());
+            }
+            let is_due = pending.since.map(|(first, last)| last.elapsed() >= settle || first.elapsed() >= settle * LONGEST);
+            (is_due.is_none(), (is_due == Some(true)).then(|| std::mem::take(&mut *pending).paths))
+        };
+        self.follow_wishes(all, paths).await?;
+        let Some(touched) = touched else { return Ok(if is_quiet { Looked::Nothing } else { Looked::Busy }) };
+        let taken = self.take(touched).await;
+        if !matches!(taken, Ok(true)) {
+            self.pending.lock().expect("pending lock").note();
+        }
+        taken.map(|_| Looked::Taken)
+    }
+
+    /// Returns whether everything could be taken.
+    async fn take(&self, touched: HashSet<PathBuf>) -> Result<bool> {
+        let (touched, copies) = (Arc::new(touched), Arc::new(Mutex::new(Copies::new())));
+        // Between copying and taking, something else may change.
+        for _ in 0..4 {
+            let mut shown = self.inner.shown.clone().lock_owned().await;
+            if self.inner.is_over.load(Ordering::Relaxed) {
+                return Ok(true);
+            }
+            let (inner, touched, copied) = (self.inner.clone(), touched.clone(), copies.clone());
+            let (taken, is_more) = tokio::task::spawn_blocking(move || -> Result<_> {
+                let before = shown.clone();
+                let taken = shown.take(&touched, &Root(inner.root.clone()), &*inner.contents, &mut copied.lock().expect("copies lock"));
+                if *shown != before {
+                    shown.write(&inner.record)?;
+                    inner.publish(&shown);
+                }
+                Ok((taken, shown.items.keys().any(|id| !before.items.contains_key(id))))
+            })
+            .await??;
+            if is_more {
+                // The user may have chosen something for them already.
+                self.is_new.store(true, Ordering::Relaxed);
+            }
+            self.opening.lock().expect("opening lock").extend(taken.closed);
+            self.inner.contents.say_refused(taken.refused);
+            if taken.needed.is_empty() {
+                return Ok(!taken.is_unfinished);
+            }
+            // Nobody has to wait for this.
+            let (inner, copied) = (self.inner.clone(), copies.clone());
+            let is_all = tokio::task::spawn_blocking(move || {
+                changes::copy(taken.needed, &Root(inner.root.clone()), &*inner.contents, &mut copied.lock().expect("copies lock"))
+            });
+            if !is_all.await? && copies.lock().expect("copies lock").is_empty() {
+                return Ok(false);
+            }
+        }
+        Ok(false)
+    }
+
+    async fn follow_wishes(&self, all: bool, paths: HashSet<PathBuf>) -> Result<()> {
         let freeing = std::mem::take(&mut *self.freeing.lock().expect("freeing lock"));
         if !all && paths.is_empty() && freeing.is_empty() {
-            return Ok(false);
+            return Ok(());
         }
         let mut shown = self.inner.shown.clone().lock_owned().await;
         let inner = self.inner.clone();
-        let (left, changed) = tokio::task::spawn_blocking(move || inner.follow_wishes(&mut shown, all, &paths, freeing)).await??;
+        let left = tokio::task::spawn_blocking(move || inner.follow_wishes(&mut shown, all, &paths, freeing)).await??;
         *self.freeing.lock().expect("freeing lock") = left;
-        Ok(changed)
+        Ok(())
     }
 
     /// Fetches what is missing of the files that are always kept here.
@@ -161,15 +271,16 @@ impl Explorer {
     /// Brings the disk up to date with what is known. Returns what has to wait.
     pub async fn refresh(&self) -> Result<Vec<String>> {
         let mut shown = self.inner.shown.clone().lock_owned().await;
-        let kept = self.inner.contents.kept()?;
+        let mut kept = self.inner.contents.kept()?;
         // What is kept has to be on the disk, also if nobody looked there yet.
-        let mut on_the_way = HashSet::new();
+        let mut on_the_way: HashSet<String> = self.opening.lock().expect("opening lock").iter().cloned().collect();
         for id in kept.iter().filter(|id| !shown.items.contains_key(*id)) {
             match self.inner.contents.above(id).await {
                 Err(Error::Gone) => {}
                 above => on_the_way.extend(above?),
             }
         }
+        let mut by_key: HashMap<i64, String> = shown.items.iter().filter(|(_, item)| item.key != 0).map(|(id, item)| (item.key, id.clone())).collect();
         let (mut wanted, mut listed) = (Vec::new(), Vec::new());
         let mut folders = vec![(TOP.to_string(), false)];
         while let Some((folder, is_kept)) = folders.pop() {
@@ -179,6 +290,16 @@ impl Explorer {
                 // Nothing is deleted only because we don't know.
                 entries => entries?,
             };
+            for entry in &entries {
+                // The server gave it an ID, or it is new there again.
+                if let Some(old) = by_key.remove(&entry.key).filter(|old| *old != entry.id && !shown.items.contains_key(&entry.id)) {
+                    shown.rekey(&old, &entry.id);
+                    if let Some(id) = kept.iter_mut().find(|id| **id == old) {
+                        id.clone_from(&entry.id);
+                        self.inner.contents.set_kept(&kept)?;
+                    }
+                }
+            }
             let items = items_in(&folder, entries);
             for (id, _) in items.iter().filter(|(_, item)| item.is_folder) {
                 let is_kept = is_kept || kept.contains(id);
@@ -193,9 +314,11 @@ impl Explorer {
             return Ok(Vec::new());
         }
         let inner = self.inner.clone();
-        tokio::task::spawn_blocking(move || {
+        let opened = listed.clone();
+        let problems = tokio::task::spawn_blocking(move || {
             let before = shown.clone();
             let root = Root(inner.root.clone());
+            shown.adopt_all(&root);
             let mut problems = shown.apply(&wanted, &root);
             for folder in listed {
                 if !shown.open.contains(&folder)
@@ -225,12 +348,26 @@ impl Explorer {
                     Err(e) => problems.push(format!("{} can't be marked: {e}", path.display())),
                 }
             }
-            if *shown != before {
-                shown.write(&inner.record)?;
+            for folder in shown.open.clone() {
+                let is_locked = folder == TOP || shown.items.get(&folder).is_some_and(|item| !item.rights.include(Rights::CREATE));
+                if is_locked == shown.locked.contains(&folder) {
+                    continue;
+                }
+                let Some(path) = shown.path(&folder) else { continue };
+                match root.lock(&path, is_locked) {
+                    Ok(()) if is_locked => drop(shown.locked.insert(folder)),
+                    Ok(()) => drop(shown.locked.remove(&folder)),
+                    Err(e) => problems.push(format!("what can be added to {} can't be changed: {e}", path.display())),
+                }
             }
-            Ok(problems)
+            // Also without a change: IDs may be new.
+            shown.write(&inner.record)?;
+            inner.publish(&shown);
+            anyhow::Ok(problems)
         })
-        .await?
+        .await??;
+        self.opening.lock().expect("opening lock").retain(|id| !opened.contains(id));
+        Ok(problems)
     }
 
     /// Lets go of the folder. What is in it stays.
@@ -260,6 +397,10 @@ impl Drop for Explorer {
 pub fn remove(root: &Path, record: &Path, account: &str) -> Result<()> {
     let mut shown = Shown::read(record)?;
     let disk = Root(root.into());
+    for path in shown.locked.iter().filter_map(|id| shown.path(id)).chain([PathBuf::new()]) {
+        // What the user has there may be all that is left of it.
+        let _ = disk.lock(&path, false);
+    }
     let top: Vec<_> = shown.items.iter().filter(|(_, item)| item.parent == TOP).map(|(id, _)| id.clone()).collect();
     for id in top {
         if let Err(e) = shown.remove(&id, &disk) {
@@ -283,9 +424,20 @@ fn status(e: &Error) -> NTSTATUS {
 }
 
 impl Inner {
+    fn publish(&self, shown: &Shown) {
+        let rights = shown.items.iter().map(|(id, item)| (id.clone(), (item.parent != TOP).then_some(item.rights)));
+        *self.rights.lock().expect("rights lock") = rights.collect();
+    }
+
+    /// Whether something may be done that needs one of these rights. What isn't ours is the user's.
+    fn allows(&self, of: Option<Identity>, right: Rights) -> bool {
+        let rights = of.and_then(|of| self.rights.lock().expect("rights lock").get(&of.id).copied());
+        rights.is_none_or(|rights| rights.is_some_and(|rights| rights.include(right)))
+    }
+
     /// Compares what Windows has noted with what we know. Returns the files that somebody has open
-    /// and that have to go later, and whether other files are to be kept now.
-    fn follow_wishes(&self, shown: &mut Shown, all: bool, paths: &HashSet<PathBuf>, freeing: BTreeSet<String>) -> Result<(BTreeSet<String>, bool)> {
+    /// and that have to go later.
+    fn follow_wishes(&self, shown: &mut Shown, all: bool, paths: &HashSet<PathBuf>, freeing: BTreeSet<String>) -> Result<BTreeSet<String>> {
         let root = Root(self.root.clone());
         let lower = |path: &Path| path.to_string_lossy().to_lowercase();
         let paths: HashSet<String> = paths.iter().map(|path| lower(path)).collect();
@@ -320,7 +472,7 @@ impl Inner {
         if shown.pinned != was_pinned {
             shown.write(&self.record)?;
         }
-        Ok((left, kept != before))
+        Ok(left)
     }
 
     async fn fetch(&self, question: Question, of: Identity, size: u64, start: u64, end: u64) {
@@ -344,7 +496,7 @@ impl Inner {
         }
     }
 
-    async fn list(&self, question: Question, folder: Identity) {
+    async fn list(self: Arc<Self>, question: Question, folder: Identity) {
         let entries = match self.contents.children(Some(&folder.id)).await {
             Ok(entries) => entries,
             Err(e) => {
@@ -356,7 +508,7 @@ impl Inner {
         if self.is_over.load(Ordering::Relaxed) {
             return question.fail_items(STATUS_CLOUD_FILE_UNSUCCESSFUL);
         }
-        let (root, record) = (Root(self.root.clone()), self.record.clone());
+        let (root, record, inner) = (Root(self.root.clone()), self.record.clone(), self.clone());
         let done = tokio::task::spawn_blocking(move || -> Result<()> {
             let items = items_in(&folder.id, entries);
             let before = shown.clone();
@@ -365,13 +517,17 @@ impl Inner {
                 if shown.items.get(id).is_some_and(|old| old.parent != folder.id) {
                     shown.remove(id, &root)?;
                 }
-                shown.items.insert(id.clone(), item.clone());
+                // The others come when the server has them.
+                if item.is_folder || !item.is_unsent {
+                    shown.items.entry(id.clone()).or_insert_with(|| item.clone());
+                }
             }
             shown.open.insert(folder.id.clone());
             // Before Windows has it, because it doesn't ask twice.
+            inner.publish(&shown);
             let sent = shown.write(&record).map_err(anyhow::Error::from).and_then(|()| {
                 let is_there = |id: &str| shown.path(id).is_some_and(|path| root.is_ours(&path, id));
-                let items: Vec<_> = items.iter().filter(|(id, _)| !is_there(id)).map(|(id, item)| (id.as_str(), item)).collect();
+                let items: Vec<_> = items.iter().filter(|(id, _)| shown.items.contains_key(id) && !is_there(id)).map(|(id, item)| (id.as_str(), item)).collect();
                 Ok(question.send_items(&items)?)
             });
             if sent.is_err() {
@@ -406,10 +562,12 @@ unsafe fn is_from_us(info: &CF_CALLBACK_INFO) -> bool {
 
 unsafe extern "system" fn fetch(info: *const CF_CALLBACK_INFO, parameters: *const CF_CALLBACK_PARAMETERS) {
     let (info, asked) = unsafe { (&*info, (*parameters).Anonymous.FetchData) };
-    let (inner, question, size) = unsafe { (inner(info), Question::new(info), info.FileSize as u64) };
+    let (inner, question, of) = unsafe { (inner(info), Question::new(info), Identity::of(info)) };
+    // The file may have grown here meanwhile.
+    let size = of.as_ref().and_then(|of| of.size).unwrap_or(info.FileSize as u64);
     let start = asked.RequiredFileOffset as u64;
     let end = size.min(start + asked.RequiredLength as u64);
-    match unsafe { Identity::of(info) } {
+    match of {
         Some(of) => {
             inner.runtime.clone().spawn(async move { inner.fetch(question, of, size, start, end).await });
         }
@@ -431,17 +589,28 @@ unsafe extern "system" fn list(info: *const CF_CALLBACK_INFO, _: *const CF_CALLB
     }
 }
 
-/// What is on the server can't be changed here. Everything else in the folder belongs to the user.
-unsafe fn may_change(info: &CF_CALLBACK_INFO) -> NTSTATUS {
-    if unsafe { is_from_us(info) || Identity::of(info).is_none() } { STATUS_SUCCESS } else { STATUS_CLOUD_FILE_ACCESS_DENIED }
-}
-
-unsafe extern "system" fn rename(info: *const CF_CALLBACK_INFO, _: *const CF_CALLBACK_PARAMETERS) {
-    let info = unsafe { &*info };
-    Question::new(info).allow_rename(unsafe { may_change(info) });
+unsafe extern "system" fn rename(info: *const CF_CALLBACK_INFO, parameters: *const CF_CALLBACK_PARAMETERS) {
+    let (info, asked) = unsafe { (&*info, (*parameters).Anonymous.Rename) };
+    let folder = |path: PCWSTR| PathBuf::from(unsafe { path.to_string() }.unwrap_or_default().to_lowercase()).parent().map(Path::to_path_buf);
+    let right = if (asked.Flags & CF_CALLBACK_RENAME_FLAG_TARGET_IN_SCOPE) == CF_CALLBACK_RENAME_FLAG_NONE {
+        // It leaves the folder of the account, for example to the recycle bin.
+        Rights::TRASH
+    } else if folder(info.NormalizedPath) == folder(asked.TargetPath) {
+        Rights::EDIT
+    } else {
+        Rights::MOVE
+    };
+    Question::new(info).allow_rename(unsafe { may(info, right) });
 }
 
 unsafe extern "system" fn delete(info: *const CF_CALLBACK_INFO, _: *const CF_CALLBACK_PARAMETERS) {
     let info = unsafe { &*info };
-    Question::new(info).allow_delete(unsafe { may_change(info) });
+    Question::new(info).allow_delete(unsafe { may(info, Rights::TRASH) });
+}
+
+/// # Safety
+/// `info` has to be from Windows, for a connection of ours.
+unsafe fn may(info: &CF_CALLBACK_INFO, right: Rights) -> NTSTATUS {
+    let is_allowed = unsafe { is_from_us(info) || inner(info).allows(Identity::of(info), right) };
+    if is_allowed { STATUS_SUCCESS } else { STATUS_CLOUD_FILE_ACCESS_DENIED }
 }

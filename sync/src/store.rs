@@ -93,6 +93,10 @@ pub struct Entry {
     pub created: i64,
     pub updated: i64,
     pub rights: Rights,
+    /// Stays the same also when the server gives it another ID.
+    pub key: i64,
+    /// Whether the server doesn't have these contents, or the folder.
+    pub is_unsent: bool,
 }
 
 /// Everything about an item, for changing it.
@@ -142,7 +146,7 @@ pub struct Unsent {
     pub problem: Option<String>,
 }
 
-const ENTRY: &str = "SELECT number, id, shown, folder, parent IS NULL, version, size, created, coalesce(modified, updated), rights, content FROM item ";
+const ENTRY: &str = "SELECT number, id, shown, folder, parent IS NULL, version, size, created, coalesce(modified, updated), rights, content, key, there_parent IS '' FROM item ";
 const KNOWN: &str = "SELECT key, number, id, folder, drive, rights, there_parent, there_name, version, size, parent, name, moved, renamed, content, base,
     tried_parent, tried_name, problem FROM item ";
 /// The folder and everything in it, on the server.
@@ -187,7 +191,7 @@ impl Store {
             remove_file(Path::new(&file))?;
         }
         let store = connect()?;
-        store.db.execute_batch(&format!("BEGIN; {TABLES} PRAGMA user_version = {VERSION}; COMMIT;"))?;
+        store.db.execute_batch(&format!("BEGIN; {TABLES} PRAGMA user_version = {VERSION}; PRAGMA application_id = {}; COMMIT;", now() as i32))?;
         Ok(store)
     }
 
@@ -234,6 +238,10 @@ impl Store {
         Ok(self.one("UPDATE counter SET next = next + 1 RETURNING next", [], |r| r.get(0))?.expect("there is a counter"))
     }
 
+    pub fn epoch(&self) -> Result<i64> {
+        Ok(self.db.pragma_query_value(None, "application_id", |r| r.get(0))?)
+    }
+
     // What is shown here
 
     pub fn entry(&self, number: u64) -> Result<Entry> {
@@ -266,8 +274,12 @@ impl Store {
             created: row.get(7)?,
             updated: row.get(8)?,
             rights: Rights(row.get(9)?),
+            key: row.get(11)?,
+            is_unsent: row.get(12)?,
         };
-        if let Some(content) = row.get::<_, Option<String>>(10)?
+        let content = row.get::<_, Option<String>>(10)?;
+        entry.is_unsent |= content.is_some();
+        if let Some(content) = content
             && let Ok(about) = fs::metadata(self.content(&content))
         {
             (entry.size, entry.updated) = (about.len(), modified(&about));

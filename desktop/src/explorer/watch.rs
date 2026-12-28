@@ -1,5 +1,5 @@
-//! Hears of it when somebody changes attributes in a folder. That is how Explorer passes on what
-//! the user wants to have on this computer.
+//! Hears of it when somebody changes something in a folder, also attributes: that is how Explorer
+//! passes on what the user wants to have on this computer.
 
 use std::fs::{File, OpenOptions};
 use std::io;
@@ -15,9 +15,14 @@ use std::time::Duration;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use windows::Win32::Foundation::HANDLE;
 use windows::Win32::Storage::FileSystem::{
-    FILE_FLAG_BACKUP_SEMANTICS, FILE_LIST_DIRECTORY, FILE_NOTIFY_CHANGE_ATTRIBUTES, FILE_NOTIFY_INFORMATION, ReadDirectoryChangesW,
+    FILE_FLAG_BACKUP_SEMANTICS, FILE_LIST_DIRECTORY, FILE_NOTIFY_CHANGE, FILE_NOTIFY_CHANGE_ATTRIBUTES,
+    FILE_NOTIFY_CHANGE_DIR_NAME, FILE_NOTIFY_CHANGE_FILE_NAME, FILE_NOTIFY_CHANGE_LAST_WRITE, FILE_NOTIFY_CHANGE_SIZE, FILE_NOTIFY_INFORMATION, ReadDirectoryChangesW,
 };
 use windows::Win32::System::IO::CancelSynchronousIo;
+
+const ALL: FILE_NOTIFY_CHANGE = FILE_NOTIFY_CHANGE(
+    FILE_NOTIFY_CHANGE_ATTRIBUTES.0 | FILE_NOTIFY_CHANGE_DIR_NAME.0 | FILE_NOTIFY_CHANGE_FILE_NAME.0 | FILE_NOTIFY_CHANGE_LAST_WRITE.0 | FILE_NOTIFY_CHANGE_SIZE.0,
+);
 
 pub struct Watch {
     is_over: Arc<AtomicBool>,
@@ -55,7 +60,7 @@ fn run(folder: &File, is_over: &AtomicBool, changes: &UnboundedSender<Option<Vec
     while !is_over.load(Ordering::Relaxed) {
         let (start, size, mut read) = (buffer.as_mut_ptr() as *mut _, size_of_val(&buffer[..]) as u32, 0);
         let handle = HANDLE(folder.as_raw_handle());
-        let waited = unsafe { ReadDirectoryChangesW(handle, start, size, true, FILE_NOTIFY_CHANGE_ATTRIBUTES, Some(&mut read), None, None) };
+        let waited = unsafe { ReadDirectoryChangesW(handle, start, size, true, ALL, Some(&mut read), None, None) };
         if is_over.load(Ordering::Relaxed) {
             return;
         }

@@ -16,7 +16,7 @@ use platrium::explorer::shown::windows_name;
 #[cfg(not(windows))]
 use platrium::kept;
 use platrium::status::{self, AccountStatus, Problem, Status};
-use platrium_sync::{Error, Folders, Keeping, RemoteServer, Sync, Timing, clean, rescue_all, unsent};
+use platrium_sync::{Error, Folders, Keeping, RemoteServer, Sync, Timing, Unsent, clean, rescue_all, unsent};
 use tokio::sync::Notify;
 use tokio::task::AbortHandle;
 
@@ -62,6 +62,7 @@ pub struct Files {
     refreshed: AtomicU64,
     keeping: Keeping,
     keeping_problem: Mutex<Option<String>>,
+    refused: Mutex<Vec<Unsent>>,
 }
 
 impl Files {
@@ -76,6 +77,12 @@ impl Files {
     pub fn say_missing(&self, files: usize, problem: Option<String>) {
         self.keeping.missing.store(files, Ordering::Relaxed);
         *self.keeping_problem.lock().expect("problem lock") = problem;
+    }
+
+    /// What can't be sent at all.
+    #[cfg(windows)]
+    pub fn say_refused(&self, refused: Vec<Unsent>) {
+        *self.refused.lock().expect("refused lock") = refused;
     }
 
     /// Somebody looks at them, so changes on the server matter now.
@@ -268,6 +275,7 @@ impl Agent {
                 refreshed: AtomicU64::new(0),
                 keeping: Keeping::default(),
                 keeping_problem: Mutex::default(),
+                refused: Mutex::default(),
             });
             let followed = files.clone();
             #[cfg(not(windows))]
@@ -300,7 +308,11 @@ impl Agent {
         let shown = self.shown.read().expect("shown lock").clone();
         let accounts = shown.into_iter().map(|(folder, files)| {
             let (key, _) = self.known.iter().find(|(_, known)| known.index == files.index).expect("it is known");
-            let (waiting, unsent) = files.sync.waiting(NAMED)?;
+            let (mut waiting, more) = files.sync.waiting(NAMED)?;
+            let mut unsent = files.refused.lock().expect("refused lock").clone();
+            waiting += unsent.len();
+            unsent.extend(more);
+            unsent.truncate(NAMED);
             let problem = *files.problem.lock().expect("problem lock");
             let missing = files.keeping.missing.load(Ordering::Relaxed);
             let missing_because = files.keeping_problem.lock().expect("problem lock").clone().filter(|_| problem.is_none());

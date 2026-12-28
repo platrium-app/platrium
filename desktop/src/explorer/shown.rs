@@ -6,11 +6,34 @@ use std::fs;
 use std::io::{self, ErrorKind, Write};
 use std::path::{Path, PathBuf};
 
-use platrium_sync::{Entry, numbered};
+use platrium_sync::{Entry, Rights, Staged, numbered};
 use serde::{Deserialize, Serialize};
+
+use super::changes::{Found, Mark, Theirs};
 
 /// Stands for the folder with the drives, which has no ID.
 pub const TOP: &str = "";
+
+/// How a file looks from outside. If that is the same, nobody changed it.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Seen {
+    pub size: u64,
+    /// When it was changed, as Windows counts: in steps of 100 nanoseconds since 1601.
+    pub time: i64,
+}
+
+impl Seen {
+    const SINCE_1601: i64 = 11_644_473_600_000;
+
+    /// `milliseconds` are since 1970.
+    pub fn time_of(milliseconds: i64) -> i64 {
+        (milliseconds.max(0) + Self::SINCE_1601) * 10_000
+    }
+
+    fn milliseconds(self) -> i64 {
+        self.time / 10_000 - Self::SINCE_1601
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Item {
@@ -23,6 +46,54 @@ pub struct Item {
     /// In milliseconds since 1970.
     pub created: i64,
     pub updated: i64,
+    #[serde(with = "rights")]
+    pub rights: Rights,
+    /// See `Entry`.
+    pub key: i64,
+    /// How the file was when it was put there, or when we took what was changed. Nothing if we
+    /// can't tell.
+    pub seen: Option<Seen>,
+    /// It was changed here since it was put there, and that was taken to be sent.
+    pub is_changed: bool,
+    #[serde(skip)]
+    pub is_unsent: bool,
+}
+
+mod rights {
+    use super::{Deserialize, Rights};
+
+    pub fn serialize<S: serde::Serializer>(rights: &Rights, to: S) -> Result<S::Ok, S::Error> {
+        to.serialize_u8(rights.0)
+    }
+
+    pub fn deserialize<'de, D: serde::Deserializer<'de>>(from: D) -> Result<Rights, D::Error> {
+        u8::deserialize(from).map(Rights)
+    }
+}
+
+impl Item {
+    pub fn new(folder: &str, entry: &Entry) -> Self {
+        let seen = Seen { size: entry.size, time: Seen::time_of(entry.updated) };
+        Self {
+            parent: folder.into(),
+            name: windows_name(&entry.name),
+            is_folder: entry.is_folder,
+            version: entry.version.clone(),
+            size: entry.size,
+            created: entry.created,
+            updated: entry.updated,
+            rights: entry.rights,
+            key: entry.key,
+            seen: (!entry.is_folder && !entry.is_unsent).then_some(seen),
+            is_changed: false,
+            is_unsent: entry.is_unsent,
+        }
+    }
+
+    /// Whether these are the contents that were taken here.
+    fn is_what_we_sent(&self, new: &Self) -> bool {
+        self.is_changed && self.seen.is_some_and(|seen| (seen.size, seen.milliseconds()) == (new.size, new.updated))
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -32,8 +103,13 @@ pub struct Shown {
     /// By their ID.
     pub items: BTreeMap<String, Item>,
     /// Those that Windows always keeps on this computer.
-    #[serde(default)]
     pub pinned: BTreeSet<String>,
+    /// Folders on the disk to which nothing can be added.
+    pub locked: BTreeSet<String>,
+    /// IDs that are still noted on the disk, and the ones that the items have by now.
+    pub was: BTreeMap<String, String>,
+    /// See `Sync::epoch`.
+    pub epoch: i64,
 }
 
 /// What became of something that had to go.
@@ -50,12 +126,25 @@ pub trait Disk {
     fn create(&self, path: &Path, id: &str, item: &Item) -> io::Result<()>;
     /// Whether this is what we put there for that item.
     fn is_ours(&self, path: &Path, id: &str) -> bool;
-    /// Gives a file the contents and times of another version.
-    fn update(&self, path: &Path, id: &str, item: &Item) -> io::Result<()>;
+    /// Gives a file the contents and times of another version, and what may be done with it. Fails
+    /// if somebody has it open, or changed it. If we took a change, `was` is how it was then.
+    fn update(&self, path: &Path, id: &str, item: &Item, was: Option<Seen>) -> io::Result<()>;
+    /// Notes that the server has this version of a file with the contents that are here. Fails if
+    /// it isn't as it `was`.
+    fn settle(&self, path: &Path, id: &str, item: &Item, was: Seen) -> io::Result<()>;
+    /// Notes that something belongs to this item from now on. Its contents stay.
+    fn adopt(&self, path: &Path, id: &str, item: &Item) -> io::Result<()>;
     /// Fails if something has the new name already.
     fn rename(&self, from: &Path, to: &Path) -> io::Result<()>;
     /// Only takes a folder that is empty.
     fn remove(&self, path: &Path, is_folder: bool) -> io::Result<Removed>;
+    fn list(&self, path: &Path) -> io::Result<Vec<Found>>;
+    /// Nothing if we didn't put it there.
+    fn mark(&self, path: &Path) -> Option<Mark>;
+    /// Copies a file that nobody writes to.
+    fn stage(&self, path: &Path, theirs: &dyn Theirs) -> io::Result<(Seen, Staged)>;
+    /// Whether the user can add something to a folder.
+    fn lock(&self, path: &Path, is_locked: bool) -> io::Result<()>;
 }
 
 /// The name of an item as Windows takes it.
@@ -79,17 +168,16 @@ pub fn items_in(folder: &str, mut entries: Vec<Entry>) -> Vec<(String, Item)> {
     entries.sort_by(|a, b| (a.created, &a.id).cmp(&(b.created, &b.id)));
     let mut taken = HashSet::new();
     let mut items = Vec::new();
-    // The server doesn't have the others yet.
-    for entry in entries.into_iter().filter(|e| e.is_folder || e.version.is_some()) {
-        let wanted = windows_name(&entry.name);
+    for entry in entries {
+        let item = Item::new(folder, &entry);
+        let wanted = item.name.clone();
         let mut name = wanted.clone();
         let mut number = 2;
         while !taken.insert(name.to_lowercase()) {
             name = numbered(&wanted, Some(number));
             number += 1;
         }
-        let Entry { id, is_folder, version, size, created, updated, .. } = entry;
-        items.push((id, Item { parent: folder.into(), name, is_folder, version, size, created, updated }));
+        items.push((entry.id, Item { name, ..item }));
     }
     items
 }
@@ -134,11 +222,44 @@ impl Shown {
         all
     }
 
-    fn forget(&mut self, id: &str) {
+    /// Takes over the ID that an item has now.
+    pub fn rekey(&mut self, old: &str, new: &str) {
+        let Some(item) = self.items.remove(old) else { return };
+        self.items.insert(new.into(), item);
+        for item in self.items.values_mut().filter(|item| item.parent == old) {
+            item.parent = new.into();
+        }
+        for ids in [&mut self.open, &mut self.pinned, &mut self.locked] {
+            if ids.remove(old) {
+                ids.insert(new.into());
+            }
+        }
+        for now in self.was.values_mut().filter(|now| *now == old) {
+            *now = new.into();
+        }
+        self.was.insert(old.into(), new.into());
+    }
+
+    /// Notes the new IDs on the disk.
+    pub fn adopt_all(&mut self, disk: &impl Disk) {
+        for (old, id) in self.was.clone() {
+            let done = match self.path(&id).zip(self.items.get(&id)) {
+                Some((path, item)) if disk.is_ours(&path, &old) => disk.adopt(&path, &id, item).is_ok(),
+                Some((path, _)) => disk.is_ours(&path, &id),
+                None => true,
+            };
+            if done {
+                self.was.remove(&old);
+            }
+        }
+    }
+
+    pub(super) fn forget(&mut self, id: &str) {
         for id in self.with_contents(id) {
             self.items.remove(&id);
             self.open.remove(&id);
             self.pinned.remove(&id);
+            self.locked.remove(&id);
         }
     }
 
@@ -195,6 +316,27 @@ impl Shown {
         problem.map_or(Ok(()), Err)
     }
 
+    fn update(&mut self, id: &str, new: &Item, disk: &impl Disk) -> io::Result<()> {
+        let path = self.path(id).ok_or(ErrorKind::NotFound)?;
+        let old = &self.items[id];
+        let was = old.seen.filter(|_| old.is_changed);
+        let seen = match was {
+            // Older contents don't replace newer ones.
+            _ if new.is_unsent => return Ok(()),
+            Some(was) if old.is_what_we_sent(new) => {
+                disk.settle(&path, id, new, was)?;
+                was
+            }
+            _ => {
+                disk.update(&path, id, new, was)?;
+                new.seen.expect("it is a file")
+            }
+        };
+        let place = (old.parent.clone(), old.name.clone());
+        self.items.insert(id.into(), Item { parent: place.0, name: place.1, seen: Some(seen), ..new.clone() });
+        Ok(())
+    }
+
     fn rename(&mut self, id: &str, new: &Item, disk: &impl Disk) -> io::Result<()> {
         let from = self.path(id).ok_or(ErrorKind::NotFound)?;
         let to = self.path(&new.parent).ok_or(ErrorKind::NotFound)?.join(&new.name);
@@ -206,14 +348,18 @@ impl Shown {
 
     fn create(&mut self, id: &str, new: &Item, disk: &impl Disk) -> io::Result<()> {
         let path = self.path(&new.parent).ok_or(ErrorKind::NotFound)?.join(&new.name);
-        if let Err(e) = disk.create(&path, id, new) {
-            // It is there if the agent was stopped before it could write that down.
-            if !disk.is_ours(&path, id) {
-                return Err(e);
+        // It is there if the agent was stopped before it could write that down.
+        if disk.is_ours(&path, id) {
+            // If it was changed, that is found the next time.
+            if !new.is_folder && (new.is_unsent || disk.update(&path, id, new, None).is_err()) {
+                self.items.insert(id.into(), Item { seen: None, ..new.clone() });
+                return Ok(());
             }
-            if !new.is_folder {
-                disk.update(&path, id, new)?;
-            }
+        } else if new.is_unsent && !new.is_folder {
+            // Nobody has the contents but us, and soon the server.
+            return Ok(());
+        } else {
+            disk.create(&path, id, new)?;
         }
         self.items.insert(id.into(), new.clone());
         Ok(())
@@ -227,12 +373,9 @@ impl Shown {
 
         // First what moved, because the folder where it was may be gone.
         for (id, new) in wanted {
-            if is_elsewhere(self, id, new)
-                && let Err(e) = self.rename(id, new, disk)
-                && e.kind() == ErrorKind::NotFound
-            {
-                // Somebody took it away here. It comes back below.
-                self.forget(id);
+            if is_elsewhere(self, id, new) {
+                // It is tried again below.
+                let _ = self.rename(id, new, disk);
             }
         }
         let ids: HashSet<&str> = wanted.iter().map(|(id, _)| id.as_str()).collect();
@@ -252,7 +395,8 @@ impl Shown {
                 && let Err(e) = self.rename(id, new, disk)
             {
                 // Two that swapped their names stand in each other's way.
-                if new.is_folder || self.remove(id, disk).is_err() {
+                let can_go = !new.is_folder && !self.items[id].is_changed && e.kind() != ErrorKind::NotFound;
+                if !can_go || self.remove(id, disk).is_err() {
                     problems.push(format!("{} can't be renamed: {e}", new.name));
                 }
             }
@@ -260,21 +404,15 @@ impl Shown {
         for (id, new) in wanted {
             let done = match self.items.get(id) {
                 None => self.create(id, new, disk),
-                Some(old) if !new.is_folder && (&old.version, old.size, old.updated) != (&new.version, new.size, new.updated) => {
-                    let path = self.path(id).expect("it is on the disk");
-                    match disk.update(&path, id, new) {
-                        Err(e) if e.kind() == ErrorKind::NotFound => {
-                            self.forget(id);
-                            self.create(id, new, disk)
-                        }
-                        updated => updated.map(|()| {
-                            let old = self.items.get_mut(id).expect("it was there");
-                            let new = new.clone();
-                            (old.version, old.size, old.created, old.updated) = (new.version, new.size, new.created, new.updated);
-                        }),
+                Some(old) => {
+                    let is_new = (&old.version, old.is_changed, old.rights.include(Rights::EDIT)) != (&new.version, false, new.rights.include(Rights::EDIT));
+                    let old = self.items.get_mut(id).expect("it was there");
+                    old.key = new.key;
+                    if new.is_folder {
+                        old.rights = new.rights;
                     }
+                    if is_new && !new.is_folder { self.update(id, new, disk) } else { Ok(()) }
                 }
-                Some(_) => Ok(()),
             };
             if let Err(e) = done {
                 problems.push(format!("{} can't be shown: {e}", new.name));
@@ -286,86 +424,8 @@ impl Shown {
 
 #[cfg(test)]
 mod tests {
+    use super::super::fake::{Disk as Fake, file, folder};
     use super::*;
-    use std::cell::RefCell;
-
-    /// The names on the disk, with whose they are and their version. The user's have no owner.
-    #[derive(Default)]
-    struct Fake {
-        files: RefCell<BTreeMap<PathBuf, (Option<String>, String)>>,
-        busy: RefCell<HashSet<PathBuf>>,
-    }
-
-    impl Fake {
-        fn all(&self) -> Vec<String> {
-            self.files.borrow().iter().map(|(path, (_, version))| format!("{} {version}", path.to_str().unwrap()).trim_end().into()).collect()
-        }
-
-        fn add_own(&self, path: &str) {
-            self.files.borrow_mut().insert(path.into(), (None, "own".into()));
-        }
-
-        fn check(&self, path: &Path) -> io::Result<()> {
-            if self.busy.borrow().contains(path) {
-                return Err(ErrorKind::PermissionDenied.into());
-            }
-            if self.files.borrow().contains_key(path) { Ok(()) } else { Err(ErrorKind::NotFound.into()) }
-        }
-    }
-
-    impl Disk for Fake {
-        fn create(&self, path: &Path, id: &str, item: &Item) -> io::Result<()> {
-            if self.files.borrow().contains_key(path) {
-                return Err(ErrorKind::AlreadyExists.into());
-            }
-            self.files.borrow_mut().insert(path.into(), (Some(id.into()), item.version.clone().unwrap_or_default()));
-            Ok(())
-        }
-
-        fn is_ours(&self, path: &Path, id: &str) -> bool {
-            self.files.borrow().get(path).is_some_and(|(owner, _)| owner.as_deref() == Some(id))
-        }
-
-        fn update(&self, path: &Path, _: &str, item: &Item) -> io::Result<()> {
-            self.check(path)?;
-            self.files.borrow_mut().get_mut(path).unwrap().1 = item.version.clone().unwrap_or_default();
-            Ok(())
-        }
-
-        fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
-            self.check(from)?;
-            let mut files = self.files.borrow_mut();
-            if files.contains_key(to) {
-                return Err(ErrorKind::AlreadyExists.into());
-            }
-            let moved: Vec<_> = files.keys().filter(|path| path.starts_with(from)).cloned().collect();
-            for path in moved {
-                let file = files.remove(&path).unwrap();
-                let rest = path.strip_prefix(from).unwrap();
-                files.insert(if rest == Path::new("") { to.into() } else { to.join(rest) }, file);
-            }
-            Ok(())
-        }
-
-        fn remove(&self, path: &Path, is_folder: bool) -> io::Result<Removed> {
-            self.check(path)?;
-            let mut files = self.files.borrow_mut();
-            if is_folder && files.keys().any(|other| other != path && other.starts_with(path)) {
-                return Ok(Removed::Kept);
-            }
-            files.remove(path);
-            Ok(Removed::Yes)
-        }
-    }
-
-    fn folder(id: &str, parent: &str, name: &str) -> (String, Item) {
-        (id.into(), Item { parent: parent.into(), name: name.into(), is_folder: true, version: None, size: 0, created: 0, updated: 0 })
-    }
-
-    fn file(id: &str, parent: &str, name: &str, version: &str) -> (String, Item) {
-        let (id, item) = folder(id, parent, name);
-        (id, Item { is_folder: false, version: Some(version.into()), ..item })
-    }
 
     fn start(wanted: &[(String, Item)]) -> (Shown, Fake) {
         let (mut shown, disk) = (Shown::default(), Fake::default());
@@ -422,8 +482,8 @@ mod tests {
     #[test]
     fn what_the_user_has_there_stays() {
         let (mut shown, disk) = start(&[folder("a", TOP, "A"), file("1", "a", "One", "v1")]);
-        disk.add_own("A/Notes");
-        disk.add_own("Two");
+        disk.write("A/Notes", "own");
+        disk.write("Two", "own");
         // The folder goes, and a file comes that is called like the user's.
         let problems = shown.apply(&[file("2", TOP, "Two", "v1")], &disk);
         assert_eq!(disk.all(), ["A", "A/Notes own", "Two own"]);

@@ -7,7 +7,9 @@ use std::mem::offset_of;
 use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
 use std::os::windows::io::AsRawHandle;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
+use platrium_sync::{Rights, Staged};
 use windows::Security::Cryptography::{BinaryStringEncoding, CryptographicBuffer};
 use windows::Storage::Provider::{
     StorageProviderHardlinkPolicy, StorageProviderHydrationPolicy, StorageProviderHydrationPolicyModifier, StorageProviderInSyncPolicy,
@@ -16,35 +18,44 @@ use windows::Storage::Provider::{
 use windows::Storage::StorageFolder;
 use windows::Win32::Foundation::{HANDLE, HLOCAL, LocalFree, NTSTATUS, STATUS_SUCCESS};
 use windows::Win32::Security::Authorization::ConvertSidToStringSidW;
-use windows::Win32::Security::{GetTokenInformation, TOKEN_USER, TokenUser};
+use windows::Win32::Security::{GetTokenInformation, PSID, TOKEN_USER, TokenUser};
 use windows::Win32::Storage::CloudFilters::*;
 use windows::Win32::Storage::FileSystem::{
-    FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_PINNED, FILE_ATTRIBUTE_READONLY, FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS, FILE_ATTRIBUTE_RECALL_ON_OPEN,
-    FILE_ATTRIBUTE_UNPINNED, FILE_BASIC_INFO, FILE_FLAG_BACKUP_SEMANTICS, FILE_READ_ATTRIBUTES, MOVE_FILE_FLAGS, MoveFileExW,
+    DELETE, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_NORMAL, FILE_ATTRIBUTE_PINNED, FILE_ATTRIBUTE_READONLY, FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS, FILE_ATTRIBUTE_RECALL_ON_OPEN,
+    FILE_ATTRIBUTE_UNPINNED, FILE_BASIC_INFO, FILE_FLAG_BACKUP_SEMANTICS, FILE_READ_ATTRIBUTES, FILE_SHARE_READ, MOVE_FILE_FLAGS, MoveFileExW,
     WRITE_DAC,
 };
 use windows::core::{GUID, HSTRING, PCWSTR, PWSTR, w};
 
-use super::shown::{Disk, Item, Removed};
+use super::access;
+use super::changes::{Found, Mark, Theirs};
+use super::shown::{Disk, Item, Removed, Seen};
 
 const PROVIDER: GUID = GUID::from_u128(0x1d0a4f0e_7c55_4d0f_a0a4_52f1a6a7c0b3);
 /// How many items are handed over at once.
 const AT_ONCE: usize = 500;
+/// The error if another program has a file open.
+const SHARING_VIOLATION: i32 = 32;
+const LEFT_ALONE: Duration = Duration::from_secs(30);
 
 /// What Windows keeps for us with an item and says when it asks for its contents.
 pub struct Identity {
     pub id: String,
     pub version: Option<String>,
+    /// Of that version, whatever became of the file since.
+    pub size: Option<u64>,
 }
 
 impl Identity {
     fn bytes(id: &str, item: &Item) -> Vec<u8> {
-        format!("{id}\n{}", item.version.as_deref().unwrap_or_default()).into_bytes()
+        format!("{id}\n{}\n{}", item.version.as_deref().unwrap_or_default(), item.size).into_bytes()
     }
 
     fn parse(bytes: &[u8]) -> Option<Self> {
-        let (id, version) = std::str::from_utf8(bytes).ok()?.split_once('\n')?;
-        Some(Self { id: id.into(), version: Some(version.to_string()).filter(|v| !v.is_empty()) })
+        let mut parts = std::str::from_utf8(bytes).ok()?.split('\n');
+        let (id, version) = (parts.next()?, parts.next()?);
+        let version = Some(version.to_string()).filter(|v| !v.is_empty());
+        Some(Self { id: id.into(), version, size: parts.next().and_then(|size| size.parse().ok()) })
     }
 
     /// # Safety
@@ -58,17 +69,19 @@ impl Identity {
 }
 
 fn about(item: &Item) -> CF_FS_METADATA {
-    // In steps of 100 nanoseconds since 1601.
-    let time = |milliseconds: i64| (milliseconds.max(0) + 11_644_473_600_000) * 10_000;
-    let updated = time(item.updated);
+    let updated = Seen::time_of(item.updated);
+    let attributes = match item.is_folder {
+        true => FILE_ATTRIBUTE_DIRECTORY,
+        false if item.rights.include(Rights::EDIT) => FILE_ATTRIBUTE_NORMAL,
+        false => FILE_ATTRIBUTE_READONLY,
+    };
     CF_FS_METADATA {
         BasicInfo: FILE_BASIC_INFO {
-            CreationTime: time(item.created),
+            CreationTime: Seen::time_of(item.created),
             LastAccessTime: updated,
             LastWriteTime: updated,
             ChangeTime: updated,
-            // Changes here wouldn't reach the server yet.
-            FileAttributes: if item.is_folder { FILE_ATTRIBUTE_DIRECTORY.0 } else { FILE_ATTRIBUTE_READONLY.0 },
+            FileAttributes: attributes.0,
         },
         FileSize: item.size as i64,
     }
@@ -91,18 +104,25 @@ fn with_new<T>(items: &[(&str, &Item)], then: impl FnOnce(&mut [CF_PLACEHOLDER_C
     then(&mut new)
 }
 
-/// What Windows calls the account.
-fn sync_root_id(account: &str) -> windows::core::Result<HSTRING> {
+/// Calls with who runs this program.
+pub(super) fn with_user<T>(then: impl FnOnce(PSID) -> windows::core::Result<T>) -> windows::core::Result<T> {
     let mut buffer = [0u64; 32];
-    let mut text = PWSTR::null();
-    let sid = unsafe {
+    unsafe {
         // The token of this program.
         GetTokenInformation(HANDLE(-4isize as *mut c_void), TokenUser, Some(buffer.as_mut_ptr() as *mut c_void), size_of_val(&buffer) as u32, &mut 0)?;
-        ConvertSidToStringSidW((*(buffer.as_ptr() as *const TOKEN_USER)).User.Sid, &mut text)?;
+        then((*(buffer.as_ptr() as *const TOKEN_USER)).User.Sid)
+    }
+}
+
+/// What Windows calls the account.
+fn sync_root_id(account: &str) -> windows::core::Result<HSTRING> {
+    let sid = with_user(|user| unsafe {
+        let mut text = PWSTR::null();
+        ConvertSidToStringSidW(user, &mut text)?;
         let sid = text.to_string();
         LocalFree(Some(HLOCAL(text.0 as *mut c_void)));
-        sid?
-    };
+        Ok(sid?)
+    })?;
     Ok(format!("Platrium!{sid}!{account}").into())
 }
 
@@ -265,16 +285,26 @@ impl Question {
     }
 }
 
-fn handle(file: &File) -> HANDLE {
+/// So that the kind of the error can be told.
+fn io(e: windows::core::Error) -> io::Error {
+    let code = e.code().0 as u32;
+    // Errors that every function of Windows can have, in another form.
+    if code >> 16 == 0x8007 { io::Error::from_raw_os_error((code & 0xffff) as i32) } else { io::Error::other(e) }
+}
+
+pub(super) fn handle(file: &File) -> HANDLE {
     HANDLE(file.as_raw_handle())
 }
 
 /// What Windows knows about a file or folder, without fetching anything. Fails if it isn't ours.
 fn state(path: &Path) -> io::Result<(Identity, bool)> {
-    let file = OpenOptions::new().access_mode(FILE_READ_ATTRIBUTES.0).custom_flags(FILE_FLAG_BACKUP_SEMANTICS.0).open(path)?;
+    state_of(&OpenOptions::new().access_mode(FILE_READ_ATTRIBUTES.0).custom_flags(FILE_FLAG_BACKUP_SEMANTICS.0).open(path)?)
+}
+
+fn state_of(file: &File) -> io::Result<(Identity, bool)> {
     let mut buffer = [0u64; 640];
     unsafe {
-        CfGetPlaceholderInfo(handle(&file), CF_PLACEHOLDER_INFO_STANDARD, buffer.as_mut_ptr() as *mut c_void, size_of_val(&buffer) as u32, None)?;
+        CfGetPlaceholderInfo(handle(file), CF_PLACEHOLDER_INFO_STANDARD, buffer.as_mut_ptr() as *mut c_void, size_of_val(&buffer) as u32, None)?;
         let info = &*(buffer.as_ptr() as *const CF_PLACEHOLDER_STANDARD_INFO);
         let start = (buffer.as_ptr() as *const u8).add(offset_of!(CF_PLACEHOLDER_STANDARD_INFO, FileIdentity));
         let identity = Identity::parse(std::slice::from_raw_parts(start, info.FileIdentityLength as usize)).ok_or(ErrorKind::InvalidData)?;
@@ -301,7 +331,8 @@ impl Root {
         let mut options = OpenOptions::new();
         options.access_mode(FILE_READ_ATTRIBUTES.0 | WRITE_DAC.0).custom_flags(FILE_FLAG_BACKUP_SEMANTICS.0);
         if alone {
-            options.share_mode(0);
+            // Who only wants to see or change what is noted with a file is never alone.
+            options.access_mode(FILE_READ_ATTRIBUTES.0 | WRITE_DAC.0 | DELETE.0).share_mode(0);
         }
         options.open(self.0.join(path))
     }
@@ -333,8 +364,12 @@ impl Root {
 
     /// Takes the contents of a file away from here, unless somebody uses it.
     pub fn free(&self, path: &Path) -> io::Result<()> {
-        if !self.is_here(path)? || !state(&self.0.join(path))?.1 {
+        if !self.is_here(path)? {
             return Ok(());
+        }
+        if !state(&self.0.join(path))?.1 {
+            // Not before the server has it.
+            return Err(ErrorKind::WouldBlock.into());
         }
         Ok(unsafe { CfDehydratePlaceholder(handle(&self.open(path, true)?), 0, -1, CF_DEHYDRATE_FLAG_NONE, None) }?)
     }
@@ -346,6 +381,31 @@ impl Root {
     }
 }
 
+impl Root {
+    /// Does something that adds to a folder, also if the user can't.
+    fn adding<T>(&self, folder: &Path, act: impl Fn() -> io::Result<T>) -> io::Result<T> {
+        match act() {
+            Err(e) if e.kind() == ErrorKind::PermissionDenied && access::unlock(&self.0.join(folder))? => {
+                let done = act();
+                access::lock(&self.0.join(folder))?;
+                done
+            }
+            done => done,
+        }
+    }
+}
+
+/// Notes whose file it is and which version, and leaves its contents alone.
+fn note(file: &File, id: &str, item: &Item, flags: CF_UPDATE_FLAGS) -> io::Result<()> {
+    let identity = Identity::bytes(id, item);
+    let start = Some(identity.as_ptr() as *const c_void);
+    unsafe { CfUpdatePlaceholder(handle(file), None, start, identity.len() as u32, None, flags, None, None) }.map_err(io)
+}
+
+fn seen(about: &fs::Metadata) -> Seen {
+    Seen { size: about.file_size(), time: about.last_write_time() as i64 }
+}
+
 fn set_pin(file: &File, keep: bool) -> windows::core::Result<()> {
     let state = if keep { CF_PIN_STATE_PINNED } else { CF_PIN_STATE_UNSPECIFIED };
     unsafe { CfSetPinState(handle(file), state, CF_SET_PIN_FLAG_NONE, None) }
@@ -353,11 +413,13 @@ fn set_pin(file: &File, keep: bool) -> windows::core::Result<()> {
 
 impl Disk for Root {
     fn create(&self, path: &Path, id: &str, item: &Item) -> io::Result<()> {
-        let path = self.0.join(path);
-        let folder = HSTRING::from(path.parent().ok_or(ErrorKind::InvalidInput)?);
-        with_new(&[(id, item)], |new| {
-            unsafe { CfCreatePlaceholders(&folder, new, CF_CREATE_FLAG_NONE, None) }?;
-            Ok(new[0].Result.ok()?)
+        let parent = path.parent().ok_or(ErrorKind::InvalidInput)?;
+        let folder = HSTRING::from(self.0.join(parent).as_path());
+        self.adding(parent, || {
+            with_new(&[(id, item)], |new| {
+                unsafe { CfCreatePlaceholders(&folder, new, CF_CREATE_FLAG_NONE, None) }.map_err(io)?;
+                new[0].Result.ok().map_err(io)
+            })
         })
     }
 
@@ -365,9 +427,16 @@ impl Disk for Root {
         state(&self.0.join(path)).is_ok_and(|(identity, _)| identity.id == id)
     }
 
-    fn update(&self, path: &Path, id: &str, item: &Item) -> io::Result<()> {
+    fn update(&self, path: &Path, id: &str, item: &Item, was: Option<Seen>) -> io::Result<()> {
         // Nobody else may have it open, because its contents change under them.
         let file = self.open(path, true)?;
+        if let Some(was) = was {
+            if seen(&file.metadata()?) != was {
+                return Err(ErrorKind::WouldBlock.into());
+            }
+            unsafe { CfSetInSyncState(handle(&file), CF_IN_SYNC_STATE_IN_SYNC, CF_SET_IN_SYNC_FLAG_NONE, None) }.map_err(io)?;
+        }
+        let (before, _) = state_of(&file)?;
         // Windows doesn't let go of the contents of what is kept. The new ones are fetched later.
         let is_kept = self.wish(path)? == Wish::Keep;
         if is_kept {
@@ -375,19 +444,43 @@ impl Disk for Root {
         }
         let identity = Identity::bytes(id, item);
         // Not if somebody changed it here.
-        let flags = CF_UPDATE_FLAG_VERIFY_IN_SYNC | CF_UPDATE_FLAG_MARK_IN_SYNC | CF_UPDATE_FLAG_DEHYDRATE;
+        let mut flags = CF_UPDATE_FLAG_VERIFY_IN_SYNC | CF_UPDATE_FLAG_MARK_IN_SYNC;
+        if before.version != item.version {
+            flags |= CF_UPDATE_FLAG_DEHYDRATE;
+        }
         let identity_start = Some(identity.as_ptr() as *const c_void);
         let updated = unsafe { CfUpdatePlaceholder(handle(&file), Some(&about(item)), identity_start, identity.len() as u32, None, flags, None, None) };
         if is_kept {
             set_pin(&file, true)?;
         }
-        Ok(updated?)
+        updated.map_err(io)
+    }
+
+    fn settle(&self, path: &Path, id: &str, item: &Item, was: Seen) -> io::Result<()> {
+        let file = self.open(path, false)?;
+        if seen(&file.metadata()?) != was {
+            return Err(ErrorKind::WouldBlock.into());
+        }
+        // If somebody is writing to it right now, Windows notes that when they are done.
+        note(&file, id, item, CF_UPDATE_FLAG_MARK_IN_SYNC)
+    }
+
+    fn adopt(&self, path: &Path, id: &str, item: &Item) -> io::Result<()> {
+        let file = self.open(path, false)?;
+        if state_of(&file).is_ok() {
+            return note(&file, id, item, CF_UPDATE_FLAG_NONE);
+        }
+        let identity = Identity::bytes(id, item);
+        // Folders have nothing that has to be sent.
+        let flags = if item.is_folder { CF_CONVERT_FLAG_MARK_IN_SYNC } else { CF_CONVERT_FLAG_NONE };
+        unsafe { CfConvertToPlaceholder(handle(&file), Some(identity.as_ptr() as *const c_void), identity.len() as u32, flags, None, None) }.map_err(io)
     }
 
     fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
+        let folder = to.parent().ok_or(ErrorKind::InvalidInput)?;
         let (from, to) = (HSTRING::from(self.0.join(from).as_path()), HSTRING::from(self.0.join(to).as_path()));
         // Without permission to replace anything.
-        Ok(unsafe { MoveFileExW(&from, &to, MOVE_FILE_FLAGS(0)) }?)
+        self.adding(folder, || unsafe { MoveFileExW(&from, &to, MOVE_FILE_FLAGS(0)) }.map_err(io))
     }
 
     fn remove(&self, path: &Path, is_folder: bool) -> io::Result<Removed> {
@@ -409,5 +502,54 @@ impl Disk for Root {
         permissions.set_readonly(false);
         fs::set_permissions(&path, permissions)?;
         fs::remove_file(&path).map(|()| Removed::Yes)
+    }
+
+    fn list(&self, path: &Path) -> io::Result<Vec<Found>> {
+        let mut found = Vec::new();
+        for entry in fs::read_dir(self.0.join(path))? {
+            let entry = entry?;
+            let about = entry.metadata()?;
+            // Links lead somewhere else.
+            if !about.is_symlink() {
+                found.push(Found { name: entry.file_name().to_string_lossy().into_owned(), is_folder: about.is_dir(), seen: seen(&about) });
+            }
+        }
+        Ok(found)
+    }
+
+    fn mark(&self, path: &Path) -> Option<Mark> {
+        state(&self.0.join(path)).ok().map(|(identity, is_synced)| Mark { id: identity.id, is_synced })
+    }
+
+    fn stage(&self, path: &Path, theirs: &dyn Theirs) -> io::Result<(Seen, Staged)> {
+        if !self.is_here(path)? {
+            self.fetch(path)?;
+        }
+        let full = self.0.join(path);
+        let mut file = match OpenOptions::new().read(true).share_mode(FILE_SHARE_READ.0).open(&full) {
+            // Some programs keep a file open as long as they show it.
+            Err(e) if e.raw_os_error() == Some(SHARING_VIOLATION) && self.is_left_alone(path) => File::open(&full),
+            Err(e) if e.raw_os_error() == Some(SHARING_VIOLATION) => Err(ErrorKind::WouldBlock.into()),
+            file => file,
+        }?;
+        let before = seen(&file.metadata()?);
+        let copy = theirs.stage(&mut file).map_err(io::Error::other)?;
+        if seen(&file.metadata()?) != before {
+            return Err(ErrorKind::WouldBlock.into());
+        }
+        Ok((before, copy))
+    }
+
+    fn lock(&self, path: &Path, is_locked: bool) -> io::Result<()> {
+        let path = self.0.join(path);
+        if is_locked { access::lock(&path) } else { access::unlock(&path).map(|_| ()) }
+    }
+}
+
+impl Root {
+    /// Whether it is a file that was there before, and nobody wrote to it for a while.
+    fn is_left_alone(&self, path: &Path) -> bool {
+        let modified = || fs::metadata(self.0.join(path)).and_then(|about| about.modified());
+        self.mark(path).is_some() && modified().is_ok_and(|time| time.elapsed().is_ok_and(|since| since > LEFT_ALONE))
     }
 }
