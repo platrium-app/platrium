@@ -87,8 +87,8 @@ func (e *env) records(t *testing.T) map[string]fsops.ChunkMetadata {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for hash, meta := range page {
-			out[hash] = *meta
+		for id, meta := range page {
+			out[id.Hash] = *meta
 		}
 		if next == "" {
 			return out
@@ -98,13 +98,13 @@ func (e *env) records(t *testing.T) map[string]fsops.ChunkMetadata {
 }
 
 func (e *env) path(c fsops.ChunkCopy) string {
-	return filepath.Join(e.disk, storage.GetShardedPath(storage.ObjectTypeChunk, storage.ChunkName(c)))
+	return filepath.Join(e.disk, storage.ChunkPath(c))
 }
 
 // stored says whether the first copy of a chunk is on the disk.
 func (e *env) stored(t *testing.T, hash string) bool {
 	t.Helper()
-	_, err := os.Stat(e.path(fsops.ChunkCopy{Hash: hash, WriteID: "w"}))
+	_, err := os.Stat(e.path(fsops.ChunkCopy{ChunkID: chunkOf(hash), WriteID: "w"}))
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		t.Fatal(err)
 	}
@@ -127,18 +127,18 @@ func (e *env) work(t *testing.T) {
 // there, or send the bytes. After that it has to stay.
 func (e *env) upload(ctx context.Context, data []byte) error {
 	hash := hashOf(data)
-	known, err := e.Chunks.ReferenceExistingChunks(ctx, []string{hash})
+	known, err := e.Chunks.ReferenceExistingChunks(ctx, []fsops.ChunkID{chunkOf(hash)})
 	if err != nil {
 		return err
 	}
-	if m := known[hash]; m != nil && m.State == fsops.ChunkStateValidated {
+	if m := known[chunkOf(hash)]; m != nil && m.State == fsops.ChunkStateValidated {
 		return nil
 	}
-	urls, err := e.Storage.GenerateChunkUploadURLs(ctx, map[string]int64{hash: int64(len(data))})
+	urls, err := e.Storage.GenerateChunkUploadURLs(ctx, map[fsops.ChunkID]int64{chunkOf(hash): int64(len(data))})
 	if err != nil {
 		return err
 	}
-	u, err := url.Parse(urls[hash].URL)
+	u, err := url.Parse(urls[chunkOf(hash)].URL)
 	if err != nil {
 		return err
 	}
@@ -148,18 +148,18 @@ func (e *env) upload(ctx context.Context, data []byte) error {
 // readable checks that a chunk can be downloaded, with the right bytes.
 func (e *env) readable(ctx context.Context, data []byte) error {
 	hash := hashOf(data)
-	urls, err := e.Storage.GenerateChunkDownloadURLs(ctx, []string{hash})
+	urls, err := e.Storage.GenerateChunkDownloadURLs(ctx, []fsops.ChunkID{chunkOf(hash)})
 	if err != nil {
 		return err
 	}
-	if urls[hash].URL == "" {
+	if urls[chunkOf(hash)].URL == "" {
 		return errors.New("it has no download URL")
 	}
-	u, err := url.Parse(urls[hash].URL)
+	u, err := url.Parse(urls[chunkOf(hash)].URL)
 	if err != nil {
 		return err
 	}
-	f, err := e.backend.Backend.(*storage.AttachedFSBackend).GetChunkReader(path.Base(u.Path))
+	f, err := e.backend.Backend.(*storage.AttachedFSBackend).GetChunkReader(strings.TrimPrefix(u.Path, "/api/attachedfs/disk/"))
 	if err != nil {
 		return err
 	}
@@ -181,7 +181,7 @@ func (e *env) old(t *testing.T, data []byte) (hash string) {
 	t.Helper()
 	hash = hashOf(data)
 	e.chunk(t, hash, len(data), 30)
-	if err := os.WriteFile(e.path(fsops.ChunkCopy{Hash: hash, WriteID: "w"}), data, 0o644); err != nil {
+	if err := os.WriteFile(e.path(fsops.ChunkCopy{ChunkID: chunkOf(hash), WriteID: "w"}), data, 0o644); err != nil {
 		t.Fatal(err)
 	}
 	return hash
@@ -404,5 +404,30 @@ func TestUploadsDuringChunkGC(t *testing.T) {
 	})
 	if err != nil || files != rounds*chunks/2 {
 		t.Errorf("%d files on the disk, want %d (%v)", files, rounds*chunks/2, err)
+	}
+}
+
+// A file keeps the chunk of its owner, and not the same bytes of another.
+func TestChunkGCLooksAtTheOwner(t *testing.T) {
+	e := newEnv(t)
+	e.file(t, hashN(1))
+	e.chunk(t, hashN(1), 10, 30)
+	other := fsops.ChunkID{Hash: hashN(1), Owner: fsops.SharedChunks}
+	old := &fsops.ChunkMetadata{State: fsops.ChunkStateValidated, WriteID: "w", StorageBackend: "disk", LastReferencedDay: 5}
+	raw, err := old.Marshal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.kv.WriteTx(t.Context(), func(tx kvstore.Tx) error {
+		return tx.Set(kvstore.Key{Namespace: kvstore.NSChunkMetadata, ID: other.String()}, raw)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.gc().Run(t.Context(), ChunkGCArgs{}); err != nil {
+		t.Fatal(err)
+	}
+	left, _, err := e.Chunks.ListChunks(t.Context(), "", 10)
+	if err != nil || len(left) != 1 || left[chunkOf(hashN(1))] == nil || !e.stored(t, hashN(1)) {
+		t.Errorf("left %v, %v", left, err)
 	}
 }

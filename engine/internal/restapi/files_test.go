@@ -27,25 +27,27 @@ import (
 // the protocol without moving bytes.
 type fakeBackend struct{}
 
-func (fakeBackend) GenerateChunkUploadURLs(_ context.Context, chunks map[string]storage.ChunkUploadInfo) (map[string]storage.Upload, error) {
-	out := make(map[string]storage.Upload, len(chunks))
-	for h, info := range chunks {
-		out[h] = storage.Upload{URL: fmt.Sprintf("http://fake/up/%s?size=%d", h, info.Size)}
+func (fakeBackend) GenerateChunkUploadURLs(_ context.Context, chunks map[fsops.ChunkID]storage.ChunkUploadInfo) (map[fsops.ChunkID]storage.Upload, error) {
+	out := make(map[fsops.ChunkID]storage.Upload, len(chunks))
+	for id, info := range chunks {
+		out[id] = storage.Upload{URL: fmt.Sprintf("http://fake/up/%s?size=%d", id.Hash, info.Size)}
 	}
 	return out, nil
 }
 
-func (fakeBackend) GenerateChunkDownloadURLs(_ context.Context, copies []fsops.ChunkCopy) (map[string]storage.DownloadURL, error) {
-	out := make(map[string]storage.DownloadURL, len(copies))
+func (fakeBackend) GenerateChunkDownloadURLs(_ context.Context, copies []fsops.ChunkCopy) (map[fsops.ChunkID]storage.DownloadURL, error) {
+	out := make(map[fsops.ChunkID]storage.DownloadURL, len(copies))
 	for _, c := range copies {
-		out[c.Hash] = storage.DownloadURL{URL: "http://fake/dl/" + c.Hash, ExpiresAt: time.Unix(4_000_000_000, 0)}
+		out[c.ChunkID] = storage.DownloadURL{URL: "http://fake/dl/" + c.Hash, ExpiresAt: time.Unix(4_000_000_000, 0)}
 	}
 	return out, nil
 }
 
 func (fakeBackend) DeleteChunks(context.Context, []fsops.ChunkCopy) error { return nil }
 
-func (fakeBackend) FindChunks(context.Context, []string) ([]fsops.ChunkCopy, error) { return nil, nil }
+func (fakeBackend) FindChunks(context.Context, []fsops.ChunkID) ([]fsops.ChunkCopy, error) {
+	return nil, nil
+}
 
 func (fakeBackend) ChunkSizes(context.Context, []fsops.ChunkCopy) (map[fsops.ChunkCopy]int64, error) {
 	return nil, nil
@@ -60,7 +62,12 @@ type filesEnv struct {
 	chunks *fsops.ChunkStore
 	ctx    context.Context
 	drive  string
+	tenant string
 	db     *db.DB
+}
+
+func (e *filesEnv) chunkOf(hash string) fsops.ChunkID {
+	return fsops.ChunkID{Hash: hash, Owner: e.tenant}
 }
 
 func newFilesEnv(t *testing.T) *filesEnv {
@@ -113,6 +120,7 @@ func newFilesEnv(t *testing.T) *filesEnv {
 	if err != nil {
 		t.Fatal(err)
 	}
+	e.tenant = tenantID
 	e.ctx = session.WithSession(bg, &session.PlatriumSession{UserID: userID, TenantID: tenantID, Email: "u@x.com"})
 	return e
 }
@@ -181,7 +189,7 @@ func (e *filesEnv) upload(t *testing.T, files []content) []restapi.FilesUploadCo
 	var validated []fsops.ChunkCopy
 	for _, f := range files {
 		for _, h := range f.hashes {
-			validated = append(validated, fsops.ChunkCopy{Hash: h, WriteID: "w1", BackendID: "fake"})
+			validated = append(validated, fsops.ChunkCopy{ChunkID: e.chunkOf(h), WriteID: "w1", BackendID: "fake"})
 		}
 	}
 	if len(validated) > 0 {
@@ -589,7 +597,7 @@ func TestTicketsAndReceiptsAreEnforced(t *testing.T) {
 	e := newFilesEnv(t)
 	plan := e.plan(t, e.file("a", e.drive, "a.bin", 2), e.file("b", e.drive, "b.bin", 1))
 	hashes := chunkHashes(0, 2)
-	if _, err := e.chunks.AddValidatedChunks(e.ctx, []fsops.ChunkCopy{{Hash: hashes[0], WriteID: "w1", BackendID: "fake"}, {Hash: hashes[1], WriteID: "w1", BackendID: "fake"}}); err != nil {
+	if _, err := e.chunks.AddValidatedChunks(e.ctx, []fsops.ChunkCopy{{ChunkID: e.chunkOf(hashes[0]), WriteID: "w1", BackendID: "fake"}, {ChunkID: e.chunkOf(hashes[1]), WriteID: "w1", BackendID: "fake"}}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -779,5 +787,76 @@ func TestChunkLen(t *testing.T) {
 		if got := fsops.ChunkLen(c.size, c.last); got != c.want {
 			t.Errorf("a file of %d, last %v: %d, want %d", c.size, c.last, got, c.want)
 		}
+	}
+}
+
+// Whether organizations share chunks can change at any time. Files keep the chunks they
+// have, and what is uploaded from then on gets those of its new owner.
+func TestSharingChunksAppliesToNewUploads(t *testing.T) {
+	e := newFilesEnv(t)
+	e.db.Cluster.Create().SetSlot(1).SetState("ready").SetDeploymentType("standalone").SetKeyFingerprint("x").SaveX(e.ctx)
+	share := func(on bool) { e.db.Cluster.Update().SetSharesChunks(on).ExecX(e.ctx) }
+	hash := chunkHashes(0, 1)[0]
+	send := func(plans ...restapi.FilesUploadEntryPlan) restapi.UploadSessionChunksResponseObject {
+		t.Helper()
+		var items []restapi.FilesUploadChunksItem
+		for _, p := range plans {
+			items = append(items, restapi.FilesUploadChunksItem{Ticket: *p.Ticket, Hashes: []string{hash}, ContainsEofChunk: ptr(true)})
+		}
+		res, err := e.api.UploadSessionChunks(e.ctx, restapi.UploadSessionChunksRequestObject{Body: &restapi.FilesUploadSessionChunksRequest{Items: items}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res
+	}
+	needsUpload := func(p restapi.FilesUploadEntryPlan) bool {
+		t.Helper()
+		ok, is := send(p).(restapi.UploadSessionChunks200JSONResponse)
+		if !is {
+			t.Fatalf("got %+v", ok)
+		}
+		return len(ok.Uploads) > 0
+	}
+	arrives := func(owner string) {
+		t.Helper()
+		c := fsops.ChunkCopy{ChunkID: fsops.ChunkID{Hash: hash, Owner: owner}, WriteID: "w", BackendID: "fake"}
+		if _, err := e.chunks.AddValidatedChunks(e.ctx, []fsops.ChunkCopy{c}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	own := e.plan(t, e.file("own", e.drive, "own.bin", 1))[0]
+	arrives(e.tenant)
+	if needsUpload(own) {
+		t.Error("the organization has this chunk")
+	}
+	share(true)
+	shared := e.plan(t, e.file("shared", e.drive, "shared.bin", 1))[0]
+	if !needsUpload(shared) {
+		t.Error("nobody has shared this chunk yet")
+	}
+	if needsUpload(own) {
+		t.Error("an upload that began before must go on as it was")
+	}
+	if _, is := send(own, shared).(restapi.UploadSessionChunks400JSONResponse); !is {
+		t.Error("one answer can't have the links for both")
+	}
+	arrives(fsops.SharedChunks)
+	if needsUpload(shared) {
+		t.Error("the chunk is shared now")
+	}
+	for name, plan := range map[string]restapi.FilesUploadEntryPlan{e.tenant: own, fsops.SharedChunks: shared} {
+		res := e.upload(t, []content{{plan: plan, hashes: []string{hash}}})[0]
+		if !res.Ok {
+			t.Fatalf("%s: %+v", name, res)
+		}
+		v := e.db.FileVersion.GetX(e.ctx, *res.VersionId)
+		if ref, err := fsops.ParseManifestRef(v.Manifest); err != nil || ref.Owner() != name || v.WaitsFor != nil {
+			t.Errorf("the owner is %q, want %q, %v", ref.Owner(), name, err)
+		}
+	}
+	share(false)
+	if needsUpload(e.plan(t, e.file("again", e.drive, "again.bin", 1))[0]) {
+		t.Error("the organization has this chunk")
 	}
 }

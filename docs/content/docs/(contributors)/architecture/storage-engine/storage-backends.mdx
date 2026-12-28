@@ -131,7 +131,7 @@ flowchart TD
 - **Chunks that are missing or damaged stay where they are.** The move lists up to 100 of them. Their backend can't be removed as long as it has any.
 - **A move can be paused or stopped.** After a stop, what moved stays where it is now, and copies that were on their way are deleted.
 
-Progress needs no counting. Hashes are spread evenly and chunks move in their order, so the hash that a move is at says how much is behind it.
+Progress needs no counting. Hashes are spread evenly and chunks move roughly in their order, so the highest hash that a move got to says how much is behind it.
 
 ## Testing Uploads
 

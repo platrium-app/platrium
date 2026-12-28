@@ -73,9 +73,9 @@ var unrecorded = map[string]string{
 	"GET /api/sync/roots":                     "only names, as people see when they browse",
 	"GET /api/sync/roots/{root_id}/changes":   "only names, as people see when they browse",
 
-	"GET /api/attachedfs/{backendId}/{name}":      "a piece of a file, with a link that was made for it",
-	"PUT /api/attachedfs/{backendId}/{stagingId}": "a piece of a file, with a link that was made for it",
-	"POST /api/storage-events/{backendId}":        "a storage backend reports its objects",
+	"GET /api/attachedfs/{backendId}/{owner}/{name}": "a piece of a file, with a link that was made for it",
+	"PUT /api/attachedfs/{backendId}/{stagingId}":    "a piece of a file, with a link that was made for it",
+	"POST /api/storage-events/{backendId}":           "a storage backend reports its objects",
 
 	"job push_notifications":       "it tells people what others did",
 	"job storage_events":           "it notes what was uploaded",

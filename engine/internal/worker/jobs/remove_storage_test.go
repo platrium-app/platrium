@@ -29,8 +29,8 @@ func (s *setup) addS3(t *testing.T, byHand bool) string {
 func (s *setup) forgetChunk(t *testing.T, id, hash string) {
 	t.Helper()
 	if err := s.kv.WriteTx(t.Context(), func(tx kvstore.Tx) error {
-		return errors.Join(tx.Delete(kvstore.Key{Namespace: kvstore.NSChunkMetadata, ID: hash}),
-			tx.Delete(kvstore.Key{Namespace: kvstore.NSChunksByBackend, ID: hash[:1] + id + ":" + hash}))
+		return errors.Join(tx.Delete(kvstore.Key{Namespace: kvstore.NSChunkMetadata, ID: chunkOf(hash).String()}),
+			tx.Delete(kvstore.Key{Namespace: kvstore.NSChunksByBackend, ID: hash[:1] + id + ":org:" + hash}))
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +96,7 @@ func TestABucketOfS3(t *testing.T) {
 		t.Errorf("files were lost: %v", err)
 	}
 	// A record that can't be read may be about a file in it.
-	record := kvstore.Key{Namespace: kvstore.NSChunkMetadata, ID: hashOf(data)}
+	record := kvstore.Key{Namespace: kvstore.NSChunkMetadata, ID: chunkOf(hashOf(data)).String()}
 	if err := s.kv.WriteTx(ctx, func(tx kvstore.Tx) error { return tx.Set(record, []byte("broken")) }); err != nil {
 		t.Fatal(err)
 	}

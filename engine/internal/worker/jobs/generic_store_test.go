@@ -14,6 +14,7 @@ import (
 	"platrium/internal/api"
 	"platrium/internal/apperr"
 	"platrium/internal/connectors/awscloud/awstest"
+	"platrium/internal/fsops"
 	"platrium/internal/infra/storage"
 )
 
@@ -61,15 +62,15 @@ func (s *setup) upload(t *testing.T, id string, data []byte) {
 	t.Helper()
 	ctx := t.Context()
 	hash := hashOf(data)
-	ups, err := s.Storage.GenerateChunkUploadURLs(ctx, map[string]int64{hash: int64(len(data))})
+	ups, err := s.Storage.GenerateChunkUploadURLs(ctx, map[fsops.ChunkID]int64{chunkOf(hash): int64(len(data))})
 	if err != nil {
 		t.Fatal(err)
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPut, ups[hash].URL, bytes.NewReader(data))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPut, ups[chunkOf(hash)].URL, bytes.NewReader(data))
 	if err != nil {
 		t.Fatal(err)
 	}
-	for name, value := range ups[hash].Headers {
+	for name, value := range ups[chunkOf(hash)].Headers {
 		req.Header.Set(name, value)
 	}
 	res, err := http.DefaultClient.Do(req)
@@ -78,11 +79,11 @@ func (s *setup) upload(t *testing.T, id string, data []byte) {
 	}
 	res.Body.Close()
 	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(5 * time.Millisecond) {
-		chunks, err := s.Chunks.GetChunks(ctx, []string{hash})
+		chunks, err := s.Chunks.GetChunks(ctx, []fsops.ChunkID{chunkOf(hash)})
 		if err != nil || time.Now().After(deadline) {
 			t.Fatalf("the chunk was never recorded: %v", err)
 		}
-		if c := chunks[hash]; c != nil && c.StorageBackend == id {
+		if c := chunks[chunkOf(hash)]; c != nil && c.StorageBackend == id {
 			return
 		}
 	}

@@ -44,6 +44,8 @@ type Documents = {
     "\n  mutation DeleteAuditDestination {\n    deleteAuditDestination\n  }\n": typeof types.DeleteAuditDestinationDocument,
     "\n  query GetIsMultiTenant {\n    serverInfo {\n      isMultiTenant\n    }\n  }\n": typeof types.GetIsMultiTenantDocument,
     "\n  query GetTenantAuthConfig($alias: String!) {\n    tenantAuthConfigByAlias(alias: $alias) {\n      tenantId\n      name\n      alias\n      defaultIdpId\n      providers {\n        id\n        name\n        type\n      }\n    }\n  }\n": typeof types.GetTenantAuthConfigDocument,
+    "\n  query DeduplicationScope {\n    deduplicationScope\n  }\n": typeof types.DeduplicationScopeDocument,
+    "\n  mutation SetDeduplicationScope($scope: DeduplicationScope!) {\n    setDeduplicationScope(scope: $scope)\n  }\n": typeof types.SetDeduplicationScopeDocument,
     "\n  query Tenants {\n    tenants {\n      id\n      alias\n      name\n      isNative\n      createdAt\n      userCount\n      storageUsed\n      storageLimit\n    }\n  }\n": typeof types.TenantsDocument,
     "\n  mutation CreateTenant($input: CreateTenantInput!) {\n    createTenant(input: $input) {\n      id\n    }\n  }\n": typeof types.CreateTenantDocument,
     "\n  mutation UpdateTenant($id: ID!, $name: String!, $storageLimit: Int64) {\n    updateTenant(id: $id, name: $name, storageLimit: $storageLimit) {\n      id\n      name\n      storageLimit\n    }\n  }\n": typeof types.UpdateTenantDocument,
@@ -147,6 +149,8 @@ const documents: Documents = {
     "\n  mutation DeleteAuditDestination {\n    deleteAuditDestination\n  }\n": types.DeleteAuditDestinationDocument,
     "\n  query GetIsMultiTenant {\n    serverInfo {\n      isMultiTenant\n    }\n  }\n": types.GetIsMultiTenantDocument,
     "\n  query GetTenantAuthConfig($alias: String!) {\n    tenantAuthConfigByAlias(alias: $alias) {\n      tenantId\n      name\n      alias\n      defaultIdpId\n      providers {\n        id\n        name\n        type\n      }\n    }\n  }\n": types.GetTenantAuthConfigDocument,
+    "\n  query DeduplicationScope {\n    deduplicationScope\n  }\n": types.DeduplicationScopeDocument,
+    "\n  mutation SetDeduplicationScope($scope: DeduplicationScope!) {\n    setDeduplicationScope(scope: $scope)\n  }\n": types.SetDeduplicationScopeDocument,
     "\n  query Tenants {\n    tenants {\n      id\n      alias\n      name\n      isNative\n      createdAt\n      userCount\n      storageUsed\n      storageLimit\n    }\n  }\n": types.TenantsDocument,
     "\n  mutation CreateTenant($input: CreateTenantInput!) {\n    createTenant(input: $input) {\n      id\n    }\n  }\n": types.CreateTenantDocument,
     "\n  mutation UpdateTenant($id: ID!, $name: String!, $storageLimit: Int64) {\n    updateTenant(id: $id, name: $name, storageLimit: $storageLimit) {\n      id\n      name\n      storageLimit\n    }\n  }\n": types.UpdateTenantDocument,
@@ -354,6 +358,14 @@ export function graphql(source: "\n  query GetIsMultiTenant {\n    serverInfo {\
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
 export function graphql(source: "\n  query GetTenantAuthConfig($alias: String!) {\n    tenantAuthConfigByAlias(alias: $alias) {\n      tenantId\n      name\n      alias\n      defaultIdpId\n      providers {\n        id\n        name\n        type\n      }\n    }\n  }\n"): (typeof documents)["\n  query GetTenantAuthConfig($alias: String!) {\n    tenantAuthConfigByAlias(alias: $alias) {\n      tenantId\n      name\n      alias\n      defaultIdpId\n      providers {\n        id\n        name\n        type\n      }\n    }\n  }\n"];
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query DeduplicationScope {\n    deduplicationScope\n  }\n"): (typeof documents)["\n  query DeduplicationScope {\n    deduplicationScope\n  }\n"];
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation SetDeduplicationScope($scope: DeduplicationScope!) {\n    setDeduplicationScope(scope: $scope)\n  }\n"): (typeof documents)["\n  mutation SetDeduplicationScope($scope: DeduplicationScope!) {\n    setDeduplicationScope(scope: $scope)\n  }\n"];
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */

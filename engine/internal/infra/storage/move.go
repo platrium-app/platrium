@@ -96,10 +96,11 @@ func moveStatus(r *ent.StorageBackend) *MoveStatus {
 		Unreadable: m.Unreadable, StartedAt: m.StartedAt, EndedAt: m.EndedAt,
 	}
 	if m.Pass == 1 {
-		// Hashes are spread evenly, so the last one says how many there were before it.
+		// Hashes are spread evenly, so the last one says how many there were before it. Within
+		// one first digit that is only true for a single owner of chunks.
 		s.Progress = 0
-		if last := max(m.Cursor, m.At); len(last) >= 4 {
-			at, _ := strconv.ParseUint(last[:4], 16, 16)
+		if len(m.At) >= 4 {
+			at, _ := strconv.ParseUint(m.At[:4], 16, 16)
 			s.Progress = float64(at) / (1 << 16)
 		}
 		s.Unreadable = m.Bad
@@ -261,8 +262,8 @@ func (b *Backends) moveLate(ctx context.Context, r *ent.StorageBackend) error {
 	if !ready(r) || r.Enabled || len(unreadable) == maxBad {
 		return nil
 	}
-	hashes, _, err := b.manager.chunkStore.ListIn(ctx, r.ID, "", len(unreadable)+1)
-	if err != nil || !slices.ContainsFunc(hashes, func(h string) bool { return !slices.Contains(unreadable, h) }) {
+	left, _, err := b.manager.chunkStore.ListIn(ctx, r.ID, "", len(unreadable)+1)
+	if err != nil || !slices.ContainsFunc(left, func(id fsops.ChunkID) bool { return !slices.Contains(unreadable, id.String()) }) {
 		return err
 	}
 	to, err := b.db.StorageBackend.Get(ctx, r.Move.To)
@@ -450,8 +451,8 @@ func (b *Backends) cleanMove(r *ent.StorageBackend, err error) string {
 
 // moved is what a run did.
 type moved struct {
-	// chunks and bytes are what it copied since it last saved that, and at is the chunk that
-	// it got to.
+	// chunks and bytes are what it copied since it last saved that, and at is the highest hash
+	// that it got to.
 	chunks int
 	bytes  int64
 	at     string
@@ -493,38 +494,38 @@ func (d *moved) add(hash string, size int) {
 // an earlier move left behind.
 func (b *Backends) moveSome(ctx context.Context, id string, m schema.StorageMove, did *moved) error {
 	chunks := b.manager.chunkStore
-	hashes, next, err := chunks.ListIn(ctx, id, m.Cursor, fsops.MaxChunksPerCall)
+	ids, next, err := chunks.ListIn(ctx, id, m.Cursor, fsops.MaxChunksPerCall)
 	if err != nil {
 		return err
 	}
 	did.next = next
-	known, err := chunks.GetChunks(ctx, hashes)
+	known, err := chunks.GetChunks(ctx, ids)
 	if err != nil {
 		return err
 	}
 	var from, marked, old, given []fsops.ChunkCopy
-	for _, hash := range hashes {
-		meta := known[hash]
+	for _, chunk := range ids {
+		meta := known[chunk]
 		copying := MoveState(m.State) == MoveRunning && meta != nil && meta.StorageBackend == id
 		switch {
 		case meta == nil:
 			// Its record can't be read, or it was deleted since. The next pass knows.
-			did.bad = append(did.bad, hash)
+			did.bad = append(did.bad, chunk.String())
 		case meta.State != fsops.ChunkStateValidated:
-			marked = append(marked, meta.Copies(hash)...)
+			marked = append(marked, meta.Copies(chunk)...)
 		case meta.Second == (fsops.SecondCopy{}):
 			if copying {
-				from = append(from, meta.Copy(hash))
+				from = append(from, meta.Copy(chunk))
 			}
 		case !meta.Second.Old:
 			if copying && meta.Second.StorageBackend == m.To {
-				from = append(from, meta.Copy(hash))
+				from = append(from, meta.Copy(chunk))
 			} else {
-				given = append(given, meta.Second.Copy(hash))
+				given = append(given, meta.Second.Copy(chunk))
 				did.again = true
 			}
 		default:
-			old = append(old, meta.Second.Copy(hash))
+			old = append(old, meta.Second.Copy(chunk))
 			did.again = did.again || copying
 		}
 	}
@@ -542,10 +543,15 @@ func (b *Backends) moveSome(ctx context.Context, id string, m schema.StorageMove
 	if err := b.deleteSecond(ctx, append(old, given...)); err != nil {
 		return err
 	}
-	if len(from) == 0 {
-		return nil
+	if len(from) > 0 {
+		if err := b.copyChunks(ctx, id, m.To, from, did); err != nil {
+			return err
+		}
 	}
-	return b.copyChunks(ctx, id, m.To, from, did)
+	for _, chunk := range ids {
+		did.at = max(did.at, chunk.Hash)
+	}
+	return nil
 }
 
 // deleteSecond deletes second copies that nobody needs. If it stops halfway, the record still
@@ -590,9 +596,9 @@ func (b *Backends) copyChunks(ctx context.Context, id, to string, from []fsops.C
 	if err != nil {
 		return fmt.Errorf("failed to read files: %w", err)
 	}
-	read := make(map[string]fsops.ChunkCopy, len(from))
+	read := make(map[fsops.ChunkID]fsops.ChunkCopy, len(from))
 	for _, c := range from {
-		read[c.Hash] = c
+		read[c.ChunkID] = c
 	}
 
 	var mu sync.Mutex
@@ -600,12 +606,12 @@ func (b *Backends) copyChunks(ctx context.Context, id, to string, from []fsops.C
 	group.SetLimit(moveAtOnce)
 	for _, c := range started {
 		group.Go(func() error {
-			data, err := source.fetch(copying, read[c.Hash], urls[c.Hash].URL)
+			data, err := source.fetch(copying, read[c.ChunkID], urls[c.ChunkID].URL)
 			if errors.Is(err, errUnreadable) {
-				log.Printf("storage: the chunk %s in the backend %s can't be moved: %v", c.Hash, id, err)
+				log.Printf("storage: the chunk %s in the backend %s can't be moved: %v", c.ChunkID, id, err)
 				mu.Lock()
 				defer mu.Unlock()
-				did.bad = append(did.bad, c.Hash)
+				did.bad = append(did.bad, c.ChunkID.String())
 				return nil
 			}
 			if err != nil {
@@ -622,7 +628,7 @@ func (b *Backends) copyChunks(ctx context.Context, id, to string, from []fsops.C
 			mu.Lock()
 			did.add(c.Hash, len(data))
 			mu.Unlock()
-			return b.deleteSecond(ctx, []fsops.ChunkCopy{read[c.Hash]})
+			return b.deleteSecond(ctx, []fsops.ChunkCopy{read[c.ChunkID]})
 		})
 	}
 	return group.Wait()
@@ -662,13 +668,13 @@ func (r running) fetch(ctx context.Context, c fsops.ChunkCopy, from string) (dat
 
 // store writes a chunk like any client, so storage checks its hash and size.
 func (r running) store(ctx context.Context, c fsops.ChunkCopy, data []byte) error {
-	urls, err := r.GenerateChunkUploadURLs(ctx, map[string]ChunkUploadInfo{
-		c.Hash: {WriteID: c.WriteID, Path: GetShardedPath(ObjectTypeChunk, ChunkName(c)), Size: int64(len(data))},
+	urls, err := r.GenerateChunkUploadURLs(ctx, map[fsops.ChunkID]ChunkUploadInfo{
+		c.ChunkID: {WriteID: c.WriteID, Path: ChunkPath(c), Size: int64(len(data))},
 	})
 	if err != nil {
 		return err
 	}
-	to := urls[c.Hash]
+	to := urls[c.ChunkID]
 	telemetry.UploadChunks.Add(ctx, 1, r.kind, telemetry.LinkGiven)
 	return r.time(ctx, "write", func(ctx context.Context) error {
 		return tryHTTP(ctx, func() (*http.Request, error) {

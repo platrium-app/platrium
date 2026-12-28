@@ -34,18 +34,18 @@ func (e *env) addBucket(t *testing.T, id string) *storagetest.Bucket {
 // putChunk uploads a chunk to a bucket, without the engine.
 func putChunk(t *testing.T, b storage.Backend, id string, data []byte) fsops.ChunkCopy {
 	t.Helper()
-	c := fsops.ChunkCopy{Hash: hashOf(data), WriteID: nanoid.Must(), BackendID: id}
-	urls, err := b.GenerateChunkUploadURLs(t.Context(), map[string]storage.ChunkUploadInfo{
-		c.Hash: {WriteID: c.WriteID, Path: storage.GetShardedPath(storage.ObjectTypeChunk, storage.ChunkName(c)), Size: int64(len(data))},
+	c := fsops.ChunkCopy{ChunkID: chunkOf(hashOf(data)), WriteID: nanoid.Must(), BackendID: id}
+	urls, err := b.GenerateChunkUploadURLs(t.Context(), map[fsops.ChunkID]storage.ChunkUploadInfo{
+		c.ChunkID: {WriteID: c.WriteID, Path: storage.ChunkPath(c), Size: int64(len(data))},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	req, err := http.NewRequestWithContext(t.Context(), http.MethodPut, urls[c.Hash].URL, bytes.NewReader(data))
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPut, urls[c.ChunkID].URL, bytes.NewReader(data))
 	if err != nil {
 		t.Fatal(err)
 	}
-	for name, value := range urls[c.Hash].Headers {
+	for name, value := range urls[c.ChunkID].Headers {
 		req.Header.Set(name, value)
 	}
 	res, err := http.DefaultClient.Do(req)
@@ -61,12 +61,12 @@ func putChunk(t *testing.T, b storage.Backend, id string, data []byte) fsops.Chu
 
 func (e *env) recorded(t *testing.T, c fsops.ChunkCopy) bool {
 	t.Helper()
-	got, err := e.Chunks.GetChunks(t.Context(), []string{c.Hash})
+	got, err := e.Chunks.GetChunks(t.Context(), []fsops.ChunkID{c.ChunkID})
 	if err != nil {
 		t.Fatal(err)
 	}
-	m := got[c.Hash]
-	return m != nil && m.State == fsops.ChunkStateValidated && m.Copy(c.Hash) == c
+	m := got[c.ChunkID]
+	return m != nil && m.State == fsops.ChunkStateValidated && m.Copy(c.ChunkID) == c
 }
 
 func (e *env) waitRecorded(t *testing.T, c fsops.ChunkCopy) {
@@ -90,11 +90,11 @@ func TestABucketAddedWhileTheWorkerRuns(t *testing.T) {
 	b := e.addBucket(t, "b1")
 	c := putChunk(t, b, "b1", []byte("in the bucket"))
 	e.waitRecorded(t, c)
-	urls, err := e.Storage.GenerateChunkDownloadURLs(t.Context(), []string{c.Hash})
+	urls, err := e.Storage.GenerateChunkDownloadURLs(t.Context(), []fsops.ChunkID{c.ChunkID})
 	if err != nil {
 		t.Fatal(err)
 	}
-	res, err := http.Get(urls[c.Hash].URL)
+	res, err := http.Get(urls[c.ChunkID].URL)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -122,8 +122,8 @@ func TestABucketAddedWhileTheWorkerRuns(t *testing.T) {
 		t.Error("the worker still reads the events")
 	}
 	report := storage.EventQueue("attachedfs", "disk")
-	onDisk := fsops.ChunkCopy{Hash: hashOf([]byte("still")), WriteID: "w", BackendID: "disk"}
-	path := storage.GetShardedPath(storage.ObjectTypeChunk, storage.ChunkName(onDisk))
+	onDisk := fsops.ChunkCopy{ChunkID: chunkOf(hashOf([]byte("still"))), WriteID: "w", BackendID: "disk"}
+	path := storage.ChunkPath(onDisk)
 	if err := e.queues.PublishAndWait(t.Context(), report, []byte(`{"path":"`+path+`"}`)); err != nil || !e.recorded(t, onDisk) {
 		t.Errorf("the queue of the disk isn't read any more: %v", err)
 	}
@@ -137,8 +137,8 @@ func TestReportsAreOnlyData(t *testing.T) {
 	e := newEnv(t)
 	b := e.addBucket(t, "b1")
 	e.addBucket(t, "b2")
-	fake := fsops.ChunkCopy{Hash: hashOf([]byte("fake")), WriteID: "w", BackendID: "disk"}
-	path := storage.GetShardedPath(storage.ObjectTypeChunk, storage.ChunkName(fake))
+	fake := fsops.ChunkCopy{ChunkID: chunkOf(hashOf([]byte("fake"))), WriteID: "w", BackendID: "disk"}
+	path := storage.ChunkPath(fake)
 	for _, err := range []error{
 		b.Send([]byte("not JSON")),
 		b.Send([]byte(`{"Event":"s3:TestEvent"}`)),

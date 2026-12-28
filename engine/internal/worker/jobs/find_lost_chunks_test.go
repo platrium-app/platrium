@@ -23,7 +23,7 @@ func (e *env) findLost(t *testing.T, later time.Duration) (string, error) {
 func (e *env) arriveSilently(t *testing.T, hashes ...string) {
 	t.Helper()
 	for _, h := range hashes {
-		p := e.path(fsops.ChunkCopy{Hash: h, WriteID: "lost"})
+		p := e.path(fsops.ChunkCopy{ChunkID: chunkOf(h), WriteID: "lost"})
 		if err := errors.Join(os.MkdirAll(filepath.Dir(p), 0o755), os.WriteFile(p, []byte("x"), 0o644)); err != nil {
 			t.Fatal(err)
 		}
@@ -59,7 +59,7 @@ type unsearchable struct {
 	err error
 }
 
-func (u unsearchable) FindChunks(context.Context, []string) ([]fsops.ChunkCopy, error) {
+func (u unsearchable) FindChunks(context.Context, []fsops.ChunkID) ([]fsops.ChunkCopy, error) {
 	return nil, u.err
 }
 

@@ -19,7 +19,9 @@ import (
 	"platrium/internal/auth/session"
 	"platrium/internal/authz"
 	"platrium/internal/authz/sqlauthz"
+	"platrium/internal/ee/licensing"
 	"platrium/internal/ee/tenants"
+	"platrium/internal/ee/tenantstorage"
 	"platrium/internal/fsops"
 	core "platrium/internal/graphql"
 	"platrium/internal/identity"
@@ -55,7 +57,8 @@ func TestTenants(t *testing.T) {
 		t.Fatal(err)
 	}
 	srv := handler.New(NewSchema(&Resolver{
-		TenantAdmin: tenants.NewAdmin(d, users, setup),
+		TenantAdmin:   tenants.NewAdmin(d, users, setup, licensing.New()),
+		TenantStorage: tenantstorage.NewAdmin(d, users, licensing.New()),
 		Core: &core.Resolver{
 			Actors: actor.NewResolver(az, users), FSOps: fs, Authz: az, TenantStore: tenantStore, UserStore: users,
 			DriveOrch:    orchestrator.NewDriveOrchestrator(d, fs, az, users, policies),
@@ -156,4 +159,29 @@ func TestTenants(t *testing.T) {
 	}
 	refused("hanna@example.com", `mutation { updateTenant(id: "nobody", name: "x") { id } }`, "NOT_FOUND")
 	refused("hanna@example.com", fmt.Sprintf(`mutation { updateTenant(id: %q, name: " ") { id } }`, ada.TenantID), "BAD_REQUEST")
+
+	// Only the server's administrators choose who shares chunks.
+	d.Cluster.Create().SetSlot(1).SetState("ready").SetDeploymentType("standalone").SetKeyFingerprint("x").SaveX(ctx)
+	owner := func() string {
+		t.Helper()
+		o, err := fs.ChunkOwner(ctx, ada.TenantID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return o
+	}
+	const read, set = "{ deduplicationScope }", "mutation { setDeduplicationScope(scope: %s) }"
+	for _, query := range []string{read, fmt.Sprintf(set, "CLUSTER")} {
+		refused("", query, "UNAUTHENTICATED")
+		refused("ada@example.com", query, "FORBIDDEN")
+	}
+	if got := must("hanna@example.com", read); got != "map[deduplicationScope:TENANT]" || owner() != ada.TenantID {
+		t.Errorf("at first: %s, chunks of %s", got, owner())
+	}
+	for scope, want := range map[string]string{"CLUSTER": fsops.SharedChunks, "TENANT": ada.TenantID} {
+		must("hanna@example.com", fmt.Sprintf(set, scope))
+		if got := must("hanna@example.com", read); got != "map[deduplicationScope:"+scope+"]" || owner() != want {
+			t.Errorf("%s: %s, chunks of %s", scope, got, owner())
+		}
+	}
 }

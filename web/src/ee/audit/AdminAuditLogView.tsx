@@ -70,8 +70,8 @@ export default function AdminAuditLogView() {
       ) : possible ? (
         <PlaceholderView
           icon={ScrollText}
-          title="No audit log yet"
-          description="Platrium can send sign-ins, what people do with files and what administrators do to your log management or SIEM. It doesn't keep a copy."
+          title="Audit log not configured"
+          description="Send a record of sign-ins, file activity and administrator actions to your log management or SIEM. Platrium doesn't keep a copy."
           action={<Button onClick={() => setEditing(true)}>Set up</Button>}
         />
       ) : (

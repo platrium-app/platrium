@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"platrium/internal/connectors/awscloud/awstest"
+	"platrium/internal/fsops"
 	"platrium/internal/infra/queue"
 	"platrium/internal/infra/storage"
 	"platrium/internal/infra/storage/storagetest"
@@ -79,8 +80,8 @@ func TestAddressesOfGenericStores(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	up, err := b.GenerateChunkUploadURLs(t.Context(), map[string]storage.ChunkUploadInfo{hashOf(nil): {Path: "chunk/x", Size: 4}})
-	if err != nil || !strings.HasPrefix(up[hashOf(nil)].URL, "https://files.storage.example.com/chunk/x?") {
+	up, err := b.GenerateChunkUploadURLs(t.Context(), map[fsops.ChunkID]storage.ChunkUploadInfo{chunkOf(hashOf(nil)): {Path: "chunk/x", Size: 4}})
+	if err != nil || !strings.HasPrefix(up[chunkOf(hashOf(nil))].URL, "https://files.storage.example.com/chunk/x?") {
 		t.Errorf("uploads go to %v, %v", up, err)
 	}
 }

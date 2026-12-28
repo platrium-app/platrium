@@ -123,10 +123,10 @@ func (m *Manager) GetActiveBackend(backendId string) (Backend, bool) {
 }
 
 // GenerateChunkUploadURLs routes a set of missing chunks to the backend for new files and returns presigned write targets.
-// sizes has the exact number of bytes of each chunk, by hash.
-func (m *Manager) GenerateChunkUploadURLs(ctx context.Context, sizes map[string]int64) (map[string]Upload, error) {
+// sizes has the exact number of bytes of each chunk.
+func (m *Manager) GenerateChunkUploadURLs(ctx context.Context, sizes map[fsops.ChunkID]int64) (map[fsops.ChunkID]Upload, error) {
 	if len(sizes) == 0 {
-		return make(map[string]Upload), nil
+		return make(map[fsops.ChunkID]Upload), nil
 	}
 
 	chosenBackend, err := m.uploadBackend(ctx)
@@ -134,13 +134,13 @@ func (m *Manager) GenerateChunkUploadURLs(ctx context.Context, sizes map[string]
 		return nil, err
 	}
 
-	chunks := make(map[string]ChunkUploadInfo, len(sizes))
-	for hash, size := range sizes {
+	chunks := make(map[fsops.ChunkID]ChunkUploadInfo, len(sizes))
+	for id, size := range sizes {
 		// Made here and not by the backend, so that every kind of storage gets one.
-		c := fsops.ChunkCopy{Hash: hash, WriteID: nanoid.Must()}
-		chunks[hash] = ChunkUploadInfo{
+		c := fsops.ChunkCopy{ChunkID: id, WriteID: nanoid.Must()}
+		chunks[id] = ChunkUploadInfo{
 			WriteID: c.WriteID,
-			Path:    GetShardedPath(ObjectTypeChunk, ChunkName(c)),
+			Path:    ChunkPath(c),
 			Size:    size,
 		}
 	}
@@ -150,35 +150,35 @@ func (m *Manager) GenerateChunkUploadURLs(ctx context.Context, sizes map[string]
 		return nil, err
 	}
 	telemetry.UploadChunks.Add(ctx, len(urls), chosenBackend.kind, telemetry.LinkGiven)
-	for hash := range urls {
-		telemetry.UploadBytes.Add(ctx, int(sizes[hash]))
+	for id := range urls {
+		telemetry.UploadBytes.Add(ctx, int(sizes[id]))
 	}
 	return urls, nil
 }
 
-// GenerateChunkDownloadURLs routes a set of requested chunk hashes to their respective backends
+// GenerateChunkDownloadURLs routes a set of requested chunks to their respective backends
 // and returns presigned read targets. Chunks that aren't VALIDATED get none.
-func (m *Manager) GenerateChunkDownloadURLs(ctx context.Context, chunkHashes []string) (map[string]DownloadURL, error) {
-	if len(chunkHashes) == 0 {
-		return make(map[string]DownloadURL), nil
+func (m *Manager) GenerateChunkDownloadURLs(ctx context.Context, ids []fsops.ChunkID) (map[fsops.ChunkID]DownloadURL, error) {
+	if len(ids) == 0 {
+		return make(map[fsops.ChunkID]DownloadURL), nil
 	}
 
 	// 1. Fetch metadata in a purely read-only optimized point lookup
-	current, err := m.chunkStore.GetChunks(ctx, chunkHashes)
+	current, err := m.chunkStore.GetChunks(ctx, ids)
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch chunk metadata: %w", err)
 	}
 
 	// 2. Group the copies by backend
 	backendGroups := make(map[string][]fsops.ChunkCopy)
-	for hash, meta := range current {
+	for id, meta := range current {
 		if meta.State == fsops.ChunkStateValidated {
-			backendGroups[meta.StorageBackend] = append(backendGroups[meta.StorageBackend], meta.Copy(hash))
+			backendGroups[meta.StorageBackend] = append(backendGroups[meta.StorageBackend], meta.Copy(id))
 		}
 	}
 
 	// 3. Request presigned URLs from each specific backend
-	results := make(map[string]DownloadURL, len(chunkHashes))
+	results := make(map[fsops.ChunkID]DownloadURL, len(ids))
 	for backendId, copies := range backendGroups {
 		backend, err := m.backend(ctx, backendId)
 		if err != nil {
@@ -231,16 +231,16 @@ func (m *Manager) ChunkSizes(ctx context.Context, copies []fsops.ChunkCopy) (map
 	return out, nil
 }
 
-// FindChunks looks in all backends for copies of chunks, by their hashes. After a failure
-// it goes on, and returns what it found with the error.
-func (m *Manager) FindChunks(ctx context.Context, hashes []string) ([]fsops.ChunkCopy, error) {
+// FindChunks looks in all backends for copies of chunks. After a failure it
+// goes on, and returns what it found with the error.
+func (m *Manager) FindChunks(ctx context.Context, ids []fsops.ChunkID) ([]fsops.ChunkCopy, error) {
 	var out []fsops.ChunkCopy
 	var failed []error
 	if m.Look != nil {
 		failed = append(failed, m.Look(ctx))
 	}
 	m.activeBackends.Range(func(id string, b running) bool {
-		found, err := b.FindChunks(ctx, hashes)
+		found, err := b.FindChunks(ctx, ids)
 		if err != nil {
 			failed = append(failed, fmt.Errorf("storage backend %q: %w", id, err))
 		}

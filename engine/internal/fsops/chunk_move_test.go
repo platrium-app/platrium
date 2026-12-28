@@ -1,8 +1,7 @@
 package fsops
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
+	"cmp"
 	"fmt"
 	"maps"
 	"math/rand/v2"
@@ -13,18 +12,17 @@ import (
 	"platrium/internal/infra/kvstore"
 )
 
-func hashes(n int) []string {
-	out := make([]string, n)
+func chunks(n int) []ChunkID {
+	out := make([]ChunkID, n)
 	for i := range out {
-		sum := sha256.Sum256(fmt.Append(nil, i))
-		out[i] = hex.EncodeToString(sum[:])
+		out[i] = chunk(fmt.Sprint(i))
 	}
 	return out
 }
 
-func (r *ChunkStore) in(t *testing.T, backendID string, limit int) []string {
+func (r *ChunkStore) in(t *testing.T, backendID string, limit int) []ChunkID {
 	t.Helper()
-	var all []string
+	var all []ChunkID
 	for cursor := ""; ; {
 		page, next, err := r.ListIn(t.Context(), backendID, cursor, limit)
 		if err != nil || len(page) > limit {
@@ -47,9 +45,9 @@ func (r *ChunkStore) checkIndex(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for hash, meta := range page {
-			for _, c := range meta.Copies(hash) {
-				want[indexKey(c.BackendID, hash).ID] = true
+		for id, meta := range page {
+			for _, c := range meta.Copies(id) {
+				want[indexKey(c.BackendID, id).ID] = true
 			}
 		}
 		if cursor = next; next == "" {
@@ -76,24 +74,27 @@ func (r *ChunkStore) checkIndex(t *testing.T) {
 
 func TestListingTheChunksOfABackend(t *testing.T) {
 	r := newChunkStore(t)
-	all := hashes(300)
+	all := chunks(300)
 	// The names are the start of each other, and sort before and after.
 	backends := []string{"a", "ab", "-a", "Z"}
-	want := map[string][]string{}
+	want := map[string][]ChunkID{}
 	var copies []ChunkCopy
-	for i, hash := range all {
+	for i, c := range all {
 		id := backends[i%len(backends)]
-		want[id] = append(want[id], hash)
-		copies = append(copies, ChunkCopy{Hash: hash, WriteID: "w", BackendID: id})
+		c.Owner = []string{"org", "org-2", "Org"}[i%3]
+		want[id] = append(want[id], c)
+		copies = append(copies, ChunkCopy{ChunkID: c, WriteID: "w", BackendID: id})
 	}
 	if unused, err := r.AddValidatedChunks(t.Context(), copies); err != nil || len(unused) != 0 {
 		t.Fatalf("%v, %v", unused, err)
 	}
-	for id, hashes := range want {
-		slices.Sort(hashes)
+	for id, chunks := range want {
+		slices.SortFunc(chunks, func(a, b ChunkID) int {
+			return cmp.Or(cmp.Compare(a.Hash[0], b.Hash[0]), cmp.Compare(a.Owner+":", b.Owner+":"), cmp.Compare(a.Hash, b.Hash))
+		})
 		for _, limit := range []int{1, 7, 75, 1000} {
-			if got := r.in(t, id, limit); !slices.Equal(got, hashes) {
-				t.Errorf("%s, %d at a time: got %d chunks, want %d", id, limit, len(got), len(hashes))
+			if got := r.in(t, id, limit); !slices.Equal(got, chunks) {
+				t.Errorf("%s, %d at a time: got %d chunks, want %d", id, limit, len(got), len(chunks))
 			}
 		}
 	}
@@ -107,8 +108,8 @@ func TestListingTheChunksOfABackend(t *testing.T) {
 
 func TestMovingAChunk(t *testing.T) {
 	r, ctx := newChunkStore(t), t.Context()
-	hash := hashes(1)[0]
-	first := ChunkCopy{Hash: hash, WriteID: "first", BackendID: "a"}
+	id := chunks(1)[0]
+	first := ChunkCopy{ChunkID: id, WriteID: "first", BackendID: "a"}
 	add := func(c ChunkCopy) []ChunkCopy {
 		t.Helper()
 		unused, err := r.AddValidatedChunks(ctx, []ChunkCopy{c})
@@ -141,15 +142,15 @@ func TestMovingAChunk(t *testing.T) {
 	if unused := add(second); len(unused) != 0 {
 		t.Errorf("the copy on its way would be deleted: %v", unused)
 	}
-	if m := r.get(t, hash); m.Copy(hash) != first {
+	if m := r.get(t, id); m.Copy(id) != first {
 		t.Errorf("switched too early: %+v", m)
 	}
 	r.checkIndex(t)
-	if err := r.ForgetSecondCopies(ctx, started); err != nil || r.get(t, hash).Second == (SecondCopy{}) {
+	if err := r.ForgetSecondCopies(ctx, started); err != nil || r.get(t, id).Second == (SecondCopy{}) {
 		t.Errorf("forgot a copy on its way: %v", err)
 	}
 
-	if switched, err := r.SwitchCopies(ctx, []ChunkCopy{{Hash: hash, WriteID: "other", BackendID: "b"}}); err != nil || len(switched) != 0 {
+	if switched, err := r.SwitchCopies(ctx, []ChunkCopy{{ChunkID: id, WriteID: "other", BackendID: "b"}}); err != nil || len(switched) != 0 {
 		t.Errorf("switched to a copy that nobody announced: %v, %v", switched, err)
 	}
 	for i := range 2 { // the second time, there is nothing to do
@@ -158,14 +159,14 @@ func TestMovingAChunk(t *testing.T) {
 			t.Errorf("switched %v, %v", switched, err)
 		}
 	}
-	m := r.get(t, hash)
-	if m.Copy(hash) != second || m.Second.Copy(hash) != first || !m.Second.Old {
+	m := r.get(t, id)
+	if m.Copy(id) != second || m.Second.Copy(id) != first || !m.Second.Old {
 		t.Errorf("after the switch: %+v", m)
 	}
 	if unused := append(add(first), add(second)...); len(unused) != 0 {
 		t.Errorf("late reports would delete %v", unused)
 	}
-	if unused := add(ChunkCopy{Hash: hash, WriteID: "third", BackendID: "a"}); len(unused) != 1 || unused[0].WriteID != "third" {
+	if unused := add(ChunkCopy{ChunkID: id, WriteID: "third", BackendID: "a"}); len(unused) != 1 || unused[0].WriteID != "third" {
 		t.Errorf("a copy that nobody needs: %v", unused)
 	}
 	if any, err := r.AnyIn(ctx, "a"); err != nil || !any {
@@ -177,7 +178,7 @@ func TestMovingAChunk(t *testing.T) {
 	if err := r.ForgetSecondCopies(ctx, []ChunkCopy{first}); err != nil {
 		t.Fatal(err)
 	}
-	if m := r.get(t, hash); m.Copy(hash) != second || m.Second != (SecondCopy{}) {
+	if m := r.get(t, id); m.Copy(id) != second || m.Second != (SecondCopy{}) {
 		t.Errorf("at the end: %+v", m)
 	}
 	if any, err := r.AnyIn(ctx, "a"); err != nil || any {
@@ -188,8 +189,8 @@ func TestMovingAChunk(t *testing.T) {
 
 func TestGivingUpACopy(t *testing.T) {
 	r, ctx := newChunkStore(t), t.Context()
-	hash := hashes(1)[0]
-	first := ChunkCopy{Hash: hash, WriteID: "first", BackendID: "a"}
+	id := chunks(1)[0]
+	first := ChunkCopy{ChunkID: id, WriteID: "first", BackendID: "a"}
 	if _, err := r.AddValidatedChunks(ctx, []ChunkCopy{first}); err != nil {
 		t.Fatal(err)
 	}
@@ -224,8 +225,8 @@ func TestChunksInEveryOrder(t *testing.T) {
 	if os.Getenv("PLATRIUM_TEST_DYNAMODB_URL") != "" {
 		seeds = 20
 	}
-	r, all := newChunkStore(t), hashes(seeds)
-	for seed, hash := range all {
+	r, all := newChunkStore(t), chunks(seeds)
+	for seed, id := range all {
 		rnd := rand.New(rand.NewPCG(uint64(seed), 0))
 		stored := map[ChunkCopy]bool{} // what storage has
 		writes := 0
@@ -241,9 +242,9 @@ func TestChunksInEveryOrder(t *testing.T) {
 			}
 		}
 		record := func() *ChunkMetadata {
-			got, err := r.GetChunks(ctx, []string{hash})
+			got, err := r.GetChunks(ctx, []ChunkID{id})
 			check(err)
-			return got[hash]
+			return got[id]
 		}
 		for range 40 {
 			switch m := record(); rnd.IntN(9) {
@@ -252,7 +253,7 @@ func TestChunksInEveryOrder(t *testing.T) {
 					break
 				}
 				writes++
-				c := ChunkCopy{Hash: hash, WriteID: fmt.Sprint("w", writes), BackendID: []string{"a", "b"}[rnd.IntN(2)]}
+				c := ChunkCopy{ChunkID: id, WriteID: fmt.Sprint("w", writes), BackendID: []string{"a", "b"}[rnd.IntN(2)]}
 				stored[c] = true
 				unused, err := r.AddValidatedChunks(ctx, []ChunkCopy{c})
 				check(err)
@@ -268,7 +269,7 @@ func TestChunksInEveryOrder(t *testing.T) {
 				if m != nil {
 					to := []string{"a", "b"}[rnd.IntN(2)]
 					if to != m.StorageBackend {
-						started, err := r.StartCopies(ctx, []ChunkCopy{m.Copy(hash)}, to)
+						started, err := r.StartCopies(ctx, []ChunkCopy{m.Copy(id)}, to)
 						check(err)
 						for _, c := range started {
 							stored[c], known = true, append(known, c)
@@ -284,7 +285,7 @@ func TestChunksInEveryOrder(t *testing.T) {
 				}
 			case 6: // cleaning up
 				if m != nil && m.Second != (SecondCopy{}) {
-					c := []ChunkCopy{m.Second.Copy(hash)}
+					c := []ChunkCopy{m.Second.Copy(id)}
 					if !m.Second.Old {
 						var err error
 						c, err = r.StopCopies(ctx, c)
@@ -296,7 +297,7 @@ func TestChunksInEveryOrder(t *testing.T) {
 			case 7: // chunkgc begins
 				if m != nil {
 					var err error
-					marked, err = r.MarkUnusedChunks(ctx, map[string]*ChunkMetadata{hash: m})
+					marked, err = r.MarkUnusedChunks(ctx, map[ChunkID]*ChunkMetadata{id: m})
 					check(err)
 					remove(marked)
 				}
@@ -304,11 +305,11 @@ func TestChunksInEveryOrder(t *testing.T) {
 				check(r.RemoveMarkedChunks(ctx, marked))
 			}
 			m := record()
-			if m != nil && m.State == ChunkStateValidated && !stored[m.Copy(hash)] {
+			if m != nil && m.State == ChunkStateValidated && !stored[m.Copy(id)] {
 				t.Fatalf("seed %d: the chunk is lost: %+v, stored %v", seed, m, stored)
 			}
 			for c := range stored {
-				if m == nil || !slices.Contains(m.Copies(hash), c) {
+				if m == nil || !slices.Contains(m.Copies(id), c) {
 					t.Fatalf("seed %d: %v is stored, and nobody knows: %+v", seed, c, m)
 				}
 			}

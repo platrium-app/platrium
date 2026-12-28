@@ -55,11 +55,11 @@ func (j *StorageEvents) RunBatch(ctx context.Context, args []storage.StorageEven
 			telemetry.UploadChunks.Add(ctx, 1, j.Storage.Kind(c.BackendID), telemetry.Confirmed)
 		}
 		// After a crash, this is reached again with the same chunks.
-		hashes := make([]string, n)
+		ids := make([]fsops.ChunkID, n)
 		for i, c := range copies[:n] {
-			hashes[i] = c.Hash
+			ids[i] = c.ChunkID
 		}
-		if err := j.FSOps.ChunksArrived(ctx, hashes); err != nil {
+		if err := j.FSOps.ChunksArrived(ctx, ids); err != nil {
 			return err
 		}
 		copies = copies[n:]

@@ -7,6 +7,8 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"math"
+	"strings"
 
 	"platrium/internal/infra/kvstore"
 )
@@ -42,15 +44,16 @@ const (
 	pagesPerTx = 64
 )
 
-// Ref encoding: one format byte, then a format-specific body.
+// Ref encoding: one format byte, the length of the owner in one byte, the owner, then a
+// format-specific body.
 const (
 	refInline byte = 1 // body: chunk hashes, 32 bytes each
 	refPaged  byte = 2 // body: uvarint chunk count, 32-byte manifest ID
 )
 
-// ManifestRef identifies a manifest. It is a small immutable value that is
-// stored in one column and carried in download passports. Its contents are
-// private to this file.
+// ManifestRef identifies a manifest, and says who owns its chunks. It is a small
+// immutable value that is stored in one column and carried in download passports.
+// Its contents are private to this file.
 type ManifestRef struct {
 	raw []byte
 }
@@ -59,6 +62,22 @@ type ManifestRef struct {
 func (r ManifestRef) Chunks() int {
 	n, _, _ := r.parse()
 	return n
+}
+
+// Owner is whose chunks these are, see ChunkID.
+func (r ManifestRef) Owner() string {
+	if len(r.raw) < 2 || len(r.raw) < 2+int(r.raw[1]) {
+		return ""
+	}
+	return string(r.raw[2 : 2+int(r.raw[1])])
+}
+
+// newRef starts a ref. The body follows.
+func newRef(format byte, owner string) ([]byte, error) {
+	if owner == "" || len(owner) > math.MaxUint8 || strings.Contains(owner, ":") {
+		return nil, fmt.Errorf("%q can't own chunks", owner)
+	}
+	return append([]byte{format, byte(len(owner))}, owner...), nil
 }
 
 // Bytes returns the serialized ref for storage or transport.
@@ -89,22 +108,23 @@ var errBadRef = errors.New("malformed manifest ref")
 // parse returns the chunk count and, for a paged ref, the manifest ID. For an
 // inline ref it returns the packed hashes in place of the ID.
 func (r ManifestRef) parse() (chunks int, body []byte, err error) {
-	if len(r.raw) == 0 {
+	owner := r.Owner()
+	if owner == "" {
 		return 0, nil, errBadRef
 	}
+	body = r.raw[2+len(owner):]
 	switch r.raw[0] {
 	case refInline:
-		body = r.raw[1:]
 		if len(body)%hashLen != 0 || len(body)/hashLen > inlineMaxChunk {
 			return 0, nil, errBadRef
 		}
 		return len(body) / hashLen, body, nil
 	case refPaged:
-		n, w := binary.Uvarint(r.raw[1:])
-		if w <= 0 || n <= inlineMaxChunk || len(r.raw[1+w:]) != hashLen {
+		n, w := binary.Uvarint(body)
+		if w <= 0 || n <= inlineMaxChunk || len(body[w:]) != hashLen {
 			return 0, nil, errBadRef
 		}
-		return int(n), r.raw[1+w:], nil
+		return int(n), body[w:], nil
 	}
 	return 0, nil, errBadRef
 }
@@ -132,23 +152,30 @@ func decodeHashes(hexHashes []string) ([][]byte, error) {
 }
 
 // Put records the ordered chunk hashes (lowercase hex SHA-256) of the version
-// being committed and returns the ref that reads them back. It is idempotent: the
+// being committed, which are chunks of owner, and returns the ref that reads them back. It is idempotent: the
 // same version and list always yield the same ref and rewrite the same bytes, so a
 // retried commit is harmless.
-func (m *ManifestStore) Put(ctx context.Context, versionID string, hexHashes []string) (ManifestRef, error) {
+func (m *ManifestStore) Put(ctx context.Context, versionID, owner string, hexHashes []string) (ManifestRef, error) {
 	hashes, err := decodeHashes(hexHashes)
 	if err != nil {
 		return ManifestRef{}, err
 	}
 
 	if len(hashes) <= inlineMaxChunk {
-		raw := []byte{refInline}
+		raw, err := newRef(refInline, owner)
+		if err != nil {
+			return ManifestRef{}, err
+		}
 		for _, h := range hashes {
 			raw = append(raw, h...)
 		}
 		return ManifestRef{raw: raw}, nil
 	}
 
+	raw, err := newRef(refPaged, owner)
+	if err != nil {
+		return ManifestRef{}, err
+	}
 	sum := sha256.New()
 	sum.Write([]byte(versionID))
 	sum.Write([]byte{0}) // ends the ID, which has no fixed length
@@ -181,7 +208,7 @@ func (m *ManifestStore) Put(ctx context.Context, versionID string, hexHashes []s
 		}
 	}
 
-	raw := binary.AppendUvarint([]byte{refPaged}, uint64(len(hashes)))
+	raw = binary.AppendUvarint(raw, uint64(len(hashes)))
 	return ManifestRef{raw: append(raw, id...)}, nil
 }
 
@@ -189,9 +216,9 @@ func pageKey(id string, page int) kvstore.Key {
 	return kvstore.Key{Namespace: kvstore.NSManifest, ID: fmt.Sprintf("%s:%d", id, page)}
 }
 
-// Chunks returns up to count hashes (lowercase hex) starting at chunk index
+// Chunks returns up to count chunks starting at chunk index
 // first. The result is shorter than count when the manifest ends first.
-func (m *ManifestStore) Chunks(ctx context.Context, ref ManifestRef, first, count int) ([]string, error) {
+func (m *ManifestStore) Chunks(ctx context.Context, ref ManifestRef, first, count int) ([]ChunkID, error) {
 	total, body, err := ref.parse()
 	if err != nil {
 		return nil, err
@@ -201,13 +228,14 @@ func (m *ManifestStore) Chunks(ctx context.Context, ref ManifestRef, first, coun
 	}
 	end := min(first+count, total)
 	if first == end {
-		return []string{}, nil
+		return []ChunkID{}, nil
 	}
 
-	out := make([]string, 0, end-first)
+	owner := ref.Owner()
+	out := make([]ChunkID, 0, end-first)
 	if ref.raw[0] == refInline {
 		for i := first; i < end; i++ {
-			out = append(out, hex.EncodeToString(body[i*hashLen:(i+1)*hashLen]))
+			out = append(out, ChunkID{hex.EncodeToString(body[i*hashLen : (i+1)*hashLen]), owner})
 		}
 		return out, nil
 	}
@@ -223,7 +251,7 @@ func (m *ManifestStore) Chunks(ctx context.Context, ref ManifestRef, first, coun
 		if off+hashLen > len(page) {
 			return nil, fmt.Errorf("manifest %s page %d is truncated", id, i/pageChunks)
 		}
-		out = append(out, hex.EncodeToString(page[off:off+hashLen]))
+		out = append(out, ChunkID{hex.EncodeToString(page[off : off+hashLen]), owner})
 	}
 	return out, nil
 }

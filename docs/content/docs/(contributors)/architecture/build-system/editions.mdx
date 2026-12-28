@@ -82,9 +82,11 @@ Two files next to `main.go` say what an edition adds. The build tag picks one of
 
   func (e *edition) schema(core *graphql.Resolver, database *db.DB, setup *orchestrator.TenantOrchestrator) gqlgraphql.ExecutableSchema {
   	core.FSOps.TenantLimit = tenants.Limit
+  	license := licensing.New()
   	return eegraphql.NewSchema(&eegraphql.Resolver{
-  		Core: core, TenantAdmin: tenants.NewAdmin(database, core.UserStore, setup),
-  		AuditLogAdmin: auditlog.NewAdmin(e.auditLog, core.UserStore),
+  		Core: core, TenantAdmin: tenants.NewAdmin(database, core.UserStore, setup, license),
+  		AuditLogAdmin: auditlog.NewAdmin(e.auditLog, core.UserStore, license),
+  		TenantStorage: tenantstorage.NewAdmin(database, core.UserStore, license),
   	})
   }
   ```
@@ -94,7 +96,9 @@ Two files next to `main.go` say what an edition adds. The build tag picks one of
 - **`extend`** returns what the edition adds to every process, as an `app.Extension`: Job Groups, a recorder for the [audit log](../audit-log.mdx), and something to do at the start. The worker has the same pair of files in `cmd/worker/`, since it runs the jobs in a cluster.
 - **`schema`** returns the GraphQL API, which only the engine has.
 
-The rest of the engine is the same in both editions and doesn't know which one it is in. That goes for the database too: both have the same tables, so `tenants.storage_limit` exists in the Community Edition, where nothing reads it.
+Each enterprise feature has a name in `internal/ee/licensing`. It asks the license there when an administrator sets it up or changes it, and never for what is already set up.
+
+The rest of the engine is the same in both editions and doesn't know which one it is in. That goes for the database too: both have the same tables, so `tenants.storage_limit` exists in the Community Edition, where nothing reads it. `cluster.shares_chunks` is read in both, but only the Enterprise Edition can change it.
 
 ## The Rust SDK (Heavy Client)
 
@@ -141,7 +145,7 @@ When building the Open Source UI, the Nx pipeline explicitly passes `--no-defaul
 
 ## The Web Frontend (React & Vite)
 
-`web/src/ee/index.tsx` lists everything the enterprise edition adds to the web app: pages of the admin console, each with its place in the sidebar and the permission it needs, and what signing in shows.
+`web/src/ee/index.tsx` lists everything the enterprise edition adds to the web app: pages of the admin console, each with its place in the sidebar and the permission it needs, buttons for the page with the storage backends, and what signing in shows.
 
 ```tsx title="web/src/ee/index.tsx"
 const edition: Edition = {
@@ -156,6 +160,7 @@ const edition: Edition = {
       view: lazy(() => import("./tenants/AdminTenantsView")),
     },
   ],
+  StorageActions: DeduplicationButton,
   Login: TenantLogin,
 }
 ```

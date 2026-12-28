@@ -66,6 +66,7 @@ const (
 	MoveResumed           Action = "storage.move_resumed"
 	MoveStopped           Action = "storage.move_stopped"
 	MoveEnded             Action = "storage.move_ended"
+	DeduplicationChanged  Action = "storage.deduplication_changed"
 
 	QueueKeysChanged Action = "queue.keys_changed"
 	QueueRemoved     Action = "queue.removed"
@@ -147,8 +148,9 @@ var lines = map[Action]string{
 	StorageRemovalStarted: "started to remove the storage backend “{item}”", StorageRemoved: "removed the storage backend “{item}”",
 	MoveStarted: "started to move the files of the storage backend “{item}”", MovePaused: "paused moving the files of the storage backend “{item}”",
 	MoveResumed: "went on moving the files of the storage backend “{item}”", MoveStopped: "stopped moving the files of the storage backend “{item}”",
-	MoveEnded:        "moved the files of the storage backend “{item}”",
-	QueueKeysChanged: "changed the keys of the queue {item}", QueueRemoved: "removed the queue {item}", JobRequested: "started the background job {item}",
+	MoveEnded:            "moved the files of the storage backend “{item}”",
+	DeduplicationChanged: "changed the scope of deduplication from {scope.old} to {scope.new}",
+	QueueKeysChanged:     "changed the keys of the queue {item}", QueueRemoved: "removed the queue {item}", JobRequested: "started the background job {item}",
 	AdminViewed:        "viewed {item}",
 	DestinationChanged: "changed where the audit log goes, to {item}", DestinationEnabled: "switched the audit log on",
 	DestinationDisabled: "switched the audit log off", DestinationDeleted: "deleted where the audit log goes",
@@ -181,7 +183,7 @@ var adminData = map[string]string{
 	"adminUsers": "the list of users", "adminIdentitySources": "where users come from", "sharedDriveCreators": "who may create shared drives",
 	"identityProviders": "the identity providers", "identityProvider": "an identity provider",
 	"storageSettings": "the storage limits", "adminDrives": "the drives of the organization",
-	"storageBackends": "the storage backends", "storageBackendTypes": "the kinds of storage backends", "storageBackendsChanged": "the storage backends",
+	"storageBackends": "the storage backends", "storageBackendTypes": "the kinds of storage backends", "storageBackendsChanged": "the storage backends", "deduplicationScope": "the scope of deduplication",
 	"workerQueues": "the queues", "backgroundJobs": "the background jobs",
 	"workspaceReady": "the settings of WorkSpace apps", "workspaceApps": "the WorkSpace apps",
 	"tenants": "the organizations", "auditLog": "the settings of the audit log", "auditLogChanged": "the settings of the audit log",

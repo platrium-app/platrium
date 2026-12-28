@@ -257,11 +257,11 @@ function MoveProgress({ move }: { move: Move }) {
             them.
           </p>
           <ul className="max-h-48 overflow-y-auto rounded-md border bg-muted/20 p-2">
-            {move.unreadable.map((hash) => (
-              <li key={hash} className="flex items-center gap-2 px-2 py-1.5">
+            {move.unreadable.map((id) => (
+              <li key={id} className="flex items-center gap-2 px-2 py-1.5">
                 <FileWarningIcon className="size-4 shrink-0 text-muted-foreground" />
-                <span className="truncate font-mono text-xs" title={hash}>
-                  {hash}
+                <span className="truncate font-mono text-xs" title={id}>
+                  {id}
                 </span>
               </li>
             ))}

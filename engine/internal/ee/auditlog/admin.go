@@ -13,6 +13,7 @@ import (
 	"platrium/internal/apperr"
 	"platrium/internal/audit"
 	"platrium/internal/authz"
+	"platrium/internal/ee/licensing"
 	"platrium/internal/framework/form"
 	"platrium/internal/identity"
 	"platrium/internal/infra/db/ent"
@@ -25,9 +26,12 @@ import (
 type Admin struct {
 	service *Service
 	users   *identity.UserStore
+	license *licensing.License
 }
 
-func NewAdmin(s *Service, us *identity.UserStore) *Admin { return &Admin{s, us} }
+func NewAdmin(s *Service, us *identity.UserStore, l *licensing.License) *Admin {
+	return &Admin{s, us, l}
+}
 
 // Destination is where the audit log of an organization goes, as administrators see it.
 type Destination struct {
@@ -102,7 +106,11 @@ func (a *Admin) view(ctx context.Context, tenantID string) (*Destination, error)
 	return d, nil
 }
 
+// possible says why no audit log can be switched on, or nil.
 func (a *Admin) possible() error {
+	if err := a.license.Require(licensing.AuditLog); err != nil {
+		return err
+	}
 	if !a.Possible() {
 		return fmt.Errorf("%w: an audit log needs queues that a crash can't empty, so this server needs QUEUE_BACKEND set to redis or sqs", apperr.ErrConflict)
 	}

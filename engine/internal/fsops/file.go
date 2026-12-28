@@ -158,7 +158,7 @@ func versionCreate(tx *ent.Tx, tenantID, fileID, versionID string, c Content, cr
 		SetChunkCount(c.Ref.Chunks()).
 		SetManifest(c.Ref.Bytes())
 	if c.WaitsFor != nil {
-		create.SetWaitsFor(c.WaitsFor.Hash).SetWaitsForIndex(c.WaitsFor.Index)
+		create.SetWaitsFor(c.WaitsFor.Chunk.Hash).SetWaitsForIndex(c.WaitsFor.Index)
 	}
 	if id := c.Ref.StoreID(); id != "" {
 		create.SetManifestID(id)
@@ -534,7 +534,7 @@ func (f *FSOps) RestoreFileVersion(ctx context.Context, p authz.Principal, fileI
 	if err != nil {
 		return nil, err
 	}
-	return f.appendVersion(ctx, p, fileID, Content{Size: src.Size, MimeType: src.MimeType, Ref: ref, Name: label, WaitsFor: awaitedBy(src)},
+	return f.appendVersion(ctx, p, fileID, Content{Size: src.Size, MimeType: src.MimeType, Ref: ref, Name: label, WaitsFor: awaitedBy(src, ref)},
 		audit.Details{"restored.version.id": src.ID})
 }
 
@@ -635,7 +635,7 @@ func (f *FSOps) CopyFile(ctx context.Context, p authz.Principal, fileID, version
 			return err
 		}
 
-		waitsFor = awaitedBy(sv)
+		waitsFor = awaitedBy(sv, ref)
 
 		// The copy keeps the source's name unless given another.
 		name := newName
@@ -694,8 +694,8 @@ func (f *FSOps) CopyFile(ctx context.Context, p authz.Principal, fileID, version
 	return copied, f.label(ctx, p.TenantID, []labeled{{id: copied.ID, parentID: copied.ParentID, ownTag: ownTag, out: &copied.Labels}})
 }
 
-// Chunks reads hashes from a manifest by chunk index. The ref must come from a
+// Chunks reads chunks from a manifest by chunk index. The ref must come from a
 // File or FileVersion the caller was authorized to read.
-func (f *FSOps) Chunks(ctx context.Context, ref ManifestRef, first, count int) ([]string, error) {
+func (f *FSOps) Chunks(ctx context.Context, ref ManifestRef, first, count int) ([]ChunkID, error) {
 	return f.manifests.Chunks(ctx, ref, first, count)
 }

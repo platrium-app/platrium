@@ -191,14 +191,14 @@ func (b *bucket) upload(ctx context.Context, key string, hash []byte, size int64
 }
 
 // GenerateChunkUploadURLs implements Backend.
-func (b *bucket) GenerateChunkUploadURLs(ctx context.Context, chunks map[string]ChunkUploadInfo) (map[string]Upload, error) {
-	out := make(map[string]Upload, len(chunks))
-	for hash, info := range chunks {
-		raw, err := hex.DecodeString(hash)
+func (b *bucket) GenerateChunkUploadURLs(ctx context.Context, chunks map[fsops.ChunkID]ChunkUploadInfo) (map[fsops.ChunkID]Upload, error) {
+	out := make(map[fsops.ChunkID]Upload, len(chunks))
+	for id, info := range chunks {
+		raw, err := hex.DecodeString(id.Hash)
 		if err != nil {
-			return nil, fmt.Errorf("%q is not a hash", hash)
+			return nil, fmt.Errorf("%q is not a hash", id.Hash)
 		}
-		if out[hash], err = b.upload(ctx, info.Path, raw, info.Size); err != nil {
+		if out[id], err = b.upload(ctx, info.Path, raw, info.Size); err != nil {
 			return nil, err
 		}
 	}
@@ -215,25 +215,23 @@ func (b *bucket) download(ctx context.Context, key string) (DownloadURL, error) 
 }
 
 // GenerateChunkDownloadURLs implements Backend.
-func (b *bucket) GenerateChunkDownloadURLs(ctx context.Context, copies []fsops.ChunkCopy) (map[string]DownloadURL, error) {
-	out := make(map[string]DownloadURL, len(copies))
+func (b *bucket) GenerateChunkDownloadURLs(ctx context.Context, copies []fsops.ChunkCopy) (map[fsops.ChunkID]DownloadURL, error) {
+	out := make(map[fsops.ChunkID]DownloadURL, len(copies))
 	for _, c := range copies {
-		u, err := b.download(ctx, chunkKey(c))
+		u, err := b.download(ctx, ChunkPath(c))
 		if err != nil {
 			return nil, err
 		}
-		out[c.Hash] = u
+		out[c.ChunkID] = u
 	}
 	return out, nil
 }
-
-func chunkKey(c fsops.ChunkCopy) string { return GetShardedPath(ObjectTypeChunk, ChunkName(c)) }
 
 // DeleteChunks implements Backend.
 func (b *bucket) DeleteChunks(ctx context.Context, copies []fsops.ChunkCopy) error {
 	keys := make([]string, len(copies))
 	for i, c := range copies {
-		keys[i] = chunkKey(c)
+		keys[i] = ChunkPath(c)
 	}
 	return b.delete(ctx, keys...)
 }
@@ -281,7 +279,7 @@ func (b *bucket) ChunkSizes(ctx context.Context, copies []fsops.ChunkCopy) (map[
 	var mu sync.Mutex
 	sizes := make(map[fsops.ChunkCopy]int64, len(copies))
 	err := parallel(ctx, copies, func(ctx context.Context, c fsops.ChunkCopy) error {
-		out, err := b.client.HeadObject(ctx, &s3.HeadObjectInput{Bucket: &b.name, Key: aws.String(chunkKey(c))})
+		out, err := b.client.HeadObject(ctx, &s3.HeadObjectInput{Bucket: &b.name, Key: aws.String(ChunkPath(c))})
 		if awscloud.Status(err) == http.StatusNotFound {
 			return nil
 		}
@@ -301,11 +299,11 @@ func (b *bucket) ChunkSizes(ctx context.Context, copies []fsops.ChunkCopy) (map[
 
 // FindChunks implements Backend. More copies of one chunk than an answer can list don't
 // matter: any of them will do.
-func (b *bucket) FindChunks(ctx context.Context, hashes []string) ([]fsops.ChunkCopy, error) {
+func (b *bucket) FindChunks(ctx context.Context, ids []fsops.ChunkID) ([]fsops.ChunkCopy, error) {
 	var mu sync.Mutex
 	var copies []fsops.ChunkCopy
-	err := parallel(ctx, hashes, func(ctx context.Context, hash string) error {
-		out, err := b.client.ListObjectsV2(ctx, &s3.ListObjectsV2Input{Bucket: &b.name, Prefix: aws.String(chunkPathPrefix(hash))})
+	err := parallel(ctx, ids, func(ctx context.Context, id fsops.ChunkID) error {
+		out, err := b.client.ListObjectsV2(ctx, &s3.ListObjectsV2Input{Bucket: &b.name, Prefix: aws.String(chunkPathPrefix(id))})
 		if err != nil {
 			return b.explain(err)
 		}

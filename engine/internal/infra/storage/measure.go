@@ -42,9 +42,9 @@ func (r running) ChunkSizes(ctx context.Context, copies []fsops.ChunkCopy) (size
 }
 
 // FindChunks implements Backend.
-func (r running) FindChunks(ctx context.Context, hashes []string) (found []fsops.ChunkCopy, err error) {
+func (r running) FindChunks(ctx context.Context, ids []fsops.ChunkID) (found []fsops.ChunkCopy, err error) {
 	err = r.time(ctx, "find", func(ctx context.Context) error {
-		found, err = r.Backend.FindChunks(ctx, hashes)
+		found, err = r.Backend.FindChunks(ctx, ids)
 		return err
 	})
 	return found, err

@@ -48,8 +48,8 @@ func afsServer(t *testing.T, size int) (chunkURL string, data []byte, srv *httpt
 	rand.New(rand.NewSource(1)).Read(data)
 	sum := sha256.Sum256(data)
 	hash := hex.EncodeToString(sum[:])
-	chunk := fsops.ChunkCopy{Hash: hash, WriteID: "w1", BackendID: "default"}
-	path := filepath.Join(dir, storage.GetShardedPath(storage.ObjectTypeChunk, storage.ChunkName(chunk)))
+	chunk := fsops.ChunkCopy{ChunkID: fsops.ChunkID{Hash: hash, Owner: "org"}, WriteID: "w1", BackendID: "default"}
+	path := filepath.Join(dir, storage.ChunkPath(chunk))
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -69,7 +69,7 @@ func afsServer(t *testing.T, size int) (chunkURL string, data []byte, srv *httpt
 	t.Cleanup(srv.Close)
 
 	// The signed URL names APP_URL; keep its path and signature, point it at the test server.
-	u, _ := url.Parse(urls[hash].URL)
+	u, _ := url.Parse(urls[chunk.ChunkID].URL)
 	return srv.URL + u.RequestURI(), data, srv
 }
 

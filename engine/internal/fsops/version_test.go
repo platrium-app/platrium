@@ -106,7 +106,7 @@ func TestCommitVersionAddsToHistory(t *testing.T) {
 		t.Errorf("v1 download target: %+v, %v", old, err)
 	}
 	cs, err := e.fs.Chunks(ctx, f.Manifest, 0, 100)
-	if err != nil || len(cs) != 6 || cs[0] != hashN(20) {
+	if err != nil || len(cs) != 6 || cs[0].Hash != hashN(20) {
 		t.Errorf("v3 chunks: %v, %v", cs, err)
 	}
 }
@@ -240,7 +240,7 @@ func TestRestoreVersionAddsANewVersionWithOldContent(t *testing.T) {
 	}
 	f, _ := e.fs.GetFile(ctx, w.p, id)
 	cs, _ := e.fs.Chunks(ctx, f.Manifest, 0, 10)
-	if f.VersionID != restored.ID || f.Size != sizeFor(2) || !slices.Equal(cs, []string{hashA, hashB}) {
+	if f.VersionID != restored.ID || f.Size != sizeFor(2) || !slices.Equal(cs, fsops.ChunkIDs(w.p.TenantID, []string{hashA, hashB})) {
 		t.Errorf("file did not take the old content back: %+v %v", f, cs)
 	}
 	if vs, _ := e.fs.ListFileVersions(ctx, w.p, id); len(vs) != 3 {
@@ -271,7 +271,7 @@ func TestCopyFileFromAVersion(t *testing.T) {
 	if vs, _ := e.fs.ListFileVersions(ctx, w.p, cur.ID); len(vs) != 1 || vs[0].Name != "" {
 		t.Errorf("a copy starts a fresh history: %+v", vs)
 	}
-	if cs, err := e.fs.Chunks(ctx, cur.Manifest, 0, 100); err != nil || len(cs) != 7 || cs[0] != hashN(10) {
+	if cs, err := e.fs.Chunks(ctx, cur.Manifest, 0, 100); err != nil || len(cs) != 7 || cs[0].Hash != hashN(10) {
 		t.Errorf("copy must read the shared manifest: %v, %v", cs, err)
 	}
 

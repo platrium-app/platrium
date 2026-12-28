@@ -15,8 +15,8 @@ func (e *env) arrive(t *testing.T, hashes ...string) {
 	t.Helper()
 	var args []storage.StorageEventArgs
 	for _, h := range hashes {
-		c := fsops.ChunkCopy{Hash: h, WriteID: "w", BackendID: "disk"}
-		args = append(args, storage.StorageEventArgs{Backend: "disk", Path: storage.GetShardedPath(storage.ObjectTypeChunk, storage.ChunkName(c))})
+		c := fsops.ChunkCopy{ChunkID: chunkOf(h), WriteID: "w", BackendID: "disk"}
+		args = append(args, storage.StorageEventArgs{Backend: "disk", Path: storage.ChunkPath(c)})
 	}
 	if err := (&StorageEvents{Chunks: e.Chunks, FSOps: e.FSOps, Storage: e.Storage}).RunBatch(t.Context(), args); err != nil {
 		t.Fatal(err)
@@ -117,7 +117,7 @@ func TestOnlyTheCurrentVersionCounts(t *testing.T) {
 		t.Fatal("its chunk hasn't arrived")
 	}
 	res, err := e.tr.CommitUploads(ctx, e.user, []fstransfer.UploadCommit{{HexHashes: []string{hashN(1)}, Claims: fstransfer.UploadClaims{
-		TenantID: e.user.TenantID, UserID: e.user.UserID, Action: fstransfer.ActionNewVersion, FileID: id, VersionID: "v2", Size: 1, MimeType: "x", Force: true,
+		TenantID: e.user.TenantID, UserID: e.user.UserID, Action: fstransfer.ActionNewVersion, FileID: id, VersionID: "v2", Size: 1, MimeType: "x", Force: true, ChunkOwner: "org",
 	}}})
 	if err != nil || res[0].Err != nil {
 		t.Fatal(err, res[0].Err)
@@ -185,5 +185,23 @@ func TestTheSearchGoesOnWhereItStopped(t *testing.T) {
 		if e.processing(t, f) {
 			t.Error("all chunks have arrived")
 		}
+	}
+}
+
+// The same bytes may be on their way for several owners. Each file waits for its own.
+func TestAChunkOfAnotherOwnerFinishesNoFile(t *testing.T) {
+	e := newEnv(t)
+	id := e.file(t, hashN(1))
+	other := fsops.ChunkCopy{ChunkID: fsops.ChunkID{Hash: hashN(1), Owner: "other"}, WriteID: "w", BackendID: "disk"}
+	args := []storage.StorageEventArgs{{Backend: "disk", Path: storage.ChunkPath(other)}}
+	if err := (&StorageEvents{Chunks: e.Chunks, FSOps: e.FSOps, Storage: e.Storage}).RunBatch(t.Context(), args); err != nil {
+		t.Fatal(err)
+	}
+	if !e.processing(t, id) {
+		t.Error("the chunk of another owner finished the file")
+	}
+	e.arrive(t, hashN(1))
+	if e.processing(t, id) {
+		t.Error("it still waits for its own chunk")
 	}
 }

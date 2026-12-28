@@ -76,11 +76,11 @@ func (m *moving) allIn(t *testing.T, id string) {
 // readAll reads every chunk with a link, as a client does. If the chunk isn't there any more,
 // it asks for another link once.
 func (m *moving) readAll(ctx context.Context) error {
-	hashes := make([]string, 0, len(m.data))
+	ids := make([]fsops.ChunkID, 0, len(m.data))
 	for hash := range m.data {
-		hashes = append(hashes, hash)
+		ids = append(ids, chunkOf(hash))
 	}
-	urls, err := m.Storage.GenerateChunkDownloadURLs(ctx, hashes)
+	urls, err := m.Storage.GenerateChunkDownloadURLs(ctx, ids)
 	if err != nil {
 		return err
 	}
@@ -91,12 +91,12 @@ func (m *moving) readAll(ctx context.Context) error {
 		}
 		return http.DefaultClient.Do(req)
 	}
-	for _, hash := range hashes {
-		res, err := get(urls[hash].URL)
+	for _, id := range ids {
+		res, err := get(urls[id].URL)
 		if err == nil && res.StatusCode == http.StatusNotFound {
 			res.Body.Close()
-			if urls, err = m.Storage.GenerateChunkDownloadURLs(ctx, hashes); err == nil {
-				res, err = get(urls[hash].URL)
+			if urls, err = m.Storage.GenerateChunkDownloadURLs(ctx, ids); err == nil {
+				res, err = get(urls[id].URL)
 			}
 		}
 		if err != nil {
@@ -104,8 +104,8 @@ func (m *moving) readAll(ctx context.Context) error {
 		}
 		got, err := io.ReadAll(res.Body)
 		res.Body.Close()
-		if err != nil || res.StatusCode != http.StatusOK || !bytes.Equal(got, m.data[hash]) {
-			return fmt.Errorf("chunk %s: %s, %q, %w", hash, res.Status, got, err)
+		if err != nil || res.StatusCode != http.StatusOK || !bytes.Equal(got, m.data[id.Hash]) {
+			return fmt.Errorf("chunk %s: %s, %q, %w", id, res.Status, got, err)
 		}
 	}
 	return nil
@@ -238,9 +238,9 @@ func TestAMoveWithDamagedAndMissingChunks(t *testing.T) {
 	m := newMoving(t, 20)
 	bad := map[string]bool{}
 	for i, name := range m.onDisk(t)[:2] {
-		hash, _, _ := storage.ParseChunkName(name)
-		file := filepath.Join(m.setup.disk, storage.GetShardedPath(storage.ObjectTypeChunk, name))
-		bad[hash] = true
+		c, _ := storage.ParseChunkName("org/" + name)
+		file := filepath.Join(m.setup.disk, storage.ChunkPath(c))
+		bad[c.ChunkID.String()] = true
 		if err := os.Remove(file); err != nil {
 			t.Fatal(err)
 		}
