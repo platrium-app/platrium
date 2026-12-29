@@ -57,6 +57,8 @@ These are all the jobs:
 | `delete_ended_file_locks` | Every day | Deletes [locks](../storage-engine/locks.mdx) that ended more than a day ago. |
 | `chunkgc` | Every day | Deletes stored data that no file uses. |
 | `thin_versions` | Every saved file | Deletes old [versions](../storage-engine/versions.mdx#thinning-out) that are close to newer ones. |
+| `make_thumbnail` | Every saved image or PDF | Makes its [thumbnail](../storage-engine/thumbnails.mdx). |
+| `find_missing_thumbnails` | Every hour | Asks for the thumbnails of files that should have one and don't. |
 | `storage_events` | Uploads | Records the chunks that storage has received. |
 | `provision_storage` | Adding a storage backend | [Sets it up](../storage-engine/storage-backends#how-the-setup-runs). |
 | `move_storage` | Moving the files of a storage backend, or of a tenant | Moves them to [another backend](../storage-engine/storage-backends#how-files-move) or [another pool](../storage-engine/storage-backends#how-a-tenant-changes-its-pool). |
@@ -69,7 +71,8 @@ Every job is in a **Job Group**, and each group has one queue. All runs go throu
 | Job Group | Runs at once | Jobs |
 |---|---|---|
 | `notifications` | 1 | `push_notifications` |
-| `maintenance` | 3 | `purge_expired_trash`, `find_lost_chunks`, `chunkgc`, `thin_versions`, `trim_change_feed`, `delete_ended_file_tokens`, `delete_ended_file_locks` |
+| `maintenance` | 3 | `purge_expired_trash`, `find_lost_chunks`, `chunkgc`, `thin_versions`, `find_missing_thumbnails`, `trim_change_feed`, `delete_ended_file_tokens`, `delete_ended_file_locks` |
+| `file_processing` | 2 | `make_thumbnail` |
 | `provisioning` | 3 | `provision_storage`, `move_storage` |
 | `storage_events` | 1 for each storage backend | `storage_events` |
 | `telemetry` (Enterprise Edition) | 8 | `send_audit_events`, for the [audit log](../audit-log.mdx) |

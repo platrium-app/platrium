@@ -19,10 +19,11 @@ func (PurgedVersion) Mixin() []ent.Mixin { return []ent.Mixin{IDMixin{}} }
 func (PurgedVersion) Fields() []ent.Field {
 	return []ent.Field{
 		field.String("tenant_id").MaxLen(idLen).SchemaType(idType).Immutable(),
-		// These three are copied from the version.
+		// These four are copied from the version.
 		field.Int("chunk_count").NonNegative().Immutable(),
 		field.Bytes("manifest").Immutable(),
 		field.String("manifest_id").MaxLen(idLen).Optional().Nillable().Immutable(),
+		field.String("thumbnail").MaxLen(64).Optional().Nillable().Immutable(),
 		field.Time("purged_at").Default(utcNow).Immutable().SchemaType(timestampType),
 	}
 }

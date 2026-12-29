@@ -51,6 +51,9 @@ type ItemFacts struct {
 	SharedDrive bool
 	// Roles are the roles the item can be shared with.
 	Roles RoleContext
+	// EmptyGroups are the groups in the change that nobody is in, by ID. They can't
+	// manage anything.
+	EmptyGroups map[string]bool
 }
 
 // Change is a proposed edit to the grants on one item.
@@ -162,7 +165,7 @@ func noEscalation(c Change) error {
 }
 
 // neverOrphan: a shared drive's root must keep a permanent grant that can
-// manage it, held by a user or a group. A shared drive has no owner, so losing
+// manage it, held by a user or a group with somebody in it. A shared drive has no owner, so losing
 // its last manager would leave only a tenant admin able to recover it.
 // Removing, demoting or putting an end date on that grant is a change that
 // fails here. A change to a drive that already had no manager is let through,
@@ -172,17 +175,17 @@ func neverOrphan(c Change) error {
 	if !c.Item.SharedDrive || !c.Item.IsDriveRoot {
 		return nil
 	}
-	if hasManager(c.After) || !hasManager(c.Before) {
+	if hasManager(c.After, c.Item.EmptyGroups) || !hasManager(c.Before, c.Item.EmptyGroups) {
 		return nil
 	}
 	return fmt.Errorf("%w: this needs at least one admin; make someone else an admin first", ErrInvalid)
 }
 
 // hasManager reports whether a grant set has a permanent grant of CapManage to
-// a user or a group.
-func hasManager(grants []Grant) bool {
+// a user or a group with somebody in it.
+func hasManager(grants []Grant, emptyGroups map[string]bool) bool {
 	for _, g := range grants {
-		if (g.Subject.Type == SubjectUser || g.Subject.Type == SubjectGroup) &&
+		if (g.Subject.Type == SubjectUser || g.Subject.Type == SubjectGroup && !emptyGroups[g.Subject.ID]) &&
 			g.Caps.Has(CapManage) && g.ExpiresAt == nil {
 			return true
 		}

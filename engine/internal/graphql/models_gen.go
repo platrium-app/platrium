@@ -98,6 +98,29 @@ type AdminDriveEdge struct {
 	Node   *AdminDrive `json:"node"`
 }
 
+type AdminGroup struct {
+	ID        string          `json:"id"`
+	Name      string          `json:"name"`
+	CreatedAt time.Time       `json:"createdAt"`
+	Source    *IdentitySource `json:"source"`
+	// How many people are in it, also through groups that are in it.
+	UserCount int `json:"userCount"`
+	// Whether the caller may change it. False for a group that an external provider manages.
+	Editable bool `json:"editable"`
+}
+
+type AdminGroupConnection struct {
+	Edges    []*AdminGroupEdge `json:"edges"`
+	PageInfo *PageInfo         `json:"pageInfo"`
+	// How many groups match the filters, across all pages.
+	TotalCount int `json:"totalCount"`
+}
+
+type AdminGroupEdge struct {
+	Cursor string      `json:"cursor"`
+	Node   *AdminGroup `json:"node"`
+}
+
 type AdminUser struct {
 	ID          string          `json:"id"`
 	Email       string          `json:"email"`
@@ -238,6 +261,8 @@ type File struct {
 	VersionID string `json:"versionId"`
 	// Whether the storage is still taking in the current version. Until then, a download may have to wait.
 	Processing bool `json:"processing"`
+	// Whether the current version has a thumbnail that you may see. GET /api/files/thumbnail returns it.
+	HasThumbnail bool `json:"hasThumbnail"`
 	// Every retained version, newest first.
 	Versions       []*FileVersion `json:"versions"`
 	Path           []*Folder      `json:"path"`
@@ -414,6 +439,11 @@ type GeneralAccessInput struct {
 	Role       *string    `json:"role,omitempty"`
 	NoDownload *bool      `json:"noDownload,omitempty"`
 	ExpiresAt  *time.Time `json:"expiresAt,omitempty"`
+}
+
+type GroupMembersInput struct {
+	UserIds  []string `json:"userIds,omitempty"`
+	GroupIds []string `json:"groupIds,omitempty"`
 }
 
 type IdentityProvider struct {

@@ -1,6 +1,6 @@
 import { useState } from "react"
 import { useMutation, useQuery } from "@apollo/client/react"
-import { CircleAlertIcon, Plus, Search, ShieldCheck, Users } from "lucide-react"
+import { CircleAlertIcon, Plus, Search, ShieldCheck, User } from "lucide-react"
 import { PlaceholderView } from "@/components/custom/PlaceholderView"
 import { ConfirmModal } from "@/components/modals/ConfirmModal"
 import { Button } from "@/components/ui/button"
@@ -48,7 +48,7 @@ type OpenDialog =
 export default function AdminUsersView() {
   useSetBreadcrumbs([
     { label: "Admin console", icon: ShieldCheck },
-    { label: "Users", icon: Users },
+    { label: "Users", icon: User },
   ])
   const { me, can, assignableRoles } = usePermissions()
 
@@ -189,7 +189,7 @@ export default function AdminUsersView() {
         />
       ) : users.length === 0 ? (
         <PlaceholderView
-          icon={Users}
+          icon={User}
           title={filtered ? "No users match" : "No users yet"}
           description={
             filtered

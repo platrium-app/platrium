@@ -43,6 +43,8 @@ type FSOps struct {
 	DeletedForever func(ctx context.Context)
 	// VersionAdded is called after a file got a new version, if it is set.
 	VersionAdded func(ctx context.Context, fileID string)
+	// ThumbnailsWanted is called with versions that can get a thumbnail now, if it is set.
+	ThumbnailsWanted func(ctx context.Context, versionIDs []string)
 	// FeedEpoch is part of every token of the change feed (see cluster.Cluster).
 	FeedEpoch string
 }
@@ -74,6 +76,8 @@ type File struct {
 	// Processing says that storage hasn't confirmed all of its chunks yet, so it can't be
 	// downloaded in full.
 	Processing bool `json:"processing"`
+	// Thumbnail is the chunk that is that version's thumbnail, or empty.
+	Thumbnail ChunkID `json:"-"`
 	// Caps is what the calling principal may do with the file.
 	Caps authz.Capability `json:"-"`
 	// Labels is only set for a copy that was just made.
@@ -144,6 +148,9 @@ type Content struct {
 	// WaitsFor is the last chunk that storage hasn't confirmed, or nil. A copy has that of
 	// its source. Call CheckArrived once it is saved.
 	WaitsFor *Awaited
+	// Thumbnail is the hash of its thumbnail, if there is one already. Otherwise, call
+	// WantThumbnails once it is saved.
+	Thumbnail string
 }
 
 // versionCreate prepares the insert of a version row.
@@ -159,6 +166,9 @@ func versionCreate(tx *ent.Tx, tenantID, fileID, versionID string, c Content, cr
 		SetManifest(c.Ref.Bytes())
 	if c.WaitsFor != nil {
 		create.SetWaitsFor(c.WaitsFor.Chunk.Hash).SetWaitsForIndex(c.WaitsFor.Index)
+	}
+	if c.Thumbnail != "" || !canHaveThumbnail(c.MimeType, c.Size) {
+		create.SetThumbnail(c.Thumbnail)
 	}
 	if id := c.Ref.StoreID(); id != "" {
 		create.SetManifestID(id)
@@ -191,7 +201,8 @@ func CreateFilesTx(ctx context.Context, tx *ent.Tx, tenantID, createdBy string, 
 			SetSize(nf.C.Size).
 			SetMimeType(nf.C.MimeType).
 			SetCurrentVersionID(nf.VersionID).
-			SetProcessing(nf.C.WaitsFor != nil)
+			SetProcessing(nf.C.WaitsFor != nil).
+			SetHasThumbnail(nf.C.Thumbnail != "")
 		versions[i] = versionCreate(tx, tenantID, nf.FileID, nf.VersionID, nf.C, createdBy)
 	}
 	created, err := tx.DriveItem.CreateBulk(items...).Save(ctx)
@@ -226,6 +237,7 @@ func (f *FSOps) appendVersion(ctx context.Context, actor authz.Principal, fileID
 	}
 	f.NoteVersion(ctx, actor.UserID, fileID)
 	f.CheckArrived(ctx, c.WaitsFor)
+	f.WantThumbnails(ctx, map[string]Content{created.ID: c})
 	return versionFromEnt(created, true), nil
 }
 
@@ -300,6 +312,7 @@ func AppendVersionTx(ctx context.Context, tx *ent.Tx, st *Storage, tenantID, use
 		SetMimeType(nv.C.MimeType).
 		SetCurrentVersionID(nv.VersionID).
 		SetProcessing(nv.C.WaitsFor != nil).
+		SetHasThumbnail(nv.C.Thumbnail != "").
 		Exec(ctx); err != nil {
 		return nil, nil, err
 	}
@@ -316,6 +329,10 @@ func FileFromEnt(i *ent.DriveItem, v *ent.FileVersion, caps authz.Capability) (*
 	if i.ParentID != nil {
 		parent = *i.ParentID
 	}
+	var thumbnail ChunkID
+	if hash := deref(v.Thumbnail); hash != "" {
+		thumbnail = ChunkID{Hash: hash, Owner: ref.Owner()}
+	}
 	return &File{
 		Caps:      caps,
 		ID:        i.ID,
@@ -330,6 +347,7 @@ func FileFromEnt(i *ent.DriveItem, v *ent.FileVersion, caps authz.Capability) (*
 		Manifest:  ref,
 
 		Processing: v.WaitsFor != nil,
+		Thumbnail:  thumbnail,
 	}, nil
 }
 
@@ -534,7 +552,7 @@ func (f *FSOps) RestoreFileVersion(ctx context.Context, p authz.Principal, fileI
 	if err != nil {
 		return nil, err
 	}
-	return f.appendVersion(ctx, p, fileID, Content{Size: src.Size, MimeType: src.MimeType, Ref: ref, Name: label, WaitsFor: awaitedBy(src, ref)},
+	return f.appendVersion(ctx, p, fileID, Content{Size: src.Size, MimeType: src.MimeType, Ref: ref, Name: label, WaitsFor: awaitedBy(src, ref), Thumbnail: deref(src.Thumbnail)},
 		audit.Details{"restored.version.id": src.ID})
 }
 
@@ -594,7 +612,7 @@ func (f *FSOps) CopyFile(ctx context.Context, p authz.Principal, fileID, version
 
 	var copied *File
 	var ownTag *string
-	var waitsFor *Awaited
+	var content Content
 	err = f.changeAt(ctx, p.TenantID, newParentID, func(ctx context.Context, tx *ent.Tx) error {
 		src, err := tx.DriveItem.Query().
 			Where(driveitem.ID(fileID), driveitem.TenantID(p.TenantID), driveitem.KindEQ(driveitem.KindFILE)).
@@ -635,7 +653,7 @@ func (f *FSOps) CopyFile(ctx context.Context, p authz.Principal, fileID, version
 			return err
 		}
 
-		waitsFor = awaitedBy(sv, ref)
+		content = Content{Size: sv.Size, MimeType: sv.MimeType, Ref: ref, WaitsFor: awaitedBy(sv, ref), Thumbnail: deref(sv.Thumbnail)}
 
 		// The copy keeps the source's name unless given another.
 		name := newName
@@ -657,7 +675,7 @@ func (f *FSOps) CopyFile(ctx context.Context, p authz.Principal, fileID, version
 		fileID, newVersionID := nanoid.Must(), nanoid.Must()
 		if _, err := CreateFilesTx(ctx, tx, dest.TenantID, p.UserID, []NewFile{{
 			FileID: fileID, VersionID: newVersionID, DriveID: dest.DriveID, ParentID: dest.ID, Name: name,
-			C: Content{Size: sv.Size, MimeType: sv.MimeType, Ref: ref, WaitsFor: waitsFor},
+			C: content,
 		}}); err != nil {
 			return err
 		}
@@ -690,7 +708,8 @@ func (f *FSOps) CopyFile(ctx context.Context, p authz.Principal, fileID, version
 	if err != nil {
 		return nil, err
 	}
-	f.CheckArrived(ctx, waitsFor)
+	f.CheckArrived(ctx, content.WaitsFor)
+	f.WantThumbnails(ctx, map[string]Content{copied.VersionID: content})
 	return copied, f.label(ctx, p.TenantID, []labeled{{id: copied.ID, parentID: copied.ParentID, ownTag: ownTag, out: &copied.Labels}})
 }
 

@@ -48,7 +48,13 @@ func All(d Deps) []worker.Group {
 			worker.Handle(&DeleteEndedFileTokens{Tokens: token.NewFileStore(d.DB)}, worker.Every(24*time.Hour, DeleteEndedFileTokensArgs{})),
 			worker.Handle(&DeleteEndedFileLocks{FSOps: d.FSOps}, worker.Every(24*time.Hour, DeleteEndedFileLocksArgs{})),
 			worker.Handle(&ChunkGC{DB: d.DB, Manifests: d.Manifests, Chunks: d.Chunks, Storage: d.Storage}, worker.Every(24*time.Hour, ChunkGCArgs{})),
+			worker.Handle(&FindMissingThumbnails{FSOps: d.FSOps}, worker.Every(time.Hour, FindMissingThumbnailsArgs{})),
 			worker.Handle(&ThinVersions{FSOps: d.FSOps}, worker.Batch(thinBatch)),
+		}},
+		// What is done with the contents of files after they were uploaded. More than one at
+		// once, because reading a file from storage takes longer than anything else.
+		{Name: "file_processing", Limit: 2, Jobs: []worker.Handler{
+			worker.Handle(&MakeThumbnail{FSOps: d.FSOps, Storage: d.Storage}),
 		}},
 		// More than one at once, because a step can take minutes.
 		{Name: "provisioning", Limit: 3, Jobs: []worker.Handler{

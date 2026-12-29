@@ -44,6 +44,9 @@ func (FileVersion) Fields() []ent.Field {
 		// Which chunk of the file that is, counted from 0. All after it have arrived, so
 		// the search for the next one starts here. NULL when waits_for is.
 		field.Int("waits_for_index").NonNegative().Optional().Nillable(),
+		// The hash of the chunk that is its thumbnail, whose owner is that of its other chunks.
+		// Empty if it has none, and NULL if nobody has tried to make one yet.
+		field.String("thumbnail").MaxLen(64).Optional().Nillable(),
 		// Who uploaded it. Plain column: it must survive the user.
 		field.String("created_by").MaxLen(idLen).SchemaType(idType).Optional().Nillable().Immutable(),
 	}
@@ -64,5 +67,7 @@ func (FileVersion) Indexes() []ent.Index {
 		index.Fields("manifest_id"),
 		// The files that a chunk is needed for once it arrives.
 		index.Fields("waits_for"),
+		// Those that nobody has tried to make a thumbnail of.
+		index.Fields("thumbnail", "id"),
 	}
 }

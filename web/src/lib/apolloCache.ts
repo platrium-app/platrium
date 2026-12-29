@@ -8,7 +8,8 @@ export const createCache = () =>
       Query: {
         fields: {
           // Pages of the admin user list accumulate under one key per filter set.
-          adminUsers: relayStylePagination(["search", "sourceId", "status"]),
+          adminUsers: relayStylePagination(["search", "sourceId", "status", "groupId"]),
+          adminGroups: relayStylePagination(["search", "groupId"]),
           adminDrives: relayStylePagination(["search", "driveType"]),
           sharedWithMe: relayStylePagination(),
           recentFiles: relayStylePagination(),

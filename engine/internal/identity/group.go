@@ -6,13 +6,20 @@ import (
 	"strings"
 	"time"
 
+	"entgo.io/ent/dialect/sql"
+
+	"platrium/internal/authz"
 	"platrium/internal/infra/db"
 	"platrium/internal/infra/db/ent"
 	"platrium/internal/infra/db/ent/group"
+	"platrium/internal/infra/db/ent/groupclosure"
+	"platrium/internal/infra/db/ent/groupmember"
 	"platrium/internal/infra/db/ent/idpprovider"
+	"platrium/internal/infra/db/ent/predicate"
 )
 
-// Group represents a group mirrored from an IdP within a tenant.
+// Group is a group within a tenant. One of the LOCAL provider is managed in Platrium, any
+// other mirrors a group of its IdP.
 type Group struct {
 	ID         string    `json:"id"`
 	TenantID   string    `json:"tenant_id"`
@@ -53,14 +60,11 @@ func (r *GroupStore) CreateGroupTx(ctx context.Context, tx *ent.Tx, tenantId, id
 		return nil, fmt.Errorf("failed to create group: %w", err)
 	}
 
-	return &Group{
-		ID:         g.ID,
-		TenantID:   g.TenantID,
-		IdpID:      g.IdpID,
-		ExternalID: g.ExternalID,
-		Name:       g.Name,
-		CreatedAt:  g.CreatedAt,
-	}, nil
+	return groupFromEnt(g), nil
+}
+
+func groupFromEnt(g *ent.Group) *Group {
+	return &Group{ID: g.ID, TenantID: g.TenantID, IdpID: g.IdpID, ExternalID: g.ExternalID, Name: g.Name, CreatedAt: g.CreatedAt}
 }
 
 // GetByIDs returns the groups with the given IDs that belong to the tenant,
@@ -75,14 +79,7 @@ func (r *GroupStore) GetByIDs(ctx context.Context, tenantID string, ids []string
 		return nil, fmt.Errorf("failed to fetch groups: %w", err)
 	}
 	for _, g := range rows {
-		out[g.ID] = &Group{
-			ID:         g.ID,
-			TenantID:   g.TenantID,
-			IdpID:      g.IdpID,
-			ExternalID: g.ExternalID,
-			Name:       g.Name,
-			CreatedAt:  g.CreatedAt,
-		}
+		out[g.ID] = groupFromEnt(g)
 	}
 	return out, nil
 }
@@ -103,7 +100,126 @@ func (r *GroupStore) Search(ctx context.Context, tenantID, query string, limit i
 	}
 	out := make([]*Group, 0, len(rows))
 	for _, g := range rows {
-		out = append(out, &Group{ID: g.ID, TenantID: g.TenantID, IdpID: g.IdpID, ExternalID: g.ExternalID, Name: g.Name, CreatedAt: g.CreatedAt})
+		out = append(out, groupFromEnt(g))
 	}
 	return out, nil
+}
+
+// GroupFilter narrows a listing of a tenant's groups. Zero fields match everything.
+type GroupFilter struct {
+	Search  string // matches the name, case-insensitively
+	GroupID string // only groups that are directly in this one
+}
+
+// GroupCursor is the position after which a listing resumes, as UserCursor is for users.
+type GroupCursor struct {
+	Name string
+	ID   string
+}
+
+// GroupListItem is a group with where it comes from and how many people are in it, also
+// through groups that are in it.
+type GroupListItem struct {
+	*Group
+	IdpName   string
+	IdpType   string // LOCAL, OIDC or SAML (see auth.IdpType)
+	UserCount int
+}
+
+func groupPredicates(tenantID string, f GroupFilter) []predicate.Group {
+	preds := []predicate.Group{group.TenantID(tenantID)}
+	if q := strings.TrimSpace(f.Search); q != "" {
+		preds = append(preds, group.NameContainsFold(q))
+	}
+	if f.GroupID != "" {
+		preds = append(preds, predicate.Group(inGroup(group.FieldID, f.GroupID, authz.MemberGroup)))
+	}
+	return preds
+}
+
+// inGroup matches rows whose ID is directly in a group.
+func inGroup(idField, groupID string, memberType authz.MemberType) func(*sql.Selector) {
+	return func(s *sql.Selector) {
+		m := sql.Table(groupmember.Table)
+		s.Where(sql.In(s.C(idField), sql.Select(m.C(groupmember.FieldMemberID)).From(m).Where(sql.And(
+			sql.EQ(m.C(groupmember.FieldGroupID), groupID),
+			sql.EQ(m.C(groupmember.FieldMemberType), string(memberType)),
+		))))
+	}
+}
+
+// List returns up to limit of a tenant's groups in a stable order, starting after the
+// cursor when given.
+func (r *GroupStore) List(ctx context.Context, tenantID string, f GroupFilter, after *GroupCursor, limit int) ([]*GroupListItem, error) {
+	if limit <= 0 {
+		return nil, nil
+	}
+	preds := groupPredicates(tenantID, f)
+	if after != nil {
+		preds = append(preds, group.Or(group.NameGT(after.Name), group.And(group.NameEQ(after.Name), group.IDGT(after.ID))))
+	}
+	return r.items(ctx, r.db.Group.Query().Where(preds...).Order(group.ByName(), group.ByID()).Limit(limit))
+}
+
+// Count returns how many of a tenant's groups match the filter.
+func (r *GroupStore) Count(ctx context.Context, tenantID string, f GroupFilter) (int, error) {
+	n, err := r.db.Group.Query().Where(groupPredicates(tenantID, f)...).Count(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("failed to count groups: %w", err)
+	}
+	return n, nil
+}
+
+// GetItem fetches one group of the tenant.
+func (r *GroupStore) GetItem(ctx context.Context, tenantID, id string) (*GroupListItem, error) {
+	items, err := r.items(ctx, r.db.Group.Query().Where(group.ID(id), group.TenantID(tenantID)))
+	if err != nil {
+		return nil, err
+	}
+	if len(items) == 0 {
+		return nil, fmt.Errorf("%w: group", ErrNotFound)
+	}
+	return items[0], nil
+}
+
+func (r *GroupStore) items(ctx context.Context, q *ent.GroupQuery) ([]*GroupListItem, error) {
+	rows, err := q.WithIdp().All(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list groups: %w", err)
+	}
+	ids := make([]string, len(rows))
+	for i, g := range rows {
+		ids[i] = g.ID
+	}
+	var counts []struct {
+		GroupID string `json:"group_id"`
+		Count   int    `json:"count"`
+	}
+	if err := r.db.GroupClosure.Query().Where(groupclosure.GroupIDIn(ids...)).
+		GroupBy(groupclosure.FieldGroupID).Aggregate(ent.Count()).Scan(ctx, &counts); err != nil {
+		return nil, fmt.Errorf("failed to count the people in groups: %w", err)
+	}
+	people := make(map[string]int, len(counts))
+	for _, c := range counts {
+		people[c.GroupID] = c.Count
+	}
+	out := make([]*GroupListItem, 0, len(rows))
+	for _, g := range rows {
+		it := &GroupListItem{Group: groupFromEnt(g), UserCount: people[g.ID]}
+		if idp := g.Edges.Idp; idp != nil {
+			it.IdpName, it.IdpType = idp.Name, string(idp.Type)
+		}
+		out = append(out, it)
+	}
+	return out, nil
+}
+
+// NameTakenTx reports whether another group of the tenant has a name, whatever its case.
+func (r *GroupStore) NameTakenTx(ctx context.Context, tx *ent.Tx, tenantID, name, exceptID string) (bool, error) {
+	return tx.Group.Query().Where(group.TenantID(tenantID), group.NameEqualFold(name), group.IDNEQ(exceptID)).Exist(ctx)
+}
+
+// RenameTx changes the name of a group. Whether the caller may is decided by the caller.
+func (r *GroupStore) RenameTx(ctx context.Context, tx *ent.Tx, tenantID, id, name string) error {
+	return tx.Group.Update().Where(group.ID(id), group.TenantID(tenantID)).SetName(name).Exec(ctx)
 }

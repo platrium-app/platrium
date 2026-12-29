@@ -4,6 +4,7 @@
         "chunks",
         "manifests",
         "versions",
+        "thumbnails",
         "locks",
         "trash",
         "storage-limits",

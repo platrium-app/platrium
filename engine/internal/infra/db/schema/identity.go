@@ -120,7 +120,8 @@ func (User) Indexes() []ent.Index {
 	}
 }
 
-// Group mirrors a group from an IdP within a tenant.
+// Group is a set of people within a tenant. One of the LOCAL provider is managed in Platrium,
+// any other mirrors a group of its IdP.
 type Group struct{ ent.Schema }
 
 func (Group) Mixin() []ent.Mixin { return []ent.Mixin{IDMixin{}, TimeMixin{}} }
@@ -146,7 +147,11 @@ func (Group) Edges() []ent.Edge {
 }
 
 func (Group) Indexes() []ent.Index {
-	return []ent.Index{index.Fields("idp_id", "external_id").Unique()}
+	return []ent.Index{
+		index.Fields("idp_id", "external_id").Unique(),
+		// The admin group list pages by (name, id) within a tenant.
+		index.Fields("tenant_id", "name", "id"),
+	}
 }
 
 // Domain is an email domain claimed by a tenant. Names are globally unique

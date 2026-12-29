@@ -87,7 +87,7 @@ fn is_allowed(method: &Method, path: &str) -> bool {
     let client = path.strip_prefix("/api/auth/clients/");
     let changes = path.strip_prefix("/api/sync/roots/").and_then(|rest| rest.strip_suffix("/changes"));
     match *method {
-        Method::GET => matches!(path, "/api/auth/clients" | "/api/sync/roots") || changes.is_some_and(is_id),
+        Method::GET => matches!(path, "/api/auth/clients" | "/api/sync/roots" | "/api/files/thumbnail") || changes.is_some_and(is_id),
         Method::POST => path == "/graphql" || client.and_then(|c| c.strip_suffix("/test_push")).is_some_and(is_id),
         Method::DELETE => client.is_some_and(is_id),
         _ => false,
@@ -190,6 +190,7 @@ mod tests {
             (Method::POST, "/graphql".to_string()),
             (Method::GET, "/api/auth/clients".into()),
             (Method::GET, "/api/sync/roots".into()),
+            (Method::GET, "/api/files/thumbnail".into()),
             (Method::GET, format!("/api/sync/roots/{id}/changes")),
             (Method::DELETE, format!("/api/auth/clients/{id}")),
             (Method::POST, format!("/api/auth/clients/{id}/test_push")),

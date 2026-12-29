@@ -31,6 +31,7 @@ const TrashView = lazy(() => import("./pages/trash/TrashView"))
 const AuthorizeView = lazy(() => import("./pages/AuthorizeView"))
 const DevicesAppsView = lazy(() => import("./pages/DevicesAppsView"))
 const AdminUsersView = lazy(() => import("./pages/admin/users/AdminUsersView"))
+const AdminGroupsView = lazy(() => import("./pages/admin/groups/AdminGroupsView"))
 const AdminStorageView = lazy(() => import("./pages/admin/storage/AdminStorageView"))
 const AdminConfidentialityView = lazy(() => import("./pages/admin/confidentiality/AdminConfidentialityView"))
 const AdminWorkspaceView = lazy(() => import("./pages/admin/workspace/AdminWorkspaceView"))
@@ -91,6 +92,7 @@ export function App() {
                           >
                             <Route index element={<Navigate to="users" replace />} />
                             <Route path="users" element={<AdminUsersView />} />
+                            <Route path="groups" element={<AdminGroupsView />} />
                             <Route
                               path="identity-providers"
                               element={

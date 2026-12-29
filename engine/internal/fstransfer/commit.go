@@ -250,6 +250,13 @@ func (f *Transfers) CommitUploads(ctx context.Context, actor authz.Principal, co
 		}
 	}
 	f.files.CheckArrived(ctx, waitsFor...)
+	saved := make(map[string]fsops.Content, len(live))
+	for _, i := range live {
+		if out[i].Err == nil && !out[i].Replayed {
+			saved[out[i].VersionID] = manifests[i]
+		}
+	}
+	f.files.WantThumbnails(ctx, saved)
 	return out, nil
 }
 

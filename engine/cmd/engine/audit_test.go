@@ -65,6 +65,7 @@ var unrecorded = map[string]string{
 	"POST /api/auth/clients/{id}/test_push": "it only notifies a device of the same person",
 
 	"GET /api/files/token":                    "the event is that the token was created",
+	"GET /api/files/thumbnail":                "people see it when they browse",
 	"GET /api/files/lock":                     "opening the file is the event",
 	"POST /api/files/uploadsession/init":      "only the folders that it creates are an event yet",
 	"POST /api/files/uploadsession/chunks":    "the event is about the file that they become",
@@ -77,6 +78,8 @@ var unrecorded = map[string]string{
 	"PUT /api/attachedfs/{backendId}/{stagingId}":    "a piece of a file, with a link that was made for it",
 	"POST /api/storage-events/{backendId}":           "a storage backend reports its objects",
 
+	"job make_thumbnail":           "the file stays as it is",
+	"job find_missing_thumbnails":  "it only asks for thumbnails",
 	"job push_notifications":       "it tells people what others did",
 	"job storage_events":           "it notes what was uploaded",
 	"job find_lost_chunks":         "it only finishes uploads",
@@ -432,8 +435,14 @@ func (s *server) people() {
 
 func (s *server) organization() {
 	ctx := s.t.Context()
-	group := s.DB.Group.Create().SetTenantID(s.DB.Tenant.Query().OnlyIDX(ctx)).SetIdpID(s.DB.IdpProvider.Query().OnlyIDX(ctx)).SetExternalID("makers").SetName("Makers").SaveX(ctx)
-	s.mutate(fmt.Sprintf(`setSharedDriveCreators(groupIds: [%q]) { id }`, group.ID), audit.DriveCreatorsChanged)
+	group := s.mutate(`createGroup(name: "Makers") { id }`, audit.GroupCreated)
+	s.mutate(fmt.Sprintf(`renameGroup(id: %q, name: "Builders") { id }`, group), audit.GroupRenamed)
+	bob := s.DB.User.Query().Where(user.Email("bob@example.com")).OnlyIDX(ctx)
+	s.mutate(fmt.Sprintf(`addGroupMembers(id: %q, members: {userIds: [%q]}) { id }`, group, bob), audit.GroupMemberAdded)
+	s.mutate(fmt.Sprintf(`addGroupMembers(id: %q, members: {userIds: [%q]}) { id }`, group, bob)) // is in it already
+	s.mutate(fmt.Sprintf(`removeGroupMembers(id: %q, members: {userIds: [%q]}) { id }`, group, bob), audit.GroupMemberRemoved)
+	s.mutate(fmt.Sprintf(`setSharedDriveCreators(groupIds: [%q]) { id }`, group), audit.DriveCreatorsChanged)
+	s.mutate(fmt.Sprintf(`deleteGroup(id: %q)`, group), audit.GroupDeleted)
 	s.mutate(`updateStorageSettings(input: {privateDriveQuota: 1000000, countVersions: true}) { countVersions }`, audit.StorageLimitsChanged)
 	mine := s.DB.Drive.Query().Where(drive.HasOwnerWith(user.Email(email))).OnlyIDX(ctx)
 	s.mutate(fmt.Sprintf(`setDriveLimit(driveId: %q, kind: CUSTOM, bytes: 5000000) { id }`, mine), audit.DriveLimitChanged)

@@ -1,0 +1,67 @@
+---
+title: Thumbnails
+description: How files get the small pictures that lists show, and where these are kept.
+---
+
+Images and PDFs get a **thumbnail** after they are uploaded: a JPEG picture with at most 512 pixels on its longer side. For a PDF, it is the first page. Lists show it in place of the file's icon.
+
+| Type | Up to |
+|---|---|
+| JPEG, PNG, GIF, WebP | 50 MB, and 200 MB once it is decoded, which is about 50 megapixels |
+| PDF | 100 MB |
+
+## A Thumbnail Is a Chunk
+
+A thumbnail is stored as one [chunk](./chunks), next to the chunks of the file. Its [version](./versions) has the hash of it in `file_versions.thumbnail`, and its owner is that of the version's other chunks. So everything that works for chunks works for thumbnails too:
+
+- **Copies share it.** Copying a file or restoring a version takes the hash along, and nobody makes the picture again.
+- **It moves with the file**, to [another backend](./storage-backends#how-files-move) or [another pool](./storage-backends#how-a-tenant-changes-its-pool).
+- **[`chunkgc`](../platrium-worker/scheduled-jobs#freeing-disk-space-chunkgc) deletes it** once no version uses it.
+
+It doesn't count toward [storage limits](./storage-limits).
+
+The column has one of three values:
+
+| `thumbnail` | Meaning |
+|---|---|
+| `NULL` | Nobody has tried yet. |
+| Empty | There is none: the file has another type, is too big, or can't be read. |
+| A hash | The chunk that is the thumbnail. |
+
+`drive_items.has_thumbnail` repeats for the current version whether there is one, so that a list needs no other table.
+
+## How It Is Made
+
+```mermaid
+flowchart TD
+    classDef core fill:#10b981,stroke:#059669,stroke-width:2px,color:#fff,rx:6px,ry:6px;
+    classDef store fill:#f59e0b,stroke:#d97706,stroke-width:2px,color:#fff,rx:6px,ry:6px;
+    classDef worker fill:#8b5cf6,stroke:#7c3aed,stroke-width:2px,color:#fff,rx:6px,ry:6px;
+    classDef source fill:#3b82f6,stroke:#2563eb,stroke-width:2px,color:#fff,rx:6px,ry:6px;
+
+    E["All Chunks of a\n Version Arrived"]:::core
+    Q["Queue of\n file_processing"]:::store
+    W["Worker\n (make_thumbnail)"]:::worker
+    S["Storage"]:::store
+    DB["Version and Item"]:::store
+    C["Clients"]:::source
+
+    E -->|"1. Request"| Q
+    Q -->|"2. Version ID"| W
+    S -->|"3. Read\n the file"| W
+    W -->|"4. Store the\n thumbnail"| S
+    W -->|"5. Save its hash"| DB
+    DB -->|"6. The drive\n changed"| C
+```
+
+- **The file is there before its thumbnail.** It can be opened right away, and the picture appears in open lists by itself. The date of the file stays the same.
+- **A file is tried once.** The job sets the column to empty before it starts, so a file that brings the worker down isn't tried again and again. If storage can't be reached, the job undoes that and is [tried again](../platrium-worker/stream-triggered-jobs#how-a-message-is-handled).
+- **One file at a time is decoded** in each worker, because a large photo needs a few hundred MB for a moment.
+- **Photos are upright.** Phones store them as the sensor saw them and say in the Exif data how to turn them. The thumbnail is turned already.
+- **PDFs are drawn by [PDFium](https://pdfium.googlesource.com/pdfium/)**, compiled to WebAssembly. It runs in a sandbox without files or network, with at most 256 MB for one PDF and 2 minutes. The worker starts it with the first PDF.
+
+The job `find_missing_thumbnails` asks every hour for up to 500 that are missing for over an hour. These are files from before there were thumbnails, and those whose request got lost.
+
+## Reading It
+
+`File.hasThumbnail` in the GraphQL API says whether there is one that the caller may see. `GET /api/files/thumbnail?file_id=…&version_id=…` returns it, and takes DOWNLOAD like the file itself. With a `version_id` the answer never changes, so browsers keep it for a week.

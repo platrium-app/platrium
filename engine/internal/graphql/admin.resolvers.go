@@ -67,7 +67,7 @@ func (r *mutationResolver) SetUserDisabled(ctx context.Context, id string, disab
 }
 
 // AdminUsers is the resolver for the adminUsers field.
-func (r *queryResolver) AdminUsers(ctx context.Context, first *int, after *string, search *string, sourceID *string, status *UserStatus) (*AdminUserConnection, error) {
+func (r *queryResolver) AdminUsers(ctx context.Context, first *int, after *string, search *string, sourceID *string, status *UserStatus, groupID *string) (*AdminUserConnection, error) {
 	p, err := r.Actors.Principal(ctx)
 	if err != nil {
 		return nil, err
@@ -83,6 +83,9 @@ func (r *queryResolver) AdminUsers(ctx context.Context, first *int, after *strin
 	}
 	if sourceID != nil {
 		f.IdpID = *sourceID
+	}
+	if groupID != nil {
+		f.GroupID = *groupID
 	}
 	if status != nil {
 		f.Status = identity.UserStatus(*status)

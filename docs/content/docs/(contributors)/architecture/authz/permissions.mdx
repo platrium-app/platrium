@@ -23,6 +23,7 @@ A **permission** is one thing a user may do to their organization or to the inst
 | `users.create` | `USERS_CREATE` | Tenant | Create users on the built-in (LOCAL) provider |
 | `users.update` | `USERS_UPDATE` | Tenant | Edit LOCAL users and reset their passwords |
 | `users.disable` | `USERS_DISABLE` | Tenant | Disable or enable any user, whatever their provider |
+| `groups.manage` | `GROUPS_MANAGE` | Tenant | Create, rename and delete [groups](../identity/users-groups#the-group-model), and choose who is in them |
 | `roles.assign` | `ROLES_ASSIGN` | Tenant | Give users a role, up to the permissions you hold |
 | `shared_drives.create` | `SHARED_DRIVES_CREATE` | Tenant | Create shared drives without a policy grant |
 | `policies.manage` | `POLICIES_MANAGE` | Tenant | Choose which groups may create shared drives |
@@ -43,7 +44,7 @@ A user has one **role**, stored as a plain string on the user row. The role tabl
 | Permission | `MEMBER` | `ADMIN` | `SUPER_ADMIN` |
 |---|:---:|:---:|:---:|
 | `users.read`, `create`, `update`, `disable` | | yes | yes |
-| `shared_drives.create`, `policies.manage`, `tags.manage`, `storage.manage`, `workspace.manage` | | yes | yes |
+| `groups.manage`, `shared_drives.create`, `policies.manage`, `tags.manage`, `storage.manage`, `workspace.manage` | | yes | yes |
 | `roles.assign`, `audit.manage` | | | yes |
 | `tenants.manage` (cluster) | | | native tenant only |
 | `jobs.manage` (cluster) | | | native tenant only |
@@ -106,10 +107,11 @@ The directive makes the schema say what is protected. It reads the request's ide
 
 | Field | Permission |
 |---|---|
-| `adminUsers`, `adminIdentitySources` | `USERS_READ` |
+| `adminUsers`, `adminGroups`, `adminIdentitySources` | `USERS_READ` |
 | `createLocalUser` | `USERS_CREATE` |
 | `updateLocalUser`, `resetLocalUserPassword` | `USERS_UPDATE` |
 | `setUserDisabled` | `USERS_DISABLE` |
+| `createGroup`, `renameGroup`, `deleteGroup`, `addGroupMembers`, `removeGroupMembers` | `GROUPS_MANAGE` |
 | `sharedDriveCreators`, `setSharedDriveCreators` | `POLICIES_MANAGE` |
 | `createConfidentialityTag`, `updateConfidentialityTag`, `orderConfidentialityTags`, `deleteConfidentialityTag` | `TAGS_MANAGE` |
 | `storageSettings`, `adminDrives`, `updateStorageSettings`, `setDriveLimit` | `STORAGE_MANAGE` |

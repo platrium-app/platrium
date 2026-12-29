@@ -42,6 +42,8 @@ export const SEARCH = graphql(`
             }
             ... on File {
               mimeType
+              versionId
+              hasThumbnail
             }
             ... on Folder {
               color

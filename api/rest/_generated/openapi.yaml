@@ -673,6 +673,65 @@ paths:
                 $ref: '#/components/schemas/Errors.EngineInternal'
       tags:
         - Files
+  /files/thumbnail:
+    get:
+      operationId: FileThumbnail_read
+      summary: Get a file's thumbnail
+      description: Returns a small picture of a file, with 512 pixels on its longer side at most. Files whose hasThumbnail is true in the GraphQL API have one. Needs download access.
+      parameters:
+        - name: file_id
+          in: query
+          required: true
+          schema:
+            type: string
+          explode: false
+        - name: version_id
+          in: query
+          required: false
+          description: The current version, if it is absent. Whoever isn't signed in only gets that one.
+          schema:
+            type: string
+          explode: false
+      responses:
+        '200':
+          description: The request has succeeded.
+          headers:
+            cache-control:
+              required: true
+              description: A version's thumbnail stays the same, so it may be kept if version_id was sent.
+              schema:
+                type: string
+          content:
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Errors.Unauthorized'
+        '403':
+          description: Access is forbidden.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Errors.Forbidden'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Errors.NotFound'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Errors.EngineInternal'
+      tags:
+        - Files
   /files/token:
     post:
       operationId: FileToken_create
