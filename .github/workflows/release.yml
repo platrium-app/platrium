@@ -90,24 +90,64 @@ jobs:
         with:
           name: linux-x86_64
           path: packages
-      - run: docker run --rm -v "$PWD/packages:/packages:ro" -v "$PWD/desktop/linux/check.sh:/check.sh:ro" "$IMAGE" sh /check.sh
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: linux-aarch64
+          path: all
+      - run: sudo apt-get update && sudo apt-get install -y apt-utils createrepo-c rpm
+      # With a key that is only for this test.
+      - run: |
+          cp packages/* all
+          gpg --batch --passphrase '' --quick-generate-key Test rsa4096 sign never
+          desktop/linux/repository.sh all repository
+          gpg --armor --export > repository/key.asc
+      - run: docker run --rm -v "$PWD/packages:/packages:ro" -v "$PWD/repository:/repository:ro" -v "$PWD/desktop/linux/check.sh:/check.sh:ro" "$IMAGE" sh /check.sh
         env:
           IMAGE: ${{ matrix.image }}
 
-  # A draft, so that somebody looks at it before everybody sees it.
+  # From here on, everybody who has Platrium gets it as an update. The environment has the secrets.
   publish:
-    name: Draft the release
+    name: Publish
     if: github.ref_type == 'tag'
     needs: [linux, linux-install]
     runs-on: ubuntu-24.04
+    environment: release
+    concurrency: publish
     permissions:
       contents: write
+    env:
+      AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      AWS_ENDPOINT_URL: ${{ secrets.R2_ENDPOINT }}
+      AWS_DEFAULT_REGION: auto
+      # R2 doesn't know the newer ones.
+      AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+      AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: linux-*
           path: packages
           merge-multiple: true
-      - run: gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --verify-tag --generate-notes packages/*
+      - run: sudo apt-get update && sudo apt-get install -y apt-utils createrepo-c rpm
+      # The packages have the public key, so another one would end the updates of everybody.
+      - run: |
+          gpg --batch --import <<< "$PACKAGES_KEY"
+          fingerprint() { gpg --batch --with-colons "$@" | awk -F: '$1 == "fpr" { print $10; exit }'; }
+          test "$(fingerprint --list-secret-keys)" = "$(fingerprint --show-keys desktop/linux/packages.asc)"
+          desktop/linux/repository.sh packages repository
+        env:
+          PACKAGES_KEY: ${{ secrets.PACKAGES_KEY }}
+      # First the packages, then the lists that name them, and last what is signed. Only the packages
+      # may be cached, because the others change under the same name.
+      - run: |
+          upload() { aws s3 cp --recursive --no-progress repository s3://platrium-releases/linux --exclude "*" "$@"; }
+          upload --include "deb/pool/*" --include "rpm/*.rpm"
+          upload --include "latest/*" --include "deb/dists/*/Packages" --include "rpm/repodata/*" --exclude "rpm/repodata/repomd.*" --cache-control no-cache
+          upload --include "deb/dists/stable/*Release" --include "rpm/repodata/repomd.*" --cache-control no-cache
+      - run: gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes packages/*
         env:
           GH_TOKEN: ${{ github.token }}
