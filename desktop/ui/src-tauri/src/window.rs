@@ -7,6 +7,9 @@ use tauri::{AppHandle, Manager, Result, WebviewUrl, WebviewWindow, WebviewWindow
 
 use crate::site;
 
+/// What the packages for Linux start us with when the user signs in to the computer.
+pub const LOGIN: &str = "--login";
+
 pub fn open(app: &AppHandle) -> Result<()> {
     WebviewWindowBuilder::new(app, "main", WebviewUrl::CustomProtocol(site::ADDRESS.parse().expect("it is an address")))
         .title("Platrium")
@@ -47,7 +50,7 @@ pub fn open(app: &AppHandle) -> Result<()> {
 /// Whether the system started us because the user signed in to the computer. Then there is only the
 /// icon in the tray.
 #[cfg(windows)]
-fn is_login() -> bool {
+pub fn is_login() -> bool {
     use windows::ApplicationModel::{Activation::ActivationKind, AppInstance};
     // An error if we were not installed as a package.
     let kind = AppInstance::GetActivatedEventArgs().and_then(|why| why.Kind());
@@ -55,8 +58,8 @@ fn is_login() -> bool {
 }
 
 #[cfg(not(windows))]
-fn is_login() -> bool {
-    false
+pub fn is_login() -> bool {
+    std::env::args().any(|arg| arg == LOGIN)
 }
 
 pub fn show(app: &AppHandle) {

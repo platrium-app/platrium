@@ -1,7 +1,7 @@
 name: Release
 
 # Builds what is published when a version is tagged. The tag is the version of the desktop app, such as v1.2.3.
-# Started by hand, it builds the same to try it. Nothing is published from here.
+# Started by hand, it builds the same to try it, and publishes nothing.
 on:
   workflow_dispatch:
   push:
@@ -42,3 +42,72 @@ jobs:
           name: Platrium for the Microsoft Store
           path: desktop/target/windows/Platrium.msix
           if-no-files-found: error
+
+  linux:
+    name: Linux (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        # The oldest system that has WebKitGTK 4.1. What is built on a newer one doesn't start there.
+        include:
+          - { arch: x86_64, runner: ubuntu-22.04 }
+          - { arch: aarch64, runner: ubuntu-22.04-arm }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - if: github.ref_type == 'tag'
+        run: grep -qx "version = \"${GITHUB_REF_NAME#v}\"" desktop/ui/src-tauri/Cargo.toml
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev musl-tools
+      - run: npm ci --prefix web && npm ci --prefix desktop/ui
+      - run: ./nx package:linux desktop-ui
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-${{ matrix.arch }}
+          path: desktop/target/linux/*
+          if-no-files-found: error
+
+  # A package that was built well can still ask for something that a distribution doesn't have.
+  linux-install:
+    name: Install on ${{ matrix.image }}
+    needs: linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["ubuntu:22.04", "ubuntu:24.04", "debian:12", "debian:13", "fedora:latest", "opensuse/tumbleweed"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: linux-x86_64
+          path: packages
+      - run: docker run --rm -v "$PWD/packages:/packages:ro" -v "$PWD/desktop/linux/check.sh:/check.sh:ro" "$IMAGE" sh /check.sh
+        env:
+          IMAGE: ${{ matrix.image }}
+
+  # A draft, so that somebody looks at it before everybody sees it.
+  publish:
+    name: Draft the release
+    if: github.ref_type == 'tag'
+    needs: [linux, linux-install]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: linux-*
+          path: packages
+          merge-multiple: true
+      - run: gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --verify-tag --generate-notes packages/*
+        env:
+          GH_TOKEN: ${{ github.token }}

@@ -12,12 +12,22 @@ mod site;
 mod socket;
 mod window;
 
+use platrium::accounts::Accounts;
 use tauri::WindowEvent;
 
 fn main() {
+    // On Linux this happens for everybody who uses the computer, also for those without an account.
+    let accounts = Accounts::open().and_then(|accounts| accounts.all());
+    if cfg!(target_os = "linux") && window::is_login() && accounts.is_ok_and(|all| all.is_empty()) {
+        return;
+    }
     tauri::Builder::default()
         // Starting it again shows the window that is there.
-        .plugin(tauri_plugin_single_instance::init(|app, _, _| window::show(app)))
+        .plugin(tauri_plugin_single_instance::init(|app, args, _| {
+            if !args.iter().any(|arg| arg == window::LOGIN) {
+                window::show(app);
+            }
+        }))
         .plugin(tauri_plugin_dialog::init())
         .register_asynchronous_uri_scheme_protocol(site::SCHEME, |context, request, responder| {
             let app = context.app_handle().clone();
@@ -50,7 +60,13 @@ fn main() {
             agent::status,
             agent::start_agent,
         ])
-        .setup(|app| Ok(window::open(app.handle())?))
+        .setup(|app| {
+            // The page starts it too, but only once the server has answered.
+            if window::is_login() {
+                tauri::async_runtime::spawn(agent::start_agent());
+            }
+            Ok(window::open(app.handle())?)
+        })
         .on_window_event(|window, event| {
             // It stays in the tray.
             if let WindowEvent::CloseRequested { api, .. } = event {

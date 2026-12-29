@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Platrium
+Comment=Shows the files on your Platrium server
+Exec=platrium-desktop --login
+TryExec=platrium-desktop
+Icon=platrium-desktop
