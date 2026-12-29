@@ -119,7 +119,7 @@ impl Explorer {
             eprintln!("Explorer can't show the status of files: {e}");
             cloud::register_plain(root).with_context(|| format!("Windows doesn't let us show files in {}", root.display()))?;
         }
-        let mut shown = Shown::read(record)?;
+        let mut shown = Shown::read(record, &Root(root.into()))?;
         // We always say what the drives are, and don't wait until Windows asks.
         shown.open.insert(TOP.into());
         shown.locked.remove(TOP);
@@ -395,8 +395,8 @@ impl Drop for Explorer {
 
 /// Takes the files of somebody who signed out off the disk. What the user put there stays.
 pub fn remove(root: &Path, record: &Path, account: &str) -> Result<()> {
-    let mut shown = Shown::read(record)?;
     let disk = Root(root.into());
+    let mut shown = Shown::read(record, &disk)?;
     for path in shown.locked.iter().filter_map(|id| shown.path(id)).chain([PathBuf::new()]) {
         // What the user has there may be all that is left of it.
         let _ = disk.lock(&path, false);

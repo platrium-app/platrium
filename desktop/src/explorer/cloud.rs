@@ -525,7 +525,7 @@ impl Disk for Root {
     }
 
     fn mark(&self, path: &Path) -> Option<Mark> {
-        state(&self.0.join(path)).ok().map(|(identity, is_synced)| Mark { id: identity.id, is_synced })
+        state(&self.0.join(path)).ok().map(|(of, is_synced)| Mark { id: of.id, is_synced, version: of.version, size: of.size })
     }
 
     fn stage(&self, path: &Path, theirs: &dyn Theirs) -> io::Result<(Seen, Staged)> {

@@ -368,6 +368,35 @@ async fn changes_on_the_server_arrive_also_after_a_restart() {
     assert!(test.names("My Drive").await.is_empty());
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn a_damaged_record_is_made_again() {
+    let mut test = Test::start(plans());
+    test.refresh().await;
+    test.names("My Drive").await;
+    test.names("My Drive\\Plans").await;
+    test.look().await;
+    test.explorer = None;
+    fs::write(test.home.path().join("record"), "{").unwrap();
+    test.made.has("plans", &[("2", "What?.txt", "w1", b"Something"), ("4", "New.txt", "n1", b"New")], &[]);
+    test.connect();
+    test.cmd("echo mine>\"%R%\\My Drive\\Plans\\Notes.txt\"").await;
+    test.look().await;
+    assert_eq!(test.made.calls(), ["add Notes.txt to plans"]);
+    assert_eq!(test.names("My Drive").await, ["Empty", "Ideas.txt", "Plans"]);
+    assert_eq!(test.names("My Drive\\Plans").await, ["New.txt", "Notes.txt", "What_.txt"]);
+    assert_eq!(test.read("My Drive\\Ideas.txt").await, b"One idea");
+    // The one that nobody opened before.
+    test.made.has("empty", &[("5", "Late.txt", "l1", b"Late")], &[]);
+    assert_eq!(test.names("My Drive\\Empty").await, ["Late.txt"]);
+
+    // Signing out works without it too.
+    test.explorer = None;
+    fs::write(test.home.path().join("record"), "").unwrap();
+    test.made.calls();
+    test.remove();
+    assert!(!test.home.path().join("root/My Drive/Ideas.txt").exists());
+}
+
 /// Only what the user may do on the server can be done here, and never something with the drives.
 #[tokio::test(flavor = "multi_thread")]
 async fn what_is_not_allowed_can_not_be_done() {
