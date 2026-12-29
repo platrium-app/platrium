@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 
 	"platrium/internal/audit"
 	"platrium/internal/authz"
@@ -11,6 +13,7 @@ import (
 	"platrium/internal/infra/db/ent/drive"
 	"platrium/internal/infra/db/ent/driveitem"
 	"platrium/internal/infra/db/ent/grant"
+	"platrium/internal/infra/db/ent/groupclosure"
 )
 
 // Every write to an item's grants goes through the same steps, so that
@@ -81,6 +84,8 @@ func (a *Authorizer) checkChange(ctx context.Context, tx *ent.Tx, p pending) err
 		before = append(before, *grantFromEnt(g))
 	}
 
+	after := p.after(before)
+
 	roles, err := roleContext(ctx, tx, p.item)
 	if err != nil {
 		return err
@@ -90,20 +95,47 @@ func (a *Authorizer) checkChange(ctx context.Context, tx *ent.Tx, p pending) err
 		return err
 	}
 
+	facts := authz.ItemFacts{
+		ID:          p.item.ID,
+		IsDriveRoot: p.item.ParentID == nil,
+		SharedDrive: p.drive.Type == drive.TypeSHARED,
+		Roles:       roles,
+	}
+	if facts.IsDriveRoot && facts.SharedDrive {
+		if facts.EmptyGroups, err = emptyGroups(ctx, tx, slices.Concat(before, after)); err != nil {
+			return err
+		}
+	}
+
 	return authz.CheckChange(authz.Change{
-		Op:        p.op,
-		Actor:     p.actor,
-		ActorCaps: p.actorCaps,
-		Item: authz.ItemFacts{
-			ID:          p.item.ID,
-			IsDriveRoot: p.item.ParentID == nil,
-			SharedDrive: p.drive.Type == drive.TypeSHARED,
-			Roles:       roles,
-		},
+		Op:                   p.op,
+		Actor:                p.actor,
+		ActorCaps:            p.actorCaps,
+		Item:                 facts,
 		PublicSharingAllowed: t.AllowPublicSharing,
 		Before:               before,
-		After:                p.after(before),
+		After:                after,
 	})
+}
+
+// emptyGroups returns the groups that something is granted to and nobody is in.
+func emptyGroups(ctx context.Context, tx *ent.Tx, grants []authz.Grant) (map[string]bool, error) {
+	empty := map[string]bool{}
+	for _, g := range grants {
+		if g.Subject.Type == authz.SubjectGroup {
+			empty[g.Subject.ID] = true
+		}
+	}
+	if len(empty) == 0 {
+		return empty, nil
+	}
+	filled, err := tx.GroupClosure.Query().
+		Where(groupclosure.GroupIDIn(slices.Collect(maps.Keys(empty))...)).
+		Unique(true).Select(groupclosure.FieldGroupID).Strings(ctx)
+	for _, id := range filled {
+		delete(empty, id)
+	}
+	return empty, err
 }
 
 // withGrant returns grants with g replacing any grant to the same subject.

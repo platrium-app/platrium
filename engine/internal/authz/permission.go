@@ -18,6 +18,8 @@ const (
 	PermUsersUpdate  Permission = "users.update"  // edit or reset the password of LOCAL users
 	PermUsersDisable Permission = "users.disable" // disable or enable any user, whatever their provider
 
+	PermGroupsManage Permission = "groups.manage" // create, edit and delete groups, and choose who is in them
+
 	PermRolesAssign Permission = "roles.assign" // give users a role, up to the permissions you hold
 
 	PermSharedDrivesCreate Permission = "shared_drives.create" // create shared drives without a policy grant
@@ -63,6 +65,7 @@ var permissionRegistry = []permissionDef{
 	{PermUsersCreate, ScopeTenant},
 	{PermUsersUpdate, ScopeTenant},
 	{PermUsersDisable, ScopeTenant},
+	{PermGroupsManage, ScopeTenant},
 	{PermRolesAssign, ScopeTenant},
 	{PermSharedDrivesCreate, ScopeTenant},
 	{PermPoliciesManage, ScopeTenant},
@@ -144,7 +147,7 @@ const (
 // builtinTenantRoles maps each role to the permissions it carries. A role may
 // list cluster permissions: they only take effect for the native tenant.
 var builtinTenantRoles = func() map[string]PermissionSet {
-	admin := []Permission{PermUsersRead, PermUsersCreate, PermUsersUpdate, PermUsersDisable, PermSharedDrivesCreate, PermPoliciesManage, PermTagsManage, PermWorkspaceManage, PermStorageManage}
+	admin := []Permission{PermUsersRead, PermUsersCreate, PermUsersUpdate, PermUsersDisable, PermGroupsManage, PermSharedDrivesCreate, PermPoliciesManage, PermTagsManage, PermWorkspaceManage, PermStorageManage}
 	return map[string]PermissionSet{
 		TenantRoleMember:     NewPermissionSet(),
 		TenantRoleAdmin:      NewPermissionSet(admin...),

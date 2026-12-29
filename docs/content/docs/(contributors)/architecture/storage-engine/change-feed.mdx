@@ -73,7 +73,7 @@ There are a few more functions for special cases:
 
 - `db.ErrNothingChanged`: return it if there turns out to be nothing to do. The number then stays as it is.
 - `db.ChangeDrives`: for several drives at once. `db.InDrive` says which of them an update is for.
-- `db.LockDrive`: takes the lock without raising the number. The purge uses it, because apps already know that those items are gone. It refuses everything but deleting.
+- `db.LockDrive` and `db.LockDrives`: take the lock without raising the number. The purge uses the first, because apps already know that those items are gone. Changes of who is in a group use the second, so that a drive keeps [somebody who manages it](../authz/capabilities#what-enforces-it). They refuse everything but deleting.
 
 ## Reading
 

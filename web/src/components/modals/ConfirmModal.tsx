@@ -32,12 +32,17 @@ export function ConfirmModal({
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
+  const close = () => {
+    setError(null)
+    onClose()
+  }
+
   const handleConfirm = async () => {
     setLoading(true)
     setError(null)
     try {
       await onConfirm()
-      onClose()
+      close()
     } catch (err) {
       setError(errorMessage(err))
     } finally {
@@ -48,7 +53,7 @@ export function ConfirmModal({
   return (
     <Dialog
       open={isOpen}
-      onOpenChange={(open) => !open && !loading && onClose()}
+      onOpenChange={(open) => !open && !loading && close()}
     >
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
@@ -59,7 +64,7 @@ export function ConfirmModal({
           <p className="text-sm font-medium text-destructive">{error}</p>
         )}
         <DialogFooter>
-          <Button variant="outline" onClick={onClose} disabled={loading}>
+          <Button variant="outline" onClick={close} disabled={loading}>
             Cancel
           </Button>
           <Button

@@ -36,6 +36,7 @@ type Resolver struct {
 	TenantStore  *identity.TenantStore
 	IdpStore     *auth.IdpStore
 	UserAdmin    *orchestrator.UserAdmin
+	GroupAdmin   *orchestrator.GroupAdmin
 	IdpAdmin     *orchestrator.IdpAdmin
 	StorageAdmin *orchestrator.StorageAdmin
 	Jobs         *worker.JobController

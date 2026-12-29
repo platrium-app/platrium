@@ -68,6 +68,17 @@ func mapAdminUser(m *orchestrator.ManagedUser) *AdminUser {
 	}
 }
 
+func mapAdminGroup(g *orchestrator.ManagedGroup) *AdminGroup {
+	return &AdminGroup{
+		ID:        g.ID,
+		Name:      g.Name,
+		CreatedAt: g.CreatedAt,
+		Source:    &IdentitySource{ID: g.IdpID, Name: g.IdpName, Type: g.IdpType, IsLocal: auth.IdpType(g.IdpType).IsLocal()},
+		UserCount: g.UserCount,
+		Editable:  g.Editable,
+	}
+}
+
 func mapUserFields(fs []orchestrator.UserField) []UserField {
 	out := make([]UserField, 0, len(fs))
 	for _, f := range fs {

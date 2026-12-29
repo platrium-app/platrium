@@ -48,14 +48,17 @@ You might notice that the `User` row is extremely lightweight. We deliberately o
 
 ## The Group Model
 
-Groups are collections that users can be assigned to for bulk authorization (e.g., granting folder access to an entire team). A group mirrors a group from an IdP, so it is unique per `(idpId, externalId)` and belongs to one tenant.
+Groups are collections that users can be assigned to for bulk authorization (e.g., granting folder access to an entire team). A group belongs to one tenant and to one IdP, and is unique per `(idpId, externalId)`.
+
+- **Groups of the built-in provider** are managed in Platrium, on the page **Groups** of the admin console. Their `externalId` is random, and their name is unique in the tenant when they get it.
+- **Any other group** mirrors one of its IdP and is read-only in Platrium, because the IdP would overwrite what is changed here.
 
 ```json
 {
   "id": "Zk4PqW7nB2xRtYc9LdMeH",
   "tenantId": "k8Gq2Zr0oXb4TnE1cU7aW",
   "idpId": "Pq3VnHs9LmA2eDyR6tXzJ",
-  "externalId": "marketing",
+  "externalId": "tW5mXc8RkQz1LsVb3NfYa",
   "name": "Marketing Team",
   "createdAt": "2026-10-03T14:20:00Z"
 }
@@ -81,6 +84,10 @@ flowchart TD
     U2 -->|"member of"| G
     G -->|"can edit"| F
 ```
+
+A group can also be in other groups, just not in itself. Everybody in the inner one is then in the outer one too. See [how nested groups are resolved](../authz/capabilities#groups-flatten-the-small-side).
+
+Deleting a group removes its memberships and everything that was shared with it, and leaves its people alone. Whoever joins or leaves a group gets a higher `access_seq`, which tells their apps to [list everything again](../storage-engine/change-feed), because it can open or close any number of places at once. A change that would leave a shared drive without an admin [is refused](../authz/capabilities#what-enforces-it).
 
 ## IdP Linking (Single Source of Truth)
 

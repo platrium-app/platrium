@@ -85,6 +85,8 @@ extend type Query {
     search: String
     sourceId: ID
     status: UserStatus
+    "Only those who are directly in this group."
+    groupId: ID
   ): AdminUserConnection! @requires(permission: USERS_READ)
   "The identity providers users can come from, for filtering."
   adminIdentitySources: [IdentitySource!]! @requires(permission: USERS_READ)

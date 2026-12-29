@@ -23,7 +23,9 @@ const DEBOUNCE_MS = 200
 
 interface PeoplePickerProps {
   /** The item being shared; people who already have access are not offered again. */
-  itemId: string
+  itemId?: string
+  /** Whom else not to offer. */
+  isTaken?: (subject: Subject) => boolean
   selected: Subject[]
   onChange: (next: Subject[]) => void
   disabled?: boolean
@@ -43,6 +45,7 @@ const keyOf = (s: Subject) => `${s.type}:${s.id}`
 /** Pick people and groups: type to search the directory, choose to add as a chip. */
 export function PeoplePicker({
   itemId,
+  isTaken,
   selected,
   onChange,
   disabled,
@@ -64,9 +67,11 @@ export function PeoplePicker({
   const results = React.useMemo<Subject[]>(
     () =>
       searching
-        ? (data?.searchDirectory ?? []).filter((r) => !taken.has(keyOf(r)))
+        ? (data?.searchDirectory ?? []).filter(
+            (r) => !taken.has(keyOf(r)) && !isTaken?.(r)
+          )
         : [],
-    [searching, data, taken]
+    [searching, data, taken, isTaken]
   )
 
   return (

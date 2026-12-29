@@ -158,7 +158,7 @@ sequenceDiagram
 | `role-offered` | A grant only carries a role its item and its kind offer: no Drive Admin on a file, no Editor for the public, no expiry where a level can't have one. | `ErrInvalid` |
 | `public-allowed` | A public grant is refused when the tenant has turned public sharing off. | `ErrForbidden` |
 | `no-escalation` | Nobody hands out more capabilities than they hold. | `ErrForbidden` |
-| `never-orphan` | A shared drive keeps at least one **permanent** manager (a user or a group). Removing, demoting or end-dating the last one is refused. | `ErrInvalid` |
+| `never-orphan` | A shared drive keeps at least one **permanent** manager (a user, or a group with somebody in it). Removing, demoting or end-dating the last one is refused. | `ErrInvalid` |
 
 <Accordions>
   <Accordion title="Why not a state machine?">
@@ -171,7 +171,7 @@ sequenceDiagram
     `GrantInitial` makes the creator the first admin of a new drive, with no acting user. It is tagged `OpInitial` and skips the rules that check what the actor requested. It still goes through `never-orphan`.
   </Accordion>
   <Accordion title="What about group membership?">
-    A group counts as a manager. The rules look at grants, not at who is in the group, so keep at least one person in a group that is a drive's only admin.
+    A group counts as a manager only while somebody is in it, directly or through a nested group. So taking people out of a group, or deleting it, is refused too if a shared drive would have no manager left. These changes lock the drives that the group manages first and the tenant after that, always in this order, and compare which drives have a manager before and after.
   </Accordion>
 </Accordions>
 
@@ -206,6 +206,6 @@ An engine implements all of `Authorizer`, which is just four small interfaces pu
 | `Resolver` | `Principal`: a user and their groups | The identity resolver |
 | `Checker` | `Caps`, `CapsMany`, `Check` | `fsops`, the file layer |
 | `Sharing` | grants, revoking, general access, inheritance, "shared with me" | The sharing resolvers |
-| `Membership` | `AddMember`, `RemoveMember` | Directory sync, admin |
+| `Membership` | `AddMember`, `RemoveMember`, `DeleteGroup` | Admin |
 
 `Resolver` only expands **groups**: nested membership is the engine's business, since the SQL engine precomputes it and another engine may not need the list. Whether the user exists or may sign in is not the engine's question, the [identity resolver](../authn/requests-and-sessions) answers that before asking.

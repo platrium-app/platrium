@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"platrium/internal/authz"
 	"platrium/internal/infra/db/ent"
 	"platrium/internal/infra/db/ent/predicate"
 	"platrium/internal/infra/db/ent/user"
@@ -24,6 +25,8 @@ type UserFilter struct {
 	Search string // matches name or email, case-insensitively
 	IdpID  string // only users from this identity provider
 	Status UserStatus
+	// GroupID keeps only users who are directly in this group.
+	GroupID string
 }
 
 // UserCursor is the position after which a listing resumes. Listings are
@@ -55,6 +58,9 @@ func userPredicates(tenantID string, f UserFilter) []predicate.User {
 	}
 	if f.IdpID != "" {
 		preds = append(preds, user.IdpID(f.IdpID))
+	}
+	if f.GroupID != "" {
+		preds = append(preds, predicate.User(inGroup(user.FieldID, f.GroupID, authz.MemberUser)))
 	}
 	switch f.Status {
 	case UserStatusActive:

@@ -68,6 +68,7 @@ models:
       USERS_CREATE: { value: platrium/internal/authz.PermUsersCreate }
       USERS_UPDATE: { value: platrium/internal/authz.PermUsersUpdate }
       USERS_DISABLE: { value: platrium/internal/authz.PermUsersDisable }
+      GROUPS_MANAGE: { value: platrium/internal/authz.PermGroupsManage }
       ROLES_ASSIGN: { value: platrium/internal/authz.PermRolesAssign }
       SHARED_DRIVES_CREATE: { value: platrium/internal/authz.PermSharedDrivesCreate }
       POLICIES_MANAGE: { value: platrium/internal/authz.PermPoliciesManage }

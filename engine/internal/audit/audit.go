@@ -45,6 +45,9 @@ type Party struct {
 // User is a person.
 func User(id, email string) Party { return Party{"user", id, email} }
 
+// Group is a set of people.
+func Group(id, name string) Party { return Party{"group", id, name} }
+
 // System is the server itself, doing something that nobody asked for just then.
 var System = Party{Type: "system"}
 
