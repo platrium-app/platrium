@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
@@ -74,6 +75,9 @@ type ServerInterface interface {
 	// Lock a file
 	// (POST /files/lock)
 	FileLocksTake(w http.ResponseWriter, r *http.Request)
+	// Get a file's thumbnail
+	// (GET /files/thumbnail)
+	FileThumbnailRead(w http.ResponseWriter, r *http.Request, params FileThumbnailReadParams)
 	// Describe the file token sent
 	// (GET /files/token)
 	FileTokenDescribe(w http.ResponseWriter, r *http.Request)
@@ -218,6 +222,12 @@ func (_ Unimplemented) FileLocksRead(w http.ResponseWriter, r *http.Request, par
 // Lock a file
 // (POST /files/lock)
 func (_ Unimplemented) FileLocksTake(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Get a file's thumbnail
+// (GET /files/thumbnail)
+func (_ Unimplemented) FileThumbnailRead(w http.ResponseWriter, r *http.Request, params FileThumbnailReadParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -771,6 +781,58 @@ func (siw *ServerInterfaceWrapper) FileLocksTake(w http.ResponseWriter, r *http.
 	handler.ServeHTTP(w, r)
 }
 
+// FileThumbnailRead operation middleware
+func (siw *ServerInterfaceWrapper) FileThumbnailRead(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params FileThumbnailReadParams
+
+	// ------------- Required query parameter "file_id" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, true, "file_id", r.URL.Query(), &params.FileId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "file_id"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "file_id", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "version_id" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "version_id", r.URL.Query(), &params.VersionId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "version_id"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "version_id", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.FileThumbnailRead(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // FileTokenDescribe operation middleware
 func (siw *ServerInterfaceWrapper) FileTokenDescribe(w http.ResponseWriter, r *http.Request) {
 
@@ -1161,6 +1223,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/files/lock", wrapper.FileLocksTake)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/files/thumbnail", wrapper.FileThumbnailRead)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/files/token", wrapper.FileTokenDescribe)
@@ -2355,6 +2420,96 @@ func (response FileLocksTake500JSONResponse) VisitFileLocksTakeResponse(w http.R
 	return err
 }
 
+type FileThumbnailReadRequestObject struct {
+	Params FileThumbnailReadParams
+}
+
+type FileThumbnailReadResponseObject interface {
+	VisitFileThumbnailReadResponse(w http.ResponseWriter) error
+}
+
+type FileThumbnailRead200ResponseHeaders struct {
+	CacheControl string
+}
+
+type FileThumbnailRead200ImagejpegResponse struct {
+	Body          io.Reader
+	Headers       FileThumbnailRead200ResponseHeaders
+	ContentLength int64
+}
+
+func (response FileThumbnailRead200ImagejpegResponse) VisitFileThumbnailReadResponse(w http.ResponseWriter) error {
+
+	w.Header().Set("Content-Type", "image/jpeg")
+	if response.ContentLength != 0 {
+		w.Header().Set("Content-Length", fmt.Sprint(response.ContentLength))
+	}
+	w.Header().Set("cache-control", fmt.Sprint(response.Headers.CacheControl))
+	w.WriteHeader(200)
+
+	if closer, ok := response.Body.(io.ReadCloser); ok {
+		defer closer.Close()
+	}
+	_, err := io.Copy(w, response.Body)
+	return err
+}
+
+type FileThumbnailRead401JSONResponse ErrorsUnauthorized
+
+func (response FileThumbnailRead401JSONResponse) VisitFileThumbnailReadResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type FileThumbnailRead403JSONResponse ErrorsForbidden
+
+func (response FileThumbnailRead403JSONResponse) VisitFileThumbnailReadResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type FileThumbnailRead404JSONResponse ErrorsNotFound
+
+func (response FileThumbnailRead404JSONResponse) VisitFileThumbnailReadResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type FileThumbnailRead500JSONResponse ErrorsEngineInternal
+
+func (response FileThumbnailRead500JSONResponse) VisitFileThumbnailReadResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type FileTokenDescribeRequestObject struct {
 }
 
@@ -3010,6 +3165,9 @@ type StrictServerInterface interface {
 	// Lock a file
 	// (POST /files/lock)
 	FileLocksTake(ctx context.Context, request FileLocksTakeRequestObject) (FileLocksTakeResponseObject, error)
+	// Get a file's thumbnail
+	// (GET /files/thumbnail)
+	FileThumbnailRead(ctx context.Context, request FileThumbnailReadRequestObject) (FileThumbnailReadResponseObject, error)
 	// Describe the file token sent
 	// (GET /files/token)
 	FileTokenDescribe(ctx context.Context, request FileTokenDescribeRequestObject) (FileTokenDescribeResponseObject, error)
@@ -3597,6 +3755,32 @@ func (sh *strictHandler) FileLocksTake(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(FileLocksTakeResponseObject); ok {
 		if err := validResponse.VisitFileLocksTakeResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// FileThumbnailRead operation middleware
+func (sh *strictHandler) FileThumbnailRead(w http.ResponseWriter, r *http.Request, params FileThumbnailReadParams) {
+	var request FileThumbnailReadRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.FileThumbnailRead(ctx, request.(FileThumbnailReadRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "FileThumbnailRead")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(FileThumbnailReadResponseObject); ok {
+		if err := validResponse.VisitFileThumbnailReadResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

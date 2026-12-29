@@ -67,7 +67,7 @@ The run is marked as waiting on the job's row, and goes through the queue of the
 
 Any number of files may share a chunk, so deleting a file can't delete its chunks. `chunkgc` finds the ones that nobody needs any more. It keeps no counters, which could drift away from the truth. It looks at everything instead:
 
-1. **Collect.** Read the manifests of all file versions, including those in the trash, and put their chunks, each with its [owner](../storage-engine/chunks#who-owns-a-chunk), in a [Bloom filter](https://en.wikipedia.org/wiki/Bloom_filter). A second filter gets the chunks of versions that were deleted in the last 3 days.
+1. **Collect.** Read the manifests of all file versions, including those in the trash, and put their chunks and [thumbnails](../storage-engine/thumbnails), each with its [owner](../storage-engine/chunks#who-owns-a-chunk), in a [Bloom filter](https://en.wikipedia.org/wiki/Bloom_filter). A second filter gets the chunks of versions that were deleted in the last 3 days.
 2. **Sweep.** Go through the chunk store. A chunk that is in neither filter and that nobody asked about in the last 3 days is deleted.
 
 **A filter can only err on the safe side.** It may take an unused chunk for a used one, about once in 1,000, and that chunk stays. It never takes a used chunk for an unused one. In return it needs about 2 bytes per chunk, where a list would need 32.

@@ -14,6 +14,8 @@ export interface DriveItemNode {
   mimeType?: string | null
   /** Whether the storage is still taking it in, so opening it has to wait. */
   processing?: boolean
+  /** The address of a small picture of it. */
+  thumbnail?: string | null
   createdAt: string
   updatedAt: string
   owner?: string

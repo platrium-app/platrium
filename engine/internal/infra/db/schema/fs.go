@@ -125,6 +125,8 @@ func (DriveItem) Fields() []ent.Field {
 
 		// Whether that version still waits for chunks, which is false for a folder.
 		field.Bool("processing").Default(false),
+		// Whether that version has a thumbnail, which is false for a folder.
+		field.Bool("has_thumbnail").Default(false),
 
 		// The confidentiality tag of the item itself. See fsops.Labels for what it
 		// counts as.

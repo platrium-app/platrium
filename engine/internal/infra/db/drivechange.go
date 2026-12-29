@@ -201,8 +201,11 @@ func (c *driveChange) markOwners(ctx context.Context, tx *ent.Tx) error {
 	return mark(c.revised, false)
 }
 
-func onlyManifest(fields []string) bool {
-	return !slices.ContainsFunc(fields, func(f string) bool { return f != fileversion.FieldManifest && f != fileversion.FieldUpdatedAt })
+// unannounced says whether clients never see what these fields say.
+func unannounced(fields []string) bool {
+	return !slices.ContainsFunc(fields, func(f string) bool {
+		return f != fileversion.FieldManifest && f != fileversion.FieldThumbnail && f != fileversion.FieldUpdatedAt
+	})
 }
 
 // guardDrives adds the hooks.
@@ -211,8 +214,9 @@ func guardDrives(client *ent.Client) {
 		return func(next ent.Mutator) ent.Mutator {
 			return ent.MutateFunc(func(ctx context.Context, m ent.Mutation) (ent.Value, error) {
 				s, _ := ctx.Value(driveScopeKey{}).(driveScope)
-				if m.Type() == ent.TypeFileVersion && m.Op().Is(ent.OpUpdate) && onlyManifest(m.Fields()) {
-					return next.Mutate(ctx, m) // whose chunks a version has is nothing to announce
+				if m.Type() == ent.TypeFileVersion && m.Op().Is(ent.OpUpdate) && unannounced(append(m.Fields(), m.ClearedFields()...)) {
+					// Whose chunks a version has is nothing to announce, and its thumbnail is announced with its file.
+					return next.Mutate(ctx, m)
 				}
 				if s.driveChange == nil {
 					return nil, fmt.Errorf("%s was written outside db.ChangeDrive", m.Type())

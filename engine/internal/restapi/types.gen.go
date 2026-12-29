@@ -899,6 +899,14 @@ type FileLocksReadParams struct {
 	FileId string `form:"file_id" json:"file_id"`
 }
 
+// FileThumbnailReadParams defines parameters for FileThumbnailRead.
+type FileThumbnailReadParams struct {
+	FileId string `form:"file_id" json:"file_id"`
+
+	// VersionId The current version, if it is absent. Whoever isn't signed in only gets that one.
+	VersionId *string `form:"version_id,omitempty" json:"version_id,omitempty"`
+}
+
 // SyncChangesParams defines parameters for SyncChanges.
 type SyncChangesParams struct {
 	// Since A token from the roots, or next from the last page.

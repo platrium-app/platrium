@@ -8,6 +8,7 @@ import {
   type Tag,
 } from "@/components/custom/ConfidentialityBadge"
 import { ItemIcon } from "@/components/custom/ItemIcon"
+import { thumbnailOf } from "@/lib/thumbnail"
 import { Button } from "@/components/ui/button"
 import {
   Command,
@@ -48,6 +49,8 @@ export interface FoundItem {
   type: string
   updatedAt: unknown
   mimeType?: string | null
+  versionId?: string
+  hasThumbnail?: boolean
   color?: ItemColor | null
   confidentiality?: Tag | null
 }
@@ -330,6 +333,7 @@ function ItemRow({
           type={item.type}
           mimeType={item.mimeType}
           color={item.color}
+          thumbnail={thumbnailOf(item)}
         />
       </span>
       <span className="min-w-0 flex-1">

@@ -3,12 +3,13 @@ title: Stream-Triggered Jobs
 description: Jobs that messages in a queue start, and how no message gets lost.
 ---
 
-A stream-triggered job runs whenever messages for it arrive in the [queue](./queues.mdx) of its [group](./index.mdx#job-groups). There are five:
+A stream-triggered job runs whenever messages for it arrive in the [queue](./queues.mdx) of its [group](./index.mdx#job-groups). There are six:
 
 | Job | Who requests it | What it does |
 |---|---|---|
 | `storage_events` | Storage | Records the [chunks](../storage-engine/chunks) that storage has received. |
 | `thin_versions` | The engine, after a file was saved | Deletes [versions](../storage-engine/versions#thinning-out) that are close to newer ones. A batch looks at each file once, however often it was saved. |
+| `make_thumbnail` | The engine or the worker, once all of a file arrived | Makes the [thumbnail](../storage-engine/thumbnails) of an image or a PDF. |
 | `push_notifications` | The [notifications broker](../notifications-broker/push-notifications.mdx) | Wakes devices whose app isn't open. A batch keeps the newest request of each drive. |
 | `provision_storage` | The engine, after an administrator did something | Goes on with [setting up a storage backend](../storage-engine/storage-backends#how-the-setup-runs) or removing one. |
 | `move_storage` | The engine, after an administrator did something, and itself | [Moves files](../storage-engine/storage-backends#how-files-move) from one storage backend to another, or those of a tenant [to another pool](../storage-engine/storage-backends#how-a-tenant-changes-its-pool), a part at a time. |

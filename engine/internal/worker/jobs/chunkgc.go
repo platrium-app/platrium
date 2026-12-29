@@ -225,12 +225,12 @@ func (j *ChunkGC) usedChunks(ctx context.Context, since time.Time) (used, purged
 		rows, err := j.DB.PurgedVersion.Query().
 			Where(purgedversion.IDGT(last), purgedversion.PurgedAtGTE(since)).
 			Order(purgedversion.ByID()).Limit(versionPage).
-			Select(purgedversion.FieldID, purgedversion.FieldManifest).All(ctx)
+			Select(purgedversion.FieldID, purgedversion.FieldManifest, purgedversion.FieldThumbnail).All(ctx)
 		if err != nil {
 			return nil, nil, fmt.Errorf("failed to list deleted versions: %w", err)
 		}
 		for _, v := range rows {
-			if err := j.addManifest(ctx, purged, v.ID, v.Manifest); err != nil {
+			if err := j.addVersion(ctx, purged, v.ID, v.Manifest, v.Thumbnail); err != nil {
 				return nil, nil, err
 			}
 		}
@@ -247,12 +247,12 @@ func (j *ChunkGC) addVersions(ctx context.Context, filter *bloom.BloomFilter) er
 	for last := ""; ; {
 		rows, err := j.DB.FileVersion.Query().Where(fileversion.IDGT(last)).
 			Order(fileversion.ByID()).Limit(versionPage).
-			Select(fileversion.FieldID, fileversion.FieldManifest).All(ctx)
+			Select(fileversion.FieldID, fileversion.FieldManifest, fileversion.FieldThumbnail).All(ctx)
 		if err != nil {
 			return fmt.Errorf("failed to list versions: %w", err)
 		}
 		for _, v := range rows {
-			if err := j.addManifest(ctx, filter, v.ID, v.Manifest); err != nil {
+			if err := j.addVersion(ctx, filter, v.ID, v.Manifest, v.Thumbnail); err != nil {
 				return err
 			}
 		}
@@ -272,11 +272,14 @@ func newFilter(sums []int) *bloom.BloomFilter {
 	return bloom.NewWithEstimates(uint(max(n, minFilterChunks)), chunkFilterError)
 }
 
-// addManifest puts the chunks of a version in the filter.
-func (j *ChunkGC) addManifest(ctx context.Context, filter *bloom.BloomFilter, versionID string, manifest []byte) error {
+// addVersion puts the chunks of a version and its thumbnail in the filter.
+func (j *ChunkGC) addVersion(ctx context.Context, filter *bloom.BloomFilter, versionID string, manifest []byte, thumbnail *string) error {
 	ref, err := fsops.ParseManifestRef(manifest)
 	if err != nil {
 		return fmt.Errorf("version %s: %w", versionID, err)
+	}
+	if thumbnail != nil && *thumbnail != "" {
+		filter.AddString(fsops.ChunkID{Hash: *thumbnail, Owner: ref.Owner()}.String())
 	}
 	for first := 0; first < ref.Chunks(); first += manifestStep {
 		chunks, err := j.Manifests.Chunks(ctx, ref, first, manifestStep)
@@ -290,7 +293,8 @@ func (j *ChunkGC) addManifest(ctx context.Context, filter *bloom.BloomFilter, ve
 	return nil
 }
 
-// sum adds up a column. Unlike ent.Sum, it is 0 and not NULL without any rows.
+// sum adds up how many chunks versions have, with one more for the thumbnail of each. Unlike
+// ent.Sum, it is 0 and not NULL without any rows.
 func sum(column string) ent.AggregateFunc {
-	return func(s *sql.Selector) string { return "COALESCE(" + sql.Sum(s.C(column)) + ", 0)" }
+	return func(s *sql.Selector) string { return "COALESCE(SUM(" + s.C(column) + " + 1), 0)" }
 }

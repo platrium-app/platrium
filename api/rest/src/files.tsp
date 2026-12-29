@@ -592,3 +592,34 @@ interface FileLocks {
         | FileLockConflict
         | Platrium.Errors.EngineInternal;
 }
+
+/* Thumbnails */
+
+model FileThumbnailResponse {
+    @statusCode _: 200;
+
+    @doc("A version's thumbnail stays the same, so it may be kept if version_id was sent.")
+    @header cacheControl: string;
+
+    @header contentType: "image/jpeg";
+    @body picture: bytes;
+}
+
+@route("/files/thumbnail")
+@tag("Files")
+interface FileThumbnail {
+    @get
+    @summary("Get a file's thumbnail")
+    @doc("Returns a small picture of a file, with 512 pixels on its longer side at most. Files whose hasThumbnail is true in the GraphQL API have one. Needs download access.")
+    read(
+        @query file_id: string,
+
+        @doc("The current version, if it is absent. Whoever isn't signed in only gets that one.")
+        @query version_id?: string,
+    ):
+        | FileThumbnailResponse
+        | Platrium.Errors.Unauthorized
+        | Platrium.Errors.Forbidden
+        | Platrium.Errors.NotFound
+        | Platrium.Errors.EngineInternal;
+}

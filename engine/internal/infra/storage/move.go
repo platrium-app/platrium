@@ -11,6 +11,7 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"os"
 	"slices"
 	"strconv"
 	"sync"
@@ -615,7 +616,7 @@ func (b *Backends) copyChunks(ctx context.Context, id, to string, from []fsops.C
 	for _, c := range started {
 		group.Go(func() error {
 			data, err := source.fetch(copying, read[c.ChunkID], urls[c.ChunkID].URL)
-			if errors.Is(err, errUnreadable) {
+			if errors.Is(err, ErrUnreadable) {
 				log.Printf("storage: the chunk %s in the backend %s can't be moved: %v", c.ChunkID, id, err)
 				mu.Lock()
 				defer mu.Unlock()
@@ -658,14 +659,24 @@ func (b *Backends) destination(ctx context.Context, id string) (running, error) 
 	return open, b.uploading(ctx, id)
 }
 
-// errUnreadable says that a chunk is missing or damaged, so trying again doesn't help.
-var errUnreadable = errors.New("it can't be read")
+// ErrUnreadable says that a chunk is missing or damaged, so trying again doesn't help.
+var ErrUnreadable = errors.New("it can't be read")
 
 var moveClient = &http.Client{Timeout: moveTimeout}
 
 // fetch reads a chunk like any client, and checks it.
 func (r running) fetch(ctx context.Context, c fsops.ChunkCopy, from string) (data []byte, err error) {
-	err = r.time(ctx, "read", func(ctx context.Context) error {
+	disk, onDisk := r.Backend.(*AttachedFSBackend)
+	if onDisk {
+		if err := disk.disks.CheckDisk(disk.backendId, disk.mountPath); err != nil {
+			return nil, err // every chunk would seem to be missing
+		}
+	}
+	err = r.time(ctx, "read", func(ctx context.Context) (err error) {
+		if onDisk {
+			data, err = os.ReadFile(disk.chunkPath(c))
+			return err
+		}
 		return tryHTTP(ctx, func() (*http.Request, error) {
 			return http.NewRequestWithContext(ctx, http.MethodGet, from, nil)
 		}, func(body io.Reader) (err error) {
@@ -680,12 +691,12 @@ func (r running) fetch(ctx context.Context, c fsops.ChunkCopy, from string) (dat
 		// Storage may also say "forbidden" if there is none.
 		sizes, lookErr := r.ChunkSizes(ctx, []fsops.ChunkCopy{c})
 		if _, there := sizes[c]; lookErr == nil && !there {
-			return nil, fmt.Errorf("%w: it is missing", errUnreadable)
+			return nil, fmt.Errorf("%w: it is missing", ErrUnreadable)
 		}
 		return nil, err
 	}
 	if sum := sha256.Sum256(data); hex.EncodeToString(sum[:]) != c.Hash {
-		return nil, fmt.Errorf("%w: it is damaged", errUnreadable)
+		return nil, fmt.Errorf("%w: it is damaged", ErrUnreadable)
 	}
 	return data, nil
 }
@@ -700,6 +711,9 @@ func (r running) store(ctx context.Context, c fsops.ChunkCopy, data []byte) erro
 	}
 	to := urls[c.ChunkID]
 	telemetry.UploadChunks.Add(ctx, 1, r.kind, telemetry.LinkGiven)
+	if disk, ok := r.Backend.(*AttachedFSBackend); ok {
+		return disk.put(ctx, to.URL, data)
+	}
 	return r.time(ctx, "write", func(ctx context.Context) error {
 		return tryHTTP(ctx, func() (*http.Request, error) {
 			req, err := http.NewRequestWithContext(ctx, http.MethodPut, to.URL, bytes.NewReader(data))

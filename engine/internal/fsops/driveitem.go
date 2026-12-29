@@ -34,9 +34,11 @@ type DriveItemRecord struct {
 	// VersionID identifies a file's current version. Nil for folders.
 	VersionID *string `json:"version_id,omitempty"`
 	// Processing is as in File.
-	Processing bool      `json:"processing"`
-	CreatedAt  time.Time `json:"created_at"`
-	UpdatedAt  time.Time `json:"updated_at"`
+	Processing bool `json:"processing"`
+	// HasThumbnail says that there is one that the caller may see.
+	HasThumbnail bool      `json:"has_thumbnail"`
+	CreatedAt    time.Time `json:"created_at"`
+	UpdatedAt    time.Time `json:"updated_at"`
 	// Caps is what the calling principal may do with the item, so clients can
 	// show or hide actions without guessing. Zero when not computed.
 	Caps authz.Capability `json:"-"`
@@ -63,7 +65,8 @@ func recordFromEnt(i *ent.DriveItem, caps authz.Capability) *DriveItemRecord {
 		MimeType:  i.MimeType,
 		VersionID: i.CurrentVersionID,
 
-		Processing: i.Processing,
+		Processing:   i.Processing,
+		HasThumbnail: i.HasThumbnail && caps.Has(authz.CapDownload),
 
 		CreatedAt: i.CreatedAt,
 		UpdatedAt: i.UpdatedAt,

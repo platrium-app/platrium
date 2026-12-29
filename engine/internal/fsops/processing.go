@@ -185,6 +185,7 @@ func (f *FSOps) nowWaitsFor(ctx context.Context, v *ent.FileVersion, next *Await
 	})
 	if err == nil && arrived {
 		telemetry.ProcessingTime.Since(ctx, v.CreatedAt)
+		f.WantThumbnails(ctx, map[string]Content{v.ID: {Size: v.Size, MimeType: v.MimeType, Thumbnail: deref(v.Thumbnail)}})
 	}
 	return err
 }
