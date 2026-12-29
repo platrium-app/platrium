@@ -53,6 +53,8 @@ const GET_SHARED_WITH_ME = graphql(`
               size
               mimeType
               processing
+              versionId
+              hasThumbnail
             }
             ... on Folder {
               color

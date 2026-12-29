@@ -20,6 +20,8 @@ export const RECENT_FILES = graphql(`
             size
             mimeType
             processing
+            versionId
+            hasThumbnail
             myCapabilities
             createdAt
             updatedAt
@@ -65,6 +67,8 @@ export const RECENTLY_SHARED = graphql(`
           size
           mimeType
           processing
+          versionId
+          hasThumbnail
         }
         ... on Folder {
           color

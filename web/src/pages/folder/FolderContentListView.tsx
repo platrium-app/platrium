@@ -139,7 +139,7 @@ export function FolderContentListView({
                                 >
                                     {/* Name Column */}
                                     <div className="col-span-5 flex items-center gap-2.5 truncate">
-                                        <ItemIcon type={item.type} mimeType={item.mimeType} color={item.color} />
+                                        <ItemIcon type={item.type} mimeType={item.mimeType} color={item.color} thumbnail={item.thumbnail} />
                                         <span className="truncate"><ItemName name={item.name} type={item.type} /></span>
                                         {isKept(item.id) && <KeptMark />}
                                         <ConfidentialityBadge tag={item.confidentiality} />

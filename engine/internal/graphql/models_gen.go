@@ -238,6 +238,8 @@ type File struct {
 	VersionID string `json:"versionId"`
 	// Whether the storage is still taking in the current version. Until then, a download may have to wait.
 	Processing bool `json:"processing"`
+	// Whether the current version has a thumbnail that you may see. GET /api/files/thumbnail returns it.
+	HasThumbnail bool `json:"hasThumbnail"`
 	// Every retained version, newest first.
 	Versions       []*FileVersion `json:"versions"`
 	Path           []*Folder      `json:"path"`

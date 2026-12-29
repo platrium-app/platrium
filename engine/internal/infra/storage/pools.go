@@ -502,7 +502,7 @@ func (t tenantMoves) ownVersions(ctx context.Context, to, cursor string, did *mo
 	versions, err := t.db.FileVersion.Query().
 		Where(fileversion.TenantID(t.id), fileversion.ChunkCountGT(0), fsops.SharedManifests(), where).
 		Order(fileversion.ByID()).Limit(fsops.MaxChunksPerCall).
-		Select(fileversion.FieldID, fileversion.FieldManifest).All(ctx)
+		Select(fileversion.FieldID, fileversion.FieldManifest, fileversion.FieldThumbnail).All(ctx)
 	if err != nil {
 		return fmt.Errorf("failed to list versions: %w", err)
 	}
@@ -556,15 +556,25 @@ func (t tenantMoves) ownVersion(ctx context.Context, v *ent.FileVersion, to stri
 	if first > 0 {
 		return copied, 0, false, nil
 	}
+	thumbnail := fileversion.ThumbnailIsNil()
+	if v.Thumbnail != nil {
+		thumbnail = fileversion.Thumbnail(*v.Thumbnail)
+		if hash := *v.Thumbnail; hash != "" {
+			n, ok, err := t.ownChunks(ctx, []fsops.ChunkID{{Hash: hash, Owner: ref.Owner()}}, to, did)
+			if copied += n; err != nil || !ok {
+				return copied, 0, !ok && err == nil, err
+			}
+		}
+	}
 	own, err := ref.OwnedBy(t.id)
 	if err != nil {
 		return copied, 0, false, err
 	}
-	err = t.db.FileVersion.Update().Where(fileversion.ID(v.ID), fileversion.Manifest(v.Manifest)).SetManifest(own.Bytes()).Exec(ctx)
+	err = t.db.FileVersion.Update().Where(fileversion.ID(v.ID), fileversion.Manifest(v.Manifest), thumbnail).SetManifest(own.Bytes()).Exec(ctx)
 	if err != nil {
 		return copied, 0, false, fmt.Errorf("failed to save a version: %w", err)
 	}
-	did.again = true // somebody may have copied the version just before
+	did.again = true // somebody may have copied the version just before, or given it a thumbnail
 	return copied, 0, true, nil
 }
 
@@ -620,7 +630,7 @@ func (t tenantMoves) ownChunks(ctx context.Context, shared []fsops.ChunkID, to s
 				return err
 			}
 			data, err := source.fetch(copying, theirs[id].Copy(id), urls[id].URL)
-			if errors.Is(err, errUnreadable) {
+			if errors.Is(err, ErrUnreadable) {
 				log.Printf("storage: the chunk %s can't be copied for the tenant %s: %v", id, t.id, err)
 				mu.Lock()
 				defer mu.Unlock()

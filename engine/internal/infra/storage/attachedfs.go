@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"bytes"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
@@ -10,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net/url"
 	"os"
 	"path"
 	"path/filepath"
@@ -472,4 +474,13 @@ func (l *AttachedFSBackend) FindChunks(ctx context.Context, ids []fsops.ChunkID)
 		}
 	}
 	return out, nil
+}
+
+// put stores a chunk like the upload URL does, without going through the network.
+func (l *AttachedFSBackend) put(ctx context.Context, uploadURL string, data []byte) error {
+	u, err := url.Parse(uploadURL)
+	if err != nil {
+		return errors.New("the upload URL can't be read")
+	}
+	return l.CommitLocalWrite(ctx, path.Base(u.Path), u.Query().Get("sig"), bytes.NewReader(data))
 }

@@ -228,7 +228,8 @@ func purgeVersions(ctx context.Context, tx *ent.Tx, versions []*ent.FileVersion)
 			SetTenantID(v.TenantID).
 			SetChunkCount(v.ChunkCount).
 			SetManifest(v.Manifest).
-			SetNillableManifestID(v.ManifestID)
+			SetNillableManifestID(v.ManifestID).
+			SetNillableThumbnail(v.Thumbnail)
 	}
 	if err := freeStorage(ctx, tx, versions); err != nil {
 		return err

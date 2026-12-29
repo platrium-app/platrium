@@ -61,7 +61,7 @@ export function FolderContentGridView({
   const virtualizer = useVirtualizer({
     count: Math.ceil(items.length / columns),
     getScrollElement: () => parentRef.current,
-    estimateSize: () => 132,
+    estimateSize: () => 172,
     gap: GAP,
     overscan: 4,
   })
@@ -131,12 +131,14 @@ export function FolderContentGridView({
                         </Button>
                       </div>
 
-                      <div className="mt-1 mb-2 flex size-14 items-center justify-center rounded-lg bg-muted/30 transition-colors group-hover:bg-muted/60">
+                      <div className="mb-2 flex h-24 w-full items-center justify-center overflow-hidden rounded-lg bg-muted/30 transition-colors group-hover:bg-muted/60">
                         <ItemIcon
                           type={item.type}
                           mimeType={item.mimeType}
                           color={item.color}
+                          thumbnail={item.thumbnail}
                           className="size-10"
+                          thumbnailClassName="size-full"
                         />
                       </div>
 

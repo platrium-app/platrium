@@ -198,6 +198,7 @@ type ComplexityRoot struct {
 	File struct {
 		Confidentiality    func(childComplexity int) int
 		CreatedAt          func(childComplexity int) int
+		HasThumbnail       func(childComplexity int) int
 		ID                 func(childComplexity int) int
 		MimeType           func(childComplexity int) int
 		MyCapabilities     func(childComplexity int) int
@@ -1463,6 +1464,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.File.CreatedAt(childComplexity), true
+	case "File.hasThumbnail":
+		if e.ComplexityRoot.File.HasThumbnail == nil {
+			break
+		}
+
+		return e.ComplexityRoot.File.HasThumbnail(childComplexity), true
 	case "File.id":
 		if e.ComplexityRoot.File.ID == nil {
 			break
@@ -4596,6 +4603,8 @@ type File implements DriveItem {
   versionId: ID!
   "Whether the storage is still taking in the current version. Until then, a download may have to wait."
   processing: Boolean!
+  "Whether the current version has a thumbnail that you may see. GET /api/files/thumbnail returns it."
+  hasThumbnail: Boolean!
   "Every retained version, newest first."
   versions: [FileVersion!]!
   path: [Folder!]!
@@ -6164,6 +6173,8 @@ func (ec *executionContext) childFields_File(ctx context.Context, field graphql.
 		return ec.fieldContext_File_versionId(ctx, field)
 	case "processing":
 		return ec.fieldContext_File_processing(ctx, field)
+	case "hasThumbnail":
+		return ec.fieldContext_File_hasThumbnail(ctx, field)
 	case "versions":
 		return ec.fieldContext_File_versions(ctx, field)
 	case "path":
@@ -11340,6 +11351,29 @@ func (ec *executionContext) _File_processing(ctx context.Context, field graphql.
 	)
 }
 func (ec *executionContext) fieldContext_File_processing(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("File", field, false, false, errors.New("field of type Boolean does not have child fields"))
+}
+
+func (ec *executionContext) _File_hasThumbnail(ctx context.Context, field graphql.CollectedField, obj *graphql1.File) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_File_hasThumbnail(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.HasThumbnail, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_File_hasThumbnail(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("File", field, false, false, errors.New("field of type Boolean does not have child fields"))
 }
 
@@ -26875,6 +26909,11 @@ func (ec *executionContext) _File(ctx context.Context, sel ast.SelectionSet, obj
 			}
 		case "processing":
 			out.Values[i] = ec._File_processing(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
+		case "hasThumbnail":
+			out.Values[i] = ec._File_hasThumbnail(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				atomic.AddUint32(&out.Invalids, 1)
 			}

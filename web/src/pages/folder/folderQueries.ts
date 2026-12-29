@@ -67,6 +67,8 @@ export const GET_FOLDER_CONTENTS = graphql(`
             size
             mimeType
             processing
+            versionId
+            hasThumbnail
           }
           ... on Folder {
             color

@@ -187,6 +187,18 @@ func Start(ctx context.Context, cfg config.Config, service string, extend func(*
 			log.Printf("failed to request the thinning of versions: %v", err)
 		}
 	}
+	a.FSOps.ThumbnailsWanted = func(ctx context.Context, versionIDs []string) {
+		ctx = context.WithoutCancel(ctx)
+		go func() { // an upload of many files doesn't wait for this
+			for _, id := range versionIDs {
+				// If this is lost, find_missing_thumbnails asks again.
+				if err := a.Jobs.Request(ctx, jobs.MakeThumbnailArgs{VersionID: id}); err != nil {
+					log.Printf("failed to request thumbnails: %v", err)
+					return
+				}
+			}
+		}()
+	}
 	a.FSOps.DeletedForever = func(ctx context.Context) {
 		// If this is lost, it is purged within the hour.
 		if err := a.Jobs.Request(ctx, jobs.PurgeExpiredTrashArgs{}); err != nil {

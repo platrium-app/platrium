@@ -65,6 +65,7 @@ var unrecorded = map[string]string{
 	"POST /api/auth/clients/{id}/test_push": "it only notifies a device of the same person",
 
 	"GET /api/files/token":                    "the event is that the token was created",
+	"GET /api/files/thumbnail":                "people see it when they browse",
 	"GET /api/files/lock":                     "opening the file is the event",
 	"POST /api/files/uploadsession/init":      "only the folders that it creates are an event yet",
 	"POST /api/files/uploadsession/chunks":    "the event is about the file that they become",
@@ -77,6 +78,8 @@ var unrecorded = map[string]string{
 	"PUT /api/attachedfs/{backendId}/{stagingId}":    "a piece of a file, with a link that was made for it",
 	"POST /api/storage-events/{backendId}":           "a storage backend reports its objects",
 
+	"job make_thumbnail":           "the file stays as it is",
+	"job find_missing_thumbnails":  "it only asks for thumbnails",
 	"job push_notifications":       "it tells people what others did",
 	"job storage_events":           "it notes what was uploaded",
 	"job find_lost_chunks":         "it only finishes uploads",
