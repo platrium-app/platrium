@@ -1,0 +1,52 @@
+# Administration of an organization's groups. A group can hold people and other groups,
+# and things are shared with it as with a person.
+
+type AdminGroup {
+  id: ID!
+  name: String!
+  createdAt: DateTime!
+  source: IdentitySource!
+  "How many people are in it, also through groups that are in it."
+  userCount: Int!
+  "Whether the caller may change it. False for a group that an external provider manages."
+  editable: Boolean!
+}
+
+type AdminGroupEdge {
+  cursor: String!
+  node: AdminGroup!
+}
+
+type AdminGroupConnection {
+  edges: [AdminGroupEdge!]!
+  pageInfo: PageInfo!
+  "How many groups match the filters, across all pages."
+  totalCount: Int!
+}
+
+input GroupMembersInput {
+  userIds: [ID!]
+  groupIds: [ID!]
+}
+
+extend type Query {
+  "The organization's groups, ordered by name. For the people in one, see adminUsers."
+  adminGroups(
+    first: Int
+    after: String
+    search: String
+    "Only those who are directly in this group."
+    groupId: ID
+  ): AdminGroupConnection! @requires(permission: USERS_READ)
+}
+
+extend type Mutation {
+  "Create a group that Platrium itself manages."
+  createGroup(name: String!): AdminGroup! @requires(permission: GROUPS_MANAGE)
+  renameGroup(id: ID!, name: String!): AdminGroup! @requires(permission: GROUPS_MANAGE)
+  "Delete a group. Its people stay, and lose what was only shared with the group."
+  deleteGroup(id: ID!): Boolean! @requires(permission: GROUPS_MANAGE)
+  addGroupMembers(id: ID!, members: GroupMembersInput!): AdminGroup! @requires(permission: GROUPS_MANAGE)
+  "Refused if a shared drive would have no admin left, as is deleteGroup."
+  removeGroupMembers(id: ID!, members: GroupMembersInput!): AdminGroup! @requires(permission: GROUPS_MANAGE)
+}

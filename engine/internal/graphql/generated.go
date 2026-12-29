@@ -88,6 +88,26 @@ type ComplexityRoot struct {
 		Node   func(childComplexity int) int
 	}
 
+	AdminGroup struct {
+		CreatedAt func(childComplexity int) int
+		Editable  func(childComplexity int) int
+		ID        func(childComplexity int) int
+		Name      func(childComplexity int) int
+		Source    func(childComplexity int) int
+		UserCount func(childComplexity int) int
+	}
+
+	AdminGroupConnection struct {
+		Edges      func(childComplexity int) int
+		PageInfo   func(childComplexity int) int
+		TotalCount func(childComplexity int) int
+	}
+
+	AdminGroupEdge struct {
+		Cursor func(childComplexity int) int
+		Node   func(childComplexity int) int
+	}
+
 	AdminUser struct {
 		CreatedAt      func(childComplexity int) int
 		Disabled       func(childComplexity int) int
@@ -312,6 +332,7 @@ type ComplexityRoot struct {
 	}
 
 	Mutation struct {
+		AddGroupMembers            func(childComplexity int, id string, members GroupMembersInput) int
 		AddStorageBackend          func(childComplexity int, input AddStorageBackendInput) int
 		ChangeStorageBackendKeys   func(childComplexity int, id string, keys []*FormValueInput) int
 		ChangeWorkerQueueKeys      func(childComplexity int, id string, keys []*FormValueInput) int
@@ -320,6 +341,7 @@ type ComplexityRoot struct {
 		CopyFile                   func(childComplexity int, fileID string, newParentID string, newName string, versionID *string) int
 		CreateConfidentialityTag   func(childComplexity int, input ConfidentialityTagInput) int
 		CreateFolder               func(childComplexity int, parentID string, name string) int
+		CreateGroup                func(childComplexity int, name string) int
 		CreateIdentityProvider     func(childComplexity int, input CreateIdentityProviderInput) int
 		CreateLocalUser            func(childComplexity int, input CreateLocalUserInput) int
 		CreateSharedDrive          func(childComplexity int, name string) int
@@ -328,6 +350,7 @@ type ComplexityRoot struct {
 		DeleteConfidentialityTag   func(childComplexity int, id string) int
 		DeleteFileVersion          func(childComplexity int, fileID string, versionID string) int
 		DeleteForever              func(childComplexity int, ids []string) int
+		DeleteGroup                func(childComplexity int, id string) int
 		DeleteIdentityProvider     func(childComplexity int, id string) int
 		DeleteItems                func(childComplexity int, ids []string) int
 		DeleteWorkspaceApp         func(childComplexity int, id string) int
@@ -338,10 +361,12 @@ type ComplexityRoot struct {
 		OrderConfidentialityTags   func(childComplexity int, ids []string) int
 		PauseStorageMove           func(childComplexity int, id string) int
 		ReconfigureStorageBackend  func(childComplexity int, id string, settings []*FormValueInput, byHand bool) int
+		RemoveGroupMembers         func(childComplexity int, id string, members GroupMembersInput) int
 		RemoveStorageBackend       func(childComplexity int, id string) int
 		RemoveStorageBackendAnyway func(childComplexity int, id string) int
 		RemoveWorkerQueue          func(childComplexity int, id string, force bool) int
 		RenameFileVersion          func(childComplexity int, fileID string, versionID string, name *string) int
+		RenameGroup                func(childComplexity int, id string, name string) int
 		RenameItem                 func(childComplexity int, id string, newName string) int
 		RenameStorageBackend       func(childComplexity int, id string, name string) int
 		RequestJob                 func(childComplexity int, id string, args map[string]any) int
@@ -410,8 +435,9 @@ type ComplexityRoot struct {
 
 	Query struct {
 		AdminDrives          func(childComplexity int, first *int, after *string, search *string, driveType *DriveType) int
+		AdminGroups          func(childComplexity int, first *int, after *string, search *string, groupID *string) int
 		AdminIdentitySources func(childComplexity int) int
-		AdminUsers           func(childComplexity int, first *int, after *string, search *string, sourceID *string, status *UserStatus) int
+		AdminUsers           func(childComplexity int, first *int, after *string, search *string, sourceID *string, status *UserStatus, groupID *string) int
 		BackgroundJobs       func(childComplexity int) int
 		CanCreateSharedDrive func(childComplexity int) int
 		ConfidentialityTags  func(childComplexity int) int
@@ -702,6 +728,11 @@ type MutationResolver interface {
 	DeleteConfidentialityTag(ctx context.Context, id string) (bool, error)
 	CreateSharedDrive(ctx context.Context, name string) (*Folder, error)
 	SetSharedDriveCreators(ctx context.Context, groupIds []string) ([]*DirectorySubject, error)
+	CreateGroup(ctx context.Context, name string) (*AdminGroup, error)
+	RenameGroup(ctx context.Context, id string, name string) (*AdminGroup, error)
+	DeleteGroup(ctx context.Context, id string) (bool, error)
+	AddGroupMembers(ctx context.Context, id string, members GroupMembersInput) (*AdminGroup, error)
+	RemoveGroupMembers(ctx context.Context, id string, members GroupMembersInput) (*AdminGroup, error)
 	CreateIdentityProvider(ctx context.Context, input CreateIdentityProviderInput) (*IdentityProvider, error)
 	UpdateIdentityProvider(ctx context.Context, id string, input UpdateIdentityProviderInput) (*IdentityProvider, error)
 	UpdateOidcConfig(ctx context.Context, id string, input UpdateOidcConfigInput) (*IdentityProvider, error)
@@ -745,11 +776,12 @@ type QueryResolver interface {
 	FolderContents(ctx context.Context, folderID string, typeArg *DriveItemType, sort *ItemSort, first *int, after *string) (*DriveItemConnection, error)
 	Drives(ctx context.Context) ([]*Folder, error)
 	Trash(ctx context.Context, driveID string, first *int, after *string) (*TrashedItemConnection, error)
-	AdminUsers(ctx context.Context, first *int, after *string, search *string, sourceID *string, status *UserStatus) (*AdminUserConnection, error)
+	AdminUsers(ctx context.Context, first *int, after *string, search *string, sourceID *string, status *UserStatus, groupID *string) (*AdminUserConnection, error)
 	AdminIdentitySources(ctx context.Context) ([]*IdentitySource, error)
 	ConfidentialityTags(ctx context.Context) ([]*ConfidentialityTag, error)
 	CanCreateSharedDrive(ctx context.Context) (bool, error)
 	SharedDriveCreators(ctx context.Context) ([]*DirectorySubject, error)
+	AdminGroups(ctx context.Context, first *int, after *string, search *string, groupID *string) (*AdminGroupConnection, error)
 	IdentityProviders(ctx context.Context) ([]*IdentityProvider, error)
 	IdentityProvider(ctx context.Context, id string) (*IdentityProvider, error)
 	BackgroundJobs(ctx context.Context) ([]*BackgroundJob, error)
@@ -960,6 +992,75 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.AdminDriveEdge.Node(childComplexity), true
+
+	case "AdminGroup.createdAt":
+		if e.ComplexityRoot.AdminGroup.CreatedAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.AdminGroup.CreatedAt(childComplexity), true
+	case "AdminGroup.editable":
+		if e.ComplexityRoot.AdminGroup.Editable == nil {
+			break
+		}
+
+		return e.ComplexityRoot.AdminGroup.Editable(childComplexity), true
+	case "AdminGroup.id":
+		if e.ComplexityRoot.AdminGroup.ID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.AdminGroup.ID(childComplexity), true
+	case "AdminGroup.name":
+		if e.ComplexityRoot.AdminGroup.Name == nil {
+			break
+		}
+
+		return e.ComplexityRoot.AdminGroup.Name(childComplexity), true
+	case "AdminGroup.source":
+		if e.ComplexityRoot.AdminGroup.Source == nil {
+			break
+		}
+
+		return e.ComplexityRoot.AdminGroup.Source(childComplexity), true
+	case "AdminGroup.userCount":
+		if e.ComplexityRoot.AdminGroup.UserCount == nil {
+			break
+		}
+
+		return e.ComplexityRoot.AdminGroup.UserCount(childComplexity), true
+
+	case "AdminGroupConnection.edges":
+		if e.ComplexityRoot.AdminGroupConnection.Edges == nil {
+			break
+		}
+
+		return e.ComplexityRoot.AdminGroupConnection.Edges(childComplexity), true
+	case "AdminGroupConnection.pageInfo":
+		if e.ComplexityRoot.AdminGroupConnection.PageInfo == nil {
+			break
+		}
+
+		return e.ComplexityRoot.AdminGroupConnection.PageInfo(childComplexity), true
+	case "AdminGroupConnection.totalCount":
+		if e.ComplexityRoot.AdminGroupConnection.TotalCount == nil {
+			break
+		}
+
+		return e.ComplexityRoot.AdminGroupConnection.TotalCount(childComplexity), true
+
+	case "AdminGroupEdge.cursor":
+		if e.ComplexityRoot.AdminGroupEdge.Cursor == nil {
+			break
+		}
+
+		return e.ComplexityRoot.AdminGroupEdge.Cursor(childComplexity), true
+	case "AdminGroupEdge.node":
+		if e.ComplexityRoot.AdminGroupEdge.Node == nil {
+			break
+		}
+
+		return e.ComplexityRoot.AdminGroupEdge.Node(childComplexity), true
 
 	case "AdminUser.createdAt":
 		if e.ComplexityRoot.AdminUser.CreatedAt == nil {
@@ -1857,6 +1958,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.Me.UserID(childComplexity), true
 
+	case "Mutation.addGroupMembers":
+		if e.ComplexityRoot.Mutation.AddGroupMembers == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_addGroupMembers_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.AddGroupMembers(childComplexity, args["id"].(string), args["members"].(GroupMembersInput)), true
 	case "Mutation.addStorageBackend":
 		if e.ComplexityRoot.Mutation.AddStorageBackend == nil {
 			break
@@ -1945,6 +2057,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.CreateFolder(childComplexity, args["parentId"].(string), args["name"].(string)), true
+	case "Mutation.createGroup":
+		if e.ComplexityRoot.Mutation.CreateGroup == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_createGroup_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.CreateGroup(childComplexity, args["name"].(string)), true
 	case "Mutation.createIdentityProvider":
 		if e.ComplexityRoot.Mutation.CreateIdentityProvider == nil {
 			break
@@ -2033,6 +2156,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.DeleteForever(childComplexity, args["ids"].([]string)), true
+	case "Mutation.deleteGroup":
+		if e.ComplexityRoot.Mutation.DeleteGroup == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_deleteGroup_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.DeleteGroup(childComplexity, args["id"].(string)), true
 	case "Mutation.deleteIdentityProvider":
 		if e.ComplexityRoot.Mutation.DeleteIdentityProvider == nil {
 			break
@@ -2143,6 +2277,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.ReconfigureStorageBackend(childComplexity, args["id"].(string), args["settings"].([]*FormValueInput), args["byHand"].(bool)), true
+	case "Mutation.removeGroupMembers":
+		if e.ComplexityRoot.Mutation.RemoveGroupMembers == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_removeGroupMembers_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.RemoveGroupMembers(childComplexity, args["id"].(string), args["members"].(GroupMembersInput)), true
 	case "Mutation.removeStorageBackend":
 		if e.ComplexityRoot.Mutation.RemoveStorageBackend == nil {
 			break
@@ -2187,6 +2332,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.RenameFileVersion(childComplexity, args["fileId"].(string), args["versionId"].(string), args["name"].(*string)), true
+	case "Mutation.renameGroup":
+		if e.ComplexityRoot.Mutation.RenameGroup == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_renameGroup_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.RenameGroup(childComplexity, args["id"].(string), args["name"].(string)), true
 	case "Mutation.renameItem":
 		if e.ComplexityRoot.Mutation.RenameItem == nil {
 			break
@@ -2660,6 +2816,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Query.AdminDrives(childComplexity, args["first"].(*int), args["after"].(*string), args["search"].(*string), args["driveType"].(*DriveType)), true
+	case "Query.adminGroups":
+		if e.ComplexityRoot.Query.AdminGroups == nil {
+			break
+		}
+
+		args, err := ec.field_Query_adminGroups_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Query.AdminGroups(childComplexity, args["first"].(*int), args["after"].(*string), args["search"].(*string), args["groupId"].(*string)), true
 	case "Query.adminIdentitySources":
 		if e.ComplexityRoot.Query.AdminIdentitySources == nil {
 			break
@@ -2676,7 +2843,7 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 			return 0, false
 		}
 
-		return e.ComplexityRoot.Query.AdminUsers(childComplexity, args["first"].(*int), args["after"].(*string), args["search"].(*string), args["sourceId"].(*string), args["status"].(*UserStatus)), true
+		return e.ComplexityRoot.Query.AdminUsers(childComplexity, args["first"].(*int), args["after"].(*string), args["search"].(*string), args["sourceId"].(*string), args["status"].(*UserStatus), args["groupId"].(*string)), true
 	case "Query.backgroundJobs":
 		if e.ComplexityRoot.Query.BackgroundJobs == nil {
 			break
@@ -3772,6 +3939,7 @@ func (e *executableSchema) Exec(ctx context.Context) graphql.ResponseHandler {
 		ec.unmarshalInputCreateLocalUserInput,
 		ec.unmarshalInputFormValueInput,
 		ec.unmarshalInputGeneralAccessInput,
+		ec.unmarshalInputGroupMembersInput,
 		ec.unmarshalInputItemSort,
 		ec.unmarshalInputOidcConfigInput,
 		ec.unmarshalInputProviderConfigInput,
@@ -3961,6 +4129,8 @@ extend type Query {
     search: String
     sourceId: ID
     status: UserStatus
+    "Only those who are directly in this group."
+    groupId: ID
   ): AdminUserConnection! @requires(permission: USERS_READ)
   "The identity providers users can come from, for filtering."
   adminIdentitySources: [IdentitySource!]! @requires(permission: USERS_READ)
@@ -4286,6 +4456,59 @@ type Subscription {
   rootsChanged(rootIds: [ID!]!): [ID!]!
 }
 `, BuiltIn: false},
+	{Name: "../../../api/graphql/core/groups.graphql", Input: `# Administration of an organization's groups. A group can hold people and other groups,
+# and things are shared with it as with a person.
+
+type AdminGroup {
+  id: ID!
+  name: String!
+  createdAt: DateTime!
+  source: IdentitySource!
+  "How many people are in it, also through groups that are in it."
+  userCount: Int!
+  "Whether the caller may change it. False for a group that an external provider manages."
+  editable: Boolean!
+}
+
+type AdminGroupEdge {
+  cursor: String!
+  node: AdminGroup!
+}
+
+type AdminGroupConnection {
+  edges: [AdminGroupEdge!]!
+  pageInfo: PageInfo!
+  "How many groups match the filters, across all pages."
+  totalCount: Int!
+}
+
+input GroupMembersInput {
+  userIds: [ID!]
+  groupIds: [ID!]
+}
+
+extend type Query {
+  "The organization's groups, ordered by name. For the people in one, see adminUsers."
+  adminGroups(
+    first: Int
+    after: String
+    search: String
+    "Only those who are directly in this group."
+    groupId: ID
+  ): AdminGroupConnection! @requires(permission: USERS_READ)
+}
+
+extend type Mutation {
+  "Create a group that Platrium itself manages."
+  createGroup(name: String!): AdminGroup! @requires(permission: GROUPS_MANAGE)
+  renameGroup(id: ID!, name: String!): AdminGroup! @requires(permission: GROUPS_MANAGE)
+  "Delete a group. Its people stay, and lose what was only shared with the group."
+  deleteGroup(id: ID!): Boolean! @requires(permission: GROUPS_MANAGE)
+  addGroupMembers(id: ID!, members: GroupMembersInput!): AdminGroup! @requires(permission: GROUPS_MANAGE)
+  "Refused if a shared drive would have no admin left, as is deleteGroup."
+  removeGroupMembers(id: ID!, members: GroupMembersInput!): AdminGroup! @requires(permission: GROUPS_MANAGE)
+}
+`, BuiltIn: false},
 	{Name: "../../../api/graphql/core/idp.graphql", Input: `# Administration of an organization's identity providers: where its users sign
 # in. Every field is gated by IDP_MANAGE (see admin.graphql for @requires).
 #
@@ -4505,6 +4728,7 @@ enum Permission {
   USERS_CREATE
   USERS_UPDATE
   USERS_DISABLE
+  GROUPS_MANAGE
   ROLES_ASSIGN
   SHARED_DRIVES_CREATE
   POLICIES_MANAGE
@@ -5347,6 +5571,46 @@ func (ec *executionContext) childFields_AdminDriveEdge(ctx context.Context, fiel
 		return ec.fieldContext_AdminDriveEdge_node(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type AdminDriveEdge", field.Name)
+}
+
+func (ec *executionContext) childFields_AdminGroup(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "id":
+		return ec.fieldContext_AdminGroup_id(ctx, field)
+	case "name":
+		return ec.fieldContext_AdminGroup_name(ctx, field)
+	case "createdAt":
+		return ec.fieldContext_AdminGroup_createdAt(ctx, field)
+	case "source":
+		return ec.fieldContext_AdminGroup_source(ctx, field)
+	case "userCount":
+		return ec.fieldContext_AdminGroup_userCount(ctx, field)
+	case "editable":
+		return ec.fieldContext_AdminGroup_editable(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type AdminGroup", field.Name)
+}
+
+func (ec *executionContext) childFields_AdminGroupConnection(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "edges":
+		return ec.fieldContext_AdminGroupConnection_edges(ctx, field)
+	case "pageInfo":
+		return ec.fieldContext_AdminGroupConnection_pageInfo(ctx, field)
+	case "totalCount":
+		return ec.fieldContext_AdminGroupConnection_totalCount(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type AdminGroupConnection", field.Name)
+}
+
+func (ec *executionContext) childFields_AdminGroupEdge(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "cursor":
+		return ec.fieldContext_AdminGroupEdge_cursor(ctx, field)
+	case "node":
+		return ec.fieldContext_AdminGroupEdge_node(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type AdminGroupEdge", field.Name)
 }
 
 func (ec *executionContext) childFields_AdminUser(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
@@ -6407,6 +6671,28 @@ func (ec *executionContext) dir_requires_args(ctx context.Context, rawArgs map[s
 	return args, nil
 }
 
+func (ec *executionContext) field_Mutation_addGroupMembers_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "id",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNID2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["id"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "members",
+		func(ctx context.Context, v any) (GroupMembersInput, error) {
+			return ec.unmarshalNGroupMembersInput2platriumᚋinternalᚋgraphqlᚐGroupMembersInput(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["members"] = arg1
+	return args, nil
+}
+
 func (ec *executionContext) field_Mutation_addStorageBackend_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
@@ -6583,6 +6869,20 @@ func (ec *executionContext) field_Mutation_createFolder_args(ctx context.Context
 	return args, nil
 }
 
+func (ec *executionContext) field_Mutation_createGroup_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "name",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNString2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["name"] = arg0
+	return args, nil
+}
+
 func (ec *executionContext) field_Mutation_createIdentityProvider_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
@@ -6700,6 +7000,20 @@ func (ec *executionContext) field_Mutation_deleteForever_args(ctx context.Contex
 		return nil, err
 	}
 	args["ids"] = arg0
+	return args, nil
+}
+
+func (ec *executionContext) field_Mutation_deleteGroup_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "id",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNID2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["id"] = arg0
 	return args, nil
 }
 
@@ -6875,6 +7189,28 @@ func (ec *executionContext) field_Mutation_reconfigureStorageBackend_args(ctx co
 	return args, nil
 }
 
+func (ec *executionContext) field_Mutation_removeGroupMembers_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "id",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNID2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["id"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "members",
+		func(ctx context.Context, v any) (GroupMembersInput, error) {
+			return ec.unmarshalNGroupMembersInput2platriumᚋinternalᚋgraphqlᚐGroupMembersInput(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["members"] = arg1
+	return args, nil
+}
+
 func (ec *executionContext) field_Mutation_removeStorageBackendAnyway_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
@@ -6952,6 +7288,28 @@ func (ec *executionContext) field_Mutation_renameFileVersion_args(ctx context.Co
 		return nil, err
 	}
 	args["name"] = arg2
+	return args, nil
+}
+
+func (ec *executionContext) field_Mutation_renameGroup_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "id",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNID2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["id"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "name",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNString2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["name"] = arg1
 	return args, nil
 }
 
@@ -7589,6 +7947,44 @@ func (ec *executionContext) field_Query_adminDrives_args(ctx context.Context, ra
 	return args, nil
 }
 
+func (ec *executionContext) field_Query_adminGroups_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "first",
+		func(ctx context.Context, v any) (*int, error) {
+			return ec.unmarshalOInt2ᚖint(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["first"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "after",
+		func(ctx context.Context, v any) (*string, error) {
+			return ec.unmarshalOString2ᚖstring(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["after"] = arg1
+	arg2, err := graphql.ProcessArgField(ctx, rawArgs, "search",
+		func(ctx context.Context, v any) (*string, error) {
+			return ec.unmarshalOString2ᚖstring(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["search"] = arg2
+	arg3, err := graphql.ProcessArgField(ctx, rawArgs, "groupId",
+		func(ctx context.Context, v any) (*string, error) {
+			return ec.unmarshalOID2ᚖstring(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["groupId"] = arg3
+	return args, nil
+}
+
 func (ec *executionContext) field_Query_adminUsers_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
@@ -7632,6 +8028,14 @@ func (ec *executionContext) field_Query_adminUsers_args(ctx context.Context, raw
 		return nil, err
 	}
 	args["status"] = arg4
+	arg5, err := graphql.ProcessArgField(ctx, rawArgs, "groupId",
+		func(ctx context.Context, v any) (*string, error) {
+			return ec.unmarshalOID2ᚖstring(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["groupId"] = arg5
 	return args, nil
 }
 
@@ -8644,6 +9048,295 @@ func (ec *executionContext) fieldContext_AdminDriveEdge_node(_ context.Context, 
 		IsResolver: false,
 		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 			return ec.childFields_AdminDrive(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _AdminGroup_id(ctx context.Context, field graphql.CollectedField, obj *AdminGroup) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_AdminGroup_id(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNID2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_AdminGroup_id(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("AdminGroup", field, false, false, errors.New("field of type ID does not have child fields"))
+}
+
+func (ec *executionContext) _AdminGroup_name(ctx context.Context, field graphql.CollectedField, obj *AdminGroup) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_AdminGroup_name(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Name, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_AdminGroup_name(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("AdminGroup", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _AdminGroup_createdAt(ctx context.Context, field graphql.CollectedField, obj *AdminGroup) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_AdminGroup_createdAt(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.CreatedAt, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v time.Time) graphql.Marshaler {
+			return ec.marshalNDateTime2timeᚐTime(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_AdminGroup_createdAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("AdminGroup", field, false, false, errors.New("field of type DateTime does not have child fields"))
+}
+
+func (ec *executionContext) _AdminGroup_source(ctx context.Context, field graphql.CollectedField, obj *AdminGroup) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_AdminGroup_source(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Source, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *IdentitySource) graphql.Marshaler {
+			return ec.marshalNIdentitySource2ᚖplatriumᚋinternalᚋgraphqlᚐIdentitySource(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_AdminGroup_source(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "AdminGroup",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_IdentitySource(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _AdminGroup_userCount(ctx context.Context, field graphql.CollectedField, obj *AdminGroup) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_AdminGroup_userCount(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.UserCount, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_AdminGroup_userCount(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("AdminGroup", field, false, false, errors.New("field of type Int does not have child fields"))
+}
+
+func (ec *executionContext) _AdminGroup_editable(ctx context.Context, field graphql.CollectedField, obj *AdminGroup) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_AdminGroup_editable(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Editable, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_AdminGroup_editable(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("AdminGroup", field, false, false, errors.New("field of type Boolean does not have child fields"))
+}
+
+func (ec *executionContext) _AdminGroupConnection_edges(ctx context.Context, field graphql.CollectedField, obj *AdminGroupConnection) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_AdminGroupConnection_edges(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Edges, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*AdminGroupEdge) graphql.Marshaler {
+			return ec.marshalNAdminGroupEdge2ᚕᚖplatriumᚋinternalᚋgraphqlᚐAdminGroupEdgeᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_AdminGroupConnection_edges(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "AdminGroupConnection",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_AdminGroupEdge(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _AdminGroupConnection_pageInfo(ctx context.Context, field graphql.CollectedField, obj *AdminGroupConnection) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_AdminGroupConnection_pageInfo(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.PageInfo, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *PageInfo) graphql.Marshaler {
+			return ec.marshalNPageInfo2ᚖplatriumᚋinternalᚋgraphqlᚐPageInfo(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_AdminGroupConnection_pageInfo(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "AdminGroupConnection",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_PageInfo(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _AdminGroupConnection_totalCount(ctx context.Context, field graphql.CollectedField, obj *AdminGroupConnection) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_AdminGroupConnection_totalCount(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.TotalCount, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_AdminGroupConnection_totalCount(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("AdminGroupConnection", field, false, false, errors.New("field of type Int does not have child fields"))
+}
+
+func (ec *executionContext) _AdminGroupEdge_cursor(ctx context.Context, field graphql.CollectedField, obj *AdminGroupEdge) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_AdminGroupEdge_cursor(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Cursor, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_AdminGroupEdge_cursor(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("AdminGroupEdge", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _AdminGroupEdge_node(ctx context.Context, field graphql.CollectedField, obj *AdminGroupEdge) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_AdminGroupEdge_node(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Node, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *AdminGroup) graphql.Marshaler {
+			return ec.marshalNAdminGroup2ᚖplatriumᚋinternalᚋgraphqlᚐAdminGroup(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_AdminGroupEdge_node(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "AdminGroupEdge",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_AdminGroup(ctx, field)
 		},
 	}
 	return fc, nil
@@ -13321,6 +14014,316 @@ func (ec *executionContext) fieldContext_Mutation_setSharedDriveCreators(ctx con
 	return fc, nil
 }
 
+func (ec *executionContext) _Mutation_createGroup(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_createGroup(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().CreateGroup(ctx, fc.Args["name"].(string))
+		},
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				permission, err := ec.unmarshalNPermission2platriumᚋinternalᚋauthzᚐPermission(ctx, "GROUPS_MANAGE")
+				if err != nil {
+					var zeroVal *AdminGroup
+					return zeroVal, err
+				}
+				if ec.Directives.Requires == nil {
+					var zeroVal *AdminGroup
+					return zeroVal, errors.New("directive requires is not implemented")
+				}
+				return ec.Directives.Requires(ctx, nil, directive0, permission)
+			}
+
+			next = directive1
+			return next
+		},
+		func(ctx context.Context, selections ast.SelectionSet, v *AdminGroup) graphql.Marshaler {
+			return ec.marshalNAdminGroup2ᚖplatriumᚋinternalᚋgraphqlᚐAdminGroup(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_createGroup(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_AdminGroup(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_createGroup_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_renameGroup(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_renameGroup(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().RenameGroup(ctx, fc.Args["id"].(string), fc.Args["name"].(string))
+		},
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				permission, err := ec.unmarshalNPermission2platriumᚋinternalᚋauthzᚐPermission(ctx, "GROUPS_MANAGE")
+				if err != nil {
+					var zeroVal *AdminGroup
+					return zeroVal, err
+				}
+				if ec.Directives.Requires == nil {
+					var zeroVal *AdminGroup
+					return zeroVal, errors.New("directive requires is not implemented")
+				}
+				return ec.Directives.Requires(ctx, nil, directive0, permission)
+			}
+
+			next = directive1
+			return next
+		},
+		func(ctx context.Context, selections ast.SelectionSet, v *AdminGroup) graphql.Marshaler {
+			return ec.marshalNAdminGroup2ᚖplatriumᚋinternalᚋgraphqlᚐAdminGroup(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_renameGroup(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_AdminGroup(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_renameGroup_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_deleteGroup(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_deleteGroup(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().DeleteGroup(ctx, fc.Args["id"].(string))
+		},
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				permission, err := ec.unmarshalNPermission2platriumᚋinternalᚋauthzᚐPermission(ctx, "GROUPS_MANAGE")
+				if err != nil {
+					var zeroVal bool
+					return zeroVal, err
+				}
+				if ec.Directives.Requires == nil {
+					var zeroVal bool
+					return zeroVal, errors.New("directive requires is not implemented")
+				}
+				return ec.Directives.Requires(ctx, nil, directive0, permission)
+			}
+
+			next = directive1
+			return next
+		},
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_deleteGroup(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Boolean does not have child fields")
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_deleteGroup_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_addGroupMembers(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_addGroupMembers(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().AddGroupMembers(ctx, fc.Args["id"].(string), fc.Args["members"].(GroupMembersInput))
+		},
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				permission, err := ec.unmarshalNPermission2platriumᚋinternalᚋauthzᚐPermission(ctx, "GROUPS_MANAGE")
+				if err != nil {
+					var zeroVal *AdminGroup
+					return zeroVal, err
+				}
+				if ec.Directives.Requires == nil {
+					var zeroVal *AdminGroup
+					return zeroVal, errors.New("directive requires is not implemented")
+				}
+				return ec.Directives.Requires(ctx, nil, directive0, permission)
+			}
+
+			next = directive1
+			return next
+		},
+		func(ctx context.Context, selections ast.SelectionSet, v *AdminGroup) graphql.Marshaler {
+			return ec.marshalNAdminGroup2ᚖplatriumᚋinternalᚋgraphqlᚐAdminGroup(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_addGroupMembers(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_AdminGroup(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_addGroupMembers_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_removeGroupMembers(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_removeGroupMembers(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().RemoveGroupMembers(ctx, fc.Args["id"].(string), fc.Args["members"].(GroupMembersInput))
+		},
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				permission, err := ec.unmarshalNPermission2platriumᚋinternalᚋauthzᚐPermission(ctx, "GROUPS_MANAGE")
+				if err != nil {
+					var zeroVal *AdminGroup
+					return zeroVal, err
+				}
+				if ec.Directives.Requires == nil {
+					var zeroVal *AdminGroup
+					return zeroVal, errors.New("directive requires is not implemented")
+				}
+				return ec.Directives.Requires(ctx, nil, directive0, permission)
+			}
+
+			next = directive1
+			return next
+		},
+		func(ctx context.Context, selections ast.SelectionSet, v *AdminGroup) graphql.Marshaler {
+			return ec.marshalNAdminGroup2ᚖplatriumᚋinternalᚋgraphqlᚐAdminGroup(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_removeGroupMembers(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_AdminGroup(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_removeGroupMembers_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Mutation_createIdentityProvider(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -16228,7 +17231,7 @@ func (ec *executionContext) _Query_adminUsers(ctx context.Context, field graphql
 		},
 		func(ctx context.Context) (any, error) {
 			fc := graphql.GetFieldContext(ctx)
-			return ec.Resolvers.Query().AdminUsers(ctx, fc.Args["first"].(*int), fc.Args["after"].(*string), fc.Args["search"].(*string), fc.Args["sourceId"].(*string), fc.Args["status"].(*UserStatus))
+			return ec.Resolvers.Query().AdminUsers(ctx, fc.Args["first"].(*int), fc.Args["after"].(*string), fc.Args["search"].(*string), fc.Args["sourceId"].(*string), fc.Args["status"].(*UserStatus), fc.Args["groupId"].(*string))
 		},
 		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
 			directive0 := next
@@ -16431,6 +17434,68 @@ func (ec *executionContext) fieldContext_Query_sharedDriveCreators(_ context.Con
 		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 			return ec.childFields_DirectorySubject(ctx, field)
 		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Query_adminGroups(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Query_adminGroups(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Query().AdminGroups(ctx, fc.Args["first"].(*int), fc.Args["after"].(*string), fc.Args["search"].(*string), fc.Args["groupId"].(*string))
+		},
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				permission, err := ec.unmarshalNPermission2platriumᚋinternalᚋauthzᚐPermission(ctx, "USERS_READ")
+				if err != nil {
+					var zeroVal *AdminGroupConnection
+					return zeroVal, err
+				}
+				if ec.Directives.Requires == nil {
+					var zeroVal *AdminGroupConnection
+					return zeroVal, errors.New("directive requires is not implemented")
+				}
+				return ec.Directives.Requires(ctx, nil, directive0, permission)
+			}
+
+			next = directive1
+			return next
+		},
+		func(ctx context.Context, selections ast.SelectionSet, v *AdminGroupConnection) graphql.Marshaler {
+			return ec.marshalNAdminGroupConnection2ᚖplatriumᚋinternalᚋgraphqlᚐAdminGroupConnection(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Query_adminGroups(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_AdminGroupConnection(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Query_adminGroups_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
 	}
 	return fc, nil
 }
@@ -22390,6 +23455,43 @@ func (ec *executionContext) unmarshalInputGeneralAccessInput(ctx context.Context
 	return it, nil
 }
 
+func (ec *executionContext) unmarshalInputGroupMembersInput(ctx context.Context, obj any) (GroupMembersInput, error) {
+	var it GroupMembersInput
+	if obj == nil {
+		return it, nil
+	}
+
+	asMap := map[string]any{}
+	for k, v := range obj.(map[string]any) {
+		asMap[k] = v
+	}
+
+	fieldsInOrder := [...]string{"userIds", "groupIds"}
+	for _, k := range fieldsInOrder {
+		v, ok := asMap[k]
+		if !ok {
+			continue
+		}
+		switch k {
+		case "userIds":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("userIds"))
+			data, err := ec.unmarshalOID2ᚕstringᚄ(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.UserIds = data
+		case "groupIds":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("groupIds"))
+			data, err := ec.unmarshalOID2ᚕstringᚄ(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.GroupIds = data
+		}
+	}
+	return it, nil
+}
+
 func (ec *executionContext) unmarshalInputItemSort(ctx context.Context, obj any) (ItemSort, error) {
 	var it ItemSort
 	if obj == nil {
@@ -23262,6 +24364,160 @@ func (ec *executionContext) _AdminDriveEdge(ctx context.Context, sel ast.Selecti
 			}
 		case "node":
 			out.Values[i] = ec._AdminDriveEdge_node(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferLabelToView), math.MaxInt32)))
+
+	ec.ProcessDeferredGroup(graphql.DeferredGroup{
+		Defers:   deferLabelToView,
+		Path:     graphql.GetPath(ctx),
+		FieldSet: deferredFieldSet,
+		Context:  ctx,
+	})
+
+	return out
+}
+
+var adminGroupImplementors = []string{"AdminGroup"}
+
+func (ec *executionContext) _AdminGroup(ctx context.Context, sel ast.SelectionSet, obj *AdminGroup) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, adminGroupImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferredFieldSet := graphql.NewFieldSet(nil)
+	deferLabelToView := make(map[string]*graphql.FieldSetView)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("AdminGroup")
+		case "id":
+			out.Values[i] = ec._AdminGroup_id(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "name":
+			out.Values[i] = ec._AdminGroup_name(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "createdAt":
+			out.Values[i] = ec._AdminGroup_createdAt(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "source":
+			out.Values[i] = ec._AdminGroup_source(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "userCount":
+			out.Values[i] = ec._AdminGroup_userCount(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "editable":
+			out.Values[i] = ec._AdminGroup_editable(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferLabelToView), math.MaxInt32)))
+
+	ec.ProcessDeferredGroup(graphql.DeferredGroup{
+		Defers:   deferLabelToView,
+		Path:     graphql.GetPath(ctx),
+		FieldSet: deferredFieldSet,
+		Context:  ctx,
+	})
+
+	return out
+}
+
+var adminGroupConnectionImplementors = []string{"AdminGroupConnection"}
+
+func (ec *executionContext) _AdminGroupConnection(ctx context.Context, sel ast.SelectionSet, obj *AdminGroupConnection) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, adminGroupConnectionImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferredFieldSet := graphql.NewFieldSet(nil)
+	deferLabelToView := make(map[string]*graphql.FieldSetView)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("AdminGroupConnection")
+		case "edges":
+			out.Values[i] = ec._AdminGroupConnection_edges(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "pageInfo":
+			out.Values[i] = ec._AdminGroupConnection_pageInfo(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "totalCount":
+			out.Values[i] = ec._AdminGroupConnection_totalCount(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferLabelToView), math.MaxInt32)))
+
+	ec.ProcessDeferredGroup(graphql.DeferredGroup{
+		Defers:   deferLabelToView,
+		Path:     graphql.GetPath(ctx),
+		FieldSet: deferredFieldSet,
+		Context:  ctx,
+	})
+
+	return out
+}
+
+var adminGroupEdgeImplementors = []string{"AdminGroupEdge"}
+
+func (ec *executionContext) _AdminGroupEdge(ctx context.Context, sel ast.SelectionSet, obj *AdminGroupEdge) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, adminGroupEdgeImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferredFieldSet := graphql.NewFieldSet(nil)
+	deferLabelToView := make(map[string]*graphql.FieldSetView)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("AdminGroupEdge")
+		case "cursor":
+			out.Values[i] = ec._AdminGroupEdge_cursor(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "node":
+			out.Values[i] = ec._AdminGroupEdge_node(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
@@ -25175,6 +26431,41 @@ func (ec *executionContext) _Mutation(ctx context.Context, sel ast.SelectionSet)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
+		case "createGroup":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_createGroup(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "renameGroup":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_renameGroup(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "deleteGroup":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_deleteGroup(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "addGroupMembers":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_addGroupMembers(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "removeGroupMembers":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_removeGroupMembers(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
 		case "createIdentityProvider":
 			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
 				return ec._Mutation_createIdentityProvider(ctx, field)
@@ -25908,6 +27199,28 @@ func (ec *executionContext) _Query(ctx context.Context, sel ast.SelectionSet) gr
 					}
 				}()
 				res = ec._Query_sharedDriveCreators(ctx, field)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			rrm := func(ctx context.Context) graphql.Marshaler {
+				return ec.OperationContext.RootResolverMiddleware(ctx,
+					func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
+		case "adminGroups":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Query_adminGroups(ctx, field)
 				if res == graphql.Null {
 					atomic.AddUint32(&fs.Invalids, 1)
 				}
@@ -28616,6 +29929,52 @@ func (ec *executionContext) marshalNAdminDriveEdge2ᚖplatriumᚋinternalᚋgrap
 	return ec._AdminDriveEdge(ctx, sel, v)
 }
 
+func (ec *executionContext) marshalNAdminGroup2ᚖplatriumᚋinternalᚋgraphqlᚐAdminGroup(ctx context.Context, sel ast.SelectionSet, v *AdminGroup) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._AdminGroup(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNAdminGroupConnection2ᚖplatriumᚋinternalᚋgraphqlᚐAdminGroupConnection(ctx context.Context, sel ast.SelectionSet, v *AdminGroupConnection) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._AdminGroupConnection(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNAdminGroupEdge2ᚕᚖplatriumᚋinternalᚋgraphqlᚐAdminGroupEdgeᚄ(ctx context.Context, sel ast.SelectionSet, v []*AdminGroupEdge) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNAdminGroupEdge2ᚖplatriumᚋinternalᚋgraphqlᚐAdminGroupEdge(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNAdminGroupEdge2ᚖplatriumᚋinternalᚋgraphqlᚐAdminGroupEdge(ctx context.Context, sel ast.SelectionSet, v *AdminGroupEdge) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._AdminGroupEdge(ctx, sel, v)
+}
+
 func (ec *executionContext) marshalNAdminUser2ᚖplatriumᚋinternalᚋgraphqlᚐAdminUser(ctx context.Context, sel ast.SelectionSet, v *AdminUser) graphql.Marshaler {
 	if v == nil {
 		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
@@ -29154,6 +30513,11 @@ func (ec *executionContext) unmarshalNGeneralAccessInput2platriumᚋinternalᚋg
 	return res, graphql.ErrorOnPath(ctx, err)
 }
 
+func (ec *executionContext) unmarshalNGroupMembersInput2platriumᚋinternalᚋgraphqlᚐGroupMembersInput(ctx context.Context, v any) (GroupMembersInput, error) {
+	res, err := ec.unmarshalInputGroupMembersInput(ctx, v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
 func (ec *executionContext) unmarshalNID2string(ctx context.Context, v any) (string, error) {
 	res, err := graphql.UnmarshalID(v)
 	return res, graphql.ErrorOnPath(ctx, err)
@@ -29572,6 +30936,7 @@ var (
 		"USERS_CREATE":            authz.PermUsersCreate,
 		"USERS_UPDATE":            authz.PermUsersUpdate,
 		"USERS_DISABLE":           authz.PermUsersDisable,
+		"GROUPS_MANAGE":           authz.PermGroupsManage,
 		"ROLES_ASSIGN":            authz.PermRolesAssign,
 		"SHARED_DRIVES_CREATE":    authz.PermSharedDrivesCreate,
 		"POLICIES_MANAGE":         authz.PermPoliciesManage,
@@ -29591,6 +30956,7 @@ var (
 		authz.PermUsersCreate:           "USERS_CREATE",
 		authz.PermUsersUpdate:           "USERS_UPDATE",
 		authz.PermUsersDisable:          "USERS_DISABLE",
+		authz.PermGroupsManage:          "GROUPS_MANAGE",
 		authz.PermRolesAssign:           "ROLES_ASSIGN",
 		authz.PermSharedDrivesCreate:    "SHARED_DRIVES_CREATE",
 		authz.PermPoliciesManage:        "POLICIES_MANAGE",
@@ -30748,6 +32114,41 @@ func (ec *executionContext) marshalOFormValue2ᚖplatriumᚋinternalᚋgraphql�
 		return graphql.Null
 	}
 	return ec._FormValue(ctx, sel, v)
+}
+
+func (ec *executionContext) unmarshalOID2ᚕstringᚄ(ctx context.Context, v any) ([]string, error) {
+	if v == nil {
+		return nil, nil
+	}
+	vSlice := graphql.CoerceList(v)
+	var err error
+	res := make([]string, len(vSlice))
+	for i := range vSlice {
+		ctx := graphql.WithPathContext(ctx, graphql.NewPathWithIndex(i))
+		res[i], err = ec.unmarshalNID2string(ctx, vSlice[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return res, nil
+}
+
+func (ec *executionContext) marshalOID2ᚕstringᚄ(ctx context.Context, sel ast.SelectionSet, v []string) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	ret := make(graphql.Array, len(v))
+	for i := range v {
+		ret[i] = ec.marshalNID2string(ctx, sel, v[i])
+	}
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
 }
 
 func (ec *executionContext) unmarshalOID2ᚖstring(ctx context.Context, v any) (*string, error) {

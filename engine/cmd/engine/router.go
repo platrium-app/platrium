@@ -147,6 +147,7 @@ func newRouter(a *app.App, edition *edition) (*chi.Mux, gqlgraphql.ExecutableSch
 		GroupStore:   groupStore,
 		IdpStore:     idpStore,
 		UserAdmin:    orchestrator.NewUserAdmin(a.DB, userStore, idpStore, localUserStore),
+		GroupAdmin:   orchestrator.NewGroupAdmin(a.DB, groupStore, userStore, idpStore, a.Authz),
 		StorageAdmin: orchestrator.NewStorageAdmin(a.DB, a.FSOps, userStore),
 		Jobs:         a.Jobs,
 		Queues:       a.Queues,

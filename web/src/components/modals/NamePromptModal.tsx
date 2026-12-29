@@ -9,6 +9,7 @@ import {
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
+import { errorMessage } from "@/lib/errors"
 import { splitFileName } from "@/lib/fileName"
 
 export interface NamePromptModalProps {
@@ -76,7 +77,7 @@ function NameForm({
       await onSubmit(value.trim())
       onClose()
     } catch (err) {
-      setError((err instanceof Error && err.message) || "An error occurred")
+      setError(errorMessage(err))
     } finally {
       setLoading(false)
     }

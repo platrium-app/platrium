@@ -99,9 +99,13 @@ type Sharing interface {
 // Membership maintains group membership.
 type Membership interface {
 	// AddMember and RemoveMember maintain group membership. They are
-	// administrative (tenant admin or SCIM), not file operations.
-	AddMember(ctx context.Context, tenantID, groupID string, mt MemberType, memberID string) error
-	RemoveMember(ctx context.Context, tenantID, groupID string, mt MemberType, memberID string) error
+	// administrative (tenant admin or SCIM), not file operations. What would leave a
+	// shared drive without anybody who manages it is refused with ErrInvalid.
+	AddMember(ctx context.Context, tenantID, groupID string, mt MemberType, memberIDs ...string) error
+	RemoveMember(ctx context.Context, tenantID, groupID string, mt MemberType, memberIDs ...string) error
+	// DeleteGroup removes a group, its memberships and what was shared with it. The same
+	// rule applies.
+	DeleteGroup(ctx context.Context, tenantID, groupID string) error
 }
 
 // Authorizer is what an authz engine implements: every part of the contract.

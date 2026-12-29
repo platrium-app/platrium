@@ -25,6 +25,12 @@ const (
 	UserDisabled      Action = "user.disabled"
 	UserEnabled       Action = "user.enabled"
 
+	GroupCreated       Action = "group.created"
+	GroupRenamed       Action = "group.renamed"
+	GroupDeleted       Action = "group.deleted"
+	GroupMemberAdded   Action = "group.member_added"
+	GroupMemberRemoved Action = "group.member_removed"
+
 	DriveCreatorsChanged Action = "organization.drive_creators_changed"
 	StorageLimitsChanged Action = "organization.storage_limits_changed"
 	DriveLimitChanged    Action = "drive.limit_changed"
@@ -136,6 +142,8 @@ var lines = map[Action]string{
 	UserCreated: "created the user {item}", UserRenamed: "changed the name or email of {item}",
 	UserRoleChanged:   "changed the role of {item} from {role.old} to {role.new}",
 	UserPasswordReset: "reset the password of {item}", UserDisabled: "disabled {item}", UserEnabled: "enabled {item}",
+	GroupCreated: "created the group “{item}”", GroupRenamed: "renamed the group “{name.old}” to “{name.new}”", GroupDeleted: "deleted the group “{item}”",
+	GroupMemberAdded: "added {member.name} to the group “{item}”", GroupMemberRemoved: "removed {member.name} from the group “{item}”",
 	DriveCreatorsChanged: "changed who may create shared drives", StorageLimitsChanged: "changed the storage limits of {item}",
 	DriveLimitChanged: "changed the storage limit of the drive “{item}”",
 	TagCreated:        "created the confidentiality tag “{item}”", TagChanged: "changed the confidentiality tag “{item}”",
@@ -189,7 +197,7 @@ var lines = map[Action]string{
 
 // adminData names what Viewed and RefuseAdmin are told of, by the name of the query.
 var adminData = map[string]string{
-	"adminUsers": "the list of users", "adminIdentitySources": "where users come from", "sharedDriveCreators": "who may create shared drives",
+	"adminUsers": "the list of users", "adminGroups": "the list of groups", "adminIdentitySources": "where users come from", "sharedDriveCreators": "who may create shared drives",
 	"identityProviders": "the identity providers", "identityProvider": "an identity provider",
 	"storageSettings": "the storage limits", "adminDrives": "the drives of the organization",
 	"storageBackends": "the storage backends", "storageBackendTypes": "the kinds of storage backends", "storageBackendsChanged": "the storage backends", "storagePools": "the storage pools", "tenantStorage": "the storage pools of the tenants", "deduplicationScope": "the scope of deduplication",

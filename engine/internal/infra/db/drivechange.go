@@ -84,18 +84,29 @@ func InDrive(ctx context.Context, driveID string) context.Context {
 // have been told already, so the generation stays as it is, and items can't be
 // changed.
 func (d *DB) LockDrive(ctx context.Context, driveID string, fn func(ctx context.Context, tx *ent.Tx) error) error {
-	return d.inDrives(ctx, func(ctx context.Context, tx *ent.Tx, _ *driveChange) error {
-		q := tx.Drive.Query().Where(drive.ID(driveID))
-		if d.RowLocks() {
-			q = q.ForUpdate()
-		}
-		if _, err := q.Only(ctx); err != nil {
-			if ent.IsNotFound(err) {
-				return fmt.Errorf("%w: drive not found", apperr.ErrNotFound)
-			}
-			return fmt.Errorf("failed to lock drive: %w", err)
-		}
+	return d.LockDrives(ctx, []string{driveID}, func(ctx context.Context, tx *ent.Tx) error {
 		return fn(InDrive(ctx, driveID), tx)
+	})
+}
+
+// LockDrives is LockDrive for several drives at once, as ChangeDrives is for ChangeDrive.
+// It also serves changes elsewhere that must not run while a drive changes.
+func (d *DB) LockDrives(ctx context.Context, driveIDs []string, fn func(ctx context.Context, tx *ent.Tx) error) error {
+	ids := slices.Compact(slices.Sorted(slices.Values(driveIDs))) // as in ChangeDrives
+	return d.inDrives(ctx, func(ctx context.Context, tx *ent.Tx, _ *driveChange) error {
+		for _, id := range ids {
+			q := tx.Drive.Query().Where(drive.ID(id))
+			if d.RowLocks() {
+				q = q.ForUpdate()
+			}
+			if _, err := q.Only(ctx); err != nil {
+				if ent.IsNotFound(err) {
+					return fmt.Errorf("%w: drive not found", apperr.ErrNotFound)
+				}
+				return fmt.Errorf("failed to lock drive: %w", err)
+			}
+		}
+		return fn(ctx, tx)
 	})
 }
 

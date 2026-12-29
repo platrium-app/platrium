@@ -14,6 +14,7 @@ import {
   ShieldAlert,
   Settings,
   Smartphone,
+  User,
   Users,
   Trash2,
 } from "lucide-react"
@@ -91,7 +92,7 @@ export const ADMIN_CONSOLE_ENTRY: NavItem = {
   requires: "USERS_READ",
 }
 
-/** Admin console pages. Groups joins the first list when group management exists. */
+/** Admin console pages. */
 export const ADMIN_NAV: NavGroup[] = withEdition([
   {
     label: "Users & Groups",
@@ -99,8 +100,15 @@ export const ADMIN_NAV: NavGroup[] = withEdition([
       {
         id: "admin-users",
         label: "Users",
-        icon: Users,
+        icon: User,
         path: `${ADMIN_PATH_PREFIX}/users`,
+        requires: "USERS_READ",
+      },
+      {
+        id: "admin-groups",
+        label: "Groups",
+        icon: Users,
+        path: `${ADMIN_PATH_PREFIX}/groups`,
         requires: "USERS_READ",
       },
     ],
