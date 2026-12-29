@@ -48,6 +48,10 @@ pub struct Args {
     /// List the changes that the server doesn't have yet, and end
     #[arg(long)]
     unsent: bool,
+    /// Take all files off this computer and sign out everybody, before Platrium is uninstalled
+    #[cfg(windows)]
+    #[arg(long)]
+    remove: bool,
 }
 
 /// The files of an account.
@@ -195,6 +199,10 @@ pub async fn run(args: Args) -> Result<()> {
         #[cfg(windows)]
         explorers: Explorers::new(&mount),
     };
+    #[cfg(windows)]
+    if args.remove {
+        return agent.remove(&accounts).await;
+    }
     agent.update(accounts.all()?).await?;
     let over = Arc::new(Notify::new());
     #[cfg(target_os = "linux")]
@@ -302,6 +310,17 @@ impl Agent {
             Ok(rescue_all(account, &self.rescue)?)
         })?;
         delete_others(&self.cache, &keys, |_| Ok(()))
+    }
+
+    /// Changes that weren't sent stay in the folder for them.
+    #[cfg(windows)]
+    async fn remove(&mut self, accounts: &Accounts) -> Result<()> {
+        for account in accounts.all()? {
+            // The server may be gone, and nobody wants to wait for it.
+            let _ = tokio::time::timeout(Duration::from_secs(5), account.end_token()).await;
+            accounts.remove(&account)?;
+        }
+        self.update(Vec::new()).await
     }
 
     fn status(&self, mount: &Path) -> Result<Status> {

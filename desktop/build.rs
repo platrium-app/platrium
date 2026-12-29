@@ -8,6 +8,8 @@ const SCHEMA: &str = "../api/graphql/core";
 const QUERIES: &str = "src/bin/platrium/shared/queries.graphql";
 
 fn main() {
+    // Not every Windows has the library that programs otherwise need to start.
+    static_vcruntime::metabuild();
     println!("cargo:rerun-if-changed={SCHEMA}");
     println!("cargo:rerun-if-changed={QUERIES}");
 

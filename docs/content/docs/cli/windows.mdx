@@ -5,6 +5,16 @@ description: See your files in Platrium in any program on Windows.
 
 On Windows, Platrium shows your files in Explorer. Each account has an entry of its own at the side, and a folder in `Platrium` in your user folder. It works with Windows 11, and with Windows 10 from version 1809 on.
 
+## Installing
+
+Get Platrium from the Microsoft Store, or run the installer `platrium-x86_64.exe`. Use one of them, not both.
+
+The installer needs no administrator. It isn't signed, so Windows warns about it: choose **More info** and **Run anyway**. To update, run a newer one. You stay signed in.
+
+Both have the command [`platrium`](/cli) too. If you uninstall Platrium, your files are taken off this computer and you are signed out. Changes that the server doesn't have yet stay in `%LOCALAPPDATA%\Platrium\unsent`, if you used the installer.
+
+## Signing In
+
 Open **Platrium** and sign in with the button there. Your files appear a few seconds later. When you close the window, it stays in the tray, and it starts by itself when you sign in to Windows. You can turn that off in Windows under **Settings > Apps > Startup**.
 
 ## Which Files Are on This Computer

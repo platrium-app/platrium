@@ -7,7 +7,7 @@ use tauri::{AppHandle, Manager, Result, WebviewUrl, WebviewWindow, WebviewWindow
 
 use crate::site;
 
-/// What the packages for Linux start us with when the user signs in to the computer.
+/// What the packages for Linux and the installer for Windows start us with when the user signs in to the computer.
 pub const LOGIN: &str = "--login";
 
 pub fn open(app: &AppHandle) -> Result<()> {
@@ -54,11 +54,15 @@ pub fn is_login() -> bool {
     use windows::ApplicationModel::{Activation::ActivationKind, AppInstance};
     // An error if we were not installed as a package.
     let kind = AppInstance::GetActivatedEventArgs().and_then(|why| why.Kind());
-    kind.is_ok_and(|kind| kind == ActivationKind::StartupTask)
+    kind.is_ok_and(|kind| kind == ActivationKind::StartupTask) || has_login()
 }
 
 #[cfg(not(windows))]
 pub fn is_login() -> bool {
+    has_login()
+}
+
+fn has_login() -> bool {
     std::env::args().any(|arg| arg == LOGIN)
 }
 
