@@ -17,6 +17,18 @@ The packages have the folder, the window and the command `platrium`. The archive
 
 Platrium then starts by itself when you sign in to the computer, if you are signed in to a server. It shows the folder and an icon in the tray. To turn that off, use the settings for startup programs of your desktop.
 
+### Updates
+
+The `.deb` and the `.rpm` add the repository `releases.platrium.org` to your system, so new versions come with its other updates. If you don't want that, create this file before you install the package:
+
+```bash
+echo add_repository=false | sudo tee /etc/default/platrium
+```
+
+To turn it off later, disable the repository `platrium` in `/etc/apt/sources.list.d`, `/etc/yum.repos.d` or `/etc/zypp/repos.d`. An update doesn't turn it on again, and removing the package removes it.
+
+With the archive, you replace the programs yourself.
+
 `npx nx package:linux desktop-ui` builds the packages in `desktop/target/linux`.
 
 ## Without a Window

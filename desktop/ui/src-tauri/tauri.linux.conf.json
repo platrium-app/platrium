@@ -17,8 +17,11 @@
         "files": {
           "/usr/bin/platrium": "../../target/release/platrium",
           "/usr/bin/platrium-agent": "../../target/release/platrium-agent",
-          "/etc/xdg/autostart/platrium.desktop": "../../linux/autostart.desktop"
-        }
+          "/etc/xdg/autostart/platrium.desktop": "../../linux/autostart.desktop",
+          "/usr/share/platrium/packages.asc": "../../linux/packages.asc"
+        },
+        "postInstallScript": "../../linux/add-repository.sh",
+        "postRemoveScript": "../../linux/remove-repository.sh"
       },
       "rpm": {
         "depends": ["fuse3", "libayatana-appindicator3.so.1()(64bit)"],
@@ -26,8 +29,11 @@
         "files": {
           "/usr/bin/platrium": "../../target/release/platrium",
           "/usr/bin/platrium-agent": "../../target/release/platrium-agent",
-          "/etc/xdg/autostart/platrium.desktop": "../../linux/autostart.desktop"
-        }
+          "/etc/xdg/autostart/platrium.desktop": "../../linux/autostart.desktop",
+          "/usr/share/platrium/packages.asc": "../../linux/packages.asc"
+        },
+        "postInstallScript": "../../linux/add-repository.sh",
+        "postRemoveScript": "../../linux/remove-repository.sh"
       }
     }
   }
