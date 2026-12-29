@@ -3,10 +3,8 @@
 # everything is there: check.sh, with the packages in /packages.
 set -eu
 
-(cd /tmp && tar -xzf /packages/*.tar.gz && ./platrium --version && ./platrium-agent --version) || {
-  # Not every image has tar and gzip.
-  command -v tar gzip >/dev/null && exit 1
-}
+# It has to run without anything installed.
+(cd /tmp && tar -xzf /packages/*.tar.gz && ./platrium --version && ./platrium-agent --version)
 
 if command -v apt-get >/dev/null; then
   export DEBIAN_FRONTEND=noninteractive
@@ -31,4 +29,4 @@ test -f /etc/xdg/autostart/platrium.desktop
 ls /usr/share/applications/*latrium* /usr/share/icons/hicolor/*/apps/platrium-desktop.png
 
 $remove
-if command -v platrium platrium-agent platrium-desktop; then exit 1; fi
+if ls /usr/bin/platrium*; then exit 1; fi

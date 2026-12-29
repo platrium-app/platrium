@@ -5,9 +5,23 @@ description: See your files in Platrium in any program on Linux.
 
 `platrium-agent` shows your files as a normal folder on Linux. Open, change, move and delete them there as anywhere else. Contents are downloaded when a program needs them.
 
-It needs the package `fuse3`, which most distributions have installed already. `npx nx build desktop` builds it next to `platrium`, in `desktop/target/release`.
+## Installing
 
-[Sign in](/cli#signing-in) with `platrium login`, then start it:
+The packages have the folder, the window and the command `platrium`. The archive has no window, for servers and any other distribution. All of them come for x86_64 and ARM.
+
+| Package | For | Install |
+|---|---|---|
+| `.deb` | Ubuntu 22.04, Debian 12, and newer | `sudo apt install ./Platrium_*.deb` |
+| `.rpm` | Fedora, openSUSE Tumbleweed | `sudo dnf install ./Platrium-*.rpm` |
+| `.tar.gz` | Everything else | Put both programs in your `PATH`, and install `fuse3`. |
+
+Platrium then starts by itself when you sign in to the computer, if you are signed in to a server. It shows the folder and an icon in the tray. To turn that off, use the settings for startup programs of your desktop.
+
+`npx nx package:linux desktop-ui` builds the packages in `desktop/target/linux`.
+
+## Without a Window
+
+[Sign in](/cli#signing-in) with `platrium login`, then start the agent:
 
 ```bash
 platrium-agent
@@ -38,8 +52,6 @@ Right-click a file for what only an app can do:
 - **Keep offline** downloads a file, or everything in a folder, and keeps it up to date on this computer. It works for everything in your drives.
 
 In **Settings**, you choose whether files open as a preview or in another program.
-
-`npx nx build desktop-ui` builds it in `desktop/ui/src-tauri/target/release`. Put `platrium-agent` next to it or in your `PATH`.
 
 ## Changes
 
