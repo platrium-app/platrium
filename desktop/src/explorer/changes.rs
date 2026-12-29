@@ -35,6 +35,9 @@ pub struct Mark {
     pub id: String,
     /// Whether its contents are as we know them.
     pub is_synced: bool,
+    /// The version that it was made from, and the size of that.
+    pub version: Option<String>,
+    pub size: Option<u64>,
 }
 
 /// Copies of changed files, with how the file was then.
@@ -408,6 +411,24 @@ mod tests {
             self.take();
             self.theirs.calls()
         }
+    }
+
+    #[test]
+    fn changes_are_found_without_the_record() {
+        let mut test = Test::new();
+        test.disk.write("D/A/One", "new");
+        test.disk.write("D/A/Three", "3");
+        test.disk.delete("D/Two");
+        test.theirs.server_saves("1", "theirs");
+        test.shown = Shown::read(Path::new("not there"), &test.disk).unwrap();
+        test.sync();
+        test.sync();
+        // Nothing is deleted only because we don't know, and no change is lost.
+        let paths = test.theirs.paths();
+        assert!(paths.contains(&"D/Two 2".into()) && paths.contains(&"D/A/Three 3".into()), "{paths:?}");
+        assert!(paths.iter().any(|p| p.ends_with(" new")), "{paths:?}");
+        assert_eq!(test.disk.read("D/Two"), "2");
+        assert!(test.take_calls().is_empty());
     }
 
     #[test]

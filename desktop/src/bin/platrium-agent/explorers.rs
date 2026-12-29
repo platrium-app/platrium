@@ -196,8 +196,8 @@ impl Explorers {
 
     fn start(&self, account: &Path, folder: &str, files: &Arc<Files>) -> Result<Running> {
         let root = self.mount.join(folder);
-        // It was somewhere else the last time.
-        if saved_place(account)?.is_some_and(|before| before != root) {
+        // It was somewhere else the last time. If we can't tell, it is most likely the same.
+        if saved_place(account).ok().flatten().is_some_and(|before| before != root) {
             remove(account)?;
         }
         fs::write(place(account), serde_json::to_vec(&root)?)?;

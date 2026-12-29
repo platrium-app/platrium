@@ -39,7 +39,7 @@ fn root(session: &Session) -> Option<PathBuf> {
 
 /// Where an item is in the folder of the account. Names on Windows can be others than on the server.
 fn path_of(state: &Path, id: &str) -> Result<Option<PathBuf>> {
-    if cfg!(windows) { Ok(Shown::read(&state.join("explorer.json"))?.path(id)) } else { Ok(shown_path(state, id)?) }
+    if cfg!(windows) { Ok(Shown::written(&state.join("explorer.json")).ok().and_then(|shown| shown.path(id))) } else { Ok(shown_path(state, id)?) }
 }
 
 /// Where an item is, if the agent knows it already.

@@ -18,6 +18,7 @@ struct Node {
     /// Nothing for what the user made.
     owner: Option<String>,
     is_folder: bool,
+    version: Option<String>,
     content: String,
     is_synced: bool,
     time: i64,
@@ -103,6 +104,7 @@ impl shown::Disk for Disk {
         let node = Node {
             owner: Some(id.into()),
             is_folder: item.is_folder,
+            version: item.version.clone(),
             content: item.version.as_deref().map(content_of).unwrap_or_default(),
             is_synced: true,
             time: Seen::time_of(item.updated),
@@ -122,23 +124,26 @@ impl shown::Disk for Disk {
             }
             (node.content, node.is_synced) = (item.version.as_deref().map(content_of).unwrap_or_default(), true);
             node.time = Seen::time_of(item.updated);
+            node.version.clone_from(&item.version);
             Ok(())
         })
     }
 
-    fn settle(&self, path: &Path, _: &str, _: &Item, was: Seen) -> io::Result<()> {
+    fn settle(&self, path: &Path, _: &str, item: &Item, was: Seen) -> io::Result<()> {
         self.change(path, |node| {
             if seen(node) != was {
                 return Err(ErrorKind::WouldBlock.into());
             }
             node.is_synced = true;
+            node.version.clone_from(&item.version);
             Ok(())
         })
     }
 
-    fn adopt(&self, path: &Path, id: &str, _: &Item) -> io::Result<()> {
+    fn adopt(&self, path: &Path, id: &str, item: &Item) -> io::Result<()> {
         self.change(path, |node| {
             node.owner = Some(id.into());
+            node.version.clone_from(&item.version);
             Ok(())
         })
     }
@@ -180,7 +185,7 @@ impl shown::Disk for Disk {
 
     fn mark(&self, path: &Path) -> Option<Mark> {
         let node = self.files.borrow().get(path)?.clone();
-        node.owner.map(|id| Mark { id, is_synced: node.is_synced })
+        node.owner.map(|id| Mark { id, is_synced: node.is_synced, version: node.version, size: None })
     }
 
     fn stage(&self, path: &Path, theirs: &dyn changes::Theirs) -> io::Result<(Seen, Staged)> {

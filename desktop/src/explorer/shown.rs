@@ -183,11 +183,58 @@ pub fn items_in(folder: &str, mut entries: Vec<Entry>) -> Vec<(String, Item)> {
 }
 
 impl Shown {
-    pub fn read(file: &Path) -> io::Result<Self> {
-        match fs::read(file) {
-            Err(e) if e.kind() == ErrorKind::NotFound => Ok(Self::default()),
-            content => Ok(serde_json::from_slice(&content?)?),
+    /// What was written down, or what the disk says if that is lost or damaged.
+    pub fn read(file: &Path, disk: &impl Disk) -> io::Result<Self> {
+        match Self::written(file) {
+            Err(e) if e.kind() == ErrorKind::NotFound => {}
+            Err(e) if matches!(e.kind(), ErrorKind::InvalidData | ErrorKind::UnexpectedEof) => {
+                eprintln!("{} is damaged, so we look at what is on the disk: {e}", file.display());
+            }
+            shown => return shown,
         }
+        Ok(Self::found_on(disk))
+    }
+
+    pub fn written(file: &Path) -> io::Result<Self> {
+        Ok(serde_json::from_slice(&fs::read(file)?)?)
+    }
+
+    /// Puts it together from what is noted with each file and folder.
+    fn found_on(disk: &impl Disk) -> Self {
+        let mut shown = Self::default();
+        let mut folders = vec![(TOP.to_string(), PathBuf::new())];
+        while let Some((folder, path)) = folders.pop() {
+            // Windows doesn't list a folder that was never opened, and asks for it later.
+            let Ok(entries) = disk.list(&path) else { continue };
+            for Found { name, is_folder, seen } in entries {
+                let path = path.join(&name);
+                let Some(mark) = disk.mark(&path).filter(|mark| !shown.items.contains_key(&mark.id)) else { continue };
+                if is_folder {
+                    folders.push((mark.id.clone(), path));
+                }
+                let item = Item {
+                    parent: folder.clone(),
+                    name,
+                    is_folder,
+                    version: mark.version,
+                    size: mark.size.unwrap_or(seen.size),
+                    created: 0,
+                    updated: 0,
+                    // Until the server says it.
+                    rights: Rights::ALL,
+                    key: 0,
+                    // So that every file is looked at.
+                    seen: None,
+                    is_changed: false,
+                    is_unsent: false,
+                };
+                shown.items.insert(mark.id, item);
+            }
+            // Those that aren't locked are unlocked for nothing.
+            shown.locked.insert(folder.clone());
+            shown.open.insert(folder);
+        }
+        shown
     }
 
     pub fn write(&self, file: &Path) -> io::Result<()> {
@@ -408,7 +455,7 @@ impl Shown {
                     let is_new = (&old.version, old.is_changed, old.rights.include(Rights::EDIT)) != (&new.version, false, new.rights.include(Rights::EDIT));
                     let old = self.items.get_mut(id).expect("it was there");
                     old.key = new.key;
-                    if new.is_folder {
+                    if new.is_folder || !is_new {
                         old.rights = new.rights;
                     }
                     if is_new && !new.is_folder { self.update(id, new, disk) } else { Ok(()) }
@@ -522,6 +569,24 @@ mod tests {
         assert_eq!(kept, ["elsewhere", "2", "3"]);
         shown.set_kept(&mut kept, "a", false);
         assert_eq!(kept, ["elsewhere"]);
+    }
+
+    #[test]
+    fn a_damaged_record_is_made_again() {
+        let wanted = [folder("a", TOP, "A"), folder("b", "a", "B"), file("1", "b", "One", "v1"), file("2", "a", "Two", "v1")];
+        let (before, disk) = start(&wanted);
+        disk.write("A/Own", "own");
+        let home = tempfile::tempdir().unwrap();
+        let record = home.path().join("record");
+        for content in ["", "{\"items\": [", "{\"items\": 5}"] {
+            fs::write(&record, content).unwrap();
+            let mut shown = Shown::read(&record, &disk).unwrap();
+            assert_eq!(shown.items.keys().collect::<Vec<_>>(), ["1", "2", "a", "b"]);
+            assert_eq!(shown.open, ["", "a", "b"].map(String::from).into());
+            assert_eq!((shown.path("1"), &shown.items["1"].version), (before.path("1"), &Some("v1".into())));
+            assert!(shown.apply(&wanted, &disk).is_empty());
+            assert_eq!(disk.all(), ["A", "A/B", "A/B/One v1", "A/Own own", "A/Two v1"]);
+        }
     }
 
     #[test]
