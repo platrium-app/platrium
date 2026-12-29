@@ -33,6 +33,13 @@
                 "command": "node desktop/windows/pack.mjs desktop/ui/src-tauri/target/release desktop/target/release"
             }
         },
+        "package:linux": {
+            "executor": "nx:run-commands",
+            "dependsOn": ["desktop:build"],
+            "options": {
+                "command": "desktop/linux/pack.sh"
+            }
+        },
         "lint": {
             "executor": "nx:run-commands",
             "options": {
