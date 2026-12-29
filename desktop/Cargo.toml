@@ -33,6 +33,7 @@ windows = { version = "0.62", features = ["Foundation", "Security_Cryptography",
 
 [build-dependencies]
 graphql_client_codegen = "0.16"
+static_vcruntime = "3"
 syn = { version = "3", default-features = false }
 
 [dev-dependencies]

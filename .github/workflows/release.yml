@@ -28,6 +28,8 @@ jobs:
         with:
           node-version: 24
       - run: npm ci --prefix web && npm ci --prefix desktop/ui
+      # Makes the installer.
+      - run: test -e "/c/Program Files (x86)/NSIS/makensis.exe" || choco install nsis --yes --no-progress
       # Partner Center shows the values under "Product identity".
       - run: |
           : "${WINDOWS_PACKAGE_NAME:?}" "${WINDOWS_PUBLISHER:?}" "${WINDOWS_PUBLISHER_NAME:?}"
@@ -41,6 +43,13 @@ jobs:
         with:
           name: Platrium for the Microsoft Store
           path: desktop/target/windows/Platrium.msix
+          if-no-files-found: error
+      - shell: pwsh
+        run: desktop/windows/check.ps1 desktop/target/windows/platrium-x86_64.exe
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-x86_64
+          path: desktop/target/windows/platrium-x86_64.exe
           if-no-files-found: error
 
   linux:
@@ -109,7 +118,7 @@ jobs:
   publish:
     name: Publish
     if: github.ref_type == 'tag'
-    needs: [linux, linux-install]
+    needs: [linux, linux-install, windows]
     runs-on: ubuntu-24.04
     environment: release
     concurrency: publish
@@ -132,6 +141,10 @@ jobs:
           pattern: linux-*
           path: packages
           merge-multiple: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows-x86_64
+          path: windows
       - run: sudo apt-get update && sudo apt-get install -y apt-utils createrepo-c rpm
       # The packages have the public key, so another one would end the updates of everybody.
       - run: |
@@ -148,6 +161,9 @@ jobs:
           upload --include "deb/pool/*" --include "rpm/*.rpm"
           upload --include "latest/*" --include "deb/dists/*/Packages" --include "rpm/repodata/*" --exclude "rpm/repodata/repomd.*" --cache-control no-cache
           upload --include "deb/dists/stable/*Release" --include "rpm/repodata/repomd.*" --cache-control no-cache
-      - run: gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes packages/*
+      - run: |
+          aws s3 cp --no-progress windows/platrium-x86_64.exe "s3://platrium-releases/windows/$GITHUB_REF_NAME/platrium-x86_64.exe"
+          aws s3 cp --no-progress windows/platrium-x86_64.exe s3://platrium-releases/windows/latest/platrium-x86_64.exe --cache-control no-cache
+      - run: gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes packages/* windows/*
         env:
           GH_TOKEN: ${{ github.token }}
