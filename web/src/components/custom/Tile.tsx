@@ -37,17 +37,18 @@ export function Tile({
   return (
     <div
       className={cn(
-        "group/tile aspect-7/5 w-full cursor-pointer rounded-2xl text-left transition-[padding] duration-150 select-none motion-reduce:transition-none",
-        // The frame takes its room from the tile, so that the edge of a list can't cut it off.
-        selected && "bg-primary/25 p-1.5 ring-2 ring-primary ring-inset",
+        "group/tile relative aspect-7/5 w-full cursor-pointer rounded-2xl text-left select-none",
+        selected && "bg-primary/25 ring-2 ring-primary ring-inset",
         className
       )}
       {...props}
     >
       <div
         className={cn(
-          "relative isolate flex size-full items-center justify-center overflow-hidden bg-background",
-          selected ? "rounded-[0.7rem]" : "rounded-2xl"
+          "absolute isolate flex items-center justify-center overflow-hidden bg-background transition-[inset] duration-150 motion-reduce:transition-none",
+          // The frame takes its room from the tile, so that the edge of a list can't cut it off.
+          // Not with padding, which makes the tile higher in WebKit.
+          selected ? "inset-1.5 rounded-[0.7rem]" : "inset-0 rounded-2xl"
         )}
       >
         <div
