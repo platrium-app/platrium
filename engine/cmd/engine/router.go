@@ -156,7 +156,7 @@ func newRouter(a *app.App, edition *edition) (*chi.Mux, gqlgraphql.ExecutableSch
 		Searcher:     search.New(a.DB, a.FSOps, a.Authz),
 		IdpAdmin:     orchestrator.NewIdpAdmin(userStore, idpStore, oidcStore, oidcClient, oidcEndpoints),
 	}
-	schema := edition.schema(gqlResolver, a.DB, tenantOrchestrator)
+	schema := edition.schema(a, gqlResolver, tenantOrchestrator)
 	graphqlSrv := newGraphQLServer(tokenStore, schema)
 
 	graphqlSrv.SetErrorPresenter(graphql.ErrorPresenter)
@@ -185,6 +185,9 @@ func newRouter(a *app.App, edition *edition) (*chi.Mux, gqlgraphql.ExecutableSch
 
 	// It has tokens of its own, which nothing under /api knows.
 	router.Post(api.StorageEventsRoute, api.StorageEvents(a.Backends))
+	if err := edition.routes(router, a, userStore, userOrchestrator); err != nil {
+		return nil, nil, err
+	}
 	router.Route("/api", func(r chi.Router) {
 		r.Use(setupService.Gate("/api/setup", "/api/health", "/api/health/ready"))
 		r.Use(onlyPath("/api/setup", setup.RequireJSON))

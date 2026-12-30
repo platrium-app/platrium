@@ -171,7 +171,7 @@ sequenceDiagram
     `GrantInitial` makes the creator the first admin of a new drive, with no acting user. It is tagged `OpInitial` and skips the rules that check what the actor requested. It still goes through `never-orphan`.
   </Accordion>
   <Accordion title="What about group membership?">
-    A group counts as a manager only while somebody is in it, directly or through a nested group. So taking people out of a group, or deleting it, is refused too if a shared drive would have no manager left. These changes lock the drives that the group manages first and the tenant after that, always in this order, and compare which drives have a manager before and after.
+    A group counts as a manager only while somebody is in it, directly or through a nested group. So taking people out of a group, or deleting it, is refused too if a shared drive would have no manager left. Only [an identity provider](../identity/scim#groups) can do that to its own groups. These changes lock the drives that the group manages first and the tenant after that, always in this order, and compare which drives have a manager before and after.
   </Accordion>
 </Accordions>
 

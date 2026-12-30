@@ -91,7 +91,7 @@ The value is sealed (encrypted and authenticated) with a key derived from `PLATR
 
 ## Who Gets An Account
 
-Identity is the pair **(provider, subject)**: the provider's own stable ID for the person (OIDC's `sub`), never their email.
+Identity is the pair **(provider, subject)**: the provider's own stable ID for the person, never their email. That is OIDC's `sub`, or `oid` if an administrator chose the object ID of Microsoft Entra.
 
 :::warning
 Platrium **never links an external sign-in to an existing user by email.** If it did, anyone who could get a provider to claim `admin@acme.com` would become the admin. A person arriving through Okta with the admin's email address gets their *own* separate account, as a plain member.
@@ -105,7 +105,7 @@ Each external provider carries a **provisioning policy**, the same for every pro
 | `defaultRole` | The role a created user starts with. Never an administrative role (see below). |
 | `allowedEmailDomains` | When not empty, only these email domains may sign in. |
 
-On every sign-in the user's **email and display name are refreshed** from the provider, which is the source of truth for who they are. Their `external_id` never changes.
+On every sign-in the user's **email and display name are refreshed** from the provider, which is the source of truth for who they are. A sign-in never changes their `external_id`.
 
 <Accordions>
   <Accordion title="Why can't an identity provider make administrators?">
@@ -116,7 +116,7 @@ On every sign-in the user's **email and display name are refreshed** from the pr
     A rule like "members of this group are admins" would be an explicit, audited mapping, designed on its own.
   </Accordion>
   <Accordion title="What about groups?">
-    Platrium doesn't mirror them. Mirroring a provider's groups into Platrium means adding and removing memberships on every login, with edge cases (a provider that drops the claim for users with too many groups would silently wipe memberships). Enterprises that need it have SCIM, which is built for exactly that.
+    A sign-in doesn't mirror them. Mirroring a provider's groups into Platrium means adding and removing memberships on every login, with edge cases (a provider that drops the claim for users with too many groups would silently wipe memberships). Enterprises that need it have [SCIM](../identity/scim), which is built for exactly that.
   </Accordion>
 </Accordions>
 
@@ -141,6 +141,7 @@ A provider is two rows. `idp_providers` holds what every provider has (name, typ
 | `issuer` | Fixed at creation (see below) |
 | `client_id`, `client_secret` | The secret is **sealed** (`enc:v1:...`), bound to the provider's ID |
 | `scopes` | Requested in addition to `openid` |
+| `subject_claim` | What people are known by: `sub`, the default, or `oid` |
 | `email_claim`, `name_claim`, `picture_claim` | Default to `email`, `name`, `picture` |
 | `require_email_verified` | On by default |
 | `extra_auth_params` | For providers that need more, such as Auth0's `audience` |

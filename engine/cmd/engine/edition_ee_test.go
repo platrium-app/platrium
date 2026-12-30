@@ -19,6 +19,7 @@ import (
 	collector "go.opentelemetry.io/proto/otlp/collector/logs/v1"
 
 	"platrium/internal/audit"
+	"platrium/internal/audit/audittest"
 	"platrium/internal/connectors/redis/redistest"
 	"platrium/internal/infra/db/ent"
 	"platrium/internal/infra/storage"
@@ -28,18 +29,26 @@ import (
 var unseen = map[audit.Action]string{
 	audit.ServerStopped:      "in TestTheServerStartsAndStops",
 	audit.DestinationChanged: inItsOwnTest, audit.DestinationEnabled: inItsOwnTest, audit.DestinationDisabled: inItsOwnTest,
+	audit.ProvisioningEnabled: inProvisioningTest, audit.ProvisioningTokenChanged: inProvisioningTest, audit.ProvisioningDisabled: inProvisioningTest,
+	audit.DriveWithoutAdmin:  "in the tests of the scim package",
 	audit.DestinationDeleted: inItsOwnTest, audit.DestinationTested: inItsOwnTest, audit.DestinationWorks: "in the tests of the auditlog package",
 }
 
-const inItsOwnTest = "in TestAuditLogAPI"
+const (
+	inItsOwnTest       = "in TestAuditLogAPI"
+	inProvisioningTest = "in TestProvisioningAPI"
+)
 
 func init() {
 	maps.Copy(unrecorded, map[string]string{
-		"mutation saveAuditDestination":   inItsOwnTest,
-		"mutation setAuditLogEnabled":     inItsOwnTest,
-		"mutation testAuditLog":           inItsOwnTest,
-		"mutation deleteAuditDestination": inItsOwnTest,
-		"job send_audit_events":           "it sends the events of others",
+		"mutation saveAuditDestination":    inItsOwnTest,
+		"mutation setAuditLogEnabled":      inItsOwnTest,
+		"mutation testAuditLog":            inItsOwnTest,
+		"mutation deleteAuditDestination":  inItsOwnTest,
+		"mutation createProvisioningToken": inProvisioningTest,
+		"mutation disableProvisioning":     inProvisioningTest,
+		"/api/scim/v2/*":                   "in the tests of the scim package",
+		"job send_audit_events":            "it sends the events of others",
 	})
 }
 
@@ -199,5 +208,50 @@ func TestAuditLogAPI(t *testing.T) {
 	to.waitFor(t, audit.DestinationDeleted)
 	if got := look(); !strings.Contains(got, "destination:<nil>") {
 		t.Errorf("after it was deleted: %s", got)
+	}
+}
+
+// An administrator lets an identity provider manage its users, which the whole server then
+// takes from it, without a session and only with the token.
+func TestProvisioningAPI(t *testing.T) {
+	s := newServer(t, false)
+	s.signIn()
+	s.take()
+	idp := s.DB.IdpProvider.Create().SetTenantID(s.DB.Tenant.Query().OnlyIDX(t.Context())).SetType("OIDC").SetName("Okta").SaveX(t.Context()).ID
+	token := func(want audit.Action) string {
+		t.Helper()
+		data, errors := s.ask(fmt.Sprintf(`mutation { createProvisioningToken(providerId: %q) { token provider { enabled tokenPrefix } } }`, idp))
+		if errors != "" {
+			t.Fatal(errors)
+		}
+		s.record("mutation createProvisioningToken", want)
+		return s.secret(data["createProvisioningToken"].(map[string]any)["token"].(string))
+	}
+	old, secret := token(audit.ProvisioningEnabled), token(audit.ProvisioningTokenChanged)
+
+	const path = "/api/scim/v2/Users"
+	person := map[string]any{"schemas": []string{"urn:ietf:params:scim:schemas:core:2.0:User"}, "userName": "bo@example.com", "externalId": "00u1", "active": true}
+	s.request(http.MethodPost, path, person, http.StatusUnauthorized) // with the session of an administrator
+	s.bearer = old
+	s.request(http.MethodPost, path, person, http.StatusUnauthorized)
+	s.bearer = secret
+	s.request(http.MethodPost, path, person, http.StatusCreated)
+	events := s.take()
+	if len(events) != 1 || events[0].Action != audit.UserCreated || events[0].Actor.Name != "Okta" || events[0].Address != "127.0.0.1" {
+		t.Errorf("recorded %+v", events)
+	}
+	s.request(http.MethodGet, "/api/auth/me", nil, http.StatusUnauthorized) // the token is good for nothing else
+	s.bearer = ""
+
+	data, errors := s.ask("{ provisioning { url providers { id name enabled userCount groupCount lastUsedAt } } }")
+	if got := fmt.Sprint(data, errors); !strings.Contains(got, "url:"+s.url+"/api/scim/v2") || !strings.Contains(got, "userCount:1") || strings.Contains(got, "lastUsedAt:<nil>") {
+		t.Errorf("it says %s", got)
+	}
+	s.take()
+	s.mutate(fmt.Sprintf(`disableProvisioning(providerId: %q) { id }`, idp), audit.ProvisioningDisabled)
+	s.bearer = secret
+	s.request(http.MethodGet, path, nil, http.StatusUnauthorized)
+	if text := audittest.JSON(s.all); strings.Contains(text, secret) {
+		t.Error("the token is in the audit log")
 	}
 }

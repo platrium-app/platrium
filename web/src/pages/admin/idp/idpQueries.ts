@@ -18,6 +18,7 @@ export const IDENTITY_PROVIDERS = graphql(`
           issuer
           clientId
           scopes
+          subjectClaim
           emailClaim
           nameClaim
           pictureClaim

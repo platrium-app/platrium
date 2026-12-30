@@ -13,6 +13,7 @@ var unseen = map[audit.Action]string{
 	audit.DestinationChanged: enterprise, audit.DestinationEnabled: enterprise, audit.DestinationDisabled: enterprise,
 	audit.StoragePoolAdded: enterprise, audit.StoragePoolRenamed: enterprise, audit.StoragePoolRemoved: enterprise, audit.StoragePoolSet: enterprise, audit.TenantPoolSet: enterprise,
 	audit.DeduplicationChanged: enterprise, audit.DestinationDeleted: enterprise, audit.DestinationTested: enterprise, audit.DestinationWorks: enterprise,
+	audit.ProvisioningEnabled: enterprise, audit.ProvisioningTokenChanged: enterprise, audit.ProvisioningDisabled: enterprise, audit.DriveWithoutAdmin: enterprise,
 }
 
 // edition does what only this edition offers.

@@ -1,5 +1,5 @@
 import { lazy } from "react"
-import { Building2, ScrollText } from "lucide-react"
+import { Building2, RefreshCw, ScrollText } from "lucide-react"
 import type { Edition } from "@/edition/types"
 import { TenantLogin } from "./login/TenantLogin"
 import { StorageActions } from "./storage/StorageActions"
@@ -10,6 +10,15 @@ import { PoolTenants } from "./storage/PoolTenants"
 /** What the enterprise edition adds to the web app. */
 const edition: Edition = {
   adminPages: [
+    {
+      id: "admin-provisioning",
+      label: "SCIM Provisioning",
+      icon: RefreshCw,
+      path: "/admin/provisioning",
+      group: "Security",
+      requires: "IDP_MANAGE",
+      view: lazy(() => import("./provisioning/AdminProvisioningView")),
+    },
     {
       id: "admin-tenants",
       label: "Tenants",

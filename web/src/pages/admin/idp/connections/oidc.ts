@@ -8,6 +8,8 @@ export interface OidcState {
   clientSecret: string
   /** Extra scopes, separated by spaces or commas. `openid` is always requested. */
   scopes: string
+  /** The claim that people are known by. */
+  subjectClaim: string
   emailClaim: string
   nameClaim: string
   pictureClaim: string
@@ -31,6 +33,7 @@ export const oidcConnection: ConnectionType<OidcState> = {
     clientId: "",
     clientSecret: "",
     scopes: "email profile",
+    subjectClaim: "sub",
     emailClaim: "",
     nameClaim: "",
     pictureClaim: "",
@@ -44,6 +47,7 @@ export const oidcConnection: ConnectionType<OidcState> = {
       clientId: c?.clientId ?? "",
       clientSecret: "",
       scopes: (c?.scopes ?? []).join(" "),
+      subjectClaim: c?.subjectClaim ?? "sub",
       emailClaim: c?.emailClaim ?? "",
       nameClaim: c?.nameClaim ?? "",
       pictureClaim: c?.pictureClaim ?? "",
@@ -58,6 +62,7 @@ export const oidcConnection: ConnectionType<OidcState> = {
       clientId: s.clientId.trim(),
       clientSecret: s.clientSecret,
       scopes: splitList(s.scopes),
+      subjectClaim: s.subjectClaim,
       emailClaim: s.emailClaim.trim() || undefined,
       nameClaim: s.nameClaim.trim() || undefined,
       pictureClaim: s.pictureClaim.trim() || undefined,
@@ -75,6 +80,7 @@ export const oidcConnection: ConnectionType<OidcState> = {
           // Empty keeps the stored secret.
           clientSecret: s.clientSecret || undefined,
           scopes: splitList(s.scopes),
+          subjectClaim: s.subjectClaim,
           emailClaim: s.emailClaim.trim(),
           nameClaim: s.nameClaim.trim(),
           pictureClaim: s.pictureClaim.trim(),

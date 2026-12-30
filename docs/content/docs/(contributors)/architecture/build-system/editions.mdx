@@ -64,8 +64,12 @@ Two files next to `main.go` say what an edition adds. The build tag picks one of
 
   func (edition) extend(*app.App) app.Extension { return app.Extension{} }
 
-  func (edition) schema(core *graphql.Resolver, _ *db.DB, _ *orchestrator.TenantOrchestrator) gqlgraphql.ExecutableSchema {
+  func (edition) schema(_ *app.App, core *graphql.Resolver, _ *orchestrator.TenantOrchestrator) gqlgraphql.ExecutableSchema {
   	return graphql.NewExecutableSchema(graphql.Config{Resolvers: core, Directives: core.Directives()})
+  }
+
+  func (edition) routes(chi.Router, *app.App, *identity.UserStore, *orchestrator.UserOrchestrator) error {
+  	return nil
   }
   ```
   </Tab>
@@ -80,14 +84,23 @@ Two files next to `main.go` say what an edition adds. The build tag picks one of
   	return e.auditLog.Extension()
   }
 
-  func (e *edition) schema(core *graphql.Resolver, database *db.DB, setup *orchestrator.TenantOrchestrator) gqlgraphql.ExecutableSchema {
+  func (e *edition) schema(a *app.App, core *graphql.Resolver, setup *orchestrator.TenantOrchestrator) gqlgraphql.ExecutableSchema {
   	core.FSOps.TenantLimit = tenants.Limit
   	license := licensing.New()
   	return eegraphql.NewSchema(&eegraphql.Resolver{
-  		Core: core, TenantAdmin: tenants.NewAdmin(database, core.UserStore, setup, license),
+  		Core: core, TenantAdmin: tenants.NewAdmin(a.DB, core.UserStore, setup, license),
   		AuditLogAdmin: auditlog.NewAdmin(e.auditLog, core.UserStore, license),
-  		TenantStorageAdmin: tenantstorage.NewAdmin(database, core.UserStore, core.Backends, license),
+  		TenantStorageAdmin: tenantstorage.NewAdmin(a.DB, core.UserStore, core.Backends, license),
+  		ProvisioningAdmin: eescim.NewAdmin(a.DB, core.UserStore, core.IdpStore, license, a.Config.AppURL),
   	})
+  }
+
+  func (*edition) routes(r chi.Router, a *app.App, users *identity.UserStore, provisioner *orchestrator.UserOrchestrator) error {
+  	scim, err := eescim.NewServer(a.DB, users, provisioner, a.Authz, a.Config.AppURL)
+  	if err == nil {
+  		r.Handle(eescim.Path+"/*", scim)
+  	}
+  	return err
   }
   ```
   </Tab>
@@ -95,10 +108,11 @@ Two files next to `main.go` say what an edition adds. The build tag picks one of
 
 - **`extend`** returns what the edition adds to every process, as an `app.Extension`: Job Groups, a recorder for the [audit log](../audit-log.mdx), and something to do at the start. The worker has the same pair of files in `cmd/worker/`, since it runs the jobs in a cluster.
 - **`schema`** returns the GraphQL API, which only the engine has.
+- **`routes`** adds other routes of the engine, such as [SCIM](../identity/scim). They have no session, and check who is asking by themselves.
 
 Each enterprise feature has a name in `internal/ee/licensing`. It asks the license there when an administrator sets it up or changes it, and never for what is already set up.
 
-The rest of the engine is the same in both editions and doesn't know which one it is in. That goes for the database too: both have the same tables, so `tenants.storage_limit` exists in the Community Edition, where nothing reads it. `cluster.shares_chunks` and `tenant_storages` are read in both, but only the Enterprise Edition can change them.
+The rest of the engine is the same in both editions and doesn't know which one it is in. That goes for the database too: both have the same tables, so `tenants.storage_limit` exists in the Community Edition, where nothing reads it. `cluster.shares_chunks` and `tenant_storages` are read in both, but only the Enterprise Edition can change them. Nothing in the Community Edition uses `scim_connections` and `scim_users`.
 
 ## The Rust SDK (Heavy Client)
 

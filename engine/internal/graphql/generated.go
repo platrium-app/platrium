@@ -409,6 +409,7 @@ type ComplexityRoot struct {
 		RedirectURI          func(childComplexity int) int
 		RequireEmailVerified func(childComplexity int) int
 		Scopes               func(childComplexity int) int
+		SubjectClaim         func(childComplexity int) int
 	}
 
 	OidcDiscoveryResult struct {
@@ -2724,6 +2725,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.OidcConfig.Scopes(childComplexity), true
+	case "OidcConfig.subjectClaim":
+		if e.ComplexityRoot.OidcConfig.SubjectClaim == nil {
+			break
+		}
+
+		return e.ComplexityRoot.OidcConfig.SubjectClaim(childComplexity), true
 
 	case "OidcDiscoveryResult.authorizationEndpoint":
 		if e.ComplexityRoot.OidcDiscoveryResult.AuthorizationEndpoint == nil {
@@ -4563,6 +4570,8 @@ type OidcConfig {
   clientId: String!
   "Scopes requested in addition to ` + "`" + `openid` + "`" + `."
   scopes: [String!]!
+  "The claim that people are known by."
+  subjectClaim: String!
   emailClaim: String!
   nameClaim: String!
   pictureClaim: String!
@@ -4583,6 +4592,8 @@ input OidcConfigInput {
   clientId: String!
   clientSecret: String!
   scopes: [String!]
+  "The claim that people are known by: sub, which is the default, or oid for the object ID of Microsoft Entra."
+  subjectClaim: String
   "Which claim holds each attribute. Default: email, name, picture."
   emailClaim: String
   nameClaim: String
@@ -4618,6 +4629,8 @@ input UpdateOidcConfigInput {
   "Leave out to keep the current secret."
   clientSecret: String
   scopes: [String!]
+  "Who signed in before is somebody new after this changes."
+  subjectClaim: String
   emailClaim: String
   nameClaim: String
   pictureClaim: String
@@ -16613,6 +16626,29 @@ func (ec *executionContext) fieldContext_OidcConfig_scopes(_ context.Context, fi
 	return graphql.NewScalarFieldContext("OidcConfig", field, false, false, errors.New("field of type String does not have child fields"))
 }
 
+func (ec *executionContext) _OidcConfig_subjectClaim(ctx context.Context, field graphql.CollectedField, obj *OidcConfig) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_OidcConfig_subjectClaim(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.SubjectClaim, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_OidcConfig_subjectClaim(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("OidcConfig", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
 func (ec *executionContext) _OidcConfig_emailClaim(ctx context.Context, field graphql.CollectedField, obj *OidcConfig) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -23582,7 +23618,7 @@ func (ec *executionContext) unmarshalInputOidcConfigInput(ctx context.Context, o
 		asMap["requireEmailVerified"] = true
 	}
 
-	fieldsInOrder := [...]string{"issuer", "clientId", "clientSecret", "scopes", "emailClaim", "nameClaim", "pictureClaim", "requireEmailVerified", "extraAuthParams"}
+	fieldsInOrder := [...]string{"issuer", "clientId", "clientSecret", "scopes", "subjectClaim", "emailClaim", "nameClaim", "pictureClaim", "requireEmailVerified", "extraAuthParams"}
 	for _, k := range fieldsInOrder {
 		v, ok := asMap[k]
 		if !ok {
@@ -23617,6 +23653,13 @@ func (ec *executionContext) unmarshalInputOidcConfigInput(ctx context.Context, o
 				return it, err
 			}
 			it.Scopes = data
+		case "subjectClaim":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("subjectClaim"))
+			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.SubjectClaim = data
 		case "emailClaim":
 			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("emailClaim"))
 			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
@@ -23923,7 +23966,7 @@ func (ec *executionContext) unmarshalInputUpdateOidcConfigInput(ctx context.Cont
 		asMap[k] = v
 	}
 
-	fieldsInOrder := [...]string{"clientId", "clientSecret", "scopes", "emailClaim", "nameClaim", "pictureClaim", "requireEmailVerified", "extraAuthParams"}
+	fieldsInOrder := [...]string{"clientId", "clientSecret", "scopes", "subjectClaim", "emailClaim", "nameClaim", "pictureClaim", "requireEmailVerified", "extraAuthParams"}
 	for _, k := range fieldsInOrder {
 		v, ok := asMap[k]
 		if !ok {
@@ -23951,6 +23994,13 @@ func (ec *executionContext) unmarshalInputUpdateOidcConfigInput(ctx context.Cont
 				return it, err
 			}
 			it.Scopes = data
+		case "subjectClaim":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("subjectClaim"))
+			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.SubjectClaim = data
 		case "emailClaim":
 			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("emailClaim"))
 			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
@@ -26809,6 +26859,11 @@ func (ec *executionContext) _OidcConfig(ctx context.Context, sel ast.SelectionSe
 			}
 		case "scopes":
 			out.Values[i] = ec._OidcConfig_scopes(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "subjectClaim":
+			out.Values[i] = ec._OidcConfig_subjectClaim(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}

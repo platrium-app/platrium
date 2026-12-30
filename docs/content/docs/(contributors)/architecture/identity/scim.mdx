@@ -1,0 +1,73 @@
+---
+title: SCIM Provisioning
+description: How an identity provider keeps the users and groups of Platrium up to date all by itself.
+---
+
+import { Accordion, Accordions } from 'fumadocs-ui/components/accordion';
+
+Somebody joins the company, moves to another team, or leaves. Okta, Microsoft Entra and friends know it first, and with **SCIM 2.0** they tell Platrium right away. Nobody has to sign in for that, and nobody has to copy anything!
+
+:::info
+SCIM is part of the Enterprise Edition. The code is `engine/internal/ee/scim`, the admin API is `api/graphql/ee/provisioning.graphql`, and the page **SCIM Provisioning** is in `web/src/ee/provisioning`.
+:::
+
+## The Big Picture
+
+```mermaid
+flowchart TD
+    classDef outside fill:#3b82f6,stroke:#2563eb,stroke-width:2px,color:#fff,rx:6px,ry:6px;
+    classDef scim fill:#8b5cf6,stroke:#7c3aed,stroke-width:2px,color:#fff,rx:6px,ry:6px;
+    classDef core fill:#10b981,stroke:#059669,stroke-width:2px,color:#fff,rx:6px,ry:6px;
+
+    P["Identity provider"]:::outside -->|"/api/scim/v2 + token"| L["elimity-com/scim<br/>speaks the protocol"]:::scim
+    L --> S["eescim<br/>users, groups, filters"]:::scim
+    S --> U["UserOrchestrator<br/>and the users table"]:::core
+    S --> G["authz.Membership<br/>and the groups table"]:::core
+```
+
+The library reads requests, checks them against the schemas of the standard and writes the answers. Our part is small: it turns what it is told into the **same users and groups** as everywhere else. A group from Okta can be shared with like any other, and a new user gets their private drive just as if they had signed in.
+
+## Who Is Asking?
+
+Every provider has a token of its own, and the token says which provider and which tenant a request is about. The address is the same for all. A provider only sees and changes what is its own. Anything else is `404`, whether it exists or not.
+
+Only the SHA-256 of a token is stored, in `scim_connections`. A new token replaces the old one at once. Turning SCIM off deletes the row, and users and groups stay as they are. Disabling the provider for sign-ins is separate, and doesn't stop SCIM.
+
+## Users
+
+| SCIM | Platrium |
+|---|---|
+| `externalId` | `external_id`, the ID that the person also signs in with. Required. |
+| `userName` | Unique within the provider, in any case. Only SCIM uses it. |
+| `displayName`, else `name` | The name |
+| The primary address of `emails`, else that for work, else `userName` | The email address |
+| `active` | `disabled_at` |
+
+Everything else is ignored, passwords included. What a provider reads back, such as the parts of a name, is kept in `scim_users`.
+
+- **Somebody who signed in before** is taken over if the `externalId` is theirs. Never because of an email address, for [the same reason as at sign-in](../authn/oidc#who-gets-an-account).
+- **Deleting** a user disables them and takes them out of the provider's groups. Their files stay. If the provider creates them again, they have it all back.
+- **Roles** are Platrium's own. New users get the default role of the provider.
+
+<Accordions>
+  <Accordion title="What if an administrator and the provider disagree?">
+    Whoever an administrator disabled stays disabled, even if the provider says `active: true`. `scim_users.deactivated_at` tells whether it was the provider that disabled somebody, and only that can it undo.
+
+    The provider can't disable the last administrator who can assign roles either. It gets a `403`, so nobody is locked out by a wrong rule in Okta.
+  </Accordion>
+  <Accordion title="Why does Microsoft Entra need a setting?">
+    Entra's `sub` is another one for every application, and it never sends it over SCIM. What both have is the object ID. So the OIDC settings can say that people are known by the claim `oid`, and Entra sends `objectId` as the `externalId`.
+  </Accordion>
+</Accordions>
+
+## Groups
+
+Members are users and groups of the same provider. A name only has to be unique within the provider, because it can't know the others. Groups without an `externalId`, as Okta sends them, get their own ID as one.
+
+All changes go through `authz.Membership`, so they lock the same drives and [flatten nested groups](../authz/capabilities#groups-flatten-the-small-side) the same way.
+
+There is one difference. When an administrator takes the last admin away from a shared drive, that is refused. A provider would just send it again forever, so `Membership.ForProvider()` does it, and the [audit log](../audit-log) records `drive.without_admin`.
+
+## Finding Things
+
+Providers look for users and groups before they create them, so filters matter. `eq` works with `and`, `or` and `not`, for the ID, `externalId`, `userName`, `displayName`, `active`, `emails` and `members`. Any other filter is refused with `invalidFilter`, instead of an answer that is wrong. A page has at most 200 results.

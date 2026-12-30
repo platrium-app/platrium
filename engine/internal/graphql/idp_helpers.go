@@ -27,6 +27,7 @@ func mapIdentityProvider(m *orchestrator.ManagedIdp) *IdentityProvider {
 			Issuer:               m.OIDC.Issuer,
 			ClientID:             m.OIDC.ClientID,
 			Scopes:               nonNil(m.OIDC.Scopes),
+			SubjectClaim:         m.OIDC.SubjectClaim,
 			EmailClaim:           m.OIDC.EmailClaim,
 			NameClaim:            m.OIDC.NameClaim,
 			PictureClaim:         m.OIDC.PictureClaim,
@@ -90,6 +91,7 @@ func oidcConfigFromInput(in *OidcConfigInput) (oidc.Config, error) {
 		ClientID:             in.ClientID,
 		ClientSecret:         in.ClientSecret,
 		Scopes:               in.Scopes,
+		SubjectClaim:         deref(in.SubjectClaim, ""),
 		EmailClaim:           deref(in.EmailClaim, ""),
 		NameClaim:            deref(in.NameClaim, ""),
 		PictureClaim:         deref(in.PictureClaim, ""),
@@ -102,6 +104,7 @@ func oidcUpdateFromInput(in UpdateOidcConfigInput) (oidc.UpdateParams, error) {
 	p := oidc.UpdateParams{
 		ClientID:             in.ClientID,
 		ClientSecret:         in.ClientSecret,
+		SubjectClaim:         in.SubjectClaim,
 		EmailClaim:           in.EmailClaim,
 		NameClaim:            in.NameClaim,
 		PictureClaim:         in.PictureClaim,

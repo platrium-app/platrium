@@ -106,6 +106,10 @@ type Membership interface {
 	// DeleteGroup removes a group, its memberships and what was shared with it. The same
 	// rule applies.
 	DeleteGroup(ctx context.Context, tenantID, groupID string) error
+	// ForProvider returns a Membership for what an identity provider says about its own
+	// groups. It is never refused for leaving a shared drive without anybody who manages it,
+	// because the provider would only try again. The audit log says so instead.
+	ForProvider() Membership
 }
 
 // Authorizer is what an authz engine implements: every part of the contract.

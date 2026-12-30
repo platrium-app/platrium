@@ -28,7 +28,7 @@ func newTestFlow(t *testing.T) (*oidctest.Provider, *Client, *Config) {
 	cfg := &Config{
 		IdpID: "idp_1", TenantID: "t1",
 		Issuer: idp.Issuer(), ClientID: idp.ClientID, ClientSecret: idp.ClientSecret,
-		EmailClaim: "email", NameClaim: "name", PictureClaim: "picture",
+		SubjectClaim: "sub", EmailClaim: "email", NameClaim: "name", PictureClaim: "picture",
 		RequireEmailVerified: true,
 	}
 	return idp, NewClient(ep, testSealer(), onThisMachine), cfg
@@ -319,6 +319,20 @@ func TestCustomClaimMapping(t *testing.T) {
 	h := res.Handoff
 	if h.Email != "al@acme.com" || h.DisplayName != "Al" {
 		t.Errorf("handoff = %+v", h)
+	}
+}
+
+// Microsoft Entra knows people by their object ID, of which only the ID token is proof.
+func TestSubjectClaim(t *testing.T) {
+	idp, c, cfg := newTestFlow(t)
+	cfg.SubjectClaim = "oid"
+	idp.Userinfo = map[string]any{"oid": "from userinfo"}
+	if _, err := signIn(t, idp, c, cfg, "/"); !errors.Is(err, ErrRejected) {
+		t.Errorf("signed in without the claim: %v", err)
+	}
+	idp.Tweak = func(cl map[string]any) { cl["oid"] = "object-1" }
+	if res, err := signIn(t, idp, c, cfg, "/"); err != nil || res.Handoff.SubjectID != "object-1" {
+		t.Errorf("res = %+v, err = %v", res, err)
 	}
 }
 

@@ -538,7 +538,9 @@ type OidcConfig struct {
 	Issuer   string `json:"issuer"`
 	ClientID string `json:"clientId"`
 	// Scopes requested in addition to `openid`.
-	Scopes               []string     `json:"scopes"`
+	Scopes []string `json:"scopes"`
+	// The claim that people are known by.
+	SubjectClaim         string       `json:"subjectClaim"`
 	EmailClaim           string       `json:"emailClaim"`
 	NameClaim            string       `json:"nameClaim"`
 	PictureClaim         string       `json:"pictureClaim"`
@@ -556,6 +558,8 @@ type OidcConfigInput struct {
 	ClientID     string   `json:"clientId"`
 	ClientSecret string   `json:"clientSecret"`
 	Scopes       []string `json:"scopes,omitempty"`
+	// The claim that people are known by: sub, which is the default, or oid for the object ID of Microsoft Entra.
+	SubjectClaim *string `json:"subjectClaim,omitempty"`
 	// Which claim holds each attribute. Default: email, name, picture.
 	EmailClaim   *string `json:"emailClaim,omitempty"`
 	NameClaim    *string `json:"nameClaim,omitempty"`
@@ -892,8 +896,10 @@ type UpdateIdentityProviderInput struct {
 type UpdateOidcConfigInput struct {
 	ClientID *string `json:"clientId,omitempty"`
 	// Leave out to keep the current secret.
-	ClientSecret         *string           `json:"clientSecret,omitempty"`
-	Scopes               []string          `json:"scopes,omitempty"`
+	ClientSecret *string  `json:"clientSecret,omitempty"`
+	Scopes       []string `json:"scopes,omitempty"`
+	// Who signed in before is somebody new after this changes.
+	SubjectClaim         *string           `json:"subjectClaim,omitempty"`
 	EmailClaim           *string           `json:"emailClaim,omitempty"`
 	NameClaim            *string           `json:"nameClaim,omitempty"`
 	PictureClaim         *string           `json:"pictureClaim,omitempty"`

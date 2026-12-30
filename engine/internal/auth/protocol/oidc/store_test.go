@@ -67,7 +67,7 @@ func TestCreateAndGet(t *testing.T) {
 		t.Errorf("domains = %v, want lowercased", got)
 	}
 	// Optional inputs are filled with the OIDC standards; openid is implied.
-	if cfg.EmailClaim != "email" || cfg.NameClaim != "name" || cfg.PictureClaim != "picture" {
+	if cfg.SubjectClaim != "sub" || cfg.EmailClaim != "email" || cfg.NameClaim != "name" || cfg.PictureClaim != "picture" {
 		t.Errorf("claims = %+v", cfg)
 	}
 	if len(cfg.Scopes) != 1 || cfg.Scopes[0] != "groups" {
@@ -118,6 +118,7 @@ func TestCreateValidation(t *testing.T) {
 	ctx := context.Background()
 
 	cases := map[string]func(p *CreateParams){
+		"subject people choose":    func(p *CreateParams) { p.SubjectClaim = "email" },
 		"plain http issuer":        func(p *CreateParams) { p.Issuer = "http://idp.acme.com" },
 		"issuer with query":        func(p *CreateParams) { p.Issuer = "https://idp.acme.com/?x=1" },
 		"not a url":                func(p *CreateParams) { p.Issuer = "idp.acme.com" },

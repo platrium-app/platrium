@@ -43,6 +43,35 @@ type AuditLog struct {
 	Destination *AuditDestination `json:"destination,omitempty"`
 }
 
+type NewProvisioningToken struct {
+	// It can't be read again.
+	Token    string                `json:"token"`
+	Provider *ProvisioningProvider `json:"provider"`
+}
+
+// How identity providers manage their users and groups by themselves, over SCIM.
+type Provisioning struct {
+	// The address that every provider sends its changes to. Its token says which one it is.
+	URL string `json:"url"`
+	// The external identity providers. The built-in one isn't one of them.
+	Providers []*ProvisioningProvider `json:"providers"`
+}
+
+type ProvisioningProvider struct {
+	// The ID of the identity provider.
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Enabled bool   `json:"enabled"`
+	// How the token starts. Null if there is none.
+	TokenPrefix    *string    `json:"tokenPrefix,omitempty"`
+	TokenCreatedAt *time.Time `json:"tokenCreatedAt,omitempty"`
+	// When the provider last sent something, to the minute.
+	LastUsedAt *time.Time `json:"lastUsedAt,omitempty"`
+	// How many users and groups the provider manages.
+	UserCount  int `json:"userCount"`
+	GroupCount int `json:"groupCount"`
+}
+
 // Which storage pool a tenant has, and how far moving its files there is.
 type TenantStorage struct {
 	TenantID   string                `json:"tenantId"`
