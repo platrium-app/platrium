@@ -99,11 +99,7 @@ struct ItemInfoSheet: View {
 
     private var header: some View {
         HStack(spacing: 12) {
-            Image(systemName: current.systemImage)
-                .font(.largeTitle)
-                .foregroundStyle(current.tint)
-                .frame(width: 44)
-                .accessibilityHidden(true)
+            EntryIcon(entry: current, size: 44)
             Text(current.name)
                 .font(.headline)
                 .lineLimit(3)

@@ -21,7 +21,6 @@ import { useSetBreadcrumbs } from "@/contexts/BreadcrumbContext"
 import type { GetTrashQuery } from "@/graphql/graphql"
 import { useLiveUpdates } from "@/contexts/LiveUpdatesContext"
 import { errorMessage } from "@/lib/errors"
-import { getFileIcon } from "@/lib/fileIcons"
 import { inBulk } from "@/lib/utils"
 import { GET_DRIVES } from "../drives/driveQueries"
 import { DELETE_FOREVER, GET_TRASH, RESTORE_ITEMS } from "./trashQueries"
@@ -284,20 +283,14 @@ function DriveTrash({ driveId }: { driveId: string }) {
                 </td>
                 <td className="px-2 py-3">
                   <div className="flex items-center gap-2.5">
-                    {node.item.type === "FOLDER" ? (
-                      <ItemIcon
-                        type="FOLDER"
-                        color={"color" in node.item ? node.item.color : undefined}
-                      />
-                    ) : (
-                      getFileIcon(
-                        node.item.name,
-                        "mimeType" in node.item
-                          ? node.item.mimeType
-                          : undefined,
-                        "size-5 shrink-0"
-                      )
-                    )}
+                    <ItemIcon
+                      type={node.item.type}
+                      name={node.item.name}
+                      mimeType={
+                        "mimeType" in node.item ? node.item.mimeType : undefined
+                      }
+                      color={"color" in node.item ? node.item.color : undefined}
+                    />
                     <span className="truncate">
                       <ItemName name={node.item.name} type={node.item.type} />
                     </span>

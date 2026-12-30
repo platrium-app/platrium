@@ -28,7 +28,8 @@ import org.platrium.platrium.R
 import org.platrium.platrium.core.network.AccountSession
 import org.platrium.platrium.ui.common.EmptyState
 import org.platrium.platrium.ui.common.formatBytes
-import org.platrium.platrium.ui.common.iconFor
+import org.platrium.platrium.ui.common.icon
+import org.platrium.platrium.ui.common.tint
 import org.platrium.platrium.ui.common.rememberContainer
 import org.platrium.platrium.ui.navigation.AppBarActions
 import org.platrium.platrium.ui.navigation.LocalAppChrome
@@ -61,7 +62,7 @@ fun KeptFilesScreen(session: AccountSession, onBack: () -> Unit) {
                 val item = file.asItem()
                 ListItem(
                     modifier = Modifier.animateItem().clickable { chrome.act(ItemAction.OPEN, listOf(item)) },
-                    leadingContent = { Icon(iconFor(false, item.mimeType), null, tint = MaterialTheme.colorScheme.primary) },
+                    leadingContent = { Icon(item.icon, null, tint = item.tint) },
                     headlineContent = { Text(item.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     supportingContent = { Text(formatBytes(item.size ?: 0)) },
                     trailingContent = {

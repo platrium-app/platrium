@@ -16,6 +16,8 @@ public struct DriveEntry: Identifiable, Hashable, Codable, Sendable {
     public var versionId: String?
     /// Whether the storage is still taking in a file that was just uploaded, so that opening it has to wait.
     public var isProcessing: Bool
+    /// Whether the current version has a thumbnail.
+    public var hasThumbnail: Bool
     /// What the signed-in user may do with it (see `Capability`).
     public var capabilities: [String]
     /// The role it was shared with, in "Shared with me".
@@ -43,7 +45,7 @@ public struct DriveEntry: Identifiable, Hashable, Codable, Sendable {
 
     public init(
         id: String, parentId: String?, name: String, isFolder: Bool, mimeType: String? = nil, size: Int64? = nil,
-        createdAt: Date? = nil, updatedAt: Date? = nil, versionId: String? = nil, isProcessing: Bool = false, capabilities: [String] = [], sharedRole: String? = nil,
+        createdAt: Date? = nil, updatedAt: Date? = nil, versionId: String? = nil, isProcessing: Bool = false, hasThumbnail: Bool = false, capabilities: [String] = [], sharedRole: String? = nil,
         color: ItemColor? = nil, confidentiality: ConfidentialityTag? = nil, ownTagId: String? = nil, activity: Activity? = nil
     ) {
         self.id = id
@@ -56,6 +58,7 @@ public struct DriveEntry: Identifiable, Hashable, Codable, Sendable {
         self.updatedAt = updatedAt
         self.versionId = versionId
         self.isProcessing = isProcessing
+        self.hasThumbnail = hasThumbnail
         self.capabilities = capabilities
         self.sharedRole = sharedRole
         self.color = color
@@ -64,6 +67,8 @@ public struct DriveEntry: Identifiable, Hashable, Codable, Sendable {
         self.activity = activity
     }
 
+    /// The version whose thumbnail to show, if there is one.
+    public var thumbnailVersion: String? { hasThumbnail ? versionId : nil }
     /// Whether it can get a color. A drive never can.
     public var canColor: Bool { isFolder && parentId != nil && capabilities.can(Capability.edit) }
     /// Whether it can go to the trash. A drive never can.

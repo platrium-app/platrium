@@ -24,6 +24,7 @@ fun documentFlags(item: DriveItem): Int {
     allow(Document.FLAG_SUPPORTS_RENAME, !item.isDriveRoot && item.can(Capability.EDIT))
     allow(Document.FLAG_SUPPORTS_DELETE, item.canTrash)
     allow(Document.FLAG_SUPPORTS_MOVE, !item.isDriveRoot && item.can(Capability.MOVE))
+    allow(Document.FLAG_SUPPORTS_THUMBNAIL, item.hasThumbnail)
     allow(Document.FLAG_SUPPORTS_COPY, !item.isFolder && item.can(Capability.DOWNLOAD) && !CreatedFiles.isNew(item.id))
     return flags
 }

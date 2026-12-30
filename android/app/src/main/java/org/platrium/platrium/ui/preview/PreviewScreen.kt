@@ -35,8 +35,9 @@ import org.platrium.platrium.core.network.AccountSession
 import org.platrium.platrium.data.files.DriveItem
 import org.platrium.platrium.ui.common.EmptyState
 import org.platrium.platrium.ui.common.appViewModel
+import org.platrium.platrium.ui.common.FileKind
 import org.platrium.platrium.ui.common.TagBadge
-import org.platrium.platrium.ui.common.iconFor
+import org.platrium.platrium.ui.common.icon
 import org.platrium.platrium.ui.common.rememberContainer
 import org.platrium.platrium.ui.files.ItemAction
 import org.platrium.platrium.ui.files.ItemActionsSheet
@@ -81,7 +82,7 @@ fun PreviewScreen(session: AccountSession, itemId: String, onBack: () -> Unit) {
             val content = state.content
             when {
                 state.error != null -> EmptyState(
-                    iconFor(false, item?.mimeType), state.error.orEmpty(),
+                    item?.icon ?: FileKind.OTHER.icon, state.error.orEmpty(),
                     actionLabel = stringResource(R.string.retry), onAction = vm::load,
                 )
                 item == null || content == null -> Loading(state.progress)
@@ -111,7 +112,7 @@ private fun Content(item: DriveItem, kind: PreviewKind?, content: PreviewContent
     var broken by remember(content) { mutableStateOf(false) }
     if (broken || kind == null) {
         EmptyState(
-            iconFor(false, item.mimeType), stringResource(R.string.cannot_preview),
+            item.icon, stringResource(R.string.cannot_preview),
             actionLabel = stringResource(R.string.open_with), onAction = onOpenElsewhere,
         )
         return

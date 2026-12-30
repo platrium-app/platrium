@@ -65,6 +65,8 @@ final class DomainSession: @unchecked Sendable {
         try await target.register(for: account, on: server, vault: vault)
     }
 
+    var thumbnails: Thumbnails { Thumbnails(server: server, account: account, vault: vault) }
+
     /// Moves file contents with the account's current token.
     func transfers() throws -> FileTransfers {
         FileTransfers(client: try ClientFactory.makeSDK(server: server, account: account, vault: vault))

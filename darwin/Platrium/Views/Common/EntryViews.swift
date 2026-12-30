@@ -65,10 +65,7 @@ struct EntryRow<Subtitle: View>: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: entry.systemImage)
-                .font(.title2)
-                .foregroundStyle(entry.tint)
-                .frame(width: 30)
+            EntryIcon(entry: entry)
 
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {

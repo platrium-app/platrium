@@ -12,7 +12,7 @@ import { Info, Pencil, X, ScanBarcode, QrCode, Share2 } from "lucide-react";
 import { ConfidentialityBadge } from "@/components/custom/ConfidentialityBadge";
 import { Button } from "@/components/ui/button";
 import { useFileActions } from "./useFileActions";
-import { getFileIcon } from "@/lib/fileIcons";
+import { ItemIcon } from "@/components/custom/ItemIcon";
 import { hasCapability } from "@/lib/capabilities";
 import { ShareItemModal } from "@/components/modals/ShareItemModal";
 import { ItemInfoModal } from "@/components/modals/ItemInfoModal";
@@ -138,7 +138,7 @@ export const FilePreviewMenuBar: React.FC<FilePreviewMenuBarProps> = ({
                 {info ? (
                     <>
                         <div className="flex items-center space-x-2 min-w-0">
-                            {getFileIcon(info.fileName, info.mimeType, "h-4 w-4 shrink-0")}
+                            <ItemIcon name={info.fileName} mimeType={info.mimeType} className="size-4" />
                             <span
                                 className="text-xs font-semibold text-foreground truncate max-w-[200px]"
                                 title={info.fileName}

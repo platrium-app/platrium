@@ -61,6 +61,7 @@ class AppContainer(private val app: Application) {
     val changes = FileChanges()
     val kept = KeptFiles(File(app.filesDir, "kept"))
     val previews = PreviewCache(File(app.cacheDir, "previews"))
+    private val thumbnails = File(app.cacheDir, "thumbnails")
     val copies = LocalCopies(kept, previews)
     val uriAccess = UriAccess(app.contentResolver)
     val transfers = TransferManager(scope, onActive = { TransferService.start(app) }, onUploaded = changes::changed)
@@ -77,6 +78,7 @@ class AppContainer(private val app: Application) {
         repository = repository,
         clients = ClientFactory(
             vault = vault,
+            thumbnails = thumbnails,
             // The server turned the token down (revoked or expired): ask the user to sign in again.
             onUnauthorized = { accountId -> scope.launch { repository.setStatus(accountId, AccountStatus.NEEDS_REAUTH) } },
             onSdkCreated = transfers::attach,
@@ -90,8 +92,9 @@ class AppContainer(private val app: Application) {
             kept.removeAccount(accountId)
             created.removeAccount(accountId)
             app.deleteDatabase(savedLists(accountId))
-            // It doesn't say whose files it holds, and it is only a cache.
+            // They don't say whose files they hold, and they are only caches.
             previews.prune(0)
+            PreviewCache(thumbnails).prune(0)
         },
     )
 
@@ -110,6 +113,7 @@ class AppContainer(private val app: Application) {
             created.clearOldDrafts(DRAFT_AGE_MILLIS)
             kept.refresh()
             previews.prune(PREVIEW_AGE_MILLIS)
+            PreviewCache(thumbnails).prune(THUMBNAIL_AGE_MILLIS)
         }
         PushService.start(app, ::pushTokenChanged)
         scope.launch {
@@ -156,5 +160,6 @@ class AppContainer(private val app: Application) {
     private companion object {
         const val DRAFT_AGE_MILLIS = 24L * 60 * 60 * 1000
         const val PREVIEW_AGE_MILLIS = 7L * 24 * 60 * 60 * 1000
+        const val THUMBNAIL_AGE_MILLIS = 30L * 24 * 60 * 60 * 1000
     }
 }

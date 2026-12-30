@@ -44,6 +44,8 @@ data class DriveItem(
     val versionId: String? = null,
     /** Whether the storage is still taking in a file that was just uploaded, so that opening it has to wait. */
     val isProcessing: Boolean = false,
+    /** Whether the current version has a thumbnail. */
+    val hasThumbnail: Boolean = false,
     val capabilities: Set<String> = emptySet(),
     /** The role it was shared with, in "Shared with me". */
     val sharedRole: String? = null,
@@ -57,6 +59,9 @@ data class DriveItem(
     val activity: Activity? = null,
 ) {
     fun can(capability: String) = capability in capabilities
+
+    /** The version whose thumbnail to show, if there is one. */
+    val thumbnailVersion: String? get() = versionId.takeIf { hasThumbnail }
 
     val isDriveRoot: Boolean get() = parentId == null
 

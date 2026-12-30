@@ -7,7 +7,7 @@ private let logger = Logger(subsystem: "org.platrium.FSExtension", category: "Ex
 
 /// Serves one account's drives to Finder and Files. The rules for items, versions,
 /// errors and syncing live in `PlatriumCore`, where they can be tested.
-final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension {
+final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension, NSFileProviderThumbnailing {
     private let manager: NSFileProviderManager?
     /// The account behind this domain, or why there isn't one. A domain without
     /// a usable account answers every request with `notAuthenticated`.
@@ -109,6 +109,39 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension {
         if containerItemIdentifier == .workingSet { return WorkingSetEnumerator(session: try session(), manager: manager) }
         if containerItemIdentifier == .trashContainer, !DomainSession.syncsTrash { throw CocoaError(.featureUnsupported) }
         return FolderEnumerator(folder: containerItemIdentifier, session: try session(), manager: manager)
+    }
+
+    /// For files that aren't downloaded. The system makes those of the others itself, and keeps them.
+    func fetchThumbnails(
+        for itemIdentifiers: [NSFileProviderItemIdentifier], requestedSize size: CGSize,
+        perThumbnailCompletionHandler: @escaping (NSFileProviderItemIdentifier, Data?, Error?) -> Void,
+        completionHandler: @escaping (Error?) -> Void
+    ) -> Progress {
+        let progress = Progress(totalUnitCount: Int64(itemIdentifiers.count))
+        let task = Task {
+            do {
+                let thumbnails = try session().thumbnails
+                await withTaskGroup(of: (NSFileProviderItemIdentifier, Swift.Result<Data?, Error>).self) { group in
+                    for id in itemIdentifiers {
+                        group.addTask {
+                            do { return (id, .success(try await thumbnails.data(fileId: id.rawValue))) } catch { return (id, .failure(error)) }
+                        }
+                    }
+                    for await (id, result) in group {
+                        switch result {
+                        case .success(let data): perThumbnailCompletionHandler(id, data, nil)
+                        case .failure(let error): perThumbnailCompletionHandler(id, nil, FileProviderErrors.reading(error, id: id))
+                        }
+                        progress.completedUnitCount += 1
+                    }
+                }
+                completionHandler(Task.isCancelled ? CocoaError(.userCancelled) : nil)
+            } catch {
+                completionHandler(error)
+            }
+        }
+        progress.cancellationHandler = { task.cancel() }
+        return progress
     }
 
     // MARK: Changing

@@ -1,6 +1,8 @@
 package org.platrium.platrium.ui.files
 
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -8,6 +10,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -20,6 +24,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -27,8 +32,6 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DownloadForOffline
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -49,9 +52,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -66,16 +73,19 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import org.platrium.platrium.R
 import org.platrium.platrium.data.files.DriveItem
 import org.platrium.platrium.data.files.nameMatches
+import org.platrium.platrium.ui.common.ItemPicture
 import org.platrium.platrium.ui.common.ProcessingText
 import org.platrium.platrium.ui.common.TagBadge
 import org.platrium.platrium.ui.common.formatBytes
 import org.platrium.platrium.ui.common.formatDate
-import org.platrium.platrium.ui.common.iconFor
+import org.platrium.platrium.ui.common.icon
 import org.platrium.platrium.ui.common.text
+import org.platrium.platrium.ui.common.thumbnailOf
 import org.platrium.platrium.ui.common.tint
 
 @Composable
@@ -114,7 +124,7 @@ fun ItemGrid(items: List<DriveItem>, gestures: ItemGestures) {
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        items(items, key = { it.id }) { ItemCard(it, gestures, Modifier.animateItem()) }
+        items(items, key = { it.id }) { ItemTile(it, gestures, Modifier.animateItem(), inGrid = true) }
     }
 }
 
@@ -145,46 +155,80 @@ fun ItemRow(
         colors = ListItemDefaults.colors(
             containerColor = if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
         ),
-        leadingContent = { ItemIcon(item, selected) },
+        leadingContent = { ItemThumbnail(item, selected) },
         headlineContent = { Text(marked(item.name, match), maxLines = 1, overflow = TextOverflow.Ellipsis) },
         supportingContent = { Subtitle(item, item.id in gestures.keptIds, location) },
         trailingContent = { if (!gestures.selecting) MoreButton(item, gestures) },
     )
 }
 
+/**
+ * A file's thumbnail, or its icon on a tint of its color, with the name on a frosted strip over
+ * the bottom. In a grid there are the details and the menu too.
+ */
 @Composable
-private fun ItemCard(item: DriveItem, gestures: ItemGestures, modifier: Modifier = Modifier) {
+fun ItemTile(item: DriveItem, gestures: ItemGestures, modifier: Modifier = Modifier, inGrid: Boolean = false) {
     val selected = item.id in gestures.selectedIds
-    Card(
-        modifier.fillMaxWidth(),
-        colors = if (selected) CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer) else CardDefaults.cardColors(),
+    val picture = thumbnailOf(item)
+    val stripHeight = if (inGrid) 56.dp else 40.dp
+    val frame by animateDpAsState(if (selected) 6.dp else 0.dp, label = "frame")
+    val colors = MaterialTheme.colorScheme
+    Box(
+        modifier.fillMaxWidth().aspectRatio(if (inGrid) 1.2f else 1.4f).clip(MaterialTheme.shapes.large)
+            // The frame takes its room from the tile, so that the edge of a list can't cut it off.
+            .then(if (selected) Modifier.background(colors.primaryContainer).border(2.dp, colors.primary, MaterialTheme.shapes.large) else Modifier)
+            .itemGestures(item, gestures).padding(frame),
     ) {
-        Column(Modifier.fillMaxWidth().itemGestures(item, gestures).padding(start = 16.dp, top = 16.dp, bottom = 8.dp)) {
-            ItemIcon(item, selected, Modifier.size(36.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f).padding(top = 12.dp, bottom = 8.dp)) {
-                    Text(item.name, style = MaterialTheme.typography.titleSmall, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Subtitle(item, item.id in gestures.keptIds)
+        val shape = if (selected) MaterialTheme.shapes.medium else MaterialTheme.shapes.large
+        Box(
+            Modifier.fillMaxSize().clip(shape).border(Dp.Hairline, colors.outlineVariant, shape)
+                .background(colors.surfaceContainerLow).background(item.tint.copy(alpha = 0.18f)),
+        ) {
+            if (picture != null) {
+                ItemPicture(item, picture, Modifier.fillMaxSize())
+                // The same again, blurred, only behind the strip. Android 11 can't blur, and shows it as it is.
+                ItemPicture(
+                    item, picture,
+                    Modifier.fillMaxSize()
+                        .drawWithContent { clipRect(top = size.height - stripHeight.toPx()) { this@drawWithContent.drawContent() } }
+                        .blur(16.dp),
+                )
+            } else {
+                Box(Modifier.fillMaxSize().padding(bottom = stripHeight), contentAlignment = Alignment.Center) {
+                    ItemIcon(item, selected = false, Modifier.size(40.dp))
                 }
-                if (!gestures.selecting) MoreButton(item, gestures)
+            }
+            Row(
+                Modifier.align(Alignment.BottomStart).fillMaxWidth().height(stripHeight)
+                    .background(colors.surface.copy(alpha = 0.75f)).padding(start = 12.dp, end = if (inGrid) 0.dp else 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(item.name, maxLines = 1, overflow = TextOverflow.MiddleEllipsis, style = MaterialTheme.typography.labelLarge)
+                    if (inGrid) Subtitle(item, item.id in gestures.keptIds)
+                }
+                if (inGrid && !gestures.selecting) MoreButton(item, gestures) else if (inGrid) Spacer(Modifier.width(12.dp))
+            }
+            if (selected) {
+                Icon(
+                    Icons.Filled.CheckCircle, contentDescription = null, tint = colors.primary,
+                    modifier = Modifier.align(Alignment.TopEnd).padding(8.dp).background(colors.surface, CircleShape),
+                )
             }
         }
     }
 }
 
-/** A file's icon, large, with the name below it. For a row that scrolls sideways. */
 @Composable
-fun ItemTile(item: DriveItem, gestures: ItemGestures, modifier: Modifier = Modifier) {
-    Card(modifier.width(176.dp)) {
-        Column(Modifier.itemGestures(item, gestures)) {
-            Box(
-                Modifier.fillMaxWidth().height(96.dp).background(MaterialTheme.colorScheme.secondaryContainer),
-                contentAlignment = Alignment.Center,
-            ) { ItemIcon(item, selected = false, Modifier.size(40.dp)) }
-            Text(
-                item.name, Modifier.padding(horizontal = 12.dp, vertical = 10.dp), maxLines = 1, overflow = TextOverflow.MiddleEllipsis,
-                style = MaterialTheme.typography.labelLarge,
-            )
+fun ItemThumbnail(item: DriveItem, selected: Boolean = false) {
+    val picture = thumbnailOf(item)
+    Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
+        if (selected || picture == null) {
+            ItemIcon(item, selected)
+        } else {
+            // A white page has an edge too.
+            val shape = MaterialTheme.shapes.extraSmall
+            ItemPicture(item, picture, Modifier.fillMaxSize().clip(shape).border(Dp.Hairline, MaterialTheme.colorScheme.outlineVariant, shape))
         }
     }
 }
@@ -192,7 +236,7 @@ fun ItemTile(item: DriveItem, gestures: ItemGestures, modifier: Modifier = Modif
 @Composable
 private fun ItemIcon(item: DriveItem, selected: Boolean, modifier: Modifier = Modifier) {
     Icon(
-        if (selected) Icons.Filled.CheckCircle else iconFor(item.isFolder, item.mimeType),
+        if (selected) Icons.Filled.CheckCircle else item.icon,
         // The name says enough for a file; a folder has no other sign of being one.
         contentDescription = if (item.isFolder) stringResource(R.string.kind_folder) else null,
         modifier = modifier,
@@ -251,7 +295,7 @@ fun ItemActionsSheet(
     actions: List<ItemAction>,
     onAction: (ItemAction) -> Unit,
     onDismiss: () -> Unit,
-    icon: ImageVector? = items.singleOrNull()?.let { iconFor(it.isFolder, it.mimeType) },
+    icon: ImageVector? = items.singleOrNull()?.let { it.icon },
 ) {
     val only = items.singleOrNull()
     ModalBottomSheet(onDismissRequest = onDismiss) {

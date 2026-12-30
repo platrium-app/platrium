@@ -498,7 +498,7 @@ struct FolderDetailView: View {
 
     private func nameView(for item: DriveEntry) -> some View {
         HStack {
-            Image(systemName: item.systemImage).foregroundStyle(item.tint)
+            EntryIcon(entry: item, size: 18)
             Text(item.name).lineLimit(1)
             TagBadge(tag: item.confidentiality).layoutPriority(1)
         }
