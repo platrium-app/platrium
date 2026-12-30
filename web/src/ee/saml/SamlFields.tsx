@@ -105,7 +105,7 @@ export function SamlFields({
                 type="url"
                 value={state.url}
                 onChange={(e) => enter({ url: e.target.value })}
-                placeholder="https://acme.okta.com/app/…/sso/saml/metadata"
+                placeholder="https://idp.example.com/saml/metadata"
                 autoComplete="off"
                 spellCheck={false}
                 required

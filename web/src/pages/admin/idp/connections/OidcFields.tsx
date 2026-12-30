@@ -51,7 +51,7 @@ export function OidcFields({
             id="oidc-issuer"
             value={state.issuer}
             onChange={(e) => set({ issuer: e.target.value })}
-            placeholder="https://your-tenant.auth0.com/"
+            placeholder="https://idp.example.com"
             autoComplete="off"
             spellCheck={false}
             required
@@ -75,7 +75,7 @@ export function OidcFields({
         <p className="text-xs text-muted-foreground">
           {editing
             ? "The issuer can't be changed: users are known to the provider that issued their identity. Add a new provider instead."
-            : "The address your provider publishes, e.g. https://acme.auth0.com. A trailing slash doesn't matter."}
+            : "The address your provider publishes, e.g. https://idp.example.com. A trailing slash doesn't matter."}
         </p>
         {error && (
           <p className="text-sm font-medium text-destructive">
@@ -292,7 +292,7 @@ export function OidcFields({
             </Button>
             <p className="text-xs text-muted-foreground">
               Sent on the sign-in request, for providers that need more than the
-              standard ones (Auth0's <code>audience</code>, for example).
+              standard ones (<code>audience</code>, for example).
             </p>
           </div>
         </CollapsibleContent>
