@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -125,7 +126,7 @@ fun HomeScreen(session: AccountSession, onOpenFolder: (String) -> Unit, onOpenPl
                                 TextButton(onClick = { onOpenPlace(Place.Recent) }) { Text(stringResource(R.string.see_all)) }
                             }
                             LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                items(state.recent, key = { it.id }) { ItemTile(it, gestures, Modifier.animateItem()) }
+                                items(state.recent, key = { it.id }) { ItemTile(it, gestures, Modifier.width(176.dp).animateItem()) }
                             }
                         }
                     }

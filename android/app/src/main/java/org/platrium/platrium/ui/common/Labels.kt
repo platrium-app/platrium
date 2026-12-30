@@ -60,7 +60,10 @@ val ItemColor.label: Int
 
 /** The color of an item's icon. */
 val DriveItem.tint: Color
-    @Composable get() = color?.color ?: MaterialTheme.colorScheme.primary
+    @Composable get() = when {
+        isFolder -> color?.color ?: MaterialTheme.colorScheme.primary
+        else -> FileKind.of(name, mimeType).color.color
+    }
 
 /** How confidential something is, in a few letters. */
 @Composable

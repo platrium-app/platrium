@@ -32,6 +32,7 @@ import org.platrium.platrium.R
 import org.platrium.platrium.core.network.AccountSession
 import org.platrium.platrium.ui.common.rememberContainer
 import org.platrium.platrium.data.files.ItemSource
+import org.platrium.platrium.ui.common.LocalThumbnails
 import org.platrium.platrium.ui.common.appViewModel
 import org.platrium.platrium.ui.files.ItemListScreen
 import org.platrium.platrium.ui.files.KeptFilesScreen
@@ -100,7 +101,7 @@ fun SignedInApp(session: AccountSession, openAccounts: () -> Unit) {
     // On every page that is opened, for its menus.
     LaunchedEffect(backStack?.id) { operations.refreshTags() }
 
-    CompositionLocalProvider(LocalAppChrome provides chrome) {
+    CompositionLocalProvider(LocalAppChrome provides chrome, LocalThumbnails provides session.thumbnails) {
         NavigationSuiteScaffold(
             navigationSuiteItems = {
                 TopLevel.entries.forEach { dest ->

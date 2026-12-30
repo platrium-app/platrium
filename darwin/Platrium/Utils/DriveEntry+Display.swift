@@ -3,8 +3,8 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 extension DriveEntry {
-    var systemImage: String { isFolder ? "folder.fill" : MimeTypeIcon.systemImageName(for: mimeType) }
-    var tint: Color { isFolder ? (color?.color ?? .blue) : MimeTypeIcon.color(for: mimeType) }
+    var systemImage: String { isFolder ? "folder.fill" : FileKind.of(name: name, mimeType: mimeType).systemImage }
+    var tint: Color { isFolder ? (color?.color ?? .blue) : FileKind.of(name: name, mimeType: mimeType).color }
 
     var modifiedText: String { updatedAt?.formatted(date: .abbreviated, time: .omitted) ?? "--" }
     var sizeText: String { size?.formatted(.byteCount(style: .file)) ?? "--" }

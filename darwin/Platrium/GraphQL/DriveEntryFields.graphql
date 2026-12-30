@@ -17,6 +17,7 @@ fragment DriveEntryFields on DriveItem {
     mimeType
     versionId
     processing
+    hasThumbnail
   }
   ... on Folder {
     color

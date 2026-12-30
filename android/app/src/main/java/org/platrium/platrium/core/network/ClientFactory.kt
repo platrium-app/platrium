@@ -10,6 +10,7 @@ import com.apollographql.cache.normalized.fetchPolicy
 import com.apollographql.cache.normalized.memory.MemoryCacheFactory
 import com.apollographql.apollo.network.http.HttpInterceptor
 import com.apollographql.apollo.network.http.HttpInterceptorChain
+import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import org.platrium.platrium.core.account.Account
 import org.platrium.platrium.core.account.Server
@@ -32,6 +33,7 @@ class AccountSession(
     val sdk: PlatriumClient,
     /** Kept with the clients, because it knows how far it read. */
     val live: LiveUpdates,
+    val thumbnails: Thumbnails,
 ) {
     val files: FilesRepository = GraphQLFilesRepository(apollo)
     val transfers: FileTransfers = SdkFileTransfers(sdk)
@@ -50,6 +52,8 @@ class NoTokenException : Exception("This account is signed out.")
  */
 class ClientFactory(
     private val vault: TokenVault,
+    /** Where thumbnails are kept. */
+    private val thumbnails: File,
     private val onUnauthorized: (accountId: String) -> Unit,
     private val onSdkCreated: (PlatriumClient) -> Unit = {},
     /** Where the lists that an account last saw are kept, so that they show at once and without a connection. */
@@ -86,8 +90,9 @@ class ClientFactory(
                     RemoteLiveServer(apollo, server.restBaseUrl, { vault.token(account.id) }, { onUnauthorized(account.id) }),
                 ),
                 sdk = PlatriumClient.withToken(server.restBaseUrl, token).also(onSdkCreated),
+                thumbnails = Thumbnails(server.restBaseUrl, thumbnails) { vault.token(account.id) },
             )
-        }.let { if (it.account == account) it else AccountSession(account, server, it.apollo, it.sdk, it.live) }
+        }.let { if (it.account == account) it else AccountSession(account, server, it.apollo, it.sdk, it.live, it.thumbnails) }
     }
 }
 

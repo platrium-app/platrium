@@ -14,6 +14,9 @@ import {
   CREATE_SHARED_DRIVE,
   GET_DRIVES,
 } from "./driveQueries"
+import { Tile, TILE_GAP, TILE_ICON, TILE_WIDTH } from "@/components/custom/Tile"
+import { COLOR_SHADES } from "@/lib/colors"
+import { cn } from "@/lib/utils"
 import { useDrives } from "./useDrives"
 
 /** Every shared drive the signed-in user can open, with a way to start a new one. */
@@ -68,18 +71,31 @@ export default function SharedDrivesView() {
           action={newButton}
         />
       ) : (
-        <ul className="grid grid-cols-1 gap-2 overflow-y-auto sm:grid-cols-2 lg:grid-cols-3">
+        <ul
+          className="grid min-h-0 overflow-y-auto"
+          style={{
+            gap: TILE_GAP,
+            gridTemplateColumns: `repeat(auto-fill, minmax(${TILE_WIDTH}px, 1fr))`,
+          }}
+        >
           {drives.map((d) => (
             <li key={d.id}>
-              <Button
-                variant="outline"
-                className="h-auto w-full justify-start gap-3 p-4"
+              <Tile
+                role="link"
+                tabIndex={0}
+                color="BLUE"
+                title={d.name}
+                mark={
+                  d.driveMetadata && <StorageRing storage={d.driveMetadata} />
+                }
+                className="outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
                 onClick={() => navigate(`/folder/${d.id}`)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") navigate(`/folder/${d.id}`)
+                }}
               >
-                <FolderRoot className="size-5 text-muted-foreground" />
-                <span className="min-w-0 flex-1 truncate text-left">{d.name}</span>
-                {d.driveMetadata && <StorageRing storage={d.driveMetadata} />}
-              </Button>
+                <FolderRoot className={cn(COLOR_SHADES.BLUE.icon, TILE_ICON)} />
+              </Tile>
             </li>
           ))}
         </ul>

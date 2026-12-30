@@ -274,8 +274,11 @@ class PlatriumDocumentsProvider : DocumentsProvider() {
         }
     }
 
-    override fun openDocumentThumbnail(documentId: String, sizeHint: android.graphics.Point?, signal: CancellationSignal?): AssetFileDescriptor =
-        throw FileNotFoundException()
+    override fun openDocumentThumbnail(documentId: String, sizeHint: android.graphics.Point?, signal: CancellationSignal?): AssetFileDescriptor {
+        val id = parse(documentId)
+        val file = blocking(signal) { session(id.accountId).thumbnails.file(item(id)) } ?: throw FileNotFoundException()
+        return AssetFileDescriptor(ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY), 0, AssetFileDescriptor.UNKNOWN_LENGTH)
+    }
 
     // ---- Changes ---------------------------------------------------------
 

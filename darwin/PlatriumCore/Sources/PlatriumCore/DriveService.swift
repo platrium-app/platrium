@@ -288,6 +288,7 @@ public struct DriveService: Sendable {
             mimeType: f.asFile?.mimeType, size: f.asFile.flatMap { Swift.Int64($0.size) },
             createdAt: SharingFormat.parseDate(f.createdAt), updatedAt: SharingFormat.parseDate(f.updatedAt),
             versionId: f.asFile?.versionId, isProcessing: f.asFile?.processing ?? false,
+            hasThumbnail: f.asFile?.hasThumbnail ?? false,
             capabilities: f.myCapabilities, sharedRole: role,
             color: f.asFolder?.color.flatMap { ItemColor(rawValue: $0.rawValue) },
             confidentiality: f.confidentiality.map { tag($0.fragments.tagFields) }, ownTagId: f.ownConfidentiality?.id

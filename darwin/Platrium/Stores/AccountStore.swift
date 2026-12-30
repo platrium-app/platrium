@@ -19,6 +19,7 @@ final class AccountStore {
     /// Clients for the active account. Nil until someone is signed in.
     private(set) var apollo: ApolloClient?
     private(set) var sdk: PlatriumClient?
+    private(set) var thumbnails: Thumbnails?
 
     /// Set when the shared store could not be opened. The app cannot work without it.
     private(set) var storageError: String?
@@ -67,7 +68,10 @@ final class AccountStore {
 
     /// Called once at launch.
     func start() async {
-        Task.detached { PreviewCache().prune(olderThan: 7 * 24 * 60 * 60) }
+        Task.detached {
+            PreviewCache().prune(olderThan: 7 * 24 * 60 * 60)
+            PreviewCache(directory: Thumbnails.directory).prune(olderThan: 30 * 24 * 60 * 60)
+        }
         await FileProviderDomainManager.reconcile(accounts: accounts, servers: servers)
     }
 
@@ -204,8 +208,11 @@ final class AccountStore {
         try? vault.deleteToken(for: account.id)
         reload()
         SavedLists(accountId: account.id).delete()
-        // It doesn't say whose files it holds, and it is only a cache.
-        Task.detached { PreviewCache().prune(olderThan: 0) }
+        // They don't say whose files they hold, and they are only caches.
+        Task.detached {
+            PreviewCache().prune(olderThan: 0)
+            PreviewCache(directory: Thumbnails.directory).prune(olderThan: 0)
+        }
 
         await FileProviderDomainManager.removeDomain(for: account)
         if let server, let token {
@@ -237,6 +244,7 @@ final class AccountStore {
         guard let server = activeServer, let account = activeAccount, account.status == .active else {
             apollo = nil
             sdk = nil
+            thumbnails = nil
             clientsKey = nil
             return
         }
@@ -250,6 +258,7 @@ final class AccountStore {
                 Task { @MainActor in self?.markNeedsReauth(id) }
             }
             sdk = try ClientFactory.makeSDK(server: server, account: account, vault: vault)
+            thumbnails = Thumbnails(server: server, account: account, vault: vault)
             clientsKey = key
         } catch ClientError.noToken {
             markNeedsReauth(account.id)

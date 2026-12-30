@@ -2,35 +2,14 @@ import type { Transfer } from "@/lib/transfers"
 import { formatBytes } from "@/lib/format"
 import { CircularProgress } from "./CircularProgress"
 import {
-  FileIcon,
-  FileText,
-  FileImage,
-  FileCode,
-  FileArchive,
   CheckCircle2,
   AlertCircle,
   Upload,
   Download,
   X,
 } from "lucide-react"
+import { ItemIcon } from "@/components/custom/ItemIcon"
 import { ItemName } from "@/components/custom/ItemName"
-
-function getFileIcon(fileName: string) {
-  const ext = fileName.split(".").pop()?.toLowerCase() || ""
-  if (["png", "jpg", "jpeg", "gif", "webp", "svg"].includes(ext)) {
-    return <FileImage className="h-4 w-4 text-blue-400 shrink-0" />
-  }
-  if (["js", "ts", "tsx", "jsx", "rs", "go", "html", "css", "json"].includes(ext)) {
-    return <FileCode className="h-4 w-4 text-amber-400 shrink-0" />
-  }
-  if (["zip", "tar", "gz", "rar", "7z"].includes(ext)) {
-    return <FileArchive className="h-4 w-4 text-purple-400 shrink-0" />
-  }
-  if (["pdf", "doc", "docx", "txt", "md"].includes(ext)) {
-    return <FileText className="h-4 w-4 text-emerald-400 shrink-0" />
-  }
-  return <FileIcon className="h-4 w-4 text-muted-foreground shrink-0" />
-}
 
 export function FileTransferCard({
   item,
@@ -56,7 +35,7 @@ export function FileTransferCard({
   return (
     <div className="group relative flex items-center gap-3 rounded-xl p-2.5 h-[52px] transition-colors hover:bg-accent/40">
       {/* Left: Vertically Centered File Icon */}
-      <div className="shrink-0">{getFileIcon(fileName)}</div>
+      <ItemIcon name={fileName} className="size-4" />
 
       {/* Middle Column: Fixed 2 Lines */}
       <div className="flex flex-col flex-1 min-w-0 justify-center gap-0.5 overflow-hidden">

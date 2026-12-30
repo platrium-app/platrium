@@ -65,3 +65,5 @@ The job `find_missing_thumbnails` asks every hour for up to 500 that are missing
 ## Reading It
 
 `File.hasThumbnail` in the GraphQL API says whether there is one that the caller may see. `GET /api/files/thumbnail?file_id=…&version_id=…` returns it, and takes DOWNLOAD like the file itself. With a `version_id` the answer never changes, so browsers keep it for a week.
+
+The apps for iPhone, iPad, Mac and Android keep thumbnails by the ID of the version, until 30 days have passed or somebody signs out. Finder, the Files app and Android's file picker get them from the same place, so files that aren't on the device have one there too.

@@ -146,7 +146,7 @@ struct HomeView: View {
     }
 }
 
-/// The icon of a file or folder, with the name on a frosted strip over the bottom of it.
+/// The thumbnail or icon of a file or folder, with the name on a frosted strip over the bottom of it.
 private struct FileTile: View {
     static let width: CGFloat = 168
     @ScaledMetric private var iconSize = 40
@@ -160,10 +160,25 @@ private struct FileTile: View {
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
+        EntryPicture(entry: entry) { picture in
+            strip(over: picture == nil)
+                .background(alignment: entry.pictureAlignment) { picture?.scaledToFill() }
+        }
+        .background(entry.tint.opacity(0.18))
+        .background(Self.base)
+        .clipShape(shape)
+        .contentShape(shape)
+        #if os(iOS)
+        .contentShape(.contextMenuPreview, shape)
+        #endif
+    }
+
+    private func strip(over icon: Bool) -> some View {
         VStack(spacing: 0) {
             Image(systemName: entry.systemImage)
                 .font(.system(size: iconSize))
                 .foregroundStyle(entry.tint.gradient)
+                .opacity(icon ? 1 : 0)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             Text(entry.name)
                 .font(.footnote.weight(.medium))
@@ -175,12 +190,6 @@ private struct FileTile: View {
                 .background(.thinMaterial)
         }
         .aspectRatio(1.4, contentMode: .fit)
-        .background(entry.tint.opacity(0.18))
-        .background(Self.base)
-        .clipShape(shape)
-        #if os(iOS)
-        .contentShape(.contextMenuPreview, shape)
-        #endif
     }
 }
 

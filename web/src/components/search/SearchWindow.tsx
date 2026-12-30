@@ -331,6 +331,7 @@ function ItemRow({
       <span>
         <ItemIcon
           type={item.type}
+          name={item.name}
           mimeType={item.mimeType}
           color={item.color}
           thumbnail={thumbnailOf(item)}

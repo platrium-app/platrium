@@ -155,6 +155,7 @@ internal fun ItemFields.toDriveItem(sharedRole: String? = null) = DriveItem(
     updatedAt = updatedAt,
     versionId = onFile?.versionId,
     isProcessing = onFile?.processing == true,
+    hasThumbnail = onFile?.hasThumbnail == true,
     capabilities = myCapabilities.toSet(),
     sharedRole = sharedRole,
     color = ItemColor.of(onFolder?.color?.rawValue),
