@@ -43,6 +43,18 @@ type AuditLog struct {
 	Destination *AuditDestination `json:"destination,omitempty"`
 }
 
+type CreateSamlProviderInput struct {
+	// From newSamlProvider.
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	JitUsers bool   `json:"jitUsers"`
+	// Must be a role without administrative permissions.
+	DefaultRole         string               `json:"defaultRole"`
+	AllowedEmailDomains []string             `json:"allowedEmailDomains,omitempty"`
+	Metadata            *SamlMetadataInput   `json:"metadata"`
+	Attributes          *SamlAttributesInput `json:"attributes"`
+}
+
 type NewProvisioningToken struct {
 	// It can't be read again.
 	Token    string                `json:"token"`
@@ -70,6 +82,53 @@ type ProvisioningProvider struct {
 	// How many users and groups the provider manages.
 	UserCount  int `json:"userCount"`
 	GroupCount int `json:"groupCount"`
+}
+
+// Which attributes hold what. Empty means the NameID and the usual names.
+type SamlAttributes struct {
+	// What people are known by.
+	Subject string `json:"subject"`
+	Email   string `json:"email"`
+	Name    string `json:"name"`
+}
+
+type SamlAttributesInput struct {
+	Subject string `json:"subject"`
+	Email   string `json:"email"`
+	Name    string `json:"name"`
+}
+
+type SamlConnection struct {
+	ServiceProvider *SamlServiceProvider `json:"serviceProvider"`
+	// Where the metadata is read again every hour. Null if somebody entered it.
+	MetadataURL *string `json:"metadataUrl,omitempty"`
+	// Null if it can't be used any more.
+	Metadata   *SamlMetadata   `json:"metadata,omitempty"`
+	Attributes *SamlAttributes `json:"attributes"`
+}
+
+// What the metadata of an identity provider says.
+type SamlMetadata struct {
+	EntityID  string `json:"entityId"`
+	SignInURL string `json:"signInUrl"`
+	// When nobody can sign in any more, unless there is new metadata.
+	ExpiresAt time.Time `json:"expiresAt"`
+}
+
+// The metadata of a provider: its address, which is better because certificates change, or its text.
+type SamlMetadataInput struct {
+	URL *string `json:"url,omitempty"`
+	XML *string `json:"xml,omitempty"`
+}
+
+// What an identity provider has to know about Platrium.
+type SamlServiceProvider struct {
+	// The ID that the identity provider has in Platrium.
+	ID string `json:"id"`
+	// Also called audience. Platrium's metadata is at this address once the provider is added.
+	EntityID string `json:"entityId"`
+	// Where the provider sends people back to. Also called ACS or single sign-on URL.
+	AcsURL string `json:"acsUrl"`
 }
 
 // Which storage pool a tenant has, and how far moving its files there is.

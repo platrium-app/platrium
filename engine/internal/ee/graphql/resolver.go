@@ -6,6 +6,7 @@ import (
 	"github.com/99designs/gqlgen/graphql"
 
 	"platrium/internal/ee/auditlog"
+	eesaml "platrium/internal/ee/saml"
 	eescim "platrium/internal/ee/scim"
 	"platrium/internal/ee/tenants"
 	"platrium/internal/ee/tenantstorage"
@@ -23,6 +24,8 @@ type Resolver struct {
 	TenantStorageAdmin *tenantstorage.Admin
 	// ProvisioningAdmin is how identity providers get to manage their users and groups.
 	ProvisioningAdmin *eescim.Admin
+	// SamlAdmin is where identity providers that speak SAML are set up.
+	SamlAdmin *eesaml.Admin
 }
 
 // NewSchema returns the enterprise GraphQL API.

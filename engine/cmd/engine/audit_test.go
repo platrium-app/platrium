@@ -473,7 +473,7 @@ func (s *server) providers() {
 	there, _ := s.request(http.MethodGet, "/api/auth/login?idp="+id, nil, http.StatusFound)
 	code, state := idp.Authorize(there.Header.Get("Location"))
 	back := url.Values{"code": {s.secret(code)}, "state": {s.secret(state)}}
-	s.request(http.MethodGet, "/api/auth/oidc/"+id+"/callback?"+back.Encode(), nil, http.StatusFound)
+	s.request(http.MethodGet, "/api/auth/oidc/"+id+"/callback?"+back.Encode(), nil, http.StatusSeeOther)
 	s.record("GET /api/auth/oidc/{idpId}/callback", audit.SignIn)
 	if !slices.ContainsFunc(s.system, func(e audit.Event) bool { return e.Action == audit.UserCreated }) {
 		s.t.Error("nothing says that the server created the account")

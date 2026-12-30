@@ -103,7 +103,7 @@ func TestCountersStartAtZero(t *testing.T) {
 	for _, m := range got.ScopeMetrics[0].Metrics {
 		points[m.Name] = len(m.Data.(metricdata.Sum[int64]).DataPoints)
 	}
-	if points[SignIns.Name] != 2*3 || points[UploadBytes.Name] != 1 || points[UploadChunks.Name] != 0 {
+	if points[SignIns.Name] != 3*3 || points[UploadBytes.Name] != 1 || points[UploadChunks.Name] != 0 {
 		t.Errorf("got %v", points)
 	}
 }

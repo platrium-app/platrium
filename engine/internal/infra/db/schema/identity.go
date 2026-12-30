@@ -48,6 +48,8 @@ func (IdpProvider) Edges() []ent.Edge {
 			Annotations(entsql.OnDelete(entsql.Cascade)),
 		edge.To("oidc_config", IdpOIDCConfig.Type).Unique().
 			Annotations(entsql.OnDelete(entsql.Cascade)),
+		edge.To("saml_config", IdpSAMLConfig.Type).Unique().
+			Annotations(entsql.OnDelete(entsql.Cascade)),
 	}
 }
 

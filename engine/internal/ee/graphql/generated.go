@@ -367,6 +367,7 @@ type ComplexityRoot struct {
 		AddStoragePool             func(childComplexity int, name string) int
 		ChangeStorageBackendKeys   func(childComplexity int, id string, keys []*graphql1.FormValueInput) int
 		ChangeWorkerQueueKeys      func(childComplexity int, id string, keys []*graphql1.FormValueInput) int
+		CheckSamlMetadata          func(childComplexity int, metadata SamlMetadataInput) int
 		CheckWorkspaceApp          func(childComplexity int, id string) int
 		CompleteStorageStep        func(childComplexity int, id string, step string, values []*graphql1.FormValueInput) int
 		CopyFile                   func(childComplexity int, fileID string, newParentID string, newName string, versionID *string) int
@@ -376,6 +377,7 @@ type ComplexityRoot struct {
 		CreateIdentityProvider     func(childComplexity int, input graphql1.CreateIdentityProviderInput) int
 		CreateLocalUser            func(childComplexity int, input graphql1.CreateLocalUserInput) int
 		CreateProvisioningToken    func(childComplexity int, providerID string) int
+		CreateSamlProvider         func(childComplexity int, input CreateSamlProviderInput) int
 		CreateSharedDrive          func(childComplexity int, name string) int
 		CreateStorageWebhookToken  func(childComplexity int, id string) int
 		CreateTenant               func(childComplexity int, input tenants.New) int
@@ -438,6 +440,7 @@ type ComplexityRoot struct {
 		UpdateConfidentialityTag   func(childComplexity int, id string, input graphql1.ConfidentialityTagInput) int
 		UpdateIdentityProvider     func(childComplexity int, id string, input graphql1.UpdateIdentityProviderInput) int
 		UpdateOidcConfig           func(childComplexity int, id string, input graphql1.UpdateOidcConfigInput) int
+		UpdateSamlConnection       func(childComplexity int, providerID string, metadata *SamlMetadataInput, attributes SamlAttributesInput) int
 		UpdateStorageSettings      func(childComplexity int, input graphql1.StorageSettingsInput) int
 		UpdateTenant               func(childComplexity int, id string, name string, storageLimit *int64) int
 		UpdateUser                 func(childComplexity int, id string, input graphql1.UpdateUserInput) int
@@ -519,9 +522,11 @@ type ComplexityRoot struct {
 		Item                    func(childComplexity int, id string) int
 		ItemAccess              func(childComplexity int, itemID string) int
 		Me                      func(childComplexity int) int
+		NewSamlProvider         func(childComplexity int) int
 		Provisioning            func(childComplexity int) int
 		RecentFiles             func(childComplexity int, first *int, after *string) int
 		RecentlyShared          func(childComplexity int, first *int) int
+		SamlConnection          func(childComplexity int, providerID string) int
 		Search                  func(childComplexity int, text string, filter *graphql1.SearchFilter, currentFolderID *string, typing bool, first *int, after *string) int
 		SearchDirectory         func(childComplexity int, query string, first *int, excludeAccessToItemID *string) int
 		ServerInfo              func(childComplexity int) int
@@ -569,6 +574,31 @@ type ComplexityRoot struct {
 		DownloadOptional func(childComplexity int) int
 		Label            func(childComplexity int) int
 		Role             func(childComplexity int) int
+	}
+
+	SamlAttributes struct {
+		Email   func(childComplexity int) int
+		Name    func(childComplexity int) int
+		Subject func(childComplexity int) int
+	}
+
+	SamlConnection struct {
+		Attributes      func(childComplexity int) int
+		Metadata        func(childComplexity int) int
+		MetadataURL     func(childComplexity int) int
+		ServiceProvider func(childComplexity int) int
+	}
+
+	SamlMetadata struct {
+		EntityID  func(childComplexity int) int
+		ExpiresAt func(childComplexity int) int
+		SignInURL func(childComplexity int) int
+	}
+
+	SamlServiceProvider struct {
+		AcsURL   func(childComplexity int) int
+		EntityID func(childComplexity int) int
+		ID       func(childComplexity int) int
 	}
 
 	SearchHit struct {
@@ -869,6 +899,9 @@ type MutationResolver interface {
 	DeleteAuditDestination(ctx context.Context) (bool, error)
 	CreateProvisioningToken(ctx context.Context, providerID string) (*NewProvisioningToken, error)
 	DisableProvisioning(ctx context.Context, providerID string) (*ProvisioningProvider, error)
+	CheckSamlMetadata(ctx context.Context, metadata SamlMetadataInput) (*SamlMetadata, error)
+	CreateSamlProvider(ctx context.Context, input CreateSamlProviderInput) (string, error)
+	UpdateSamlConnection(ctx context.Context, providerID string, metadata *SamlMetadataInput, attributes SamlAttributesInput) (*SamlConnection, error)
 	AddStoragePool(ctx context.Context, name string) (*graphql1.StoragePool, error)
 	RenameStoragePool(ctx context.Context, id string, name string) (*graphql1.StoragePool, error)
 	RemoveStoragePool(ctx context.Context, id string) (bool, error)
@@ -915,6 +948,8 @@ type QueryResolver interface {
 	WorkspaceApps(ctx context.Context) ([]*graphql1.WorkspaceApp, error)
 	AuditLog(ctx context.Context) (*AuditLog, error)
 	Provisioning(ctx context.Context) (*Provisioning, error)
+	NewSamlProvider(ctx context.Context) (*SamlServiceProvider, error)
+	SamlConnection(ctx context.Context, providerID string) (*SamlConnection, error)
 	TenantStorage(ctx context.Context) ([]*TenantStorage, error)
 	DeduplicationScope(ctx context.Context) (tenantstorage.Scope, error)
 	TenantAuthConfigByAlias(ctx context.Context, alias string) (*graphql1.TenantAuthConfig, error)
@@ -2240,6 +2275,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.ChangeWorkerQueueKeys(childComplexity, args["id"].(string), args["keys"].([]*graphql1.FormValueInput)), true
+	case "Mutation.checkSamlMetadata":
+		if e.ComplexityRoot.Mutation.CheckSamlMetadata == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_checkSamlMetadata_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.CheckSamlMetadata(childComplexity, args["metadata"].(SamlMetadataInput)), true
 	case "Mutation.checkWorkspaceApp":
 		if e.ComplexityRoot.Mutation.CheckWorkspaceApp == nil {
 			break
@@ -2339,6 +2385,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.CreateProvisioningToken(childComplexity, args["providerId"].(string)), true
+	case "Mutation.createSamlProvider":
+		if e.ComplexityRoot.Mutation.CreateSamlProvider == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_createSamlProvider_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.CreateSamlProvider(childComplexity, args["input"].(CreateSamlProviderInput)), true
 	case "Mutation.createSharedDrive":
 		if e.ComplexityRoot.Mutation.CreateSharedDrive == nil {
 			break
@@ -3011,6 +3068,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.UpdateOidcConfig(childComplexity, args["id"].(string), args["input"].(graphql1.UpdateOidcConfigInput)), true
+	case "Mutation.updateSamlConnection":
+		if e.ComplexityRoot.Mutation.UpdateSamlConnection == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_updateSamlConnection_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.UpdateSamlConnection(childComplexity, args["providerId"].(string), args["metadata"].(*SamlMetadataInput), args["attributes"].(SamlAttributesInput)), true
 	case "Mutation.updateStorageSettings":
 		if e.ComplexityRoot.Mutation.UpdateStorageSettings == nil {
 			break
@@ -3422,6 +3490,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Query.Me(childComplexity), true
+	case "Query.newSamlProvider":
+		if e.ComplexityRoot.Query.NewSamlProvider == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Query.NewSamlProvider(childComplexity), true
 	case "Query.provisioning":
 		if e.ComplexityRoot.Query.Provisioning == nil {
 			break
@@ -3450,6 +3524,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Query.RecentlyShared(childComplexity, args["first"].(*int)), true
+	case "Query.samlConnection":
+		if e.ComplexityRoot.Query.SamlConnection == nil {
+			break
+		}
+
+		args, err := ec.field_Query_samlConnection_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Query.SamlConnection(childComplexity, args["providerId"].(string)), true
 	case "Query.search":
 		if e.ComplexityRoot.Query.Search == nil {
 			break
@@ -3677,6 +3762,88 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.RoleOption.Role(childComplexity), true
+
+	case "SamlAttributes.email":
+		if e.ComplexityRoot.SamlAttributes.Email == nil {
+			break
+		}
+
+		return e.ComplexityRoot.SamlAttributes.Email(childComplexity), true
+	case "SamlAttributes.name":
+		if e.ComplexityRoot.SamlAttributes.Name == nil {
+			break
+		}
+
+		return e.ComplexityRoot.SamlAttributes.Name(childComplexity), true
+	case "SamlAttributes.subject":
+		if e.ComplexityRoot.SamlAttributes.Subject == nil {
+			break
+		}
+
+		return e.ComplexityRoot.SamlAttributes.Subject(childComplexity), true
+
+	case "SamlConnection.attributes":
+		if e.ComplexityRoot.SamlConnection.Attributes == nil {
+			break
+		}
+
+		return e.ComplexityRoot.SamlConnection.Attributes(childComplexity), true
+	case "SamlConnection.metadata":
+		if e.ComplexityRoot.SamlConnection.Metadata == nil {
+			break
+		}
+
+		return e.ComplexityRoot.SamlConnection.Metadata(childComplexity), true
+	case "SamlConnection.metadataUrl":
+		if e.ComplexityRoot.SamlConnection.MetadataURL == nil {
+			break
+		}
+
+		return e.ComplexityRoot.SamlConnection.MetadataURL(childComplexity), true
+	case "SamlConnection.serviceProvider":
+		if e.ComplexityRoot.SamlConnection.ServiceProvider == nil {
+			break
+		}
+
+		return e.ComplexityRoot.SamlConnection.ServiceProvider(childComplexity), true
+
+	case "SamlMetadata.entityId":
+		if e.ComplexityRoot.SamlMetadata.EntityID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.SamlMetadata.EntityID(childComplexity), true
+	case "SamlMetadata.expiresAt":
+		if e.ComplexityRoot.SamlMetadata.ExpiresAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.SamlMetadata.ExpiresAt(childComplexity), true
+	case "SamlMetadata.signInUrl":
+		if e.ComplexityRoot.SamlMetadata.SignInURL == nil {
+			break
+		}
+
+		return e.ComplexityRoot.SamlMetadata.SignInURL(childComplexity), true
+
+	case "SamlServiceProvider.acsUrl":
+		if e.ComplexityRoot.SamlServiceProvider.AcsURL == nil {
+			break
+		}
+
+		return e.ComplexityRoot.SamlServiceProvider.AcsURL(childComplexity), true
+	case "SamlServiceProvider.entityId":
+		if e.ComplexityRoot.SamlServiceProvider.EntityID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.SamlServiceProvider.EntityID(childComplexity), true
+	case "SamlServiceProvider.id":
+		if e.ComplexityRoot.SamlServiceProvider.ID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.SamlServiceProvider.ID(childComplexity), true
 
 	case "SearchHit.item":
 		if e.ComplexityRoot.SearchHit.Item == nil {
@@ -4532,6 +4699,7 @@ func (e *executableSchema) Exec(ctx context.Context) graphql.ResponseHandler {
 		ec.unmarshalInputConfidentialityTagInput,
 		ec.unmarshalInputCreateIdentityProviderInput,
 		ec.unmarshalInputCreateLocalUserInput,
+		ec.unmarshalInputCreateSamlProviderInput,
 		ec.unmarshalInputCreateTenantInput,
 		ec.unmarshalInputFormValueInput,
 		ec.unmarshalInputGeneralAccessInput,
@@ -4539,6 +4707,8 @@ func (e *executableSchema) Exec(ctx context.Context) graphql.ResponseHandler {
 		ec.unmarshalInputItemSort,
 		ec.unmarshalInputOidcConfigInput,
 		ec.unmarshalInputProviderConfigInput,
+		ec.unmarshalInputSamlAttributesInput,
+		ec.unmarshalInputSamlMetadataInput,
 		ec.unmarshalInputSearchFilter,
 		ec.unmarshalInputShareInput,
 		ec.unmarshalInputStorageSettingsInput,
@@ -5135,7 +5305,7 @@ type IdentityProvider {
   allowedEmailDomains: [String!]!
   "How many users sign in through this provider."
   userCount: Int!
-  "Null for the built-in provider."
+  "Null for the built-in provider, and for types whose settings have fields of their own."
   config: IdentityProviderConfig
 }
 
@@ -6184,6 +6354,83 @@ extend type Mutation {
   disableProvisioning(providerId: ID!): ProvisioningProvider! @requires(permission: IDP_MANAGE)
 }
 `, BuiltIn: false},
+	{Name: "../../../../api/graphql/ee/saml.graphql", Input: `# Identity providers that speak SAML 2.0. What they share with the others (name, enabled,
+# how users are created) is in ../core/idp.graphql.
+
+"What an identity provider has to know about Platrium."
+type SamlServiceProvider {
+  "The ID that the identity provider has in Platrium."
+  id: ID!
+  "Also called audience. Platrium's metadata is at this address once the provider is added."
+  entityId: String!
+  "Where the provider sends people back to. Also called ACS or single sign-on URL."
+  acsUrl: String!
+}
+
+"What the metadata of an identity provider says."
+type SamlMetadata {
+  entityId: String!
+  signInUrl: String!
+  "When nobody can sign in any more, unless there is new metadata."
+  expiresAt: DateTime!
+}
+
+"Which attributes hold what. Empty means the NameID and the usual names."
+type SamlAttributes {
+  "What people are known by."
+  subject: String!
+  email: String!
+  name: String!
+}
+
+type SamlConnection {
+  serviceProvider: SamlServiceProvider!
+  "Where the metadata is read again every hour. Null if somebody entered it."
+  metadataUrl: String
+  "Null if it can't be used any more."
+  metadata: SamlMetadata
+  attributes: SamlAttributes!
+}
+
+"The metadata of a provider: its address, which is better because certificates change, or its text."
+input SamlMetadataInput @oneOf {
+  url: String
+  xml: String
+}
+
+input SamlAttributesInput {
+  subject: String! = ""
+  email: String! = ""
+  name: String! = ""
+}
+
+input CreateSamlProviderInput {
+  "From newSamlProvider."
+  id: ID!
+  name: String!
+  jitUsers: Boolean!
+  "Must be a role without administrative permissions."
+  defaultRole: String!
+  allowedEmailDomains: [String!]
+  metadata: SamlMetadataInput!
+  attributes: SamlAttributesInput!
+}
+
+extend type Query {
+  "The addresses for a provider that will be added. Saves nothing."
+  newSamlProvider: SamlServiceProvider! @requires(permission: IDP_MANAGE)
+  samlConnection(providerId: ID!): SamlConnection! @requires(permission: IDP_MANAGE)
+}
+
+extend type Mutation {
+  "Reads the metadata of a provider. Saves nothing."
+  checkSamlMetadata(metadata: SamlMetadataInput!): SamlMetadata! @requires(permission: IDP_MANAGE)
+  "Adds a provider and returns its ID."
+  createSamlProvider(input: CreateSamlProviderInput!): ID! @requires(permission: IDP_MANAGE)
+  "Without metadata, it stays as it is. New metadata has to be of the same provider."
+  updateSamlConnection(providerId: ID!, metadata: SamlMetadataInput, attributes: SamlAttributesInput!): SamlConnection! @requires(permission: IDP_MANAGE)
+}
+`, BuiltIn: false},
 	{Name: "../../../../api/graphql/ee/storage.graphql", Input: `"Between whom files with the same contents are stored only once."
 enum DeduplicationScope {
   "Within each organization. No two organizations share stored contents."
@@ -7040,6 +7287,56 @@ func (ec *executionContext) childFields_RoleOption(ctx context.Context, field gr
 	return nil, fmt.Errorf("no field named %q was found under type RoleOption", field.Name)
 }
 
+func (ec *executionContext) childFields_SamlAttributes(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "subject":
+		return ec.fieldContext_SamlAttributes_subject(ctx, field)
+	case "email":
+		return ec.fieldContext_SamlAttributes_email(ctx, field)
+	case "name":
+		return ec.fieldContext_SamlAttributes_name(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type SamlAttributes", field.Name)
+}
+
+func (ec *executionContext) childFields_SamlConnection(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "serviceProvider":
+		return ec.fieldContext_SamlConnection_serviceProvider(ctx, field)
+	case "metadataUrl":
+		return ec.fieldContext_SamlConnection_metadataUrl(ctx, field)
+	case "metadata":
+		return ec.fieldContext_SamlConnection_metadata(ctx, field)
+	case "attributes":
+		return ec.fieldContext_SamlConnection_attributes(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type SamlConnection", field.Name)
+}
+
+func (ec *executionContext) childFields_SamlMetadata(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "entityId":
+		return ec.fieldContext_SamlMetadata_entityId(ctx, field)
+	case "signInUrl":
+		return ec.fieldContext_SamlMetadata_signInUrl(ctx, field)
+	case "expiresAt":
+		return ec.fieldContext_SamlMetadata_expiresAt(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type SamlMetadata", field.Name)
+}
+
+func (ec *executionContext) childFields_SamlServiceProvider(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "id":
+		return ec.fieldContext_SamlServiceProvider_id(ctx, field)
+	case "entityId":
+		return ec.fieldContext_SamlServiceProvider_entityId(ctx, field)
+	case "acsUrl":
+		return ec.fieldContext_SamlServiceProvider_acsUrl(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type SamlServiceProvider", field.Name)
+}
+
 func (ec *executionContext) childFields_SearchHit(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 	switch field.Name {
 	case "item":
@@ -7678,6 +7975,20 @@ func (ec *executionContext) field_Mutation_changeWorkerQueueKeys_args(ctx contex
 	return args, nil
 }
 
+func (ec *executionContext) field_Mutation_checkSamlMetadata_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "metadata",
+		func(ctx context.Context, v any) (SamlMetadataInput, error) {
+			return ec.unmarshalNSamlMetadataInput2platriumᚋinternalᚋeeᚋgraphqlᚐSamlMetadataInput(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["metadata"] = arg0
+	return args, nil
+}
+
 func (ec *executionContext) field_Mutation_checkWorkspaceApp_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
@@ -7849,6 +8160,20 @@ func (ec *executionContext) field_Mutation_createProvisioningToken_args(ctx cont
 		return nil, err
 	}
 	args["providerId"] = arg0
+	return args, nil
+}
+
+func (ec *executionContext) field_Mutation_createSamlProvider_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "input",
+		func(ctx context.Context, v any) (CreateSamlProviderInput, error) {
+			return ec.unmarshalNCreateSamlProviderInput2platriumᚋinternalᚋeeᚋgraphqlᚐCreateSamlProviderInput(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["input"] = arg0
 	return args, nil
 }
 
@@ -8964,6 +9289,36 @@ func (ec *executionContext) field_Mutation_updateOidcConfig_args(ctx context.Con
 	return args, nil
 }
 
+func (ec *executionContext) field_Mutation_updateSamlConnection_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "providerId",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNID2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["providerId"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "metadata",
+		func(ctx context.Context, v any) (*SamlMetadataInput, error) {
+			return ec.unmarshalOSamlMetadataInput2ᚖplatriumᚋinternalᚋeeᚋgraphqlᚐSamlMetadataInput(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["metadata"] = arg1
+	arg2, err := graphql.ProcessArgField(ctx, rawArgs, "attributes",
+		func(ctx context.Context, v any) (SamlAttributesInput, error) {
+			return ec.unmarshalNSamlAttributesInput2platriumᚋinternalᚋeeᚋgraphqlᚐSamlAttributesInput(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["attributes"] = arg2
+	return args, nil
+}
+
 func (ec *executionContext) field_Mutation_updateStorageSettings_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
@@ -9331,6 +9686,20 @@ func (ec *executionContext) field_Query_recentlyShared_args(ctx context.Context,
 		return nil, err
 	}
 	args["first"] = arg0
+	return args, nil
+}
+
+func (ec *executionContext) field_Query_samlConnection_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "providerId",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNID2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["providerId"] = arg0
 	return args, nil
 }
 
@@ -18461,6 +18830,192 @@ func (ec *executionContext) fieldContext_Mutation_disableProvisioning(ctx contex
 	return fc, nil
 }
 
+func (ec *executionContext) _Mutation_checkSamlMetadata(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_checkSamlMetadata(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().CheckSamlMetadata(ctx, fc.Args["metadata"].(SamlMetadataInput))
+		},
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				permission, err := ec.unmarshalNPermission2platriumᚋinternalᚋauthzᚐPermission(ctx, "IDP_MANAGE")
+				if err != nil {
+					var zeroVal *SamlMetadata
+					return zeroVal, err
+				}
+				if ec.Directives.Requires == nil {
+					var zeroVal *SamlMetadata
+					return zeroVal, errors.New("directive requires is not implemented")
+				}
+				return ec.Directives.Requires(ctx, nil, directive0, permission)
+			}
+
+			next = directive1
+			return next
+		},
+		func(ctx context.Context, selections ast.SelectionSet, v *SamlMetadata) graphql.Marshaler {
+			return ec.marshalNSamlMetadata2ᚖplatriumᚋinternalᚋeeᚋgraphqlᚐSamlMetadata(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_checkSamlMetadata(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_SamlMetadata(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_checkSamlMetadata_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_createSamlProvider(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_createSamlProvider(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().CreateSamlProvider(ctx, fc.Args["input"].(CreateSamlProviderInput))
+		},
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				permission, err := ec.unmarshalNPermission2platriumᚋinternalᚋauthzᚐPermission(ctx, "IDP_MANAGE")
+				if err != nil {
+					var zeroVal string
+					return zeroVal, err
+				}
+				if ec.Directives.Requires == nil {
+					var zeroVal string
+					return zeroVal, errors.New("directive requires is not implemented")
+				}
+				return ec.Directives.Requires(ctx, nil, directive0, permission)
+			}
+
+			next = directive1
+			return next
+		},
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNID2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_createSamlProvider(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type ID does not have child fields")
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_createSamlProvider_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_updateSamlConnection(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_updateSamlConnection(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().UpdateSamlConnection(ctx, fc.Args["providerId"].(string), fc.Args["metadata"].(*SamlMetadataInput), fc.Args["attributes"].(SamlAttributesInput))
+		},
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				permission, err := ec.unmarshalNPermission2platriumᚋinternalᚋauthzᚐPermission(ctx, "IDP_MANAGE")
+				if err != nil {
+					var zeroVal *SamlConnection
+					return zeroVal, err
+				}
+				if ec.Directives.Requires == nil {
+					var zeroVal *SamlConnection
+					return zeroVal, errors.New("directive requires is not implemented")
+				}
+				return ec.Directives.Requires(ctx, nil, directive0, permission)
+			}
+
+			next = directive1
+			return next
+		},
+		func(ctx context.Context, selections ast.SelectionSet, v *SamlConnection) graphql.Marshaler {
+			return ec.marshalNSamlConnection2ᚖplatriumᚋinternalᚋeeᚋgraphqlᚐSamlConnection(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_updateSamlConnection(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_SamlConnection(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_updateSamlConnection_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Mutation_addStoragePool(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -21501,6 +22056,118 @@ func (ec *executionContext) fieldContext_Query_provisioning(_ context.Context, f
 	return fc, nil
 }
 
+func (ec *executionContext) _Query_newSamlProvider(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Query_newSamlProvider(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.Query().NewSamlProvider(ctx)
+		},
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				permission, err := ec.unmarshalNPermission2platriumᚋinternalᚋauthzᚐPermission(ctx, "IDP_MANAGE")
+				if err != nil {
+					var zeroVal *SamlServiceProvider
+					return zeroVal, err
+				}
+				if ec.Directives.Requires == nil {
+					var zeroVal *SamlServiceProvider
+					return zeroVal, errors.New("directive requires is not implemented")
+				}
+				return ec.Directives.Requires(ctx, nil, directive0, permission)
+			}
+
+			next = directive1
+			return next
+		},
+		func(ctx context.Context, selections ast.SelectionSet, v *SamlServiceProvider) graphql.Marshaler {
+			return ec.marshalNSamlServiceProvider2ᚖplatriumᚋinternalᚋeeᚋgraphqlᚐSamlServiceProvider(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Query_newSamlProvider(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_SamlServiceProvider(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Query_samlConnection(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Query_samlConnection(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Query().SamlConnection(ctx, fc.Args["providerId"].(string))
+		},
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				permission, err := ec.unmarshalNPermission2platriumᚋinternalᚋauthzᚐPermission(ctx, "IDP_MANAGE")
+				if err != nil {
+					var zeroVal *SamlConnection
+					return zeroVal, err
+				}
+				if ec.Directives.Requires == nil {
+					var zeroVal *SamlConnection
+					return zeroVal, errors.New("directive requires is not implemented")
+				}
+				return ec.Directives.Requires(ctx, nil, directive0, permission)
+			}
+
+			next = directive1
+			return next
+		},
+		func(ctx context.Context, selections ast.SelectionSet, v *SamlConnection) graphql.Marshaler {
+			return ec.marshalNSamlConnection2ᚖplatriumᚋinternalᚋeeᚋgraphqlᚐSamlConnection(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Query_samlConnection(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_SamlConnection(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Query_samlConnection_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Query_tenantStorage(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -22118,6 +22785,332 @@ func (ec *executionContext) _RoleOption_downloadOptional(ctx context.Context, fi
 }
 func (ec *executionContext) fieldContext_RoleOption_downloadOptional(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("RoleOption", field, false, false, errors.New("field of type Boolean does not have child fields"))
+}
+
+func (ec *executionContext) _SamlAttributes_subject(ctx context.Context, field graphql.CollectedField, obj *SamlAttributes) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_SamlAttributes_subject(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Subject, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_SamlAttributes_subject(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("SamlAttributes", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _SamlAttributes_email(ctx context.Context, field graphql.CollectedField, obj *SamlAttributes) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_SamlAttributes_email(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Email, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_SamlAttributes_email(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("SamlAttributes", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _SamlAttributes_name(ctx context.Context, field graphql.CollectedField, obj *SamlAttributes) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_SamlAttributes_name(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Name, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_SamlAttributes_name(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("SamlAttributes", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _SamlConnection_serviceProvider(ctx context.Context, field graphql.CollectedField, obj *SamlConnection) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_SamlConnection_serviceProvider(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ServiceProvider, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *SamlServiceProvider) graphql.Marshaler {
+			return ec.marshalNSamlServiceProvider2ᚖplatriumᚋinternalᚋeeᚋgraphqlᚐSamlServiceProvider(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_SamlConnection_serviceProvider(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "SamlConnection",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_SamlServiceProvider(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _SamlConnection_metadataUrl(ctx context.Context, field graphql.CollectedField, obj *SamlConnection) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_SamlConnection_metadataUrl(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.MetadataURL, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOString2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_SamlConnection_metadataUrl(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("SamlConnection", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _SamlConnection_metadata(ctx context.Context, field graphql.CollectedField, obj *SamlConnection) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_SamlConnection_metadata(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Metadata, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *SamlMetadata) graphql.Marshaler {
+			return ec.marshalOSamlMetadata2ᚖplatriumᚋinternalᚋeeᚋgraphqlᚐSamlMetadata(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_SamlConnection_metadata(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "SamlConnection",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_SamlMetadata(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _SamlConnection_attributes(ctx context.Context, field graphql.CollectedField, obj *SamlConnection) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_SamlConnection_attributes(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Attributes, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *SamlAttributes) graphql.Marshaler {
+			return ec.marshalNSamlAttributes2ᚖplatriumᚋinternalᚋeeᚋgraphqlᚐSamlAttributes(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_SamlConnection_attributes(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "SamlConnection",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_SamlAttributes(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _SamlMetadata_entityId(ctx context.Context, field graphql.CollectedField, obj *SamlMetadata) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_SamlMetadata_entityId(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.EntityID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_SamlMetadata_entityId(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("SamlMetadata", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _SamlMetadata_signInUrl(ctx context.Context, field graphql.CollectedField, obj *SamlMetadata) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_SamlMetadata_signInUrl(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.SignInURL, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_SamlMetadata_signInUrl(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("SamlMetadata", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _SamlMetadata_expiresAt(ctx context.Context, field graphql.CollectedField, obj *SamlMetadata) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_SamlMetadata_expiresAt(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ExpiresAt, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v time.Time) graphql.Marshaler {
+			return ec.marshalNDateTime2timeᚐTime(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_SamlMetadata_expiresAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("SamlMetadata", field, false, false, errors.New("field of type DateTime does not have child fields"))
+}
+
+func (ec *executionContext) _SamlServiceProvider_id(ctx context.Context, field graphql.CollectedField, obj *SamlServiceProvider) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_SamlServiceProvider_id(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNID2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_SamlServiceProvider_id(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("SamlServiceProvider", field, false, false, errors.New("field of type ID does not have child fields"))
+}
+
+func (ec *executionContext) _SamlServiceProvider_entityId(ctx context.Context, field graphql.CollectedField, obj *SamlServiceProvider) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_SamlServiceProvider_entityId(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.EntityID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_SamlServiceProvider_entityId(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("SamlServiceProvider", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _SamlServiceProvider_acsUrl(ctx context.Context, field graphql.CollectedField, obj *SamlServiceProvider) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_SamlServiceProvider_acsUrl(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.AcsURL, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_SamlServiceProvider_acsUrl(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("SamlServiceProvider", field, false, false, errors.New("field of type String does not have child fields"))
 }
 
 func (ec *executionContext) _SearchHit_item(ctx context.Context, field graphql.CollectedField, obj *graphql1.SearchHit) (ret graphql.Marshaler) {
@@ -26859,6 +27852,78 @@ func (ec *executionContext) unmarshalInputCreateLocalUserInput(ctx context.Conte
 	return it, nil
 }
 
+func (ec *executionContext) unmarshalInputCreateSamlProviderInput(ctx context.Context, obj any) (CreateSamlProviderInput, error) {
+	var it CreateSamlProviderInput
+	if obj == nil {
+		return it, nil
+	}
+
+	asMap := map[string]any{}
+	for k, v := range obj.(map[string]any) {
+		asMap[k] = v
+	}
+
+	fieldsInOrder := [...]string{"id", "name", "jitUsers", "defaultRole", "allowedEmailDomains", "metadata", "attributes"}
+	for _, k := range fieldsInOrder {
+		v, ok := asMap[k]
+		if !ok {
+			continue
+		}
+		switch k {
+		case "id":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("id"))
+			data, err := ec.unmarshalNID2string(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.ID = data
+		case "name":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("name"))
+			data, err := ec.unmarshalNString2string(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Name = data
+		case "jitUsers":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("jitUsers"))
+			data, err := ec.unmarshalNBoolean2bool(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.JitUsers = data
+		case "defaultRole":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("defaultRole"))
+			data, err := ec.unmarshalNString2string(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.DefaultRole = data
+		case "allowedEmailDomains":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("allowedEmailDomains"))
+			data, err := ec.unmarshalOString2ᚕstringᚄ(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.AllowedEmailDomains = data
+		case "metadata":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("metadata"))
+			data, err := ec.unmarshalNSamlMetadataInput2ᚖplatriumᚋinternalᚋeeᚋgraphqlᚐSamlMetadataInput(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Metadata = data
+		case "attributes":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("attributes"))
+			data, err := ec.unmarshalNSamlAttributesInput2ᚖplatriumᚋinternalᚋeeᚋgraphqlᚐSamlAttributesInput(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Attributes = data
+		}
+	}
+	return it, nil
+}
+
 func (ec *executionContext) unmarshalInputCreateTenantInput(ctx context.Context, obj any) (tenants.New, error) {
 	var it tenants.New
 	if obj == nil {
@@ -27219,6 +28284,97 @@ func (ec *executionContext) unmarshalInputProviderConfigInput(ctx context.Contex
 				return it, err
 			}
 			it.Oidc = data
+		}
+	}
+	return it, nil
+}
+
+func (ec *executionContext) unmarshalInputSamlAttributesInput(ctx context.Context, obj any) (SamlAttributesInput, error) {
+	var it SamlAttributesInput
+	if obj == nil {
+		return it, nil
+	}
+
+	asMap := map[string]any{}
+	for k, v := range obj.(map[string]any) {
+		asMap[k] = v
+	}
+
+	if _, present := asMap["subject"]; !present {
+		asMap["subject"] = ""
+	}
+	if _, present := asMap["email"]; !present {
+		asMap["email"] = ""
+	}
+	if _, present := asMap["name"]; !present {
+		asMap["name"] = ""
+	}
+
+	fieldsInOrder := [...]string{"subject", "email", "name"}
+	for _, k := range fieldsInOrder {
+		v, ok := asMap[k]
+		if !ok {
+			continue
+		}
+		switch k {
+		case "subject":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("subject"))
+			data, err := ec.unmarshalNString2string(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Subject = data
+		case "email":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("email"))
+			data, err := ec.unmarshalNString2string(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Email = data
+		case "name":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("name"))
+			data, err := ec.unmarshalNString2string(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Name = data
+		}
+	}
+	return it, nil
+}
+
+func (ec *executionContext) unmarshalInputSamlMetadataInput(ctx context.Context, obj any) (SamlMetadataInput, error) {
+	var it SamlMetadataInput
+	if obj == nil {
+		return it, nil
+	}
+
+	asMap := map[string]any{}
+	for k, v := range obj.(map[string]any) {
+		asMap[k] = v
+	}
+
+	fieldsInOrder := [...]string{"url", "xml"}
+	for _, k := range fieldsInOrder {
+		v, ok := asMap[k]
+		if !ok {
+			continue
+		}
+		switch k {
+		case "url":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("url"))
+			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.URL = data
+		case "xml":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("xml"))
+			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.XML = data
 		}
 	}
 	return it, nil
@@ -30534,6 +31690,27 @@ func (ec *executionContext) _Mutation(ctx context.Context, sel ast.SelectionSet)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
+		case "checkSamlMetadata":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_checkSamlMetadata(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "createSamlProvider":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_createSamlProvider(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "updateSamlConnection":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_updateSamlConnection(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
 		case "addStoragePool":
 			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
 				return ec._Mutation_addStoragePool(ctx, field)
@@ -31804,6 +32981,50 @@ func (ec *executionContext) _Query(ctx context.Context, sel ast.SelectionSet) gr
 			}
 
 			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
+		case "newSamlProvider":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Query_newSamlProvider(ctx, field)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			rrm := func(ctx context.Context) graphql.Marshaler {
+				return ec.OperationContext.RootResolverMiddleware(ctx,
+					func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
+		case "samlConnection":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Query_samlConnection(ctx, field)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			rrm := func(ctx context.Context) graphql.Marshaler {
+				return ec.OperationContext.RootResolverMiddleware(ctx,
+					func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
 		case "tenantStorage":
 			field := field
 
@@ -32138,6 +33359,203 @@ func (ec *executionContext) _RoleOption(ctx context.Context, sel ast.SelectionSe
 			}
 		case "downloadOptional":
 			out.Values[i] = ec._RoleOption_downloadOptional(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferLabelToView), math.MaxInt32)))
+
+	ec.ProcessDeferredGroup(graphql.DeferredGroup{
+		Defers:   deferLabelToView,
+		Path:     graphql.GetPath(ctx),
+		FieldSet: deferredFieldSet,
+		Context:  ctx,
+	})
+
+	return out
+}
+
+var samlAttributesImplementors = []string{"SamlAttributes"}
+
+func (ec *executionContext) _SamlAttributes(ctx context.Context, sel ast.SelectionSet, obj *SamlAttributes) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, samlAttributesImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferredFieldSet := graphql.NewFieldSet(nil)
+	deferLabelToView := make(map[string]*graphql.FieldSetView)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("SamlAttributes")
+		case "subject":
+			out.Values[i] = ec._SamlAttributes_subject(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "email":
+			out.Values[i] = ec._SamlAttributes_email(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "name":
+			out.Values[i] = ec._SamlAttributes_name(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferLabelToView), math.MaxInt32)))
+
+	ec.ProcessDeferredGroup(graphql.DeferredGroup{
+		Defers:   deferLabelToView,
+		Path:     graphql.GetPath(ctx),
+		FieldSet: deferredFieldSet,
+		Context:  ctx,
+	})
+
+	return out
+}
+
+var samlConnectionImplementors = []string{"SamlConnection"}
+
+func (ec *executionContext) _SamlConnection(ctx context.Context, sel ast.SelectionSet, obj *SamlConnection) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, samlConnectionImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferredFieldSet := graphql.NewFieldSet(nil)
+	deferLabelToView := make(map[string]*graphql.FieldSetView)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("SamlConnection")
+		case "serviceProvider":
+			out.Values[i] = ec._SamlConnection_serviceProvider(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "metadataUrl":
+			out.Values[i] = ec._SamlConnection_metadataUrl(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "metadata":
+			out.Values[i] = ec._SamlConnection_metadata(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "attributes":
+			out.Values[i] = ec._SamlConnection_attributes(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferLabelToView), math.MaxInt32)))
+
+	ec.ProcessDeferredGroup(graphql.DeferredGroup{
+		Defers:   deferLabelToView,
+		Path:     graphql.GetPath(ctx),
+		FieldSet: deferredFieldSet,
+		Context:  ctx,
+	})
+
+	return out
+}
+
+var samlMetadataImplementors = []string{"SamlMetadata"}
+
+func (ec *executionContext) _SamlMetadata(ctx context.Context, sel ast.SelectionSet, obj *SamlMetadata) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, samlMetadataImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferredFieldSet := graphql.NewFieldSet(nil)
+	deferLabelToView := make(map[string]*graphql.FieldSetView)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("SamlMetadata")
+		case "entityId":
+			out.Values[i] = ec._SamlMetadata_entityId(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "signInUrl":
+			out.Values[i] = ec._SamlMetadata_signInUrl(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "expiresAt":
+			out.Values[i] = ec._SamlMetadata_expiresAt(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferLabelToView), math.MaxInt32)))
+
+	ec.ProcessDeferredGroup(graphql.DeferredGroup{
+		Defers:   deferLabelToView,
+		Path:     graphql.GetPath(ctx),
+		FieldSet: deferredFieldSet,
+		Context:  ctx,
+	})
+
+	return out
+}
+
+var samlServiceProviderImplementors = []string{"SamlServiceProvider"}
+
+func (ec *executionContext) _SamlServiceProvider(ctx context.Context, sel ast.SelectionSet, obj *SamlServiceProvider) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, samlServiceProviderImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferredFieldSet := graphql.NewFieldSet(nil)
+	deferLabelToView := make(map[string]*graphql.FieldSetView)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("SamlServiceProvider")
+		case "id":
+			out.Values[i] = ec._SamlServiceProvider_id(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "entityId":
+			out.Values[i] = ec._SamlServiceProvider_entityId(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "acsUrl":
+			out.Values[i] = ec._SamlServiceProvider_acsUrl(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
@@ -34484,6 +35902,11 @@ func (ec *executionContext) unmarshalNCreateLocalUserInput2platriumᚋinternal�
 	return res, graphql.ErrorOnPath(ctx, err)
 }
 
+func (ec *executionContext) unmarshalNCreateSamlProviderInput2platriumᚋinternalᚋeeᚋgraphqlᚐCreateSamlProviderInput(ctx context.Context, v any) (CreateSamlProviderInput, error) {
+	res, err := ec.unmarshalInputCreateSamlProviderInput(ctx, v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
 func (ec *executionContext) unmarshalNCreateTenantInput2platriumᚋinternalᚋeeᚋtenantsᚐNew(ctx context.Context, v any) (tenants.New, error) {
 	res, err := ec.unmarshalInputCreateTenantInput(ctx, v)
 	return res, graphql.ErrorOnPath(ctx, err)
@@ -35532,6 +36955,66 @@ func (ec *executionContext) marshalNRoleOption2ᚖplatriumᚋinternalᚋgraphql�
 		return graphql.Null
 	}
 	return ec._RoleOption(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNSamlAttributes2ᚖplatriumᚋinternalᚋeeᚋgraphqlᚐSamlAttributes(ctx context.Context, sel ast.SelectionSet, v *SamlAttributes) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._SamlAttributes(ctx, sel, v)
+}
+
+func (ec *executionContext) unmarshalNSamlAttributesInput2platriumᚋinternalᚋeeᚋgraphqlᚐSamlAttributesInput(ctx context.Context, v any) (SamlAttributesInput, error) {
+	res, err := ec.unmarshalInputSamlAttributesInput(ctx, v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) unmarshalNSamlAttributesInput2ᚖplatriumᚋinternalᚋeeᚋgraphqlᚐSamlAttributesInput(ctx context.Context, v any) (*SamlAttributesInput, error) {
+	res, err := ec.unmarshalInputSamlAttributesInput(ctx, v)
+	return &res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNSamlConnection2ᚖplatriumᚋinternalᚋeeᚋgraphqlᚐSamlConnection(ctx context.Context, sel ast.SelectionSet, v *SamlConnection) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._SamlConnection(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNSamlMetadata2ᚖplatriumᚋinternalᚋeeᚋgraphqlᚐSamlMetadata(ctx context.Context, sel ast.SelectionSet, v *SamlMetadata) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._SamlMetadata(ctx, sel, v)
+}
+
+func (ec *executionContext) unmarshalNSamlMetadataInput2platriumᚋinternalᚋeeᚋgraphqlᚐSamlMetadataInput(ctx context.Context, v any) (SamlMetadataInput, error) {
+	res, err := ec.unmarshalInputSamlMetadataInput(ctx, v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) unmarshalNSamlMetadataInput2ᚖplatriumᚋinternalᚋeeᚋgraphqlᚐSamlMetadataInput(ctx context.Context, v any) (*SamlMetadataInput, error) {
+	res, err := ec.unmarshalInputSamlMetadataInput(ctx, v)
+	return &res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNSamlServiceProvider2ᚖplatriumᚋinternalᚋeeᚋgraphqlᚐSamlServiceProvider(ctx context.Context, sel ast.SelectionSet, v *SamlServiceProvider) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._SamlServiceProvider(ctx, sel, v)
 }
 
 func (ec *executionContext) marshalNSearchHit2ᚖplatriumᚋinternalᚋgraphqlᚐSearchHit(ctx context.Context, sel ast.SelectionSet, v *graphql1.SearchHit) graphql.Marshaler {
@@ -36781,6 +38264,21 @@ func (ec *executionContext) unmarshalOOidcConfigInput2ᚖplatriumᚋinternalᚋg
 		return nil, nil
 	}
 	res, err := ec.unmarshalInputOidcConfigInput(ctx, v)
+	return &res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalOSamlMetadata2ᚖplatriumᚋinternalᚋeeᚋgraphqlᚐSamlMetadata(ctx context.Context, sel ast.SelectionSet, v *SamlMetadata) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return ec._SamlMetadata(ctx, sel, v)
+}
+
+func (ec *executionContext) unmarshalOSamlMetadataInput2ᚖplatriumᚋinternalᚋeeᚋgraphqlᚐSamlMetadataInput(ctx context.Context, v any) (*SamlMetadataInput, error) {
+	if v == nil {
+		return nil, nil
+	}
+	res, err := ec.unmarshalInputSamlMetadataInput(ctx, v)
 	return &res, graphql.ErrorOnPath(ctx, err)
 }
 

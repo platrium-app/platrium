@@ -21,6 +21,7 @@ const (
 	NSChunkMetadata    Namespace = "chnk"
 	NSChunksByBackend  Namespace = "chin" // which chunks a storage backend has
 	NSAuthCode         Namespace = "acod" // single-use native client authorization codes
+	NSUsedAssertion    Namespace = "asrt" // SAML assertions that somebody signed in with
 )
 
 // Key strictly enforces that every KV operation is Namespaced, completely

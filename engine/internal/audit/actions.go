@@ -205,7 +205,7 @@ var lines = map[Action]string{
 // adminData names what Viewed and RefuseAdmin are told of, by the name of the query.
 var adminData = map[string]string{
 	"adminUsers": "the list of users", "adminGroups": "the list of groups", "adminIdentitySources": "where users come from", "sharedDriveCreators": "who may create shared drives",
-	"identityProviders": "the identity providers", "identityProvider": "an identity provider",
+	"identityProviders": "the identity providers", "identityProvider": "an identity provider", "newSamlProvider": "the addresses for a new SAML provider", "samlConnection": "the SAML settings of an identity provider",
 	"storageSettings": "the storage limits", "adminDrives": "the drives of the organization",
 	"storageBackends": "the storage backends", "storageBackendTypes": "the kinds of storage backends", "storageBackendsChanged": "the storage backends", "storagePools": "the storage pools", "tenantStorage": "the storage pools of the tenants", "deduplicationScope": "the scope of deduplication",
 	"workerQueues": "the queues", "backgroundJobs": "the background jobs",

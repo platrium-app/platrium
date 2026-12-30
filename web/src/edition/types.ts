@@ -1,6 +1,7 @@
 import type { ComponentType } from "react"
 import type { NavItem } from "@/components/sidebar/nav-config"
 import type { Permission } from "@/graphql/graphql"
+import type { ConnectionType } from "@/pages/admin/idp/connections/types"
 
 /** An admin page that only some editions have. */
 export type EditionAdminPage = NavItem & {
@@ -29,6 +30,9 @@ export type Edition = {
     pools: StoragePool[]
     onClose: () => void
   }>
+  /** More kinds of identity providers. */
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  connectionTypes?: ConnectionType<any>[]
   /** What signing in shows instead of the form of the server's own organization. */
   Login?: ComponentType<{ alias?: string }>
 }

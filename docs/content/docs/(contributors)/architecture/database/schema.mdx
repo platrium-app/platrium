@@ -29,6 +29,7 @@ So does `scheduled_jobs`, with one row for each [background job](../platrium-wor
 |---|---|---|
 | `idp_providers` | Identity Providers (OIDC, SAML, Local): name, type, enabled flag and the provisioning policy (JIT users, default role, allowed email domains). | Belongs to `tenants` (`tenant_id`). |
 | `idp_oidc_configs` | The OpenID Connect settings of an OIDC provider: issuer, client ID, the client secret (sealed with `PLATRIUM_SECRET_KEY`), scopes and the claim names it reads. One row per provider, deleted with it. | Belongs to `idp_providers` (`idp_id`, unique). |
+| `idp_saml_configs` | The [SAML](../authn/saml#storing-a-provider) settings of a provider: its metadata, the attributes to read, and the key and certificate of Platrium (the key sealed with `PLATRIUM_SECRET_KEY`). One row per provider, deleted with it. | Belongs to `idp_providers` (`idp_id`, unique). |
 | `users` | Individuals authenticated via an IdP. | Belongs to `tenants` (`tenant_id`) and `idp_providers` (`idp_id`). |
 | `groups` | Collections of users. | Belongs to `tenants` (`tenant_id`) and `idp_providers` (`idp_id`). |
 | `local_credentials` | Password hashes for local IdP users. | Belongs to `users` (`user_id`). |

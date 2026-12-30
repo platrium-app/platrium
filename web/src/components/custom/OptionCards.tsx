@@ -20,12 +20,14 @@ export function OptionCards<T extends string>({
   value,
   onChange,
   disabled,
+  className,
 }: {
   label: string
   options: Option<T>[]
   value: T
   onChange: (value: T) => void
   disabled?: boolean
+  className?: string
 }) {
   return (
     <RadioGroup
@@ -33,6 +35,7 @@ export function OptionCards<T extends string>({
       value={value}
       onValueChange={onChange}
       disabled={disabled}
+      className={className}
     >
       {options.map((o) => (
         <FieldLabel key={o.value} htmlFor={`option-${o.value}`}>

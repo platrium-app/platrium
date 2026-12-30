@@ -8,6 +8,7 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"slices"
 	"strings"
 	"sync"
@@ -21,6 +22,7 @@ import (
 	"platrium/internal/audit"
 	"platrium/internal/audit/audittest"
 	"platrium/internal/connectors/redis/redistest"
+	"platrium/internal/ee/saml/samltest"
 	"platrium/internal/infra/db/ent"
 	"platrium/internal/infra/storage"
 )
@@ -37,18 +39,24 @@ var unseen = map[audit.Action]string{
 const (
 	inItsOwnTest       = "in TestAuditLogAPI"
 	inProvisioningTest = "in TestProvisioningAPI"
+	inSAMLTest         = "in TestSAML"
 )
 
 func init() {
 	maps.Copy(unrecorded, map[string]string{
-		"mutation saveAuditDestination":    inItsOwnTest,
-		"mutation setAuditLogEnabled":      inItsOwnTest,
-		"mutation testAuditLog":            inItsOwnTest,
-		"mutation deleteAuditDestination":  inItsOwnTest,
-		"mutation createProvisioningToken": inProvisioningTest,
-		"mutation disableProvisioning":     inProvisioningTest,
-		"/api/scim/v2/*":                   "in the tests of the scim package",
-		"job send_audit_events":            "it sends the events of others",
+		"mutation saveAuditDestination":       inItsOwnTest,
+		"mutation setAuditLogEnabled":         inItsOwnTest,
+		"mutation testAuditLog":               inItsOwnTest,
+		"mutation deleteAuditDestination":     inItsOwnTest,
+		"mutation createProvisioningToken":    inProvisioningTest,
+		"mutation disableProvisioning":        inProvisioningTest,
+		"mutation createSamlProvider":         inSAMLTest,
+		"mutation updateSamlConnection":       inSAMLTest,
+		"mutation checkSamlMetadata":          "it only looks",
+		"POST /api/auth/saml/{idpId}/acs":     inSAMLTest,
+		"GET /api/auth/saml/{idpId}/metadata": "it is what every provider may know about Platrium",
+		"/api/scim/v2/*":                      "in the tests of the scim package",
+		"job send_audit_events":               "it sends the events of others",
 	})
 }
 
@@ -253,5 +261,75 @@ func TestProvisioningAPI(t *testing.T) {
 	s.request(http.MethodGet, path, nil, http.StatusUnauthorized)
 	if text := audittest.JSON(s.all); strings.Contains(text, secret) {
 		t.Error("the token is in the audit log")
+	}
+}
+
+// An administrator adds a provider that speaks SAML, and somebody signs in with it.
+func TestSAML(t *testing.T) {
+	s := newServer(t, false)
+	s.signIn()
+	s.take()
+	idp := samltest.New(t)
+	data, errors := s.ask("{ newSamlProvider { id entityId acsUrl } }")
+	if errors != "" {
+		t.Fatal(errors)
+	}
+	addresses := data["newSamlProvider"].(map[string]any)
+	id := addresses["id"].(string)
+	metadata := fmt.Sprintf(`metadata: {url: %q}`, idp.URL())
+	s.take()
+	s.mutate(`checkSamlMetadata(` + metadata + `) { entityId signInUrl expiresAt }`)
+	if got := s.mutate(fmt.Sprintf(`createSamlProvider(input: {id: %q, name: "Okta", jitUsers: true, defaultRole: "MEMBER", %s, attributes: {}})`, id, metadata), audit.IdpCreated); got != id {
+		t.Errorf("its ID is %s, not %s", got, id)
+	}
+	s.mutate(fmt.Sprintf(`updateSamlConnection(providerId: %q, attributes: {email: "mail"}) { metadataUrl }`, id), audit.IdpChanged)
+	s.mutate(fmt.Sprintf(`updateSamlConnection(providerId: %q, attributes: {}) { metadataUrl }`, id), audit.IdpChanged)
+	data, errors = s.ask(fmt.Sprintf(`{ samlConnection(providerId: %q) { serviceProvider { acsUrl } metadataUrl metadata { entityId } attributes { email } } identityProviders { id type config { __typename } } }`, id))
+	if got := fmt.Sprint(data, errors); !strings.Contains(got, addresses["acsUrl"].(string)) || strings.Count(got, idp.URL()) != 2 || !strings.Contains(got, "type:SAML") {
+		t.Errorf("it says %s", got)
+	}
+	s.take()
+
+	// The cookie is only for https, so this browser has none for it.
+	browser := &http.Client{CheckRedirect: s.http.CheckRedirect}
+	res, err := browser.Get(s.url + "/api/auth/login?idp=" + id + "&return_to=/drives")
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	to, form := idp.SignIn(res.Header.Get("Location"))
+	req, _ := http.NewRequestWithContext(t.Context(), http.MethodPost, to, strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Origin", "null") // as from the page of the provider
+	req.Header.Set("Sec-Fetch-Site", "cross-site")
+	req.Header.Set("User-Agent", "a test")
+	for _, c := range res.Cookies() {
+		req.AddCookie(c)
+	}
+	if res, err = browser.Do(req); err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusSeeOther || res.Header.Get("Location") != "/drives" {
+		t.Fatalf("it leads to %d %s", res.StatusCode, res.Header.Get("Location"))
+	}
+	s.record("POST /api/auth/saml/{idpId}/acs", audit.SignIn)
+	me, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, s.url+"/api/auth/me", nil)
+	for _, c := range res.Cookies() {
+		me.AddCookie(c)
+	}
+	if res, err = browser.Do(me); err != nil {
+		t.Fatal(err)
+	}
+	who, _ := io.ReadAll(res.Body)
+	res.Body.Close()
+	if !strings.Contains(string(who), "ada@acme.com") {
+		t.Errorf("signed in as %s", who)
+	}
+	text := audittest.JSON(s.all)
+	for _, secret := range []string{form.Get("SAMLResponse"), url.QueryEscape(form.Get("RelayState"))} {
+		if strings.Contains(text, secret) {
+			t.Error("the answer of the provider is in the audit log")
+		}
 	}
 }

@@ -56,7 +56,7 @@ Everything else is ignored, passwords included. What a provider reads back, such
     The provider can't disable the last administrator who can assign roles either. It gets a `403`, so nobody is locked out by a wrong rule in Okta.
   </Accordion>
   <Accordion title="Why does Microsoft Entra need a setting?">
-    Entra's `sub` is another one for every application, and it never sends it over SCIM. What both have is the object ID. So the OIDC settings can say that people are known by the claim `oid`, and Entra sends `objectId` as the `externalId`.
+    Entra's `sub` is another one for every application, and it never sends it over SCIM. What both have is the object ID. So the OIDC settings can say that people are known by the claim `oid`, and Entra sends `objectId` as the `externalId`. With [SAML](../authn/saml#who-somebody-is), the attribute for that is `http://schemas.microsoft.com/identity/claims/objectidentifier`.
   </Accordion>
 </Accordions>
 

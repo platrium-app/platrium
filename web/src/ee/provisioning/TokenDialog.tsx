@@ -1,6 +1,6 @@
 import { useState } from "react"
 import { useMutation } from "@apollo/client/react"
-import { CopyButton } from "@/components/custom/CopyButton"
+import { CopyField } from "@/components/custom/CopyField"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -55,9 +55,9 @@ export function TokenDialog({
           </DialogDescription>
         </DialogHeader>
         <div className="flex min-w-0 flex-col gap-4">
-          <Value label="Address" text={url} />
+          <CopyField label="Address" text={url} />
           {token ? (
-            <Value
+            <CopyField
               label="Bearer token"
               text={token}
               hint="Copy it now. It can't be shown again."
@@ -108,28 +108,5 @@ export function TokenDialog({
         </DialogFooter>
       </DialogContent>
     </Dialog>
-  )
-}
-
-function Value({
-  label,
-  text,
-  hint,
-}: {
-  label: string
-  text: string
-  hint?: string
-}) {
-  return (
-    <div className="flex flex-col gap-2">
-      <Label>{label}</Label>
-      <div className="flex items-center gap-3 rounded-lg border bg-muted/40 px-3 py-2">
-        <code className="min-w-0 flex-1 text-xs break-all select-all">
-          {text}
-        </code>
-        <CopyButton text={text} label={`Copy ${label.toLowerCase()}`} />
-      </div>
-      {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
-    </div>
   )
 }

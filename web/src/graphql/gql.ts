@@ -47,6 +47,11 @@ type Documents = {
     "\n  query Provisioning {\n    provisioning {\n      url\n      providers {\n        id\n        name\n        enabled\n        tokenPrefix\n        tokenCreatedAt\n        lastUsedAt\n        userCount\n        groupCount\n      }\n    }\n  }\n": typeof types.ProvisioningDocument,
     "\n  mutation CreateProvisioningToken($providerId: ID!) {\n    createProvisioningToken(providerId: $providerId) {\n      token\n      provider {\n        id\n        enabled\n        tokenPrefix\n        tokenCreatedAt\n        lastUsedAt\n      }\n    }\n  }\n": typeof types.CreateProvisioningTokenDocument,
     "\n  mutation DisableProvisioning($providerId: ID!) {\n    disableProvisioning(providerId: $providerId) {\n      id\n      enabled\n      tokenPrefix\n      tokenCreatedAt\n      lastUsedAt\n    }\n  }\n": typeof types.DisableProvisioningDocument,
+    "\n  query NewSamlProvider {\n    newSamlProvider {\n      id\n      entityId\n      acsUrl\n    }\n  }\n": typeof types.NewSamlProviderDocument,
+    "\n  query SamlConnection($id: ID!) {\n    samlConnection(providerId: $id) {\n      serviceProvider {\n        id\n        entityId\n        acsUrl\n      }\n      metadataUrl\n      metadata {\n        entityId\n        signInUrl\n        expiresAt\n      }\n      attributes {\n        subject\n        email\n        name\n      }\n    }\n  }\n": typeof types.SamlConnectionDocument,
+    "\n  mutation CheckSamlMetadata($metadata: SamlMetadataInput!) {\n    checkSamlMetadata(metadata: $metadata) {\n      entityId\n      signInUrl\n      expiresAt\n    }\n  }\n": typeof types.CheckSamlMetadataDocument,
+    "\n  mutation CreateSamlProvider($input: CreateSamlProviderInput!) {\n    createSamlProvider(input: $input)\n  }\n": typeof types.CreateSamlProviderDocument,
+    "\n  mutation UpdateSamlConnection(\n    $id: ID!\n    $metadata: SamlMetadataInput\n    $attributes: SamlAttributesInput!\n  ) {\n    updateSamlConnection(\n      providerId: $id\n      metadata: $metadata\n      attributes: $attributes\n    ) {\n      metadataUrl\n    }\n  }\n": typeof types.UpdateSamlConnectionDocument,
     "\n  query DeduplicationScope {\n    deduplicationScope\n  }\n": typeof types.DeduplicationScopeDocument,
     "\n  mutation SetDeduplicationScope($scope: DeduplicationScope!) {\n    setDeduplicationScope(scope: $scope)\n  }\n": typeof types.SetDeduplicationScopeDocument,
     "\n  query TenantStorage {\n    storagePools {\n      id\n      name\n    }\n    tenantStorage {\n      tenantId\n      tenantName\n      pool\n      move {\n        to\n        state\n        progress\n        waitsUntil\n        size\n        unreadable\n        problem\n        retryAt\n        startedAt\n      }\n    }\n  }\n": typeof types.TenantStorageDocument,
@@ -173,6 +178,11 @@ const documents: Documents = {
     "\n  query Provisioning {\n    provisioning {\n      url\n      providers {\n        id\n        name\n        enabled\n        tokenPrefix\n        tokenCreatedAt\n        lastUsedAt\n        userCount\n        groupCount\n      }\n    }\n  }\n": types.ProvisioningDocument,
     "\n  mutation CreateProvisioningToken($providerId: ID!) {\n    createProvisioningToken(providerId: $providerId) {\n      token\n      provider {\n        id\n        enabled\n        tokenPrefix\n        tokenCreatedAt\n        lastUsedAt\n      }\n    }\n  }\n": types.CreateProvisioningTokenDocument,
     "\n  mutation DisableProvisioning($providerId: ID!) {\n    disableProvisioning(providerId: $providerId) {\n      id\n      enabled\n      tokenPrefix\n      tokenCreatedAt\n      lastUsedAt\n    }\n  }\n": types.DisableProvisioningDocument,
+    "\n  query NewSamlProvider {\n    newSamlProvider {\n      id\n      entityId\n      acsUrl\n    }\n  }\n": types.NewSamlProviderDocument,
+    "\n  query SamlConnection($id: ID!) {\n    samlConnection(providerId: $id) {\n      serviceProvider {\n        id\n        entityId\n        acsUrl\n      }\n      metadataUrl\n      metadata {\n        entityId\n        signInUrl\n        expiresAt\n      }\n      attributes {\n        subject\n        email\n        name\n      }\n    }\n  }\n": types.SamlConnectionDocument,
+    "\n  mutation CheckSamlMetadata($metadata: SamlMetadataInput!) {\n    checkSamlMetadata(metadata: $metadata) {\n      entityId\n      signInUrl\n      expiresAt\n    }\n  }\n": types.CheckSamlMetadataDocument,
+    "\n  mutation CreateSamlProvider($input: CreateSamlProviderInput!) {\n    createSamlProvider(input: $input)\n  }\n": types.CreateSamlProviderDocument,
+    "\n  mutation UpdateSamlConnection(\n    $id: ID!\n    $metadata: SamlMetadataInput\n    $attributes: SamlAttributesInput!\n  ) {\n    updateSamlConnection(\n      providerId: $id\n      metadata: $metadata\n      attributes: $attributes\n    ) {\n      metadataUrl\n    }\n  }\n": types.UpdateSamlConnectionDocument,
     "\n  query DeduplicationScope {\n    deduplicationScope\n  }\n": types.DeduplicationScopeDocument,
     "\n  mutation SetDeduplicationScope($scope: DeduplicationScope!) {\n    setDeduplicationScope(scope: $scope)\n  }\n": types.SetDeduplicationScopeDocument,
     "\n  query TenantStorage {\n    storagePools {\n      id\n      name\n    }\n    tenantStorage {\n      tenantId\n      tenantName\n      pool\n      move {\n        to\n        state\n        progress\n        waitsUntil\n        size\n        unreadable\n        problem\n        retryAt\n        startedAt\n      }\n    }\n  }\n": types.TenantStorageDocument,
@@ -412,6 +422,26 @@ export function graphql(source: "\n  mutation CreateProvisioningToken($providerI
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
 export function graphql(source: "\n  mutation DisableProvisioning($providerId: ID!) {\n    disableProvisioning(providerId: $providerId) {\n      id\n      enabled\n      tokenPrefix\n      tokenCreatedAt\n      lastUsedAt\n    }\n  }\n"): (typeof documents)["\n  mutation DisableProvisioning($providerId: ID!) {\n    disableProvisioning(providerId: $providerId) {\n      id\n      enabled\n      tokenPrefix\n      tokenCreatedAt\n      lastUsedAt\n    }\n  }\n"];
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query NewSamlProvider {\n    newSamlProvider {\n      id\n      entityId\n      acsUrl\n    }\n  }\n"): (typeof documents)["\n  query NewSamlProvider {\n    newSamlProvider {\n      id\n      entityId\n      acsUrl\n    }\n  }\n"];
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query SamlConnection($id: ID!) {\n    samlConnection(providerId: $id) {\n      serviceProvider {\n        id\n        entityId\n        acsUrl\n      }\n      metadataUrl\n      metadata {\n        entityId\n        signInUrl\n        expiresAt\n      }\n      attributes {\n        subject\n        email\n        name\n      }\n    }\n  }\n"): (typeof documents)["\n  query SamlConnection($id: ID!) {\n    samlConnection(providerId: $id) {\n      serviceProvider {\n        id\n        entityId\n        acsUrl\n      }\n      metadataUrl\n      metadata {\n        entityId\n        signInUrl\n        expiresAt\n      }\n      attributes {\n        subject\n        email\n        name\n      }\n    }\n  }\n"];
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation CheckSamlMetadata($metadata: SamlMetadataInput!) {\n    checkSamlMetadata(metadata: $metadata) {\n      entityId\n      signInUrl\n      expiresAt\n    }\n  }\n"): (typeof documents)["\n  mutation CheckSamlMetadata($metadata: SamlMetadataInput!) {\n    checkSamlMetadata(metadata: $metadata) {\n      entityId\n      signInUrl\n      expiresAt\n    }\n  }\n"];
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation CreateSamlProvider($input: CreateSamlProviderInput!) {\n    createSamlProvider(input: $input)\n  }\n"): (typeof documents)["\n  mutation CreateSamlProvider($input: CreateSamlProviderInput!) {\n    createSamlProvider(input: $input)\n  }\n"];
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation UpdateSamlConnection(\n    $id: ID!\n    $metadata: SamlMetadataInput\n    $attributes: SamlAttributesInput!\n  ) {\n    updateSamlConnection(\n      providerId: $id\n      metadata: $metadata\n      attributes: $attributes\n    ) {\n      metadataUrl\n    }\n  }\n"): (typeof documents)["\n  mutation UpdateSamlConnection(\n    $id: ID!\n    $metadata: SamlMetadataInput\n    $attributes: SamlAttributesInput!\n  ) {\n    updateSamlConnection(\n      providerId: $id\n      metadata: $metadata\n      attributes: $attributes\n    ) {\n      metadataUrl\n    }\n  }\n"];
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
