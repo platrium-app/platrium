@@ -4,10 +4,11 @@ package main
 
 import (
 	gqlgraphql "github.com/99designs/gqlgen/graphql"
+	"github.com/go-chi/chi/v5"
 
 	"platrium/internal/app"
 	"platrium/internal/graphql"
-	"platrium/internal/infra/db"
+	"platrium/internal/identity"
 	"platrium/internal/orchestrator"
 )
 
@@ -20,6 +21,12 @@ type edition struct{}
 func (edition) extend(*app.App) app.Extension { return app.Extension{} }
 
 // schema plugs in what the edition adds to the engine and returns its GraphQL API.
-func (edition) schema(core *graphql.Resolver, _ *db.DB, _ *orchestrator.TenantOrchestrator) gqlgraphql.ExecutableSchema {
+func (edition) schema(_ *app.App, core *graphql.Resolver, _ *orchestrator.TenantOrchestrator) gqlgraphql.ExecutableSchema {
 	return graphql.NewExecutableSchema(graphql.Config{Resolvers: core, Directives: core.Directives()})
+}
+
+// routes adds what the edition answers besides that. The routes have no session, and check who
+// is asking by themselves.
+func (edition) routes(chi.Router, *app.App, *identity.UserStore, *orchestrator.UserOrchestrator) error {
+	return nil
 }

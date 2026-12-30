@@ -10,12 +10,25 @@ import {
 } from "@/components/ui/collapsible"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
 import { Spinner } from "@/components/ui/spinner"
 import { errorMessage } from "@/lib/errors"
 import { TEST_OIDC_DISCOVERY } from "../idpQueries"
 import { RedirectUriBox } from "../RedirectUriBox"
 import type { ConnectionFieldsProps } from "./index"
 import type { OidcState } from "./oidc"
+
+const SUBJECTS = [
+  { value: "sub", label: "Subject (sub)" },
+  { value: "oid", label: "Microsoft Entra object ID (oid)" },
+]
 
 export function OidcFields({
   state,
@@ -149,6 +162,35 @@ export function OidcFields({
               <code>openid</code> is always requested. Most providers need{" "}
               <code>email</code> and <code>profile</code> for the details below.
             </p>
+          </div>
+
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="oidc-subject">People are known by</Label>
+            <Select
+              items={SUBJECTS}
+              value={state.subjectClaim}
+              onValueChange={(v) => v && set({ subjectClaim: v })}
+              disabled={disabled}
+            >
+              <SelectTrigger id="oidc-subject" className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectGroup>
+                  {SUBJECTS.map((s) => (
+                    <SelectItem key={s.value} value={s.value}>
+                      {s.label}
+                    </SelectItem>
+                  ))}
+                </SelectGroup>
+              </SelectContent>
+            </Select>
+            {editing && (
+              <p className="text-xs text-muted-foreground">
+                If you change this, people who signed in before get new
+                accounts.
+              </p>
+            )}
           </div>
 
           <div className="grid gap-4 sm:grid-cols-3">

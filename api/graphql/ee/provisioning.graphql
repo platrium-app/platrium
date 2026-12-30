@@ -1,0 +1,39 @@
+"How identity providers manage their users and groups by themselves, over SCIM."
+type Provisioning {
+  "The address that every provider sends its changes to. Its token says which one it is."
+  url: String!
+  "The external identity providers. The built-in one isn't one of them."
+  providers: [ProvisioningProvider!]!
+}
+
+type ProvisioningProvider {
+  "The ID of the identity provider."
+  id: ID!
+  name: String!
+  enabled: Boolean!
+  "How the token starts. Null if there is none."
+  tokenPrefix: String
+  tokenCreatedAt: DateTime
+  "When the provider last sent something, to the minute."
+  lastUsedAt: DateTime
+  "How many users and groups the provider manages."
+  userCount: Int!
+  groupCount: Int!
+}
+
+type NewProvisioningToken {
+  "It can't be read again."
+  token: String!
+  provider: ProvisioningProvider!
+}
+
+extend type Query {
+  provisioning: Provisioning! @requires(permission: IDP_MANAGE)
+}
+
+extend type Mutation {
+  "Lets an identity provider manage its users and groups with a new token. The one it had stops working."
+  createProvisioningToken(providerId: ID!): NewProvisioningToken! @requires(permission: IDP_MANAGE)
+  "Stops an identity provider from managing its users and groups, which stay as they are."
+  disableProvisioning(providerId: ID!): ProvisioningProvider! @requires(permission: IDP_MANAGE)
+}

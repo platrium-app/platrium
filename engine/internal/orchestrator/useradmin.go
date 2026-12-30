@@ -312,7 +312,7 @@ func (a *UserAdmin) UpdateUser(ctx context.Context, p authz.Principal, id string
 			if !authz.CanAssignRole(ac.Perms, *role, ac.Native) {
 				return forbidden("you cannot give the %s role", *role)
 			}
-			if err := a.keepAnAdmin(ctx, tx, ac, target, authz.EffectivePermissions(*role, ac.Native)); err != nil {
+			if err := KeepAnAdmin(ctx, tx, a.users, ac.Native, target.User, authz.EffectivePermissions(*role, ac.Native)); err != nil {
 				return err
 			}
 		} else {
@@ -408,7 +408,7 @@ func (a *UserAdmin) SetUserDisabled(ctx context.Context, p authz.Principal, id s
 			if isSelf(ac, target) {
 				return forbidden("you cannot disable your own account")
 			}
-			if err := a.keepAnAdmin(ctx, tx, ac, target, authz.NewPermissionSet()); err != nil {
+			if err := KeepAnAdmin(ctx, tx, a.users, ac.Native, target.User, authz.NewPermissionSet()); err != nil {
 				return err
 			}
 		}
@@ -481,17 +481,17 @@ func (a *UserAdmin) localTarget(ctx context.Context, tx *ent.Tx, ac *actor.Ident
 	return target, nil
 }
 
-// keepAnAdmin refuses a change that would leave the organization with nobody
+// KeepAnAdmin refuses a change that would leave the organization with nobody
 // who can assign roles: afterwards the target would hold `after` instead of
 // what their role carries today. Callers hold the tenant lock.
-func (a *UserAdmin) keepAnAdmin(ctx context.Context, tx *ent.Tx, ac *actor.Identity, target *identity.UserListItem, after authz.PermissionSet) error {
+func KeepAnAdmin(ctx context.Context, tx *ent.Tx, users *identity.UserStore, native bool, target *identity.User, after authz.PermissionSet) error {
 	if target.Disabled() {
 		return nil // already not counted
 	}
-	if !authz.EffectivePermissions(target.Role, ac.Native).Has(authz.PermRolesAssign) || after.Has(authz.PermRolesAssign) {
+	if !authz.EffectivePermissions(target.Role, native).Has(authz.PermRolesAssign) || after.Has(authz.PermRolesAssign) {
 		return nil
 	}
-	others, err := a.users.CountActiveWithRolesTx(ctx, tx, ac.TenantID, authz.RolesHolding(authz.PermRolesAssign, ac.Native), target.ID)
+	others, err := users.CountActiveWithRolesTx(ctx, tx, target.TenantID, authz.RolesHolding(authz.PermRolesAssign, native), target.ID)
 	if err != nil {
 		return err
 	}

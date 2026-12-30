@@ -375,6 +375,7 @@ type ComplexityRoot struct {
 		CreateGroup                func(childComplexity int, name string) int
 		CreateIdentityProvider     func(childComplexity int, input graphql1.CreateIdentityProviderInput) int
 		CreateLocalUser            func(childComplexity int, input graphql1.CreateLocalUserInput) int
+		CreateProvisioningToken    func(childComplexity int, providerID string) int
 		CreateSharedDrive          func(childComplexity int, name string) int
 		CreateStorageWebhookToken  func(childComplexity int, id string) int
 		CreateTenant               func(childComplexity int, input tenants.New) int
@@ -387,6 +388,7 @@ type ComplexityRoot struct {
 		DeleteIdentityProvider     func(childComplexity int, id string) int
 		DeleteItems                func(childComplexity int, ids []string) int
 		DeleteWorkspaceApp         func(childComplexity int, id string) int
+		DisableProvisioning        func(childComplexity int, providerID string) int
 		MoveItem                   func(childComplexity int, id string, newParentID string) int
 		MoveStorageBackendFiles    func(childComplexity int, id string, to string) int
 		NoteOpened                 func(childComplexity int, fileID string) int
@@ -442,6 +444,11 @@ type ComplexityRoot struct {
 		UpdateWorkspaceApp         func(childComplexity int, id string, input graphql1.WorkspaceAppInput) int
 	}
 
+	NewProvisioningToken struct {
+		Provider func(childComplexity int) int
+		Token    func(childComplexity int) int
+	}
+
 	OidcConfig struct {
 		ClientID             func(childComplexity int) int
 		EmailClaim           func(childComplexity int) int
@@ -452,6 +459,7 @@ type ComplexityRoot struct {
 		RedirectURI          func(childComplexity int) int
 		RequireEmailVerified func(childComplexity int) int
 		Scopes               func(childComplexity int) int
+		SubjectClaim         func(childComplexity int) int
 	}
 
 	OidcDiscoveryResult struct {
@@ -477,6 +485,22 @@ type ComplexityRoot struct {
 		HasNextPage func(childComplexity int) int
 	}
 
+	Provisioning struct {
+		Providers func(childComplexity int) int
+		URL       func(childComplexity int) int
+	}
+
+	ProvisioningProvider struct {
+		Enabled        func(childComplexity int) int
+		GroupCount     func(childComplexity int) int
+		ID             func(childComplexity int) int
+		LastUsedAt     func(childComplexity int) int
+		Name           func(childComplexity int) int
+		TokenCreatedAt func(childComplexity int) int
+		TokenPrefix    func(childComplexity int) int
+		UserCount      func(childComplexity int) int
+	}
+
 	Query struct {
 		AdminDrives             func(childComplexity int, first *int, after *string, search *string, driveType *graphql1.DriveType) int
 		AdminGroups             func(childComplexity int, first *int, after *string, search *string, groupID *string) int
@@ -495,6 +519,7 @@ type ComplexityRoot struct {
 		Item                    func(childComplexity int, id string) int
 		ItemAccess              func(childComplexity int, itemID string) int
 		Me                      func(childComplexity int) int
+		Provisioning            func(childComplexity int) int
 		RecentFiles             func(childComplexity int, first *int, after *string) int
 		RecentlyShared          func(childComplexity int, first *int) int
 		Search                  func(childComplexity int, text string, filter *graphql1.SearchFilter, currentFolderID *string, typing bool, first *int, after *string) int
@@ -842,6 +867,8 @@ type MutationResolver interface {
 	SetAuditLogEnabled(ctx context.Context, enabled bool) (*AuditDestination, error)
 	TestAuditLog(ctx context.Context) (bool, error)
 	DeleteAuditDestination(ctx context.Context) (bool, error)
+	CreateProvisioningToken(ctx context.Context, providerID string) (*NewProvisioningToken, error)
+	DisableProvisioning(ctx context.Context, providerID string) (*ProvisioningProvider, error)
 	AddStoragePool(ctx context.Context, name string) (*graphql1.StoragePool, error)
 	RenameStoragePool(ctx context.Context, id string, name string) (*graphql1.StoragePool, error)
 	RemoveStoragePool(ctx context.Context, id string) (bool, error)
@@ -887,6 +914,7 @@ type QueryResolver interface {
 	WorkspaceReady(ctx context.Context) (bool, error)
 	WorkspaceApps(ctx context.Context) ([]*graphql1.WorkspaceApp, error)
 	AuditLog(ctx context.Context) (*AuditLog, error)
+	Provisioning(ctx context.Context) (*Provisioning, error)
 	TenantStorage(ctx context.Context) ([]*TenantStorage, error)
 	DeduplicationScope(ctx context.Context) (tenantstorage.Scope, error)
 	TenantAuthConfigByAlias(ctx context.Context, alias string) (*graphql1.TenantAuthConfig, error)
@@ -2300,6 +2328,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.CreateLocalUser(childComplexity, args["input"].(graphql1.CreateLocalUserInput)), true
+	case "Mutation.createProvisioningToken":
+		if e.ComplexityRoot.Mutation.CreateProvisioningToken == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_createProvisioningToken_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.CreateProvisioningToken(childComplexity, args["providerId"].(string)), true
 	case "Mutation.createSharedDrive":
 		if e.ComplexityRoot.Mutation.CreateSharedDrive == nil {
 			break
@@ -2427,6 +2466,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.DeleteWorkspaceApp(childComplexity, args["id"].(string)), true
+	case "Mutation.disableProvisioning":
+		if e.ComplexityRoot.Mutation.DisableProvisioning == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_disableProvisioning_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.DisableProvisioning(childComplexity, args["providerId"].(string)), true
 	case "Mutation.moveItem":
 		if e.ComplexityRoot.Mutation.MoveItem == nil {
 			break
@@ -3006,6 +3056,19 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.Mutation.UpdateWorkspaceApp(childComplexity, args["id"].(string), args["input"].(graphql1.WorkspaceAppInput)), true
 
+	case "NewProvisioningToken.provider":
+		if e.ComplexityRoot.NewProvisioningToken.Provider == nil {
+			break
+		}
+
+		return e.ComplexityRoot.NewProvisioningToken.Provider(childComplexity), true
+	case "NewProvisioningToken.token":
+		if e.ComplexityRoot.NewProvisioningToken.Token == nil {
+			break
+		}
+
+		return e.ComplexityRoot.NewProvisioningToken.Token(childComplexity), true
+
 	case "OidcConfig.clientId":
 		if e.ComplexityRoot.OidcConfig.ClientID == nil {
 			break
@@ -3060,6 +3123,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.OidcConfig.Scopes(childComplexity), true
+	case "OidcConfig.subjectClaim":
+		if e.ComplexityRoot.OidcConfig.SubjectClaim == nil {
+			break
+		}
+
+		return e.ComplexityRoot.OidcConfig.SubjectClaim(childComplexity), true
 
 	case "OidcDiscoveryResult.authorizationEndpoint":
 		if e.ComplexityRoot.OidcDiscoveryResult.AuthorizationEndpoint == nil {
@@ -3147,6 +3216,68 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.PageInfo.HasNextPage(childComplexity), true
+
+	case "Provisioning.providers":
+		if e.ComplexityRoot.Provisioning.Providers == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Provisioning.Providers(childComplexity), true
+	case "Provisioning.url":
+		if e.ComplexityRoot.Provisioning.URL == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Provisioning.URL(childComplexity), true
+
+	case "ProvisioningProvider.enabled":
+		if e.ComplexityRoot.ProvisioningProvider.Enabled == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ProvisioningProvider.Enabled(childComplexity), true
+	case "ProvisioningProvider.groupCount":
+		if e.ComplexityRoot.ProvisioningProvider.GroupCount == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ProvisioningProvider.GroupCount(childComplexity), true
+	case "ProvisioningProvider.id":
+		if e.ComplexityRoot.ProvisioningProvider.ID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ProvisioningProvider.ID(childComplexity), true
+	case "ProvisioningProvider.lastUsedAt":
+		if e.ComplexityRoot.ProvisioningProvider.LastUsedAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ProvisioningProvider.LastUsedAt(childComplexity), true
+	case "ProvisioningProvider.name":
+		if e.ComplexityRoot.ProvisioningProvider.Name == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ProvisioningProvider.Name(childComplexity), true
+	case "ProvisioningProvider.tokenCreatedAt":
+		if e.ComplexityRoot.ProvisioningProvider.TokenCreatedAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ProvisioningProvider.TokenCreatedAt(childComplexity), true
+	case "ProvisioningProvider.tokenPrefix":
+		if e.ComplexityRoot.ProvisioningProvider.TokenPrefix == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ProvisioningProvider.TokenPrefix(childComplexity), true
+	case "ProvisioningProvider.userCount":
+		if e.ComplexityRoot.ProvisioningProvider.UserCount == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ProvisioningProvider.UserCount(childComplexity), true
 
 	case "Query.adminDrives":
 		if e.ComplexityRoot.Query.AdminDrives == nil {
@@ -3291,6 +3422,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Query.Me(childComplexity), true
+	case "Query.provisioning":
+		if e.ComplexityRoot.Query.Provisioning == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Query.Provisioning(childComplexity), true
 	case "Query.recentFiles":
 		if e.ComplexityRoot.Query.RecentFiles == nil {
 			break
@@ -5015,6 +5152,8 @@ type OidcConfig {
   clientId: String!
   "Scopes requested in addition to ` + "`" + `openid` + "`" + `."
   scopes: [String!]!
+  "The claim that people are known by."
+  subjectClaim: String!
   emailClaim: String!
   nameClaim: String!
   pictureClaim: String!
@@ -5035,6 +5174,8 @@ input OidcConfigInput {
   clientId: String!
   clientSecret: String!
   scopes: [String!]
+  "The claim that people are known by: sub, which is the default, or oid for the object ID of Microsoft Entra."
+  subjectClaim: String
   "Which claim holds each attribute. Default: email, name, picture."
   emailClaim: String
   nameClaim: String
@@ -5070,6 +5211,8 @@ input UpdateOidcConfigInput {
   "Leave out to keep the current secret."
   clientSecret: String
   scopes: [String!]
+  "Who signed in before is somebody new after this changes."
+  subjectClaim: String
   emailClaim: String
   nameClaim: String
   pictureClaim: String
@@ -6001,6 +6144,46 @@ extend type Subscription {
   auditLogChanged: Boolean! @requires(permission: AUDIT_MANAGE)
 }
 `, BuiltIn: false},
+	{Name: "../../../../api/graphql/ee/provisioning.graphql", Input: `"How identity providers manage their users and groups by themselves, over SCIM."
+type Provisioning {
+  "The address that every provider sends its changes to. Its token says which one it is."
+  url: String!
+  "The external identity providers. The built-in one isn't one of them."
+  providers: [ProvisioningProvider!]!
+}
+
+type ProvisioningProvider {
+  "The ID of the identity provider."
+  id: ID!
+  name: String!
+  enabled: Boolean!
+  "How the token starts. Null if there is none."
+  tokenPrefix: String
+  tokenCreatedAt: DateTime
+  "When the provider last sent something, to the minute."
+  lastUsedAt: DateTime
+  "How many users and groups the provider manages."
+  userCount: Int!
+  groupCount: Int!
+}
+
+type NewProvisioningToken {
+  "It can't be read again."
+  token: String!
+  provider: ProvisioningProvider!
+}
+
+extend type Query {
+  provisioning: Provisioning! @requires(permission: IDP_MANAGE)
+}
+
+extend type Mutation {
+  "Lets an identity provider manage its users and groups with a new token. The one it had stops working."
+  createProvisioningToken(providerId: ID!): NewProvisioningToken! @requires(permission: IDP_MANAGE)
+  "Stops an identity provider from managing its users and groups, which stay as they are."
+  disableProvisioning(providerId: ID!): ProvisioningProvider! @requires(permission: IDP_MANAGE)
+}
+`, BuiltIn: false},
 	{Name: "../../../../api/graphql/ee/storage.graphql", Input: `"Between whom files with the same contents are stored only once."
 enum DeduplicationScope {
   "Within each organization. No two organizations share stored contents."
@@ -6711,6 +6894,16 @@ func (ec *executionContext) childFields_Me(ctx context.Context, field graphql.Co
 	return nil, fmt.Errorf("no field named %q was found under type Me", field.Name)
 }
 
+func (ec *executionContext) childFields_NewProvisioningToken(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "token":
+		return ec.fieldContext_NewProvisioningToken_token(ctx, field)
+	case "provider":
+		return ec.fieldContext_NewProvisioningToken_provider(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type NewProvisioningToken", field.Name)
+}
+
 func (ec *executionContext) childFields_OidcDiscoveryResult(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 	switch field.Name {
 	case "ok":
@@ -6755,6 +6948,38 @@ func (ec *executionContext) childFields_PageInfo(ctx context.Context, field grap
 		return ec.fieldContext_PageInfo_endCursor(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type PageInfo", field.Name)
+}
+
+func (ec *executionContext) childFields_Provisioning(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "url":
+		return ec.fieldContext_Provisioning_url(ctx, field)
+	case "providers":
+		return ec.fieldContext_Provisioning_providers(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type Provisioning", field.Name)
+}
+
+func (ec *executionContext) childFields_ProvisioningProvider(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "id":
+		return ec.fieldContext_ProvisioningProvider_id(ctx, field)
+	case "name":
+		return ec.fieldContext_ProvisioningProvider_name(ctx, field)
+	case "enabled":
+		return ec.fieldContext_ProvisioningProvider_enabled(ctx, field)
+	case "tokenPrefix":
+		return ec.fieldContext_ProvisioningProvider_tokenPrefix(ctx, field)
+	case "tokenCreatedAt":
+		return ec.fieldContext_ProvisioningProvider_tokenCreatedAt(ctx, field)
+	case "lastUsedAt":
+		return ec.fieldContext_ProvisioningProvider_lastUsedAt(ctx, field)
+	case "userCount":
+		return ec.fieldContext_ProvisioningProvider_userCount(ctx, field)
+	case "groupCount":
+		return ec.fieldContext_ProvisioningProvider_groupCount(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type ProvisioningProvider", field.Name)
 }
 
 func (ec *executionContext) childFields_QueueAttribute(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
@@ -7613,6 +7838,20 @@ func (ec *executionContext) field_Mutation_createLocalUser_args(ctx context.Cont
 	return args, nil
 }
 
+func (ec *executionContext) field_Mutation_createProvisioningToken_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "providerId",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNID2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["providerId"] = arg0
+	return args, nil
+}
+
 func (ec *executionContext) field_Mutation_createSharedDrive_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
@@ -7772,6 +8011,20 @@ func (ec *executionContext) field_Mutation_deleteWorkspaceApp_args(ctx context.C
 		return nil, err
 	}
 	args["id"] = arg0
+	return args, nil
+}
+
+func (ec *executionContext) field_Mutation_disableProvisioning_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "providerId",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNID2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["providerId"] = arg0
 	return args, nil
 }
 
@@ -18084,6 +18337,130 @@ func (ec *executionContext) fieldContext_Mutation_deleteAuditDestination(_ conte
 	return graphql.NewScalarFieldContext("Mutation", field, true, true, errors.New("field of type Boolean does not have child fields"))
 }
 
+func (ec *executionContext) _Mutation_createProvisioningToken(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_createProvisioningToken(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().CreateProvisioningToken(ctx, fc.Args["providerId"].(string))
+		},
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				permission, err := ec.unmarshalNPermission2platriumᚋinternalᚋauthzᚐPermission(ctx, "IDP_MANAGE")
+				if err != nil {
+					var zeroVal *NewProvisioningToken
+					return zeroVal, err
+				}
+				if ec.Directives.Requires == nil {
+					var zeroVal *NewProvisioningToken
+					return zeroVal, errors.New("directive requires is not implemented")
+				}
+				return ec.Directives.Requires(ctx, nil, directive0, permission)
+			}
+
+			next = directive1
+			return next
+		},
+		func(ctx context.Context, selections ast.SelectionSet, v *NewProvisioningToken) graphql.Marshaler {
+			return ec.marshalNNewProvisioningToken2ᚖplatriumᚋinternalᚋeeᚋgraphqlᚐNewProvisioningToken(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_createProvisioningToken(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_NewProvisioningToken(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_createProvisioningToken_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_disableProvisioning(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_disableProvisioning(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().DisableProvisioning(ctx, fc.Args["providerId"].(string))
+		},
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				permission, err := ec.unmarshalNPermission2platriumᚋinternalᚋauthzᚐPermission(ctx, "IDP_MANAGE")
+				if err != nil {
+					var zeroVal *ProvisioningProvider
+					return zeroVal, err
+				}
+				if ec.Directives.Requires == nil {
+					var zeroVal *ProvisioningProvider
+					return zeroVal, errors.New("directive requires is not implemented")
+				}
+				return ec.Directives.Requires(ctx, nil, directive0, permission)
+			}
+
+			next = directive1
+			return next
+		},
+		func(ctx context.Context, selections ast.SelectionSet, v *ProvisioningProvider) graphql.Marshaler {
+			return ec.marshalNProvisioningProvider2ᚖplatriumᚋinternalᚋeeᚋgraphqlᚐProvisioningProvider(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_disableProvisioning(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_ProvisioningProvider(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_disableProvisioning_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Mutation_addStoragePool(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -18704,6 +19081,61 @@ func (ec *executionContext) fieldContext_Mutation_updateTenant(ctx context.Conte
 	return fc, nil
 }
 
+func (ec *executionContext) _NewProvisioningToken_token(ctx context.Context, field graphql.CollectedField, obj *NewProvisioningToken) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_NewProvisioningToken_token(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Token, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_NewProvisioningToken_token(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("NewProvisioningToken", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _NewProvisioningToken_provider(ctx context.Context, field graphql.CollectedField, obj *NewProvisioningToken) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_NewProvisioningToken_provider(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Provider, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *ProvisioningProvider) graphql.Marshaler {
+			return ec.marshalNProvisioningProvider2ᚖplatriumᚋinternalᚋeeᚋgraphqlᚐProvisioningProvider(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_NewProvisioningToken_provider(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "NewProvisioningToken",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_ProvisioningProvider(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _OidcConfig_issuer(ctx context.Context, field graphql.CollectedField, obj *graphql1.OidcConfig) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -18770,6 +19202,29 @@ func (ec *executionContext) _OidcConfig_scopes(ctx context.Context, field graphq
 	)
 }
 func (ec *executionContext) fieldContext_OidcConfig_scopes(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("OidcConfig", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _OidcConfig_subjectClaim(ctx context.Context, field graphql.CollectedField, obj *graphql1.OidcConfig) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_OidcConfig_subjectClaim(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.SubjectClaim, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_OidcConfig_subjectClaim(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("OidcConfig", field, false, false, errors.New("field of type String does not have child fields"))
 }
 
@@ -19249,6 +19704,245 @@ func (ec *executionContext) _PageInfo_endCursor(ctx context.Context, field graph
 }
 func (ec *executionContext) fieldContext_PageInfo_endCursor(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("PageInfo", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _Provisioning_url(ctx context.Context, field graphql.CollectedField, obj *Provisioning) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Provisioning_url(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.URL, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Provisioning_url(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("Provisioning", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _Provisioning_providers(ctx context.Context, field graphql.CollectedField, obj *Provisioning) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Provisioning_providers(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Providers, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*ProvisioningProvider) graphql.Marshaler {
+			return ec.marshalNProvisioningProvider2ᚕᚖplatriumᚋinternalᚋeeᚋgraphqlᚐProvisioningProviderᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Provisioning_providers(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Provisioning",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_ProvisioningProvider(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _ProvisioningProvider_id(ctx context.Context, field graphql.CollectedField, obj *ProvisioningProvider) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ProvisioningProvider_id(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNID2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ProvisioningProvider_id(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ProvisioningProvider", field, false, false, errors.New("field of type ID does not have child fields"))
+}
+
+func (ec *executionContext) _ProvisioningProvider_name(ctx context.Context, field graphql.CollectedField, obj *ProvisioningProvider) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ProvisioningProvider_name(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Name, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ProvisioningProvider_name(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ProvisioningProvider", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _ProvisioningProvider_enabled(ctx context.Context, field graphql.CollectedField, obj *ProvisioningProvider) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ProvisioningProvider_enabled(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Enabled, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ProvisioningProvider_enabled(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ProvisioningProvider", field, false, false, errors.New("field of type Boolean does not have child fields"))
+}
+
+func (ec *executionContext) _ProvisioningProvider_tokenPrefix(ctx context.Context, field graphql.CollectedField, obj *ProvisioningProvider) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ProvisioningProvider_tokenPrefix(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.TokenPrefix, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOString2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_ProvisioningProvider_tokenPrefix(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ProvisioningProvider", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _ProvisioningProvider_tokenCreatedAt(ctx context.Context, field graphql.CollectedField, obj *ProvisioningProvider) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ProvisioningProvider_tokenCreatedAt(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.TokenCreatedAt, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *time.Time) graphql.Marshaler {
+			return ec.marshalODateTime2ᚖtimeᚐTime(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_ProvisioningProvider_tokenCreatedAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ProvisioningProvider", field, false, false, errors.New("field of type DateTime does not have child fields"))
+}
+
+func (ec *executionContext) _ProvisioningProvider_lastUsedAt(ctx context.Context, field graphql.CollectedField, obj *ProvisioningProvider) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ProvisioningProvider_lastUsedAt(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.LastUsedAt, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *time.Time) graphql.Marshaler {
+			return ec.marshalODateTime2ᚖtimeᚐTime(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_ProvisioningProvider_lastUsedAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ProvisioningProvider", field, false, false, errors.New("field of type DateTime does not have child fields"))
+}
+
+func (ec *executionContext) _ProvisioningProvider_userCount(ctx context.Context, field graphql.CollectedField, obj *ProvisioningProvider) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ProvisioningProvider_userCount(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.UserCount, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ProvisioningProvider_userCount(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ProvisioningProvider", field, false, false, errors.New("field of type Int does not have child fields"))
+}
+
+func (ec *executionContext) _ProvisioningProvider_groupCount(ctx context.Context, field graphql.CollectedField, obj *ProvisioningProvider) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ProvisioningProvider_groupCount(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.GroupCount, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ProvisioningProvider_groupCount(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ProvisioningProvider", field, false, false, errors.New("field of type Int does not have child fields"))
 }
 
 func (ec *executionContext) _Query_item(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
@@ -20752,6 +21446,56 @@ func (ec *executionContext) fieldContext_Query_auditLog(_ context.Context, field
 		IsResolver: true,
 		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 			return ec.childFields_AuditLog(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Query_provisioning(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Query_provisioning(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.Query().Provisioning(ctx)
+		},
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				permission, err := ec.unmarshalNPermission2platriumᚋinternalᚋauthzᚐPermission(ctx, "IDP_MANAGE")
+				if err != nil {
+					var zeroVal *Provisioning
+					return zeroVal, err
+				}
+				if ec.Directives.Requires == nil {
+					var zeroVal *Provisioning
+					return zeroVal, errors.New("directive requires is not implemented")
+				}
+				return ec.Directives.Requires(ctx, nil, directive0, permission)
+			}
+
+			next = directive1
+			return next
+		},
+		func(ctx context.Context, selections ast.SelectionSet, v *Provisioning) graphql.Marshaler {
+			return ec.marshalNProvisioning2ᚖplatriumᚋinternalᚋeeᚋgraphqlᚐProvisioning(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Query_provisioning(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_Provisioning(ctx, field)
 		},
 	}
 	return fc, nil
@@ -26368,7 +27112,7 @@ func (ec *executionContext) unmarshalInputOidcConfigInput(ctx context.Context, o
 		asMap["requireEmailVerified"] = true
 	}
 
-	fieldsInOrder := [...]string{"issuer", "clientId", "clientSecret", "scopes", "emailClaim", "nameClaim", "pictureClaim", "requireEmailVerified", "extraAuthParams"}
+	fieldsInOrder := [...]string{"issuer", "clientId", "clientSecret", "scopes", "subjectClaim", "emailClaim", "nameClaim", "pictureClaim", "requireEmailVerified", "extraAuthParams"}
 	for _, k := range fieldsInOrder {
 		v, ok := asMap[k]
 		if !ok {
@@ -26403,6 +27147,13 @@ func (ec *executionContext) unmarshalInputOidcConfigInput(ctx context.Context, o
 				return it, err
 			}
 			it.Scopes = data
+		case "subjectClaim":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("subjectClaim"))
+			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.SubjectClaim = data
 		case "emailClaim":
 			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("emailClaim"))
 			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
@@ -26709,7 +27460,7 @@ func (ec *executionContext) unmarshalInputUpdateOidcConfigInput(ctx context.Cont
 		asMap[k] = v
 	}
 
-	fieldsInOrder := [...]string{"clientId", "clientSecret", "scopes", "emailClaim", "nameClaim", "pictureClaim", "requireEmailVerified", "extraAuthParams"}
+	fieldsInOrder := [...]string{"clientId", "clientSecret", "scopes", "subjectClaim", "emailClaim", "nameClaim", "pictureClaim", "requireEmailVerified", "extraAuthParams"}
 	for _, k := range fieldsInOrder {
 		v, ok := asMap[k]
 		if !ok {
@@ -26737,6 +27488,13 @@ func (ec *executionContext) unmarshalInputUpdateOidcConfigInput(ctx context.Cont
 				return it, err
 			}
 			it.Scopes = data
+		case "subjectClaim":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("subjectClaim"))
+			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.SubjectClaim = data
 		case "emailClaim":
 			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("emailClaim"))
 			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
@@ -29762,6 +30520,20 @@ func (ec *executionContext) _Mutation(ctx context.Context, sel ast.SelectionSet)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
+		case "createProvisioningToken":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_createProvisioningToken(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "disableProvisioning":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_disableProvisioning(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
 		case "addStoragePool":
 			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
 				return ec._Mutation_addStoragePool(ctx, field)
@@ -29853,6 +30625,49 @@ func (ec *executionContext) _Mutation(ctx context.Context, sel ast.SelectionSet)
 	return out
 }
 
+var newProvisioningTokenImplementors = []string{"NewProvisioningToken"}
+
+func (ec *executionContext) _NewProvisioningToken(ctx context.Context, sel ast.SelectionSet, obj *NewProvisioningToken) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, newProvisioningTokenImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferredFieldSet := graphql.NewFieldSet(nil)
+	deferLabelToView := make(map[string]*graphql.FieldSetView)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("NewProvisioningToken")
+		case "token":
+			out.Values[i] = ec._NewProvisioningToken_token(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "provider":
+			out.Values[i] = ec._NewProvisioningToken_provider(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferLabelToView), math.MaxInt32)))
+
+	ec.ProcessDeferredGroup(graphql.DeferredGroup{
+		Defers:   deferLabelToView,
+		Path:     graphql.GetPath(ctx),
+		FieldSet: deferredFieldSet,
+		Context:  ctx,
+	})
+
+	return out
+}
+
 var oidcConfigImplementors = []string{"OidcConfig", "IdentityProviderConfig"}
 
 func (ec *executionContext) _OidcConfig(ctx context.Context, sel ast.SelectionSet, obj *graphql1.OidcConfig) graphql.Marshaler {
@@ -29877,6 +30692,11 @@ func (ec *executionContext) _OidcConfig(ctx context.Context, sel ast.SelectionSe
 			}
 		case "scopes":
 			out.Values[i] = ec._OidcConfig_scopes(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "subjectClaim":
+			out.Values[i] = ec._OidcConfig_subjectClaim(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
@@ -30077,6 +30897,122 @@ func (ec *executionContext) _PageInfo(ctx context.Context, sel ast.SelectionSet,
 		case "endCursor":
 			out.Values[i] = ec._PageInfo_endCursor(ctx, field, obj)
 			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferLabelToView), math.MaxInt32)))
+
+	ec.ProcessDeferredGroup(graphql.DeferredGroup{
+		Defers:   deferLabelToView,
+		Path:     graphql.GetPath(ctx),
+		FieldSet: deferredFieldSet,
+		Context:  ctx,
+	})
+
+	return out
+}
+
+var provisioningImplementors = []string{"Provisioning"}
+
+func (ec *executionContext) _Provisioning(ctx context.Context, sel ast.SelectionSet, obj *Provisioning) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, provisioningImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferredFieldSet := graphql.NewFieldSet(nil)
+	deferLabelToView := make(map[string]*graphql.FieldSetView)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("Provisioning")
+		case "url":
+			out.Values[i] = ec._Provisioning_url(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "providers":
+			out.Values[i] = ec._Provisioning_providers(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferLabelToView), math.MaxInt32)))
+
+	ec.ProcessDeferredGroup(graphql.DeferredGroup{
+		Defers:   deferLabelToView,
+		Path:     graphql.GetPath(ctx),
+		FieldSet: deferredFieldSet,
+		Context:  ctx,
+	})
+
+	return out
+}
+
+var provisioningProviderImplementors = []string{"ProvisioningProvider"}
+
+func (ec *executionContext) _ProvisioningProvider(ctx context.Context, sel ast.SelectionSet, obj *ProvisioningProvider) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, provisioningProviderImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferredFieldSet := graphql.NewFieldSet(nil)
+	deferLabelToView := make(map[string]*graphql.FieldSetView)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("ProvisioningProvider")
+		case "id":
+			out.Values[i] = ec._ProvisioningProvider_id(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "name":
+			out.Values[i] = ec._ProvisioningProvider_name(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "enabled":
+			out.Values[i] = ec._ProvisioningProvider_enabled(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "tokenPrefix":
+			out.Values[i] = ec._ProvisioningProvider_tokenPrefix(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "tokenCreatedAt":
+			out.Values[i] = ec._ProvisioningProvider_tokenCreatedAt(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "lastUsedAt":
+			out.Values[i] = ec._ProvisioningProvider_lastUsedAt(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "userCount":
+			out.Values[i] = ec._ProvisioningProvider_userCount(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "groupCount":
+			out.Values[i] = ec._ProvisioningProvider_groupCount(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
 		default:
@@ -30834,6 +31770,28 @@ func (ec *executionContext) _Query(ctx context.Context, sel ast.SelectionSet) gr
 					}
 				}()
 				res = ec._Query_auditLog(ctx, field)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			rrm := func(ctx context.Context) graphql.Marshaler {
+				return ec.OperationContext.RootResolverMiddleware(ctx,
+					func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
+		case "provisioning":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Query_provisioning(ctx, field)
 				if res == graphql.Null {
 					atomic.AddUint32(&fs.Invalids, 1)
 				}
@@ -34307,6 +35265,16 @@ func (ec *executionContext) marshalNMe2ᚖplatriumᚋinternalᚋgraphqlᚐMe(ctx
 	return ec._Me(ctx, sel, v)
 }
 
+func (ec *executionContext) marshalNNewProvisioningToken2ᚖplatriumᚋinternalᚋeeᚋgraphqlᚐNewProvisioningToken(ctx context.Context, sel ast.SelectionSet, v *NewProvisioningToken) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._NewProvisioningToken(ctx, sel, v)
+}
+
 func (ec *executionContext) marshalNOidcDiscoveryResult2ᚖplatriumᚋinternalᚋgraphqlᚐOidcDiscoveryResult(ctx context.Context, sel ast.SelectionSet, v *graphql1.OidcDiscoveryResult) graphql.Marshaler {
 	if v == nil {
 		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
@@ -34430,6 +35398,42 @@ func (ec *executionContext) marshalNPermission2ᚕplatriumᚋinternalᚋauthzᚐ
 func (ec *executionContext) unmarshalNProviderConfigInput2ᚖplatriumᚋinternalᚋgraphqlᚐProviderConfigInput(ctx context.Context, v any) (*graphql1.ProviderConfigInput, error) {
 	res, err := ec.unmarshalInputProviderConfigInput(ctx, v)
 	return &res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNProvisioning2ᚖplatriumᚋinternalᚋeeᚋgraphqlᚐProvisioning(ctx context.Context, sel ast.SelectionSet, v *Provisioning) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._Provisioning(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNProvisioningProvider2ᚕᚖplatriumᚋinternalᚋeeᚋgraphqlᚐProvisioningProviderᚄ(ctx context.Context, sel ast.SelectionSet, v []*ProvisioningProvider) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNProvisioningProvider2ᚖplatriumᚋinternalᚋeeᚋgraphqlᚐProvisioningProvider(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNProvisioningProvider2ᚖplatriumᚋinternalᚋeeᚋgraphqlᚐProvisioningProvider(ctx context.Context, sel ast.SelectionSet, v *ProvisioningProvider) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._ProvisioningProvider(ctx, sel, v)
 }
 
 func (ec *executionContext) marshalNQueueAttribute2ᚕᚖplatriumᚋinternalᚋgraphqlᚐQueueAttributeᚄ(ctx context.Context, sel ast.SelectionSet, v []*graphql1.QueueAttribute) graphql.Marshaler {

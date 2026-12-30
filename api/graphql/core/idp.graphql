@@ -43,6 +43,8 @@ type OidcConfig {
   clientId: String!
   "Scopes requested in addition to `openid`."
   scopes: [String!]!
+  "The claim that people are known by."
+  subjectClaim: String!
   emailClaim: String!
   nameClaim: String!
   pictureClaim: String!
@@ -63,6 +65,8 @@ input OidcConfigInput {
   clientId: String!
   clientSecret: String!
   scopes: [String!]
+  "The claim that people are known by: sub, which is the default, or oid for the object ID of Microsoft Entra."
+  subjectClaim: String
   "Which claim holds each attribute. Default: email, name, picture."
   emailClaim: String
   nameClaim: String
@@ -98,6 +102,8 @@ input UpdateOidcConfigInput {
   "Leave out to keep the current secret."
   clientSecret: String
   scopes: [String!]
+  "Who signed in before is somebody new after this changes."
+  subjectClaim: String
   emailClaim: String
   nameClaim: String
   pictureClaim: String

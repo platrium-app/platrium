@@ -275,6 +275,8 @@ func (c *Client) Complete(ctx context.Context, cfg *Config, state, code, provide
 	if err := idToken.Claims(&claims); err != nil {
 		return nil, fmt.Errorf("%w: unreadable claims: %v", ErrRejected, err)
 	}
+	// Only from the ID token, which is signed.
+	subject := stringClaim(claims, cfg.SubjectClaim)
 	// Some providers keep profile claims out of the ID token. Ask the userinfo
 	// endpoint for what is missing, but only trust it for the same subject.
 	if _, has := claims[cfg.EmailClaim]; !has {
@@ -290,7 +292,7 @@ func (c *Client) Complete(ctx context.Context, cfg *Config, state, code, provide
 		}
 	}
 
-	h, err := handoffFromClaims(cfg, idToken.Subject, claims)
+	h, err := handoffFromClaims(cfg, subject, claims)
 	if err != nil {
 		return nil, err
 	}
@@ -321,7 +323,7 @@ func (c *Client) openFlow(state, sealed string) (*FlowState, error) {
 // handoffFromClaims maps provider claims to the protocol-agnostic handoff.
 func handoffFromClaims(cfg *Config, subject string, claims map[string]any) (*auth.IdpAuthHandoff, error) {
 	if subject == "" {
-		return nil, fmt.Errorf("%w: no subject", ErrRejected)
+		return nil, fmt.Errorf("%w: the provider sent no %q claim", ErrRejected, cfg.SubjectClaim)
 	}
 	email := strings.TrimSpace(stringClaim(claims, cfg.EmailClaim))
 	if email == "" {

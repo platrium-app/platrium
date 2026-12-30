@@ -24,7 +24,16 @@ const (
 	DefaultEmailClaim   = "email"
 	DefaultNameClaim    = "name"
 	DefaultPictureClaim = "picture"
+
+	// DefaultSubjectClaim is the ID that every provider has for a person.
+	DefaultSubjectClaim = "sub"
 )
+
+// SubjectClaims are the ID-token claims that people can be known by. Whoever controls such a
+// claim controls the account, so it has to be one that a provider never gives to somebody else
+// and that nobody can choose: "oid" is the object ID of Microsoft Entra, whose "sub" is
+// different for each application and is therefore not the ID that it sends over SCIM.
+var SubjectClaims = []string{DefaultSubjectClaim, "oid"}
 
 // Config is the OpenID Connect side of an OIDC identity provider. The
 // provider's endpoints are found by discovery from Issuer.
@@ -40,6 +49,8 @@ type Config struct {
 	// Scopes are requested in addition to "openid".
 	Scopes []string
 
+	// SubjectClaim is one of SubjectClaims.
+	SubjectClaim         string
 	EmailClaim           string
 	NameClaim            string
 	PictureClaim         string
@@ -77,10 +88,13 @@ func (c *Config) normalize() error {
 	}
 	c.Scopes = scopes
 
-	for k, def := range map[*string]string{&c.EmailClaim: DefaultEmailClaim, &c.NameClaim: DefaultNameClaim, &c.PictureClaim: DefaultPictureClaim} {
+	for k, def := range map[*string]string{&c.SubjectClaim: DefaultSubjectClaim, &c.EmailClaim: DefaultEmailClaim, &c.NameClaim: DefaultNameClaim, &c.PictureClaim: DefaultPictureClaim} {
 		if *k = strings.TrimSpace(*k); *k == "" {
 			*k = def
 		}
+	}
+	if !slices.Contains(SubjectClaims, c.SubjectClaim) {
+		return bad("people can only be known by the claims %s", strings.Join(SubjectClaims, " and "))
 	}
 	return nil
 }
@@ -158,6 +172,7 @@ func (s *Store) Create(ctx context.Context, p CreateParams) (*auth.IdpProvider, 
 			SetClientID(cfg.ClientID).
 			SetClientSecret(sealed).
 			SetScopes(cfg.Scopes).
+			SetSubjectClaim(cfg.SubjectClaim).
 			SetEmailClaim(cfg.EmailClaim).
 			SetNameClaim(cfg.NameClaim).
 			SetPictureClaim(cfg.PictureClaim).
@@ -185,6 +200,7 @@ type UpdateParams struct {
 	ClientID             *string
 	ClientSecret         *string // nil keeps the current secret
 	Scopes               *[]string
+	SubjectClaim         *string
 	EmailClaim           *string
 	NameClaim            *string
 	PictureClaim         *string
@@ -213,7 +229,7 @@ func (s *Store) Update(ctx context.Context, tenantID, idpID string, p UpdatePara
 
 		c := Config{
 			Issuer: row.Issuer, ClientID: row.ClientID, Scopes: row.Scopes,
-			EmailClaim: row.EmailClaim, NameClaim: row.NameClaim, PictureClaim: row.PictureClaim,
+			SubjectClaim: row.SubjectClaim, EmailClaim: row.EmailClaim, NameClaim: row.NameClaim, PictureClaim: row.PictureClaim,
 			RequireEmailVerified: row.RequireEmailVerified, ExtraAuthParams: row.ExtraAuthParams,
 		}
 		if p.ClientID != nil {
@@ -221,6 +237,9 @@ func (s *Store) Update(ctx context.Context, tenantID, idpID string, p UpdatePara
 		}
 		if p.Scopes != nil {
 			c.Scopes = *p.Scopes
+		}
+		if p.SubjectClaim != nil {
+			c.SubjectClaim = *p.SubjectClaim
 		}
 		if p.EmailClaim != nil {
 			c.EmailClaim = *p.EmailClaim
@@ -243,6 +262,7 @@ func (s *Store) Update(ctx context.Context, tenantID, idpID string, p UpdatePara
 		e := audit.Event{Action: audit.IdpChanged, Item: idp.Party(), Details: audit.Details{}}
 		e.Details.Change("client_id", row.ClientID, c.ClientID)
 		e.Details.Change("scopes", row.Scopes, c.Scopes)
+		e.Details.Change("subject_claim", row.SubjectClaim, c.SubjectClaim)
 		e.Details.Change("email_claim", row.EmailClaim, c.EmailClaim)
 		e.Details.Change("name_claim", row.NameClaim, c.NameClaim)
 		e.Details.Change("picture_claim", row.PictureClaim, c.PictureClaim)
@@ -259,7 +279,7 @@ func (s *Store) Update(ctx context.Context, tenantID, idpID string, p UpdatePara
 
 		upd := tx.IdpOIDCConfig.UpdateOne(row).
 			SetClientID(c.ClientID).SetScopes(c.Scopes).
-			SetEmailClaim(c.EmailClaim).SetNameClaim(c.NameClaim).SetPictureClaim(c.PictureClaim).
+			SetSubjectClaim(c.SubjectClaim).SetEmailClaim(c.EmailClaim).SetNameClaim(c.NameClaim).SetPictureClaim(c.PictureClaim).
 			SetRequireEmailVerified(c.RequireEmailVerified).SetExtraAuthParams(c.ExtraAuthParams)
 		if p.ClientSecret != nil {
 			if *p.ClientSecret == "" {
@@ -298,8 +318,8 @@ func (s *Store) Get(ctx context.Context, idpID string) (*Config, error) {
 	return &Config{
 		IdpID: row.IdpID, TenantID: row.TenantID,
 		Issuer: row.Issuer, ClientID: row.ClientID, ClientSecret: secret,
-		Scopes:     row.Scopes,
-		EmailClaim: row.EmailClaim, NameClaim: row.NameClaim, PictureClaim: row.PictureClaim,
+		Scopes:       row.Scopes,
+		SubjectClaim: row.SubjectClaim, EmailClaim: row.EmailClaim, NameClaim: row.NameClaim, PictureClaim: row.PictureClaim,
 		RequireEmailVerified: row.RequireEmailVerified,
 		ExtraAuthParams:      row.ExtraAuthParams,
 	}, nil

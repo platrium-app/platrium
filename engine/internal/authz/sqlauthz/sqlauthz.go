@@ -14,9 +14,13 @@ import (
 // Authorizer implements authz.Authorizer on SQL.
 type Authorizer struct {
 	db *db.DB
+	// forProvider is set for what an identity provider does, see authz.Membership.
+	forProvider bool
 }
 
 var _ authz.Authorizer = (*Authorizer)(nil)
 
 // New returns the SQL authorizer.
 func New(d *db.DB) *Authorizer { return &Authorizer{db: d} }
+
+func (a *Authorizer) ForProvider() authz.Membership { return &Authorizer{db: a.db, forProvider: true} }

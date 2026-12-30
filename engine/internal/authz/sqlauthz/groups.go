@@ -224,6 +224,10 @@ func (a *Authorizer) changeMembers(ctx context.Context, tx *ent.Tx, tenantID str
 		if err != nil {
 			return err
 		}
+		if a.forProvider {
+			audit.InTx(ctx, tx, audit.Event{Action: audit.DriveWithoutAdmin, Item: audit.Party{Type: "drive", ID: d.ID, Name: d.Name}})
+			continue
+		}
 		return fmt.Errorf("%w: the shared drive “%s” would have no admin left; make someone else an admin first", authz.ErrInvalid, d.Name)
 	}
 	// What they can open may have changed anywhere.

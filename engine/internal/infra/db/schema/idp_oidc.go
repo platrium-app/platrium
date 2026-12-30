@@ -29,6 +29,8 @@ func (IdpOIDCConfig) Fields() []ent.Field {
 		field.Text("client_secret").NotEmpty().Sensitive(),
 		// Scopes requested in addition to "openid".
 		field.JSON("scopes", []string{}).Optional(),
+		// The ID-token claim that people are known by, see oidc.SubjectClaims.
+		field.String("subject_claim").MaxLen(64).Default("sub"),
 		// Which ID-token / userinfo claims carry each attribute.
 		field.String("email_claim").MaxLen(64).Default("email"),
 		field.String("name_claim").MaxLen(64).Default("name"),

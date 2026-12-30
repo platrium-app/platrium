@@ -46,6 +46,10 @@ const (
 	IdpDisabled Action = "identity_provider.disabled"
 	IdpDeleted  Action = "identity_provider.deleted"
 
+	ProvisioningEnabled      Action = "identity_provider.provisioning_enabled"
+	ProvisioningTokenChanged Action = "identity_provider.provisioning_token_changed"
+	ProvisioningDisabled     Action = "identity_provider.provisioning_disabled"
+
 	AppCreated  Action = "workspace_app.created"
 	AppChanged  Action = "workspace_app.changed"
 	AppEnabled  Action = "workspace_app.enabled"
@@ -109,6 +113,7 @@ const (
 	VersionsThinned Action = "version.thinned"
 
 	DriveCreated         Action = "drive.created"
+	DriveWithoutAdmin    Action = "drive.without_admin"
 	ItemShared           Action = "sharing.added"
 	ShareChanged         Action = "sharing.changed"
 	ShareRevoked         Action = "sharing.revoked"
@@ -150,8 +155,10 @@ var lines = map[Action]string{
 	TagsReordered: "changed the order of the confidentiality tags", TagDeleted: "deleted the confidentiality tag “{item}”",
 	IdpCreated: "added the identity provider “{item}”", IdpChanged: "changed the identity provider “{item}”",
 	IdpEnabled: "enabled the identity provider “{item}”", IdpDisabled: "disabled the identity provider “{item}”",
-	IdpDeleted: "deleted the identity provider “{item}”",
-	AppCreated: "added the WorkSpace app “{item}”", AppChanged: "changed the WorkSpace app “{item}”",
+	IdpDeleted:          "deleted the identity provider “{item}”",
+	ProvisioningEnabled: "let the identity provider “{item}” manage its users and groups", ProvisioningDisabled: "stopped the identity provider “{item}” from managing its users and groups",
+	ProvisioningTokenChanged: "replaced the provisioning token of the identity provider “{item}”",
+	AppCreated:               "added the WorkSpace app “{item}”", AppChanged: "changed the WorkSpace app “{item}”",
 	AppEnabled: "enabled the WorkSpace app “{item}”", AppDisabled: "disabled the WorkSpace app “{item}”", AppDeleted: "deleted the WorkSpace app “{item}”",
 	TenantCreated: "added the organization “{item}”", TenantChanged: "changed the organization “{item}”",
 	StorageAdded: "added the storage backend “{item}”", StorageRenamed: "renamed the storage backend “{item}”",
@@ -184,8 +191,8 @@ var lines = map[Action]string{
 	VersionNamed: "changed the name of a version of “{item}”", VersionRestored: "restored an old version of “{item}”",
 	VersionDeleted: "deleted a version of “{item}”", VersionsThinned: "deleted {versions} old versions of “{item}”",
 
-	DriveCreated: "created the shared drive “{item}”",
-	ItemShared:   "shared “{item}” with {with.name} as {role.new}", ShareChanged: "changed the access of {with.name} to “{item}”",
+	DriveCreated: "created the shared drive “{item}”", DriveWithoutAdmin: "left the shared drive “{item}” without an admin",
+	ItemShared: "shared “{item}” with {with.name} as {role.new}", ShareChanged: "changed the access of {with.name} to “{item}”",
 	ShareRevoked: "removed the access of {with.name} to “{item}”", GeneralAccessChanged: "changed the general access to “{item}”",
 	PublicLinkOn: "opened “{item}” to everybody with the link", PublicLinkOff: "closed “{item}” to people who only have the link",
 	InheritanceChanged: "changed whether “{item}” has the access of its folder",
@@ -203,7 +210,7 @@ var adminData = map[string]string{
 	"storageBackends": "the storage backends", "storageBackendTypes": "the kinds of storage backends", "storageBackendsChanged": "the storage backends", "storagePools": "the storage pools", "tenantStorage": "the storage pools of the tenants", "deduplicationScope": "the scope of deduplication",
 	"workerQueues": "the queues", "backgroundJobs": "the background jobs",
 	"workspaceReady": "the settings of WorkSpace apps", "workspaceApps": "the WorkSpace apps",
-	"tenants": "the organizations", "auditLog": "the settings of the audit log", "auditLogChanged": "the settings of the audit log",
+	"tenants": "the organizations", "provisioning": "how identity providers manage their users and groups", "auditLog": "the settings of the audit log", "auditLogChanged": "the settings of the audit log",
 }
 
 var placeholder = regexp.MustCompile(`{[a-z._]+}`)

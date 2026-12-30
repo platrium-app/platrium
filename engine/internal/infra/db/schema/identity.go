@@ -44,6 +44,8 @@ func (IdpProvider) Edges() []ent.Edge {
 			Annotations(entsql.OnDelete(entsql.Restrict)),
 		edge.To("users", User.Type),
 		edge.To("groups", Group.Type),
+		edge.To("scim_connection", ScimConnection.Type).Unique().
+			Annotations(entsql.OnDelete(entsql.Cascade)),
 		edge.To("oidc_config", IdpOIDCConfig.Type).Unique().
 			Annotations(entsql.OnDelete(entsql.Cascade)),
 	}
@@ -63,7 +65,8 @@ func (User) Fields() []ent.Field {
 	return []ent.Field{
 		field.String("tenant_id").MaxLen(idLen).SchemaType(idType).Immutable(),
 		field.String("idp_id").MaxLen(idLen).SchemaType(idType).Immutable(),
-		field.String("external_id").MaxLen(nameLen).SchemaType(binaryType(nameLen)).NotEmpty().Immutable(),
+		// Only the provider can change it, over SCIM.
+		field.String("external_id").MaxLen(nameLen).SchemaType(binaryType(nameLen)).NotEmpty(),
 		field.String("email").MaxLen(emailLen),
 		field.String("display_name").MaxLen(nameLen),
 		// Free-form so new roles don't need a schema change. The permissions
@@ -107,6 +110,8 @@ func (User) Edges() []ent.Edge {
 			Annotations(entsql.OnDelete(entsql.Cascade)),
 		edge.To("file_locks", FileLock.Type).
 			Annotations(entsql.OnDelete(entsql.Cascade)),
+		edge.To("scim", ScimUser.Type).Unique().
+			Annotations(entsql.OnDelete(entsql.Cascade)),
 	}
 }
 
@@ -130,7 +135,8 @@ func (Group) Fields() []ent.Field {
 	return []ent.Field{
 		field.String("tenant_id").MaxLen(idLen).SchemaType(idType).Immutable(),
 		field.String("idp_id").MaxLen(idLen).SchemaType(idType).Immutable(),
-		field.String("external_id").MaxLen(nameLen).SchemaType(binaryType(nameLen)).NotEmpty().Immutable(),
+		// Only the provider can change it, over SCIM.
+		field.String("external_id").MaxLen(nameLen).SchemaType(binaryType(nameLen)).NotEmpty(),
 		field.String("name").MaxLen(nameLen).NotEmpty(),
 	}
 }
