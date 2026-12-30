@@ -68,6 +68,10 @@ Two files next to `main.go` say what an edition adds. The build tag picks one of
   	return graphql.NewExecutableSchema(graphql.Config{Resolvers: core, Directives: core.Directives()})
   }
 
+  func (edition) protocols(*app.App, *auth.IdpStore, auth.AuthManager) map[auth.IdpType]auth.Protocol {
+  	return map[auth.IdpType]auth.Protocol{}
+  }
+
   func (edition) routes(chi.Router, *app.App, *identity.UserStore, *orchestrator.UserOrchestrator) error {
   	return nil
   }
@@ -77,7 +81,10 @@ Two files next to `main.go` say what an edition adds. The build tag picks one of
   ```go
   //go:build ee
 
-  type edition struct{ auditLog *auditlog.Service }
+  type edition struct {
+  	auditLog *auditlog.Service
+  	saml     *eesaml.Store
+  }
 
   func (e *edition) extend(a *app.App) app.Extension {
   	e.auditLog = auditlog.New(a)
@@ -92,7 +99,13 @@ Two files next to `main.go` say what an edition adds. The build tag picks one of
   		AuditLogAdmin: auditlog.NewAdmin(e.auditLog, core.UserStore, license),
   		TenantStorageAdmin: tenantstorage.NewAdmin(a.DB, core.UserStore, core.Backends, license),
   		ProvisioningAdmin: eescim.NewAdmin(a.DB, core.UserStore, core.IdpStore, license, a.Config.AppURL),
+  		SamlAdmin: eesaml.NewAdmin(e.saml, core.UserStore, license),
   	})
+  }
+
+  func (e *edition) protocols(a *app.App, idps *auth.IdpStore, m auth.AuthManager) map[auth.IdpType]auth.Protocol {
+  	e.saml = eesaml.NewStore(a.DB, idps, a.Keys, a.Config.Outbound, a.Config.AppURL)
+  	return map[auth.IdpType]auth.Protocol{auth.IdpTypeSAML: eesaml.NewSignIns(e.saml, a.Keys.Sealer(secrets.PurposeAuthFlow), a.KV, m)}
   }
 
   func (*edition) routes(r chi.Router, a *app.App, users *identity.UserStore, provisioner *orchestrator.UserOrchestrator) error {
@@ -108,11 +121,12 @@ Two files next to `main.go` say what an edition adds. The build tag picks one of
 
 - **`extend`** returns what the edition adds to every process, as an `app.Extension`: Job Groups, a recorder for the [audit log](../audit-log.mdx), and something to do at the start. The worker has the same pair of files in `cmd/worker/`, since it runs the jobs in a cluster.
 - **`schema`** returns the GraphQL API, which only the engine has.
+- **`protocols`** returns how else people can sign in at external identity providers, such as [SAML](../authn/saml).
 - **`routes`** adds other routes of the engine, such as [SCIM](../identity/scim). They have no session, and check who is asking by themselves.
 
 Each enterprise feature has a name in `internal/ee/licensing`. It asks the license there when an administrator sets it up or changes it, and never for what is already set up.
 
-The rest of the engine is the same in both editions and doesn't know which one it is in. That goes for the database too: both have the same tables, so `tenants.storage_limit` exists in the Community Edition, where nothing reads it. `cluster.shares_chunks` and `tenant_storages` are read in both, but only the Enterprise Edition can change them. Nothing in the Community Edition uses `scim_connections` and `scim_users`.
+The rest of the engine is the same in both editions and doesn't know which one it is in. That goes for the database too: both have the same tables, so `tenants.storage_limit` exists in the Community Edition, where nothing reads it. `cluster.shares_chunks` and `tenant_storages` are read in both, but only the Enterprise Edition can change them. Nothing in the Community Edition uses `scim_connections`, `scim_users` and `idp_saml_configs`.
 
 ## The Rust SDK (Heavy Client)
 
@@ -159,7 +173,7 @@ When building the Open Source UI, the Nx pipeline explicitly passes `--no-defaul
 
 ## The Web Frontend (React & Vite)
 
-`web/src/ee/index.tsx` lists everything the enterprise edition adds to the web app: pages of the admin console, each with its place in the sidebar and the permission it needs, buttons for the page with the storage backends, and what signing in shows.
+`web/src/ee/index.tsx` lists everything the enterprise edition adds to the web app: pages of the admin console, each with its place in the sidebar and the permission it needs, buttons for the page with the storage backends, more kinds of identity providers, and what signing in shows.
 
 ```tsx title="web/src/ee/index.tsx"
 const edition: Edition = {
@@ -179,6 +193,7 @@ const edition: Edition = {
   PoolMenu,
   PoolTenants,
   ChangePoolDialog,
+  connectionTypes: [samlConnection],
   Login: TenantLogin,
 }
 ```

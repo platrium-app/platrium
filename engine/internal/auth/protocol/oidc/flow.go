@@ -2,9 +2,7 @@ package oidc
 
 import (
 	"context"
-	"crypto/rand"
 	"crypto/subtle"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -20,12 +18,10 @@ import (
 	"golang.org/x/oauth2"
 
 	"platrium/internal/auth"
+	"platrium/internal/auth/protocol/redirect"
 	"platrium/internal/safehttp"
 	"platrium/internal/secrets"
 )
-
-// How long a sign-in may take between leaving for the provider and coming back.
-const flowTTL = 10 * time.Minute
 
 var (
 	// ErrFlowInvalid means the callback does not belong to a sign-in this
@@ -128,27 +124,6 @@ func (c *Client) oauthConfig(p *gooidc.Provider, cfg *Config) *oauth2.Config {
 	}
 }
 
-// maxReturnTo bounds the post-login path, which travels in a cookie.
-const maxReturnTo = 512
-
-// SafeReturnTo reduces a requested post-login destination to a same-origin
-// path, so a sign-in link can not bounce the user to another site.
-func SafeReturnTo(raw string) string {
-	if raw == "" || len(raw) > maxReturnTo || !strings.HasPrefix(raw, "/") || strings.HasPrefix(raw, "//") ||
-		strings.ContainsAny(raw, "\\\r\n") {
-		return "/"
-	}
-	return raw
-}
-
-func randomToken() (string, error) {
-	b := make([]byte, 32)
-	if _, err := rand.Read(b); err != nil {
-		return "", err
-	}
-	return base64.RawURLEncoding.EncodeToString(b), nil
-}
-
 // Started is a sign-in that has left for the provider.
 type Started struct {
 	// AuthURL is where to send the browser.
@@ -169,11 +144,11 @@ func (c *Client) Begin(ctx context.Context, cfg *Config, returnTo string) (*Star
 	}
 	oc := c.oauthConfig(p, cfg)
 
-	state, err := randomToken()
+	state, err := redirect.NewState()
 	if err != nil {
 		return nil, err
 	}
-	nonce, err := randomToken()
+	nonce, err := redirect.NewState()
 	if err != nil {
 		return nil, err
 	}
@@ -187,7 +162,7 @@ func (c *Client) Begin(ctx context.Context, cfg *Config, returnTo string) (*Star
 
 	raw, err := json.Marshal(FlowState{
 		IdpID: cfg.IdpID, Nonce: nonce, Verifier: verifier,
-		ReturnTo: SafeReturnTo(returnTo), CreatedAt: c.now(),
+		ReturnTo: redirect.SafeReturnTo(returnTo), CreatedAt: c.now(),
 	})
 	if err != nil {
 		return nil, err
@@ -238,8 +213,8 @@ func (c *Client) Complete(ctx context.Context, cfg *Config, state, code, provide
 	if flow.IdpID != cfg.IdpID {
 		return nil, fmt.Errorf("%w: the sign-in was started for a different provider", ErrFlowInvalid)
 	}
-	if age := c.now().Sub(flow.CreatedAt); age > flowTTL {
-		return nil, fmt.Errorf("%w: the sign-in took %s, longer than the %s allowed", ErrFlowInvalid, age.Round(time.Second), flowTTL)
+	if age := c.now().Sub(flow.CreatedAt); age > redirect.TTL {
+		return nil, fmt.Errorf("%w: the sign-in took %s, longer than the %s allowed", ErrFlowInvalid, age.Round(time.Second), redirect.TTL)
 	}
 	if providerError != "" {
 		return nil, fmt.Errorf("%w: %s", ErrProviderDenied, providerError)

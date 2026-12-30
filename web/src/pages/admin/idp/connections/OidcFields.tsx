@@ -1,6 +1,7 @@
 import { useState } from "react"
 import { useMutation } from "@apollo/client/react"
 import { ChevronDown, Plus, X } from "lucide-react"
+import { CopyField } from "@/components/custom/CopyField"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import {
@@ -21,8 +22,7 @@ import {
 import { Spinner } from "@/components/ui/spinner"
 import { errorMessage } from "@/lib/errors"
 import { TEST_OIDC_DISCOVERY } from "../idpQueries"
-import { RedirectUriBox } from "../RedirectUriBox"
-import type { ConnectionFieldsProps } from "./index"
+import type { ConnectionFieldsProps } from "./types"
 import type { OidcState } from "./oidc"
 
 const SUBJECTS = [
@@ -33,16 +33,14 @@ const SUBJECTS = [
 export function OidcFields({
   state,
   onChange,
-  mode,
+  editing,
   disabled,
-  redirectUri,
 }: ConnectionFieldsProps<OidcState>) {
   const set = (patch: Partial<OidcState>) => onChange({ ...state, ...patch })
   const [testDiscovery, { data, loading: testing, error }] =
     useMutation(TEST_OIDC_DISCOVERY)
   const [advanced, setAdvanced] = useState(false)
   const result = data?.testOidcDiscovery
-  const editing = mode === "edit"
 
   return (
     <div className="flex flex-col gap-4">
@@ -130,7 +128,13 @@ export function OidcFields({
         </p>
       )}
 
-      {redirectUri && <RedirectUriBox uri={redirectUri} />}
+      {state.redirectUri && (
+        <CopyField
+          label="Redirect URL"
+          text={state.redirectUri}
+          hint="Your provider has to allow this callback URL."
+        />
+      )}
 
       <Collapsible open={advanced} onOpenChange={setAdvanced}>
         <CollapsibleTrigger

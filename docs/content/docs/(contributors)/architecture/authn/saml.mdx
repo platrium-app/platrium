@@ -1,0 +1,85 @@
+---
+title: SAML
+description: Sign in with a provider that speaks SAML 2.0, with everything that comes after it shared with OpenID Connect.
+---
+
+import { Accordion, Accordions } from 'fumadocs-ui/components/accordion';
+
+SAML is the older cousin of OpenID Connect, and plenty of companies run on it. Instead of a token, the provider sends a signed XML document, the **assertion**, which says who somebody is. Platrium checks it and turns it into the same `IdpAuthHandoff` as [every other protocol](./oidc#the-big-idea-protocols-only-verify), so accounts, email domains and sessions work exactly as they do there!
+
+:::info
+SAML is part of the Enterprise Edition. The code is `engine/internal/ee/saml`, the admin API is `api/graphql/ee/saml.graphql`, and the settings are in `web/src/ee/saml`.
+:::
+
+## How A Sign-In Works
+
+```mermaid
+flowchart TD
+    classDef browser fill:#3b82f6,stroke:#2563eb,stroke-width:2px,color:#fff,rx:6px,ry:6px;
+    classDef saml fill:#8b5cf6,stroke:#7c3aed,stroke-width:2px,color:#fff,rx:6px,ry:6px;
+    classDef core fill:#10b981,stroke:#059669,stroke-width:2px,color:#fff,rx:6px,ry:6px;
+
+    A["/api/auth/login?idp=…"]:::browser --> B["Make a request<br/>and seal its ID into a cookie"]:::saml
+    B -->|"redirect"| C["The person signs in<br/>at the provider"]:::browser
+    C -->|"form with the assertion"| D["/api/auth/saml/{idpId}/acs<br/>opens the cookie"]:::saml
+    D --> E["crewjam/saml<br/>checks the assertion"]:::saml
+    E --> F["Map the attributes"]:::saml
+    F --> G["auth.Manager<br/>account and session"]:::core
+```
+
+[`crewjam/saml`](https://github.com/crewjam/saml) does the XML, the signatures and the encryption. It checks that the assertion is signed by the provider, that it is for this Platrium and still valid, and that it answers the request from the cookie. Signatures with SHA-1 are refused.
+
+Each assertion works once. Its ID is in the key-value store until it expires, so all servers of a cluster know about it.
+
+The cookie is the one from [OpenID Connect](./oidc#where-a-sign-in-in-progress-lives) with one difference: it is `SameSite=None` and `Secure`. The answer is a form that another site sends, and browsers leave any other cookie out of those. That is also why SAML needs `https`, except on the same machine.
+
+<Accordions>
+  <Accordion title="What if somebody starts at the provider?">
+    Clicking the Platrium tile in Okta sends an assertion that nobody asked for. There is no cookie then, so nothing says whether it belongs to the person at this browser. Platrium doesn't take it. It starts a normal sign-in instead, and since the person is already signed in at the provider, that takes a moment and no click.
+  </Accordion>
+  <Accordion title="Does Platrium sign its requests?">
+    If the metadata of the provider asks for it (`WantAuthnRequestsSigned`). Every provider in Platrium has a key of its own for that, made when the provider is added. The same key opens assertions that are encrypted.
+  </Accordion>
+</Accordions>
+
+## Two Sides Know Each Other
+
+The **provider** needs two addresses, which the settings show with a copy button:
+
+| | Address |
+|---|---|
+| Sign-on URL (ACS) | `{APP_URL}/api/auth/saml/{idpId}/acs` |
+| Entity ID (audience) | `{APP_URL}/api/auth/saml/{idpId}/metadata` |
+
+The entity ID is also where Platrium's own metadata is, for providers that import it. The addresses have the ID of the provider in them, so `newSamlProvider` makes that ID before anything is saved. That way both sides can be set up in one go.
+
+**Platrium** needs the metadata of the provider: its entity ID, where people sign in, and its certificates. It comes from a URL or as XML. The server only connects to public IP addresses, and to those in `OUTBOUND_PRIVATE_NETWORKS`.
+
+With a URL, a sign-in reads the metadata again if it is older than an hour, so a new certificate arrives before the provider starts to use it. If the URL can't be read, the metadata from before stays. The audit log says when certificates changed.
+
+The entity ID of a provider can't change, for the same reason as [the issuer](./oidc#storing-a-provider) of OpenID Connect.
+
+## Who Somebody Is
+
+| | Taken from | If that is empty |
+|---|---|---|
+| Subject | The `NameID` | Nobody signs in |
+| Email | `email`, `mail`, or the names that Microsoft and LDAP use | The `NameID`, if it is an address |
+| Name | `displayName`, `name` and the like, or first and last name | The email address |
+
+Each can be another attribute in the settings. Then only that one counts.
+
+A `NameID` with the format `transient` is another one at every sign-in, which would make a new account each time. So it is refused unless another attribute is chosen as the subject.
+
+## Storing A Provider
+
+`idp_saml_configs` has one row for each provider, next to its row in `idp_providers`:
+
+| Column | Notes |
+|---|---|
+| `entity_id` | Fixed at creation |
+| `metadata_url`, `metadata`, `metadata_read_at` | The URL is empty if somebody entered the XML |
+| `subject_attribute`, `email_attribute`, `name_attribute` | Empty means the table above |
+| `private_key`, `certificate` | Platrium's own for this provider. The key is sealed like [a client secret](./oidc#the-secret-key) |
+
+Failed sign-ins use [the same codes](./oidc#when-something-goes-wrong) as OpenID Connect. The log line starts with `saml answer`.

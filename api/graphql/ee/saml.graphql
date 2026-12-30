@@ -1,0 +1,76 @@
+# Identity providers that speak SAML 2.0. What they share with the others (name, enabled,
+# how users are created) is in ../core/idp.graphql.
+
+"What an identity provider has to know about Platrium."
+type SamlServiceProvider {
+  "The ID that the identity provider has in Platrium."
+  id: ID!
+  "Also called audience. Platrium's metadata is at this address once the provider is added."
+  entityId: String!
+  "Where the provider sends people back to. Also called ACS or single sign-on URL."
+  acsUrl: String!
+}
+
+"What the metadata of an identity provider says."
+type SamlMetadata {
+  entityId: String!
+  signInUrl: String!
+  "When nobody can sign in any more, unless there is new metadata."
+  expiresAt: DateTime!
+}
+
+"Which attributes hold what. Empty means the NameID and the usual names."
+type SamlAttributes {
+  "What people are known by."
+  subject: String!
+  email: String!
+  name: String!
+}
+
+type SamlConnection {
+  serviceProvider: SamlServiceProvider!
+  "Where the metadata is read again every hour. Null if somebody entered it."
+  metadataUrl: String
+  "Null if it can't be used any more."
+  metadata: SamlMetadata
+  attributes: SamlAttributes!
+}
+
+"The metadata of a provider: its address, which is better because certificates change, or its text."
+input SamlMetadataInput @oneOf {
+  url: String
+  xml: String
+}
+
+input SamlAttributesInput {
+  subject: String! = ""
+  email: String! = ""
+  name: String! = ""
+}
+
+input CreateSamlProviderInput {
+  "From newSamlProvider."
+  id: ID!
+  name: String!
+  jitUsers: Boolean!
+  "Must be a role without administrative permissions."
+  defaultRole: String!
+  allowedEmailDomains: [String!]
+  metadata: SamlMetadataInput!
+  attributes: SamlAttributesInput!
+}
+
+extend type Query {
+  "The addresses for a provider that will be added. Saves nothing."
+  newSamlProvider: SamlServiceProvider! @requires(permission: IDP_MANAGE)
+  samlConnection(providerId: ID!): SamlConnection! @requires(permission: IDP_MANAGE)
+}
+
+extend type Mutation {
+  "Reads the metadata of a provider. Saves nothing."
+  checkSamlMetadata(metadata: SamlMetadataInput!): SamlMetadata! @requires(permission: IDP_MANAGE)
+  "Adds a provider and returns its ID."
+  createSamlProvider(input: CreateSamlProviderInput!): ID! @requires(permission: IDP_MANAGE)
+  "Without metadata, it stays as it is. New metadata has to be of the same provider."
+  updateSamlConnection(providerId: ID!, metadata: SamlMetadataInput, attributes: SamlAttributesInput!): SamlConnection! @requires(permission: IDP_MANAGE)
+}

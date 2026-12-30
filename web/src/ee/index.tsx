@@ -2,6 +2,7 @@ import { lazy } from "react"
 import { Building2, RefreshCw, ScrollText } from "lucide-react"
 import type { Edition } from "@/edition/types"
 import { TenantLogin } from "./login/TenantLogin"
+import { samlConnection } from "./saml/saml"
 import { StorageActions } from "./storage/StorageActions"
 import { poolFacts } from "./storage/poolFacts"
 import { ChangePoolDialog, PoolMenu } from "./storage/PoolMenu"
@@ -43,6 +44,7 @@ const edition: Edition = {
   PoolMenu,
   PoolTenants,
   ChangePoolDialog,
+  connectionTypes: [samlConnection],
   Login: TenantLogin,
 }
 

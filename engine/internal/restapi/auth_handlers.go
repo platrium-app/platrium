@@ -119,27 +119,26 @@ func (a *RestAPI) AuthIdpRedirect(ctx context.Context, request AuthIdpRedirectRe
 		returnTo = *request.Params.ReturnTo
 	}
 
-	switch idp.Type {
-	case auth.IdpTypeOIDC:
-		ex, ok := exchangeFrom(ctx)
-		if !ok {
-			return nil, errors.New("sign-in start needs the HTTP exchange (WithExchange middleware)")
-		}
-		redirectURL, err := a.OIDC.Begin(ex.w, ex.r, idp.ID, returnTo)
-		if errors.Is(err, apperr.ErrNotFound) {
-			msg := "Identity Provider not found"
-			return AuthIdpRedirect404JSONResponse{Message: &msg}, nil
-		}
-		if err != nil {
-			return nil, err
-		}
-		return AuthIdpRedirect302Response{
-			Headers: AuthIdpRedirect302ResponseHeaders{Location: redirectURL},
-		}, nil
-	default:
+	protocol, ok := a.Protocols[idp.Type]
+	if !ok {
 		msg := "Identity Provider does not support SSO redirection"
 		return AuthIdpRedirect404JSONResponse{Message: &msg}, nil
 	}
+	ex, ok := exchangeFrom(ctx)
+	if !ok {
+		return nil, errors.New("sign-in start needs the HTTP exchange (WithExchange middleware)")
+	}
+	redirectURL, err := protocol.Begin(ex.w, ex.r, idp.ID, returnTo)
+	if errors.Is(err, apperr.ErrNotFound) {
+		msg := "Identity Provider not found"
+		return AuthIdpRedirect404JSONResponse{Message: &msg}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return AuthIdpRedirect302Response{
+		Headers: AuthIdpRedirect302ResponseHeaders{Location: redirectURL},
+	}, nil
 }
 
 // AuthVerify implements the POST /auth/mfa/verify endpoint

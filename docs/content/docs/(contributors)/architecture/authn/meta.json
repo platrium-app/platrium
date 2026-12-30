@@ -3,6 +3,7 @@
     "pages": [
         "local-users",
         "oidc",
+        "saml",
         "native-clients",
         "file-tokens",
         "requests-and-sessions"

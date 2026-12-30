@@ -16,6 +16,7 @@ import (
 	"platrium/internal/apperr"
 	"platrium/internal/auth"
 	"platrium/internal/auth/protocol/oidc/oidctest"
+	"platrium/internal/auth/protocol/redirect"
 )
 
 type recordingManager struct {
@@ -64,7 +65,7 @@ func newHandlerEnv(t *testing.T) *handlerEnv {
 		}
 		http.Redirect(w, r, loc, http.StatusFound)
 	})
-	r.Get("/api/auth/oidc/{idpId}/callback", h.Callback)
+	r.Route("/api", h.Routes)
 	e.server = httptest.NewServer(r)
 	t.Cleanup(e.server.Close)
 	return e
@@ -106,7 +107,7 @@ func TestCallbackSignsTheBrowserIn(t *testing.T) {
 	code, state := e.begin(t, b, "/drives/1")
 
 	resp := e.get(t, b, e.callback(code, state))
-	if resp.StatusCode != http.StatusFound || resp.Header.Get("Location") != "/drives/1" {
+	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/drives/1" {
 		t.Fatalf("status %d, Location %q", resp.StatusCode, resp.Header.Get("Location"))
 	}
 	if len(e.manager.got) != 1 || e.manager.got[0].SubjectID != "user-1" || e.manager.got[0].IdpProviderID != e.idpID {
@@ -257,18 +258,18 @@ func TestAttackersFlowCannotBeFinishedByAVictimWithTheirOwnCookie(t *testing.T) 
 func flowCookieOf(t *testing.T, resp *http.Response) *http.Cookie {
 	t.Helper()
 	for _, k := range resp.Cookies() {
-		if strings.HasPrefix(k.Name, flowCookiePrefix) {
+		if strings.HasPrefix(k.Name, redirect.CookiePrefix) {
 			return k
 		}
 	}
-	t.Fatalf("no %s* cookie in the response", flowCookiePrefix)
+	t.Fatalf("no %s* cookie in the response", redirect.CookiePrefix)
 	return nil
 }
 
 func TestFlowCookieIsLockedDown(t *testing.T) {
 	e := newHandlerEnv(t)
 	c := flowCookieOf(t, e.get(t, e.browser(), "/api/auth/start?idp="+e.idpID))
-	if !c.HttpOnly || c.SameSite != http.SameSiteLaxMode || c.Path != "/api/auth/oidc/" || c.MaxAge != int(flowTTL.Seconds()) {
+	if !c.HttpOnly || c.SameSite != http.SameSiteLaxMode || c.Path != "/api/auth/oidc/" || c.MaxAge != int(redirect.TTL.Seconds()) {
 		t.Errorf("cookie = %+v", c)
 	}
 	if !strings.HasPrefix(c.Value, "enc:v1:") || len(c.Value) > 1000 {

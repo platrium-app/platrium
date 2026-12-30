@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"platrium/internal/auth/protocol/oidc/oidctest"
+	"platrium/internal/auth/protocol/redirect"
 	"platrium/internal/safehttp"
 	"platrium/internal/secrets"
 )
@@ -190,7 +191,7 @@ func TestExpiredFlow(t *testing.T) {
 	idp, c, cfg := newTestFlow(t)
 	code, state, sealed := start(t, idp, c, cfg, "/")
 
-	c.now = func() time.Time { return time.Now().Add(flowTTL + time.Minute) }
+	c.now = func() time.Time { return time.Now().Add(redirect.TTL + time.Minute) }
 	_, err := c.Complete(context.Background(), cfg, state, code, "", sealed)
 	if !errors.Is(err, ErrFlowInvalid) || !strings.Contains(err.Error(), "longer than") {
 		t.Fatalf("err = %v", err)
@@ -384,25 +385,6 @@ func TestIDTokenIssuerMustStillMatchWhatTheProviderReports(t *testing.T) {
 	idp.Tweak = func(cl map[string]any) { cl["iss"] = idp.Issuer() }
 	if _, err := signIn(t, idp, c, cfg, "/"); !errors.Is(err, ErrRejected) {
 		t.Fatalf("err = %v, want ErrRejected", err)
-	}
-}
-
-func TestSafeReturnTo(t *testing.T) {
-	for in, want := range map[string]string{
-		"":                                       "/",
-		"/home":                                  "/home",
-		"/folder/1?x=2#y":                        "/folder/1?x=2#y",
-		"//evil.com":                             "/",
-		"https://evil.com":                       "/",
-		"/\\evil.com":                            "/",
-		"evil.com":                               "/",
-		"/ok\r\nSet-Cookie: a=b":                 "/",
-		"/" + strings.Repeat("a", maxReturnTo):   "/", // it rides in a cookie
-		"/" + strings.Repeat("a", maxReturnTo-1): "/" + strings.Repeat("a", maxReturnTo-1),
-	} {
-		if got := SafeReturnTo(in); got != want {
-			t.Errorf("SafeReturnTo(%.40q) = %.40q, want %.40q", in, got, want)
-		}
 	}
 }
 

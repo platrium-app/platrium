@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"strings"
 
 	"github.com/alexedwards/scs/v2"
+	"github.com/go-chi/chi/v5"
 
 	"platrium/internal/apperr"
 	"platrium/internal/audit"
@@ -23,6 +25,15 @@ type AuthManager interface {
 	// provider has already verified, ensures the user exists (creating them when
 	// the provider allows it), and starts the browser session.
 	HandleFederatedLogin(ctx context.Context, handoff IdpAuthHandoff) error
+}
+
+// Protocol is how people sign in at an external provider.
+type Protocol interface {
+	// Begin starts a sign-in for the browser behind w and r and returns the address to send
+	// it to. returnTo is where the user lands afterwards.
+	Begin(w http.ResponseWriter, r *http.Request, idpID, returnTo string) (string, error)
+	// Routes adds where providers send people back to, below /api.
+	Routes(r chi.Router)
 }
 
 // UserProvisioner creates the platform identity (user row and private drive)

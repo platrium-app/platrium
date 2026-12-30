@@ -463,7 +463,7 @@ type IdentityProvider struct {
 	AllowedEmailDomains []string `json:"allowedEmailDomains"`
 	// How many users sign in through this provider.
 	UserCount int `json:"userCount"`
-	// Null for the built-in provider.
+	// Null for the built-in provider, and for types whose settings have fields of their own.
 	Config IdentityProviderConfig `json:"config,omitempty"`
 }
 

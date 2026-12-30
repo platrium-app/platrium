@@ -113,8 +113,8 @@ func newRouter(a *app.App, edition *edition) (*chi.Mux, gqlgraphql.ExecutableSch
 	authManager := auth.NewManager(a.DB, idpStore, userStore, userOrchestrator, sessionManager)
 	oidcStore := oidc.NewStore(a.DB, idpStore, a.Keys)
 	oidcClient := oidc.NewClient(oidcEndpoints, a.Keys.Sealer(secrets.PurposeAuthFlow), a.Config.Outbound)
-	oidcHandler := oidc.NewHandler(idpStore, oidcStore, oidcClient, authManager)
-	restAPI.OIDC = oidcHandler
+	restAPI.Protocols = edition.protocols(a, idpStore, authManager)
+	restAPI.Protocols[auth.IdpTypeOIDC] = oidc.NewHandler(idpStore, oidcStore, oidcClient, authManager)
 
 	strictHandler := restapi.NewStrictHandler(restAPI, []restapi.StrictMiddlewareFunc{restapi.WithExchange})
 
@@ -205,7 +205,9 @@ func newRouter(a *app.App, edition *edition) (*chi.Mux, gqlgraphql.ExecutableSch
 		r.Get("/health", HealthHandler)
 		r.Get("/health/ready", readyHandler(a))
 		r.Mount("/attachedfs", attachedFsHandler.Routes())
-		r.Get("/auth/oidc/{idpId}/callback", oidcHandler.Callback)
+		for _, protocol := range restAPI.Protocols {
+			protocol.Routes(r)
+		}
 
 		// OpenAPI Generated Routes (Strict Server Mode)
 		restapi.HandlerFromMux(strictHandler, r)

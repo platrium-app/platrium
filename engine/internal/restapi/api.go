@@ -5,7 +5,6 @@ import (
 
 	"platrium/internal/auth"
 	"platrium/internal/auth/protocol/local"
-	"platrium/internal/auth/protocol/oidc"
 	"platrium/internal/auth/token"
 	"platrium/internal/fsops"
 	"platrium/internal/fstransfer"
@@ -48,8 +47,8 @@ type RestAPI struct {
 	Devices *notifications.Devices
 	// Push has the worker push something. It is nil if this server doesn't push.
 	Push func(notifications.Pushable)
-	// OIDC starts OpenID Connect sign-ins (GET /auth/login for an OIDC provider).
-	OIDC *oidc.Handler
+	// Protocols start sign-ins at external providers (GET /auth/login).
+	Protocols map[auth.IdpType]auth.Protocol
 	// Setup is the onboarding of a new installation.
 	Setup *setup.Service
 

@@ -50,7 +50,7 @@ var (
 	Connections = gauge("db.client.connection.count", "{connection}", "Connections of this process to the database.", of("state", "used", "idle"))
 	MaxConns    = gauge("db.client.connection.max", "{connection}", "How many connections this process may have to the database. It is 0 without a limit.")
 
-	SignIns = counter("platrium.auth.sign_ins", "{sign_in}", "Attempts to sign in on the web.", of("method", "password", "oidc"), of("result", "ok", "refused", "error"))
+	SignIns = counter("platrium.auth.sign_ins", "{sign_in}", "Attempts to sign in on the web.", of("method", "password", "oidc", "saml"), of("result", "ok", "refused", "error"))
 
 	AuditEvents = counter("platrium.audit.events", "{event}", "What became of the events of audit logs. Those that were dropped are lost.", of("result", "sent", "dropped"))
 

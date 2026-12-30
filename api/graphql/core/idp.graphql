@@ -26,7 +26,7 @@ type IdentityProvider {
   allowedEmailDomains: [String!]!
   "How many users sign in through this provider."
   userCount: Int!
-  "Null for the built-in provider."
+  "Null for the built-in provider, and for types whose settings have fields of their own."
   config: IdentityProviderConfig
 }
 

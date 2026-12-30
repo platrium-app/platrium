@@ -14,7 +14,7 @@ The protocol code is `engine/internal/auth/protocol/oidc`. The generic half (who
 
 ## The Big Idea: Protocols Only Verify
 
-Local passwords, OIDC and (in the enterprise edition) SAML all do the same job in the end: prove *who someone is*. Everything after that is identical, so it lives in one place.
+Local passwords, OIDC and (in the Enterprise Edition) [SAML](./saml) all do the same job in the end: prove *who someone is*. Everything after that is identical, so it lives in one place.
 
 ```mermaid
 flowchart LR
@@ -55,7 +55,7 @@ sequenceDiagram
     P->>I: exchange the code (with the PKCE verifier)
     P->>P: verify the ID token, map the claims
     P->>P: Admit, find or create the user
-    P-->>B: 302 to return_to, with the session cookie
+    P-->>B: 303 to return_to, with the session cookie
 ```
 
 The pieces worth knowing:
@@ -146,7 +146,7 @@ A provider is two rows. `idp_providers` holds what every provider has (name, typ
 | `require_email_verified` | On by default |
 | `extra_auth_params` | For providers that need more, such as Auth0's `audience` |
 
-A later SAML provider gets its own table beside this one, so each protocol has typed, required columns instead of a blob of JSON.
+[SAML](./saml#storing-a-provider) has a table of its own beside this one, so each protocol has typed, required columns instead of a blob of JSON.
 
 ### The Secret Key
 
@@ -176,14 +176,14 @@ Administrators (anyone holding `idp.manage`, which is the super administrator to
 | Field | Does |
 |---|---|
 | `identityProviders`, `identityProvider(id)` | List and read, with user counts. Never returns a secret. |
-| `createIdentityProvider` | Creates the provider and its config together. `config` is a `@oneOf` input: exactly one protocol. |
+| `createIdentityProvider` | Creates the provider and its config together |
 | `updateIdentityProvider` | The settings every type shares |
 | `updateOidcConfig` | OIDC connection settings. Leave `clientSecret` out to keep the current one. |
 | `setIdentityProviderEnabled` | Disabling refuses new sign-ins; accounts and files stay |
 | `deleteIdentityProvider` | Only with no users. Otherwise disable it. |
 | `testOidcDiscovery` | Checks an issuer URL before anything is saved |
 
-The settings every provider shares are one form, whatever the type. Only the connection settings differ, and the web app takes them from a small registry (`connections/index.ts`), so adding SAML later is one new entry.
+The settings every provider shares are one form, whatever the type. Only the connection settings differ, and the web app takes them from a small registry (`connections/index.ts`), which an edition can add to.
 
 ## Trying It With Auth0
 
