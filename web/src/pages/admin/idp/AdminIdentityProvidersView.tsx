@@ -1,6 +1,6 @@
 import { useState } from "react"
 import { useMutation, useQuery } from "@apollo/client/react"
-import { CircleAlertIcon, KeyRound, Plus, ShieldCheck } from "lucide-react"
+import { CircleAlertIcon, LockOpen, Plus, ShieldCheck } from "lucide-react"
 import { PlaceholderView } from "@/components/custom/PlaceholderView"
 import { ConfirmModal } from "@/components/modals/ConfirmModal"
 import { Button } from "@/components/ui/button"
@@ -29,7 +29,7 @@ type OpenDialog =
 export default function AdminIdentityProvidersView() {
   useSetBreadcrumbs([
     { label: "Admin console", icon: ShieldCheck },
-    { label: "Identity Providers", icon: KeyRound },
+    { label: "Identity Providers", icon: LockOpen },
   ])
 
   const { data, loading, error } = useQuery(IDENTITY_PROVIDERS)

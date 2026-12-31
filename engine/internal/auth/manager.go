@@ -78,7 +78,7 @@ func (m *Manager) HandleFederatedLogin(ctx context.Context, h IdpAuthHandoff) er
 		name = email
 	}
 
-	user, err := m.resolveUser(ctx, idp, h.SubjectID, email, name)
+	user, err := m.resolveUser(ctx, idp, h, email, name)
 	if err != nil {
 		who := audit.User("", email)
 		if user != nil {
@@ -99,13 +99,13 @@ func (m *Manager) HandleFederatedLogin(ctx context.Context, h IdpAuthHandoff) er
 // resolveUser returns the user for (idp, subject), admitted and with their
 // profile current. If they are not admitted, the user is returned with the error. It creates the user on a first sign-in when the provider
 // allows it.
-func (m *Manager) resolveUser(ctx context.Context, idp *IdpProvider, subject, email, name string) (*identity.User, error) {
-	user, _, err := m.users.GetUserByExternalId(ctx, idp.ID, subject)
+func (m *Manager) resolveUser(ctx context.Context, idp *IdpProvider, h IdpAuthHandoff, email, name string) (*identity.User, error) {
+	user, _, err := m.users.GetUserByExternalId(ctx, idp.ID, h.SubjectID)
 	if errors.Is(err, identity.ErrNotFound) {
-		user, err = m.firstSignIn(ctx, idp, subject, email, name)
+		user, err = m.firstSignIn(ctx, idp, h, email, name)
 		if errors.Is(err, identity.ErrConflict) {
 			// Lost a race with this user's other first sign-in: theirs won.
-			user, _, err = m.users.GetUserByExternalId(ctx, idp.ID, subject)
+			user, _, err = m.users.GetUserByExternalId(ctx, idp.ID, h.SubjectID)
 		} else {
 			return user, err
 		}
@@ -136,12 +136,17 @@ func (m *Manager) resolveUser(ctx context.Context, idp *IdpProvider, subject, em
 	return user, nil
 }
 
-func (m *Manager) firstSignIn(ctx context.Context, idp *IdpProvider, subject, email, name string) (*identity.User, error) {
+func (m *Manager) firstSignIn(ctx context.Context, idp *IdpProvider, h IdpAuthHandoff, email, name string) (*identity.User, error) {
 	if err := idp.Admit(email, nil); err != nil {
 		return nil, err
 	}
 	if !idp.JITUsers {
 		return nil, ErrNotProvisioned
+	}
+	if h.MayCreate != nil {
+		if err := h.MayCreate(ctx); err != nil {
+			return nil, fmt.Errorf("%w: %w", ErrNotProvisioned, err)
+		}
 	}
 	// The policy was checked when it was saved; the database is not trusted to
 	// still hold a safe one.
@@ -155,7 +160,7 @@ func (m *Manager) firstSignIn(ctx context.Context, idp *IdpProvider, subject, em
 		user, err = m.provisioner.ProvisionUserTx(ctx, tx, identity.CreateUserParams{
 			TenantID:    idp.TenantID,
 			IdpID:       idp.ID,
-			ExternalID:  subject,
+			ExternalID:  h.SubjectID,
 			Email:       email,
 			DisplayName: name,
 			Role:        idp.DefaultRole,

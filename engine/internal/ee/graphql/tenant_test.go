@@ -19,7 +19,7 @@ import (
 	"platrium/internal/auth/session"
 	"platrium/internal/authz"
 	"platrium/internal/authz/sqlauthz"
-	"platrium/internal/ee/licensing"
+	"platrium/internal/ee/licensing/licensingtest"
 	"platrium/internal/ee/tenants"
 	"platrium/internal/ee/tenantstorage"
 	"platrium/internal/fsops"
@@ -62,8 +62,8 @@ func TestTenants(t *testing.T) {
 	queues := storagetest.NewQueues()
 	backends := storage.NewBackends(d, storage.NewManager(fsops.NewChunkStore(kv), queues), secrets.New("k"), storage.S3{Queues: queues}.Type())
 	srv := handler.New(NewSchema(&Resolver{
-		TenantAdmin:        tenants.NewAdmin(d, users, setup, licensing.New()),
-		TenantStorageAdmin: tenantstorage.NewAdmin(d, users, backends, licensing.New()),
+		TenantAdmin:        tenants.NewAdmin(d, users, setup, licensingtest.Licensed(t, d)),
+		TenantStorageAdmin: tenantstorage.NewAdmin(d, users, backends, licensingtest.Licensed(t, d)),
 		Core: &core.Resolver{
 			Backends: backends,
 			Actors:   actor.NewResolver(az, users), FSOps: fs, Authz: az, TenantStore: tenantStore, UserStore: users,

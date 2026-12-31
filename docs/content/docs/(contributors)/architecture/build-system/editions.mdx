@@ -83,33 +83,35 @@ Two files next to `main.go` say what an edition adds. The build tag picks one of
 
   type edition struct {
   	auditLog *auditlog.Service
+  	license  *licensing.License
   	saml     *eesaml.Store
   }
 
   func (e *edition) extend(a *app.App) app.Extension {
   	e.auditLog = auditlog.New(a)
+  	e.license = licensing.New(a.DB, a.Keys, a.Installation.ID)
   	return e.auditLog.Extension()
   }
 
   func (e *edition) schema(a *app.App, core *graphql.Resolver, setup *orchestrator.TenantOrchestrator) gqlgraphql.ExecutableSchema {
   	core.FSOps.TenantLimit = tenants.Limit
-  	license := licensing.New()
   	return eegraphql.NewSchema(&eegraphql.Resolver{
-  		Core: core, TenantAdmin: tenants.NewAdmin(a.DB, core.UserStore, setup, license),
-  		AuditLogAdmin: auditlog.NewAdmin(e.auditLog, core.UserStore, license),
-  		TenantStorageAdmin: tenantstorage.NewAdmin(a.DB, core.UserStore, core.Backends, license),
-  		ProvisioningAdmin: eescim.NewAdmin(a.DB, core.UserStore, core.IdpStore, license, a.Config.AppURL),
-  		SamlAdmin: eesaml.NewAdmin(e.saml, core.UserStore, license),
+  		Core: core, TenantAdmin: tenants.NewAdmin(a.DB, core.UserStore, setup, e.license),
+  		AuditLogAdmin: auditlog.NewAdmin(e.auditLog, core.UserStore, e.license),
+  		TenantStorageAdmin: tenantstorage.NewAdmin(a.DB, core.UserStore, core.Backends, e.license),
+  		ProvisioningAdmin: eescim.NewAdmin(a.DB, core.UserStore, core.IdpStore, e.license, a.Config.AppURL),
+  		LicenseAdmin: licensing.NewAdmin(e.license, core.UserStore),
+  		SamlAdmin: eesaml.NewAdmin(e.saml, core.UserStore, e.license),
   	})
   }
 
   func (e *edition) protocols(a *app.App, idps *auth.IdpStore, m auth.AuthManager) map[auth.IdpType]auth.Protocol {
   	e.saml = eesaml.NewStore(a.DB, idps, a.Keys, a.Config.Outbound, a.Config.AppURL)
-  	return map[auth.IdpType]auth.Protocol{auth.IdpTypeSAML: eesaml.NewSignIns(e.saml, a.Keys.Sealer(secrets.PurposeAuthFlow), a.KV, m)}
+  	return map[auth.IdpType]auth.Protocol{auth.IdpTypeSAML: eesaml.NewSignIns(e.saml, a.Keys.Sealer(secrets.PurposeAuthFlow), a.KV, m, e.license)}
   }
 
-  func (*edition) routes(r chi.Router, a *app.App, users *identity.UserStore, provisioner *orchestrator.UserOrchestrator) error {
-  	scim, err := eescim.NewServer(a.DB, users, provisioner, a.Authz, a.Config.AppURL)
+  func (e *edition) routes(r chi.Router, a *app.App, users *identity.UserStore, provisioner *orchestrator.UserOrchestrator) error {
+  	scim, err := eescim.NewServer(a.DB, users, provisioner, a.Authz, e.license, a.Config.AppURL)
   	if err == nil {
   		r.Handle(eescim.Path+"/*", scim)
   	}
@@ -124,9 +126,25 @@ Two files next to `main.go` say what an edition adds. The build tag picks one of
 - **`protocols`** returns how else people can sign in at external identity providers, such as [SAML](../authn/saml).
 - **`routes`** adds other routes of the engine, such as [SCIM](../identity/scim). They have no session, and check who is asking by themselves.
 
-Each enterprise feature has a name in `internal/ee/licensing`. It asks the license there when an administrator sets it up or changes it, and never for what is already set up.
+## The License
 
-The rest of the engine is the same in both editions and doesn't know which one it is in. That goes for the database too: both have the same tables, so `tenants.storage_limit` exists in the Community Edition, where nothing reads it. `cluster.shares_chunks` and `tenant_storages` are read in both, but only the Enterprise Edition can change them. Nothing in the Community Edition uses `scim_connections`, `scim_users` and `idp_saml_configs`.
+Each enterprise feature has a name in `internal/ee/licensing`. It asks the license there when an administrator sets it up or changes it, and before SAML or SCIM adds an account for somebody new. It never asks for what is already set up, nor when something is switched off. So when a license ends, files, sign-ins and existing accounts go on as before.
+
+One license is for the whole installation, with all its servers and tenants. It is the only row of the table `license`, and each check reads it and verifies its signatures, so all servers agree at once.
+
+- **The request.** The installation makes an Ed25519 key of its own, and seals the private half with `PLATRIUM_SECRET_KEY`. `createLicenseRequest` returns the ID of the installation and the public half, signed with that key. A license names both, so it works nowhere else.
+- **The format** is `platrium_license_v1.<license>.<signature>.<issuer>.<signature>`, in `licensekey`. The first two parts are the license, as JSON, and the signature of an issuer. The other two are the issuer, and the signature of a root key. The public root keys are compiled in, in `roots.go`. Checking a license needs no network.
+- **New fields** can be added to the JSON at any time, since older versions ignore what they don't know. If they must not ignore a field, its name goes in `critical`, and they refuse the license.
+- **Time.** After `paid_until` a license still works until `ends_at`. A trial is a license like any other, where the two are the same.
+- **Users.** A license is `fixed`, `growing` or `unlimited`. Only a fixed one has a limit, which counts everybody who can sign in. More people can still join, but 30 days after somebody first sees that there are too many, nothing can be set up until there are fewer or the license allows more.
+
+The web app says the same thing about the license everywhere, from `useLicenseNotice` in `web/src/ee/license`. The pages in `featurePages` of `web/src/ee/index.tsx` all get its banner. An `EnterpriseButton` starts to set something up, and says why it can't while that is locked. The engine refuses in any case.
+
+`internal/ee/licensing/platrium-license` is the command that makes the keys and the licenses. Tests get a license from `licensingtest`, which has a root key of its own.
+
+## What Both Editions Share
+
+The rest of the engine is the same in both editions and doesn't know which one it is in. That goes for the database too: both have the same tables, so `tenants.storage_limit` exists in the Community Edition, where nothing reads it. `cluster.shares_chunks` and `tenant_storages` are read in both, but only the Enterprise Edition can change them. Nothing in the Community Edition uses `scim_connections`, `scim_users`, `idp_saml_configs` and `license`.
 
 ## The Rust SDK (Heavy Client)
 

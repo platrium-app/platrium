@@ -68,7 +68,7 @@ func (a *Admin) SetDeduplication(ctx context.Context, p authz.Principal, to Scop
 	}
 	shared := to == ScopeCluster
 	if shared {
-		if err := a.license.Require(licensing.SharedDeduplication); err != nil {
+		if err := a.license.Require(ctx, licensing.SharedDeduplication); err != nil {
 			return "", err
 		}
 	}

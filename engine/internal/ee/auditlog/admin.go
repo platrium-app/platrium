@@ -107,8 +107,8 @@ func (a *Admin) view(ctx context.Context, tenantID string) (*Destination, error)
 }
 
 // possible says why no audit log can be switched on, or nil.
-func (a *Admin) possible() error {
-	if err := a.license.Require(licensing.AuditLog); err != nil {
+func (a *Admin) possible(ctx context.Context) error {
+	if err := a.license.Require(ctx, licensing.AuditLog); err != nil {
 		return err
 	}
 	if !a.Possible() {
@@ -123,7 +123,7 @@ func (a *Admin) Save(ctx context.Context, p authz.Principal, kind string, typed 
 	if err := a.require(ctx, p); err != nil {
 		return nil, err
 	}
-	if err := a.possible(); err != nil {
+	if err := a.possible(ctx); err != nil {
 		return nil, err
 	}
 	t, err := typeOf(kind)
@@ -228,7 +228,7 @@ func (a *Admin) SetEnabled(ctx context.Context, p authz.Principal, enabled bool)
 	action := audit.DestinationDisabled
 	if enabled {
 		action = audit.DestinationEnabled
-		if err := a.possible(); err != nil {
+		if err := a.possible(ctx); err != nil {
 			return nil, err
 		}
 		if err := a.testSaved(ctx, row); err != nil {

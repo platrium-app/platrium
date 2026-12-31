@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"math"
 	"platrium/internal/authz"
+	"platrium/internal/ee/licensing"
 	"platrium/internal/ee/tenants"
 	"platrium/internal/ee/tenantstorage"
 	"platrium/internal/framework/form"
@@ -350,6 +351,28 @@ type ComplexityRoot struct {
 		Type     func(childComplexity int) int
 	}
 
+	License struct {
+		InstallationID func(childComplexity int) int
+		LocksAt        func(childComplexity int) int
+		OverLimitSince func(childComplexity int) int
+		Problem        func(childComplexity int) int
+		State          func(childComplexity int) int
+		Terms          func(childComplexity int) int
+		Users          func(childComplexity int) int
+	}
+
+	LicenseTerms struct {
+		Billing   func(childComplexity int) int
+		Customer  func(childComplexity int) int
+		EndsAt    func(childComplexity int) int
+		ID        func(childComplexity int) int
+		IssuedAt  func(childComplexity int) int
+		MaxUsers  func(childComplexity int) int
+		PaidUntil func(childComplexity int) int
+		Plan      func(childComplexity int) int
+		Trial     func(childComplexity int) int
+	}
+
 	Me struct {
 		AssignableRoles func(childComplexity int) int
 		DisplayName     func(childComplexity int) int
@@ -375,6 +398,7 @@ type ComplexityRoot struct {
 		CreateFolder               func(childComplexity int, parentID string, name string) int
 		CreateGroup                func(childComplexity int, name string) int
 		CreateIdentityProvider     func(childComplexity int, input graphql1.CreateIdentityProviderInput) int
+		CreateLicenseRequest       func(childComplexity int) int
 		CreateLocalUser            func(childComplexity int, input graphql1.CreateLocalUserInput) int
 		CreateProvisioningToken    func(childComplexity int, providerID string) int
 		CreateSamlProvider         func(childComplexity int, input CreateSamlProviderInput) int
@@ -391,6 +415,7 @@ type ComplexityRoot struct {
 		DeleteItems                func(childComplexity int, ids []string) int
 		DeleteWorkspaceApp         func(childComplexity int, id string) int
 		DisableProvisioning        func(childComplexity int, providerID string) int
+		InstallLicense             func(childComplexity int, text string) int
 		MoveItem                   func(childComplexity int, id string, newParentID string) int
 		MoveStorageBackendFiles    func(childComplexity int, id string, to string) int
 		NoteOpened                 func(childComplexity int, fileID string) int
@@ -515,12 +540,14 @@ type ComplexityRoot struct {
 		ConfidentialityTags     func(childComplexity int) int
 		DeduplicationScope      func(childComplexity int) int
 		Drives                  func(childComplexity int) int
+		EnterpriseAvailable     func(childComplexity int) int
 		FolderContents          func(childComplexity int, folderID string, typeArg *graphql1.DriveItemType, sort *graphql1.ItemSort, first *int, after *string) int
 		GeneralAccessOptions    func(childComplexity int, itemID string) int
 		IdentityProvider        func(childComplexity int, id string) int
 		IdentityProviders       func(childComplexity int) int
 		Item                    func(childComplexity int, id string) int
 		ItemAccess              func(childComplexity int, itemID string) int
+		License                 func(childComplexity int) int
 		Me                      func(childComplexity int) int
 		NewSamlProvider         func(childComplexity int) int
 		Provisioning            func(childComplexity int) int
@@ -897,6 +924,8 @@ type MutationResolver interface {
 	SetAuditLogEnabled(ctx context.Context, enabled bool) (*AuditDestination, error)
 	TestAuditLog(ctx context.Context) (bool, error)
 	DeleteAuditDestination(ctx context.Context) (bool, error)
+	CreateLicenseRequest(ctx context.Context) (string, error)
+	InstallLicense(ctx context.Context, text string) (*License, error)
 	CreateProvisioningToken(ctx context.Context, providerID string) (*NewProvisioningToken, error)
 	DisableProvisioning(ctx context.Context, providerID string) (*ProvisioningProvider, error)
 	CheckSamlMetadata(ctx context.Context, metadata SamlMetadataInput) (*SamlMetadata, error)
@@ -947,6 +976,8 @@ type QueryResolver interface {
 	WorkspaceReady(ctx context.Context) (bool, error)
 	WorkspaceApps(ctx context.Context) ([]*graphql1.WorkspaceApp, error)
 	AuditLog(ctx context.Context) (*AuditLog, error)
+	License(ctx context.Context) (*License, error)
+	EnterpriseAvailable(ctx context.Context) (bool, error)
 	Provisioning(ctx context.Context) (*Provisioning, error)
 	NewSamlProvider(ctx context.Context) (*SamlServiceProvider, error)
 	SamlConnection(ctx context.Context, providerID string) (*SamlConnection, error)
@@ -2171,6 +2202,104 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.JobArg.Type(childComplexity), true
 
+	case "License.installationId":
+		if e.ComplexityRoot.License.InstallationID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.License.InstallationID(childComplexity), true
+	case "License.locksAt":
+		if e.ComplexityRoot.License.LocksAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.License.LocksAt(childComplexity), true
+	case "License.overLimitSince":
+		if e.ComplexityRoot.License.OverLimitSince == nil {
+			break
+		}
+
+		return e.ComplexityRoot.License.OverLimitSince(childComplexity), true
+	case "License.problem":
+		if e.ComplexityRoot.License.Problem == nil {
+			break
+		}
+
+		return e.ComplexityRoot.License.Problem(childComplexity), true
+	case "License.state":
+		if e.ComplexityRoot.License.State == nil {
+			break
+		}
+
+		return e.ComplexityRoot.License.State(childComplexity), true
+	case "License.terms":
+		if e.ComplexityRoot.License.Terms == nil {
+			break
+		}
+
+		return e.ComplexityRoot.License.Terms(childComplexity), true
+	case "License.users":
+		if e.ComplexityRoot.License.Users == nil {
+			break
+		}
+
+		return e.ComplexityRoot.License.Users(childComplexity), true
+
+	case "LicenseTerms.billing":
+		if e.ComplexityRoot.LicenseTerms.Billing == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LicenseTerms.Billing(childComplexity), true
+	case "LicenseTerms.customer":
+		if e.ComplexityRoot.LicenseTerms.Customer == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LicenseTerms.Customer(childComplexity), true
+	case "LicenseTerms.endsAt":
+		if e.ComplexityRoot.LicenseTerms.EndsAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LicenseTerms.EndsAt(childComplexity), true
+	case "LicenseTerms.id":
+		if e.ComplexityRoot.LicenseTerms.ID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LicenseTerms.ID(childComplexity), true
+	case "LicenseTerms.issuedAt":
+		if e.ComplexityRoot.LicenseTerms.IssuedAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LicenseTerms.IssuedAt(childComplexity), true
+	case "LicenseTerms.maxUsers":
+		if e.ComplexityRoot.LicenseTerms.MaxUsers == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LicenseTerms.MaxUsers(childComplexity), true
+	case "LicenseTerms.paidUntil":
+		if e.ComplexityRoot.LicenseTerms.PaidUntil == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LicenseTerms.PaidUntil(childComplexity), true
+	case "LicenseTerms.plan":
+		if e.ComplexityRoot.LicenseTerms.Plan == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LicenseTerms.Plan(childComplexity), true
+	case "LicenseTerms.trial":
+		if e.ComplexityRoot.LicenseTerms.Trial == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LicenseTerms.Trial(childComplexity), true
+
 	case "Me.assignableRoles":
 		if e.ComplexityRoot.Me.AssignableRoles == nil {
 			break
@@ -2363,6 +2492,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.CreateIdentityProvider(childComplexity, args["input"].(graphql1.CreateIdentityProviderInput)), true
+	case "Mutation.createLicenseRequest":
+		if e.ComplexityRoot.Mutation.CreateLicenseRequest == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Mutation.CreateLicenseRequest(childComplexity), true
 	case "Mutation.createLocalUser":
 		if e.ComplexityRoot.Mutation.CreateLocalUser == nil {
 			break
@@ -2534,6 +2669,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.DisableProvisioning(childComplexity, args["providerId"].(string)), true
+	case "Mutation.installLicense":
+		if e.ComplexityRoot.Mutation.InstallLicense == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_installLicense_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.InstallLicense(childComplexity, args["text"].(string)), true
 	case "Mutation.moveItem":
 		if e.ComplexityRoot.Mutation.MoveItem == nil {
 			break
@@ -3422,6 +3568,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Query.Drives(childComplexity), true
+	case "Query.enterpriseAvailable":
+		if e.ComplexityRoot.Query.EnterpriseAvailable == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Query.EnterpriseAvailable(childComplexity), true
 	case "Query.folderContents":
 		if e.ComplexityRoot.Query.FolderContents == nil {
 			break
@@ -3484,6 +3636,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Query.ItemAccess(childComplexity, args["itemId"].(string)), true
+	case "Query.license":
+		if e.ComplexityRoot.Query.License == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Query.License(childComplexity), true
 	case "Query.me":
 		if e.ComplexityRoot.Query.Me == nil {
 			break
@@ -6314,6 +6472,76 @@ extend type Subscription {
   auditLogChanged: Boolean! @requires(permission: AUDIT_MANAGE)
 }
 `, BuiltIn: false},
+	{Name: "../../../../api/graphql/ee/license.graphql", Input: `enum LicenseState {
+  "There is no license."
+  NONE
+  ACTIVE
+  "It isn't paid any more, but still works for some days."
+  ENDING
+  "Nothing can be set up or changed any more. What is set up keeps working."
+  ENDED
+  "The same as ENDED, because there were more users than it allows for too long."
+  OVER_LIMIT
+  "The same as ENDED, because it was changed or isn't for this server."
+  INVALID
+}
+
+"How a subscription follows the number of users."
+enum LicenseBilling {
+  "Up to a number."
+  FIXED
+  "Any number, which is billed."
+  GROWING
+  "Any number, which nobody counts."
+  UNLIMITED
+}
+
+"What a license says."
+type LicenseTerms {
+  id: ID!
+  customer: String!
+  plan: String!
+  "Nobody paid for it."
+  trial: Boolean!
+  "Null if this version of Platrium doesn't know it."
+  billing: LicenseBilling
+  "Null means any number."
+  maxUsers: Int
+  issuedAt: DateTime!
+  paidUntil: DateTime!
+  endsAt: DateTime!
+}
+
+"The license of the whole server, for all its organizations."
+type License {
+  state: LicenseState!
+  "Null if there is none, or if it is invalid."
+  terms: LicenseTerms
+  "How many people can sign in."
+  users: Int!
+  "Since when there are more users than it allows. Null if there aren't."
+  overLimitSince: DateTime
+  "When the state becomes OVER_LIMIT, unless there are fewer users or more are allowed."
+  locksAt: DateTime
+  "Why it is invalid."
+  problem: String
+  "What a license is issued for. All servers of a cluster have the same one, and it never changes."
+  installationId: ID!
+}
+
+extend type Query {
+  license: License! @requires(permission: TENANTS_MANAGE)
+  "Whether Enterprise features can be set up and changed."
+  enterpriseAvailable: Boolean!
+}
+
+extend type Mutation {
+  "What a license is issued for. It is always the same, and has no secret in it."
+  createLicenseRequest: String! @requires(permission: TENANTS_MANAGE)
+  "Replaces the license, if the new one works."
+  installLicense(text: String!): License! @requires(permission: TENANTS_MANAGE)
+}
+`, BuiltIn: false},
 	{Name: "../../../../api/graphql/ee/provisioning.graphql", Input: `"How identity providers manage their users and groups by themselves, over SCIM."
 type Provisioning {
   "The address that every provider sends its changes to. Its token says which one it is."
@@ -7117,6 +7345,50 @@ func (ec *executionContext) childFields_JobArg(ctx context.Context, field graphq
 		return ec.fieldContext_JobArg_help(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type JobArg", field.Name)
+}
+
+func (ec *executionContext) childFields_License(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "state":
+		return ec.fieldContext_License_state(ctx, field)
+	case "terms":
+		return ec.fieldContext_License_terms(ctx, field)
+	case "users":
+		return ec.fieldContext_License_users(ctx, field)
+	case "overLimitSince":
+		return ec.fieldContext_License_overLimitSince(ctx, field)
+	case "locksAt":
+		return ec.fieldContext_License_locksAt(ctx, field)
+	case "problem":
+		return ec.fieldContext_License_problem(ctx, field)
+	case "installationId":
+		return ec.fieldContext_License_installationId(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type License", field.Name)
+}
+
+func (ec *executionContext) childFields_LicenseTerms(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "id":
+		return ec.fieldContext_LicenseTerms_id(ctx, field)
+	case "customer":
+		return ec.fieldContext_LicenseTerms_customer(ctx, field)
+	case "plan":
+		return ec.fieldContext_LicenseTerms_plan(ctx, field)
+	case "trial":
+		return ec.fieldContext_LicenseTerms_trial(ctx, field)
+	case "billing":
+		return ec.fieldContext_LicenseTerms_billing(ctx, field)
+	case "maxUsers":
+		return ec.fieldContext_LicenseTerms_maxUsers(ctx, field)
+	case "issuedAt":
+		return ec.fieldContext_LicenseTerms_issuedAt(ctx, field)
+	case "paidUntil":
+		return ec.fieldContext_LicenseTerms_paidUntil(ctx, field)
+	case "endsAt":
+		return ec.fieldContext_LicenseTerms_endsAt(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type LicenseTerms", field.Name)
 }
 
 func (ec *executionContext) childFields_Me(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
@@ -8350,6 +8622,20 @@ func (ec *executionContext) field_Mutation_disableProvisioning_args(ctx context.
 		return nil, err
 	}
 	args["providerId"] = arg0
+	return args, nil
+}
+
+func (ec *executionContext) field_Mutation_installLicense_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "text",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNString2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["text"] = arg0
 	return args, nil
 }
 
@@ -14690,6 +14976,383 @@ func (ec *executionContext) fieldContext_JobArg_help(_ context.Context, field gr
 	return graphql.NewScalarFieldContext("JobArg", field, false, false, errors.New("field of type String does not have child fields"))
 }
 
+func (ec *executionContext) _License_state(ctx context.Context, field graphql.CollectedField, obj *License) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_License_state(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.State, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v licensing.State) graphql.Marshaler {
+			return ec.marshalNLicenseState2platriumᚋinternalᚋeeᚋlicensingᚐState(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_License_state(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("License", field, false, false, errors.New("field of type LicenseState does not have child fields"))
+}
+
+func (ec *executionContext) _License_terms(ctx context.Context, field graphql.CollectedField, obj *License) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_License_terms(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Terms, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *LicenseTerms) graphql.Marshaler {
+			return ec.marshalOLicenseTerms2ᚖplatriumᚋinternalᚋeeᚋgraphqlᚐLicenseTerms(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_License_terms(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "License",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_LicenseTerms(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _License_users(ctx context.Context, field graphql.CollectedField, obj *License) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_License_users(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Users, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_License_users(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("License", field, false, false, errors.New("field of type Int does not have child fields"))
+}
+
+func (ec *executionContext) _License_overLimitSince(ctx context.Context, field graphql.CollectedField, obj *License) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_License_overLimitSince(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.OverLimitSince, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *time.Time) graphql.Marshaler {
+			return ec.marshalODateTime2ᚖtimeᚐTime(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_License_overLimitSince(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("License", field, false, false, errors.New("field of type DateTime does not have child fields"))
+}
+
+func (ec *executionContext) _License_locksAt(ctx context.Context, field graphql.CollectedField, obj *License) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_License_locksAt(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.LocksAt, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *time.Time) graphql.Marshaler {
+			return ec.marshalODateTime2ᚖtimeᚐTime(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_License_locksAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("License", field, false, false, errors.New("field of type DateTime does not have child fields"))
+}
+
+func (ec *executionContext) _License_problem(ctx context.Context, field graphql.CollectedField, obj *License) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_License_problem(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Problem, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOString2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_License_problem(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("License", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _License_installationId(ctx context.Context, field graphql.CollectedField, obj *License) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_License_installationId(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.InstallationID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNID2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_License_installationId(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("License", field, false, false, errors.New("field of type ID does not have child fields"))
+}
+
+func (ec *executionContext) _LicenseTerms_id(ctx context.Context, field graphql.CollectedField, obj *LicenseTerms) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_LicenseTerms_id(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNID2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_LicenseTerms_id(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("LicenseTerms", field, false, false, errors.New("field of type ID does not have child fields"))
+}
+
+func (ec *executionContext) _LicenseTerms_customer(ctx context.Context, field graphql.CollectedField, obj *LicenseTerms) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_LicenseTerms_customer(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Customer, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_LicenseTerms_customer(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("LicenseTerms", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _LicenseTerms_plan(ctx context.Context, field graphql.CollectedField, obj *LicenseTerms) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_LicenseTerms_plan(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Plan, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_LicenseTerms_plan(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("LicenseTerms", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _LicenseTerms_trial(ctx context.Context, field graphql.CollectedField, obj *LicenseTerms) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_LicenseTerms_trial(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Trial, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_LicenseTerms_trial(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("LicenseTerms", field, false, false, errors.New("field of type Boolean does not have child fields"))
+}
+
+func (ec *executionContext) _LicenseTerms_billing(ctx context.Context, field graphql.CollectedField, obj *LicenseTerms) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_LicenseTerms_billing(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Billing, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *LicenseBilling) graphql.Marshaler {
+			return ec.marshalOLicenseBilling2ᚖplatriumᚋinternalᚋeeᚋgraphqlᚐLicenseBilling(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_LicenseTerms_billing(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("LicenseTerms", field, false, false, errors.New("field of type LicenseBilling does not have child fields"))
+}
+
+func (ec *executionContext) _LicenseTerms_maxUsers(ctx context.Context, field graphql.CollectedField, obj *LicenseTerms) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_LicenseTerms_maxUsers(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.MaxUsers, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *int) graphql.Marshaler {
+			return ec.marshalOInt2ᚖint(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_LicenseTerms_maxUsers(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("LicenseTerms", field, false, false, errors.New("field of type Int does not have child fields"))
+}
+
+func (ec *executionContext) _LicenseTerms_issuedAt(ctx context.Context, field graphql.CollectedField, obj *LicenseTerms) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_LicenseTerms_issuedAt(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.IssuedAt, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v time.Time) graphql.Marshaler {
+			return ec.marshalNDateTime2timeᚐTime(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_LicenseTerms_issuedAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("LicenseTerms", field, false, false, errors.New("field of type DateTime does not have child fields"))
+}
+
+func (ec *executionContext) _LicenseTerms_paidUntil(ctx context.Context, field graphql.CollectedField, obj *LicenseTerms) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_LicenseTerms_paidUntil(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.PaidUntil, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v time.Time) graphql.Marshaler {
+			return ec.marshalNDateTime2timeᚐTime(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_LicenseTerms_paidUntil(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("LicenseTerms", field, false, false, errors.New("field of type DateTime does not have child fields"))
+}
+
+func (ec *executionContext) _LicenseTerms_endsAt(ctx context.Context, field graphql.CollectedField, obj *LicenseTerms) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_LicenseTerms_endsAt(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.EndsAt, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v time.Time) graphql.Marshaler {
+			return ec.marshalNDateTime2timeᚐTime(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_LicenseTerms_endsAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("LicenseTerms", field, false, false, errors.New("field of type DateTime does not have child fields"))
+}
+
 func (ec *executionContext) _Me_userId(ctx context.Context, field graphql.CollectedField, obj *graphql1.Me) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -18706,6 +19369,109 @@ func (ec *executionContext) fieldContext_Mutation_deleteAuditDestination(_ conte
 	return graphql.NewScalarFieldContext("Mutation", field, true, true, errors.New("field of type Boolean does not have child fields"))
 }
 
+func (ec *executionContext) _Mutation_createLicenseRequest(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_createLicenseRequest(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.Mutation().CreateLicenseRequest(ctx)
+		},
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				permission, err := ec.unmarshalNPermission2platriumᚋinternalᚋauthzᚐPermission(ctx, "TENANTS_MANAGE")
+				if err != nil {
+					var zeroVal string
+					return zeroVal, err
+				}
+				if ec.Directives.Requires == nil {
+					var zeroVal string
+					return zeroVal, errors.New("directive requires is not implemented")
+				}
+				return ec.Directives.Requires(ctx, nil, directive0, permission)
+			}
+
+			next = directive1
+			return next
+		},
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_createLicenseRequest(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("Mutation", field, true, true, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _Mutation_installLicense(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_installLicense(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().InstallLicense(ctx, fc.Args["text"].(string))
+		},
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				permission, err := ec.unmarshalNPermission2platriumᚋinternalᚋauthzᚐPermission(ctx, "TENANTS_MANAGE")
+				if err != nil {
+					var zeroVal *License
+					return zeroVal, err
+				}
+				if ec.Directives.Requires == nil {
+					var zeroVal *License
+					return zeroVal, errors.New("directive requires is not implemented")
+				}
+				return ec.Directives.Requires(ctx, nil, directive0, permission)
+			}
+
+			next = directive1
+			return next
+		},
+		func(ctx context.Context, selections ast.SelectionSet, v *License) graphql.Marshaler {
+			return ec.marshalNLicense2ᚖplatriumᚋinternalᚋeeᚋgraphqlᚐLicense(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_installLicense(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_License(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_installLicense_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Mutation_createProvisioningToken(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -22004,6 +22770,79 @@ func (ec *executionContext) fieldContext_Query_auditLog(_ context.Context, field
 		},
 	}
 	return fc, nil
+}
+
+func (ec *executionContext) _Query_license(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Query_license(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.Query().License(ctx)
+		},
+		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
+			directive0 := next
+
+			directive1 := func(ctx context.Context) (any, error) {
+				permission, err := ec.unmarshalNPermission2platriumᚋinternalᚋauthzᚐPermission(ctx, "TENANTS_MANAGE")
+				if err != nil {
+					var zeroVal *License
+					return zeroVal, err
+				}
+				if ec.Directives.Requires == nil {
+					var zeroVal *License
+					return zeroVal, errors.New("directive requires is not implemented")
+				}
+				return ec.Directives.Requires(ctx, nil, directive0, permission)
+			}
+
+			next = directive1
+			return next
+		},
+		func(ctx context.Context, selections ast.SelectionSet, v *License) graphql.Marshaler {
+			return ec.marshalNLicense2ᚖplatriumᚋinternalᚋeeᚋgraphqlᚐLicense(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Query_license(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_License(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Query_enterpriseAvailable(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Query_enterpriseAvailable(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.Query().EnterpriseAvailable(ctx)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Query_enterpriseAvailable(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("Query", field, true, true, errors.New("field of type Boolean does not have child fields"))
 }
 
 func (ec *executionContext) _Query_provisioning(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
@@ -31107,6 +31946,152 @@ func (ec *executionContext) _JobArg(ctx context.Context, sel ast.SelectionSet, o
 	return out
 }
 
+var licenseImplementors = []string{"License"}
+
+func (ec *executionContext) _License(ctx context.Context, sel ast.SelectionSet, obj *License) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, licenseImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferredFieldSet := graphql.NewFieldSet(nil)
+	deferLabelToView := make(map[string]*graphql.FieldSetView)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("License")
+		case "state":
+			out.Values[i] = ec._License_state(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "terms":
+			out.Values[i] = ec._License_terms(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "users":
+			out.Values[i] = ec._License_users(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "overLimitSince":
+			out.Values[i] = ec._License_overLimitSince(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "locksAt":
+			out.Values[i] = ec._License_locksAt(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "problem":
+			out.Values[i] = ec._License_problem(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "installationId":
+			out.Values[i] = ec._License_installationId(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferLabelToView), math.MaxInt32)))
+
+	ec.ProcessDeferredGroup(graphql.DeferredGroup{
+		Defers:   deferLabelToView,
+		Path:     graphql.GetPath(ctx),
+		FieldSet: deferredFieldSet,
+		Context:  ctx,
+	})
+
+	return out
+}
+
+var licenseTermsImplementors = []string{"LicenseTerms"}
+
+func (ec *executionContext) _LicenseTerms(ctx context.Context, sel ast.SelectionSet, obj *LicenseTerms) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, licenseTermsImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferredFieldSet := graphql.NewFieldSet(nil)
+	deferLabelToView := make(map[string]*graphql.FieldSetView)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("LicenseTerms")
+		case "id":
+			out.Values[i] = ec._LicenseTerms_id(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "customer":
+			out.Values[i] = ec._LicenseTerms_customer(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "plan":
+			out.Values[i] = ec._LicenseTerms_plan(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "trial":
+			out.Values[i] = ec._LicenseTerms_trial(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "billing":
+			out.Values[i] = ec._LicenseTerms_billing(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "maxUsers":
+			out.Values[i] = ec._LicenseTerms_maxUsers(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "issuedAt":
+			out.Values[i] = ec._LicenseTerms_issuedAt(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "paidUntil":
+			out.Values[i] = ec._LicenseTerms_paidUntil(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "endsAt":
+			out.Values[i] = ec._LicenseTerms_endsAt(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferLabelToView), math.MaxInt32)))
+
+	ec.ProcessDeferredGroup(graphql.DeferredGroup{
+		Defers:   deferLabelToView,
+		Path:     graphql.GetPath(ctx),
+		FieldSet: deferredFieldSet,
+		Context:  ctx,
+	})
+
+	return out
+}
+
 var meImplementors = []string{"Me"}
 
 func (ec *executionContext) _Me(ctx context.Context, sel ast.SelectionSet, obj *graphql1.Me) graphql.Marshaler {
@@ -31672,6 +32657,20 @@ func (ec *executionContext) _Mutation(ctx context.Context, sel ast.SelectionSet)
 		case "deleteAuditDestination":
 			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
 				return ec._Mutation_deleteAuditDestination(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "createLicenseRequest":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_createLicenseRequest(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "installLicense":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_installLicense(ctx, field)
 			})
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
@@ -32947,6 +33946,50 @@ func (ec *executionContext) _Query(ctx context.Context, sel ast.SelectionSet) gr
 					}
 				}()
 				res = ec._Query_auditLog(ctx, field)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			rrm := func(ctx context.Context) graphql.Marshaler {
+				return ec.OperationContext.RootResolverMiddleware(ctx,
+					func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
+		case "license":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Query_license(ctx, field)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			rrm := func(ctx context.Context) graphql.Marshaler {
+				return ec.OperationContext.RootResolverMiddleware(ctx,
+					func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
+		case "enterpriseAvailable":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Query_enterpriseAvailable(ctx, field)
 				if res == graphql.Null {
 					atomic.AddUint32(&fs.Invalids, 1)
 				}
@@ -36678,6 +37721,52 @@ var (
 	}
 )
 
+func (ec *executionContext) marshalNLicense2ᚖplatriumᚋinternalᚋeeᚋgraphqlᚐLicense(ctx context.Context, sel ast.SelectionSet, v *License) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._License(ctx, sel, v)
+}
+
+func (ec *executionContext) unmarshalNLicenseState2platriumᚋinternalᚋeeᚋlicensingᚐState(ctx context.Context, v any) (licensing.State, error) {
+	tmp, err := graphql.UnmarshalString(v)
+	res := unmarshalNLicenseState2platriumᚋinternalᚋeeᚋlicensingᚐState[tmp]
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNLicenseState2platriumᚋinternalᚋeeᚋlicensingᚐState(ctx context.Context, sel ast.SelectionSet, v licensing.State) graphql.Marshaler {
+	_ = sel
+	res := graphql.MarshalString(marshalNLicenseState2platriumᚋinternalᚋeeᚋlicensingᚐState[v])
+	if res == graphql.Null {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+	}
+	return res
+}
+
+var (
+	unmarshalNLicenseState2platriumᚋinternalᚋeeᚋlicensingᚐState = map[string]licensing.State{
+		"NONE":       licensing.None,
+		"ACTIVE":     licensing.Active,
+		"ENDING":     licensing.Ending,
+		"ENDED":      licensing.Ended,
+		"OVER_LIMIT": licensing.OverLimit,
+		"INVALID":    licensing.Invalid,
+	}
+	marshalNLicenseState2platriumᚋinternalᚋeeᚋlicensingᚐState = map[licensing.State]string{
+		licensing.None:      "NONE",
+		licensing.Active:    "ACTIVE",
+		licensing.Ending:    "ENDING",
+		licensing.Ended:     "ENDED",
+		licensing.OverLimit: "OVER_LIMIT",
+		licensing.Invalid:   "INVALID",
+	}
+)
+
 func (ec *executionContext) marshalNMe2ᚖplatriumᚋinternalᚋgraphqlᚐMe(ctx context.Context, sel ast.SelectionSet, v *graphql1.Me) graphql.Marshaler {
 	if v == nil {
 		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
@@ -38239,6 +39328,29 @@ func (ec *executionContext) unmarshalOItemSort2ᚖplatriumᚋinternalᚋgraphql�
 	}
 	res, err := ec.unmarshalInputItemSort(ctx, v)
 	return &res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) unmarshalOLicenseBilling2ᚖplatriumᚋinternalᚋeeᚋgraphqlᚐLicenseBilling(ctx context.Context, v any) (*LicenseBilling, error) {
+	if v == nil {
+		return nil, nil
+	}
+	var res = new(LicenseBilling)
+	err := res.UnmarshalGQL(v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalOLicenseBilling2ᚖplatriumᚋinternalᚋeeᚋgraphqlᚐLicenseBilling(ctx context.Context, sel ast.SelectionSet, v *LicenseBilling) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return v
+}
+
+func (ec *executionContext) marshalOLicenseTerms2ᚖplatriumᚋinternalᚋeeᚋgraphqlᚐLicenseTerms(ctx context.Context, sel ast.SelectionSet, v *LicenseTerms) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return ec._LicenseTerms(ctx, sel, v)
 }
 
 func (ec *executionContext) unmarshalOMap2map(ctx context.Context, v any) (map[string]any, error) {

@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react"
+import { useState } from "react"
 import { useMutation, useQuery, useSubscription } from "@apollo/client/react"
 import { CircleAlertIcon, ScrollText, ShieldCheck } from "lucide-react"
 import { PlaceholderView } from "@/components/custom/PlaceholderView"
@@ -10,6 +10,8 @@ import { Spinner } from "@/components/ui/spinner"
 import { useSetBreadcrumbs } from "@/contexts/BreadcrumbContext"
 import { errorMessage } from "@/lib/errors"
 import { formatAgo, formatDateTime } from "@/lib/format"
+import { EnterpriseButton } from "../license/EnterpriseButton"
+import { Notice, Row } from "../Facts"
 import {
   AUDIT_LOG,
   AUDIT_LOG_CHANGED,
@@ -72,7 +74,11 @@ export default function AdminAuditLogView() {
           icon={ScrollText}
           title="Audit log not configured"
           description="Send a record of sign-ins, file activity and administrator actions to your log management or SIEM. Platrium doesn't keep a copy."
-          action={<Button onClick={() => setEditing(true)}>Set up</Button>}
+          action={
+            <EnterpriseButton onClick={() => setEditing(true)}>
+              Set up
+            </EnterpriseButton>
+          }
         />
       ) : (
         <PlaceholderView
@@ -265,30 +271,6 @@ function Status({
         confirmLabel="Delete"
         destructive
       />
-    </div>
-  )
-}
-
-function Row({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="grid grid-cols-3 items-center gap-4 px-4 py-3">
-      <dt className="text-muted-foreground">{label}</dt>
-      <dd className="col-span-2 min-w-0 break-words">{children}</dd>
-    </div>
-  )
-}
-
-function Notice({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <div
-      role="alert"
-      className="flex gap-3 rounded-2xl bg-destructive/10 px-4 py-3 text-sm"
-    >
-      <CircleAlertIcon className="mt-0.5 size-4 shrink-0 text-destructive" />
-      <div className="min-w-0">
-        <p className="font-medium text-destructive">{title}</p>
-        <p className="break-words">{children}</p>
-      </div>
     </div>
   )
 }

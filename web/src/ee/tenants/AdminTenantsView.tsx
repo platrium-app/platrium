@@ -20,6 +20,7 @@ import { Spinner } from "@/components/ui/spinner"
 import { useSetBreadcrumbs } from "@/contexts/BreadcrumbContext"
 import { cn } from "@/lib/utils"
 import { DEFAULT_POOL } from "@/pages/admin/storage-backends/types"
+import { EnterpriseButton } from "../license/EnterpriseButton"
 import type { TenantStorageNode } from "../storage/poolQueries"
 import { TenantPoolDialog } from "../storage/TenantPoolDialog"
 import { stageOf, useFollowTenantStorage } from "../storage/useTenantStorage"
@@ -66,10 +67,10 @@ export default function AdminTenantsView() {
             aria-label="Search tenants"
           />
         </InputGroup>
-        <Button className="ml-auto" onClick={() => setDialog("create")}>
+        <EnterpriseButton className="ml-auto" onClick={() => setDialog("create")}>
           <Plus className="size-4" />
           <span>Add tenant</span>
-        </Button>
+        </EnterpriseButton>
       </div>
 
       {loading && !data ? (

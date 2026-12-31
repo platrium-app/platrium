@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -25,6 +26,7 @@ import (
 	"platrium/internal/auth/protocol/redirect"
 	"platrium/internal/authz"
 	"platrium/internal/ee/licensing"
+	"platrium/internal/ee/licensing/licensingtest"
 	"platrium/internal/ee/saml/samltest"
 	"platrium/internal/identity"
 	"platrium/internal/infra/db"
@@ -69,14 +71,15 @@ func newEnv(t *testing.T) *env {
 	keys := secrets.New("test-key")
 	e := &env{t: t, db: d, idp: samltest.New(t), events: &audittest.Recorder{}, router: chi.NewRouter()}
 	e.store = NewStore(d, idps, keys, safehttp.Config{PrivateNetworks: []string{"127.0.0.1", "::1"}}, app+"/")
-	e.admin = NewAdmin(e.store, users, licensing.New())
+	license := licensingtest.Licensed(t, d)
+	e.admin = NewAdmin(e.store, users, license)
 
 	e.tenant = d.Tenant.Create().SetAlias("acme").SetName("Acme").SaveX(ctx).ID
 	local := d.IdpProvider.Create().SetTenantID(e.tenant).SetType("LOCAL").SetName("Platrium").SaveX(ctx).ID
 	boss := d.User.Create().SetTenantID(e.tenant).SetIdpID(local).SetExternalID("boss").SetEmail("boss@acme.com").SetDisplayName("Boss").SetRole(authz.TenantRoleSuperAdmin).SaveX(ctx).ID
 	e.boss = authz.Principal{TenantID: e.tenant, UserID: boss}
 
-	signIns := NewSignIns(e.store, keys.Sealer(secrets.PurposeAuthFlow), kv, e)
+	signIns := NewSignIns(e.store, keys.Sealer(secrets.PurposeAuthFlow), kv, e, license)
 	e.router.Use(audittest.Middleware(e.events))
 	e.router.Route("/api", func(r chi.Router) {
 		signIns.Routes(r)
@@ -175,9 +178,22 @@ func TestSignIn(t *testing.T) {
 	if to := b.signIn(); to != "/drives/1" {
 		t.Fatalf("it leads to %q", to)
 	}
-	want := auth.IdpAuthHandoff{IdpProviderID: e.id, SubjectID: "ada", Email: "ada@acme.com", EmailVerified: true, DisplayName: "Ada"}
-	if len(e.got) != 1 || e.got[0] != want {
-		t.Errorf("signed in %+v", e.got)
+	if len(e.got) != 1 {
+		t.Fatalf("signed in %+v", e.got)
+	}
+	got := e.got[0]
+	mayCreate := got.MayCreate
+	got.MayCreate = nil
+	if want := (auth.IdpAuthHandoff{IdpProviderID: e.id, SubjectID: "ada", Email: "ada@acme.com", EmailVerified: true, DisplayName: "Ada"}); !reflect.DeepEqual(got, want) {
+		t.Errorf("signed in %+v", got)
+	}
+	// Without a license, only those who have an account sign in.
+	if err := mayCreate(t.Context()); err != nil {
+		t.Errorf("with a license, nobody new gets an account: %v", err)
+	}
+	e.db.License.Update().SetText("").ExecX(t.Context())
+	if err := mayCreate(t.Context()); !errors.Is(err, licensing.ErrRequired) {
+		t.Errorf("without a license: %v", err)
 	}
 	if len(b.cookies) != 0 {
 		t.Error("the cookie is still there")

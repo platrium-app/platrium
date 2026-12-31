@@ -22,6 +22,8 @@ import (
 	"platrium/internal/audit"
 	"platrium/internal/audit/audittest"
 	"platrium/internal/connectors/redis/redistest"
+	"platrium/internal/ee/licensing/licensekey"
+	"platrium/internal/ee/licensing/licensingtest"
 	"platrium/internal/ee/saml/samltest"
 	"platrium/internal/infra/db/ent"
 	"platrium/internal/infra/storage"
@@ -48,6 +50,7 @@ func init() {
 		"mutation setAuditLogEnabled":         inItsOwnTest,
 		"mutation testAuditLog":               inItsOwnTest,
 		"mutation deleteAuditDestination":     inItsOwnTest,
+		"mutation createLicenseRequest":       "it says which server it is, and nothing changes",
 		"mutation createProvisioningToken":    inProvisioningTest,
 		"mutation disableProvisioning":        inProvisioningTest,
 		"mutation createSamlProvider":         inSAMLTest,
@@ -60,8 +63,16 @@ func init() {
 	})
 }
 
+// licensed gives the server a license, as an administrator does. want is what that records.
+func (s *server) licensed(want ...audit.Action) {
+	s.t.Helper()
+	request := s.mutate("createLicenseRequest")
+	s.mutate(fmt.Sprintf(`installLicense(text: %q) { state }`, licensingtest.Issue(s.t, request, nil)), want...)
+}
+
 // edition does what only this edition offers.
 func (s *server) edition() {
+	s.licensed(audit.LicenseInstalled)
 	id := s.mutate(fmt.Sprintf(`createTenant(input: {name: "Acme", alias: "acme", adminName: "Eve", adminEmail: "eve@example.com", adminPassword: %q}) { id }`,
 		s.secret("the first of eve")), audit.TenantCreated)
 	s.mutate(fmt.Sprintf(`updateTenant(id: %q, name: "Acme Inc", storageLimit: 1000000) { id }`, id), audit.TenantChanged, audit.TenantChanged) // for both organizations
@@ -189,6 +200,8 @@ func TestAuditLogAPI(t *testing.T) {
 		t.Errorf("before anything is set up: %s", got)
 	}
 	refused("mutation { testAuditLog }", "NOT_FOUND")
+	refused(save(siemToken), "no license")
+	s.licensed() // nothing is recorded before there is a destination
 	refused(save("Bearer wrong"), "BAD_REQUEST")
 	do(save(siemToken))
 	if got := look(); !strings.Contains(got, "enabled:true") || !strings.Contains(got, "secretsSet:[secret]") || strings.Contains(got, siemToken) {
@@ -225,6 +238,7 @@ func TestProvisioningAPI(t *testing.T) {
 	s := newServer(t, false)
 	s.signIn()
 	s.take()
+	s.licensed(audit.LicenseInstalled)
 	idp := s.DB.IdpProvider.Create().SetTenantID(s.DB.Tenant.Query().OnlyIDX(t.Context())).SetType("OIDC").SetName("Okta").SaveX(t.Context()).ID
 	token := func(want audit.Action) string {
 		t.Helper()
@@ -269,6 +283,7 @@ func TestSAML(t *testing.T) {
 	s := newServer(t, false)
 	s.signIn()
 	s.take()
+	s.licensed(audit.LicenseInstalled)
 	idp := samltest.New(t)
 	data, errors := s.ask("{ newSamlProvider { id entityId acsUrl } }")
 	if errors != "" {
@@ -331,5 +346,46 @@ func TestSAML(t *testing.T) {
 		if strings.Contains(text, secret) {
 			t.Error("the answer of the provider is in the audit log")
 		}
+	}
+}
+
+// An administrator installs a license, and administrators of all tenants see that it works.
+func TestLicenseAPI(t *testing.T) {
+	s := newServer(t, false)
+	s.signIn()
+	s.take()
+	const read = "{ enterpriseAvailable license { state users locksAt problem installationId terms { customer trial billing maxUsers endsAt } } }"
+	look := func(want ...string) {
+		t.Helper()
+		data, errors := s.ask(read)
+		got := fmt.Sprint(data, errors)
+		for _, w := range want {
+			if !strings.Contains(got, w) {
+				t.Errorf("it says %s, without %s", got, w)
+			}
+		}
+	}
+	const tenant = `mutation { createTenant(input: {name: "Acme", alias: "acme", adminName: "Eve", adminEmail: "eve@example.com", adminPassword: "the first of eve"}) { id } }`
+	look("enterpriseAvailable:false", "state:NONE", "terms:<nil>", "users:1", "installationId:"+s.Installation.ID)
+	if _, errors := s.ask(tenant); !strings.Contains(errors, "FORBIDDEN") || !strings.Contains(errors, "no license") {
+		t.Errorf("without a license: %s", errors)
+	}
+	s.take()
+	request := s.mutate("createLicenseRequest")
+	if again := s.mutate("createLicenseRequest"); again != request {
+		t.Error("the request changed")
+	}
+	if _, errors := s.ask(`mutation { installLicense(text: "platrium_license_v1.a.b.c.d") { state } }`); !strings.Contains(errors, "BAD_REQUEST") {
+		t.Errorf("a broken license: %s", errors)
+	}
+	five := 5
+	s.mutate(fmt.Sprintf(`installLicense(text: %q) { state }`, licensingtest.Issue(t, request, func(l *licensekey.License) { l.Billing, l.Users = licensekey.Fixed, &five })), audit.LicenseInstalled)
+	look("enterpriseAvailable:true", "state:ACTIVE", "customer:Example Inc.", "billing:FIXED", "maxUsers:5", "trial:false")
+	if _, errors := s.ask(tenant); errors != "" {
+		t.Errorf("with a license: %s", errors)
+	}
+	s.request(http.MethodPost, "/api/auth/logout", nil, http.StatusNoContent)
+	if _, errors := s.ask("{ enterpriseAvailable }"); !strings.Contains(errors, "UNAUTHENTICATED") {
+		t.Errorf("for visitors: %s", errors)
 	}
 }

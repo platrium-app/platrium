@@ -26,7 +26,7 @@ import (
 	"platrium/internal/audit/audittest"
 	"platrium/internal/authz"
 	redisconn "platrium/internal/connectors/redis"
-	"platrium/internal/ee/licensing"
+	"platrium/internal/ee/licensing/licensingtest"
 	"platrium/internal/identity"
 	"platrium/internal/infra/db"
 	"platrium/internal/infra/db/dbtest"
@@ -128,7 +128,7 @@ func newSetup(t *testing.T) *setup {
 	s.durable, s.changed = true, func() {}
 	s.now = func() time.Time { return s.clock }
 	s.request = func(_ context.Context, args SendArgs) error { s.queued = append(s.queued, args); return nil }
-	s.Admin = NewAdmin(s.Service, identity.NewUserStore(d), licensing.New())
+	s.Admin = NewAdmin(s.Service, identity.NewUserStore(d), licensingtest.Licensed(t, d))
 	if err := s.load(t.Context()); err != nil {
 		t.Fatal(err)
 	}

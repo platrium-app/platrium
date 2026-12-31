@@ -28,6 +28,7 @@ import (
 	"platrium/internal/auth"
 	"platrium/internal/auth/session"
 	"platrium/internal/authz"
+	"platrium/internal/ee/licensing"
 	"platrium/internal/identity"
 	"platrium/internal/infra/db"
 	"platrium/internal/infra/db/ent"
@@ -55,12 +56,13 @@ type Server struct {
 	users       *identity.UserStore
 	provisioner auth.UserProvisioner
 	members     authz.Membership
+	license     *licensing.License
 	protocol    http.Handler
 }
 
 // NewServer returns the server for an installation at an address.
-func NewServer(d *db.DB, us *identity.UserStore, p auth.UserProvisioner, m authz.Membership, appURL string) (*Server, error) {
-	s := &Server{db: d, users: us, provisioner: p, members: m.ForProvider()}
+func NewServer(d *db.DB, us *identity.UserStore, p auth.UserProvisioner, m authz.Membership, l *licensing.License, appURL string) (*Server, error) {
+	s := &Server{db: d, users: us, provisioner: p, members: m.ForProvider(), license: l}
 	schema.SetAllowStringValues(true) // Entra writes "True" and "False" in quotes
 	protocol, err := scim.NewServer(&scim.ServerArgs{
 		ServiceProviderConfig: &scim.ServiceProviderConfig{

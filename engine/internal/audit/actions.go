@@ -59,6 +59,8 @@ const (
 	TenantCreated Action = "tenant.created"
 	TenantChanged Action = "tenant.changed"
 
+	LicenseInstalled Action = "license.installed"
+
 	StorageAdded          Action = "storage.added"
 	StorageRenamed        Action = "storage.renamed"
 	StorageReconfigured   Action = "storage.reconfigured"
@@ -161,7 +163,8 @@ var lines = map[Action]string{
 	AppCreated:               "added the WorkSpace app “{item}”", AppChanged: "changed the WorkSpace app “{item}”",
 	AppEnabled: "enabled the WorkSpace app “{item}”", AppDisabled: "disabled the WorkSpace app “{item}”", AppDeleted: "deleted the WorkSpace app “{item}”",
 	TenantCreated: "added the organization “{item}”", TenantChanged: "changed the organization “{item}”",
-	StorageAdded: "added the storage backend “{item}”", StorageRenamed: "renamed the storage backend “{item}”",
+	LicenseInstalled: "installed a license for {item} that ends on {ends_at}",
+	StorageAdded:     "added the storage backend “{item}”", StorageRenamed: "renamed the storage backend “{item}”",
 	StorageReconfigured: "changed the settings of the storage backend “{item}”", StorageStep: "did a step of setting up or removing the storage backend “{item}”",
 	StorageRetried: "started the setup of the storage backend “{item}” again", StorageConnected: "connected the storage backend “{item}”",
 	StorageKeysChanged: "changed the keys of the storage backend “{item}”", StorageTokenCreated: "created a webhook token for the storage backend “{item}”",
@@ -210,7 +213,7 @@ var adminData = map[string]string{
 	"storageBackends": "the storage backends", "storageBackendTypes": "the kinds of storage backends", "storageBackendsChanged": "the storage backends", "storagePools": "the storage pools", "tenantStorage": "the storage pools of the tenants", "deduplicationScope": "the scope of deduplication",
 	"workerQueues": "the queues", "backgroundJobs": "the background jobs",
 	"workspaceReady": "the settings of WorkSpace apps", "workspaceApps": "the WorkSpace apps",
-	"tenants": "the organizations", "provisioning": "how identity providers manage their users and groups", "auditLog": "the settings of the audit log", "auditLogChanged": "the settings of the audit log",
+	"license": "the license of the server", "tenants": "the organizations", "provisioning": "how identity providers manage their users and groups", "auditLog": "the settings of the audit log", "auditLogChanged": "the settings of the audit log",
 }
 
 var placeholder = regexp.MustCompile(`{[a-z._]+}`)

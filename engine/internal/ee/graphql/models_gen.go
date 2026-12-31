@@ -3,7 +3,12 @@
 package eegraphql
 
 import (
+	"bytes"
+	"fmt"
+	"io"
+	"platrium/internal/ee/licensing"
 	graphql1 "platrium/internal/graphql"
+	"strconv"
 	"time"
 )
 
@@ -53,6 +58,39 @@ type CreateSamlProviderInput struct {
 	AllowedEmailDomains []string             `json:"allowedEmailDomains,omitempty"`
 	Metadata            *SamlMetadataInput   `json:"metadata"`
 	Attributes          *SamlAttributesInput `json:"attributes"`
+}
+
+// The license of the whole server, for all its organizations.
+type License struct {
+	State licensing.State `json:"state"`
+	// Null if there is none, or if it is invalid.
+	Terms *LicenseTerms `json:"terms,omitempty"`
+	// How many people can sign in.
+	Users int `json:"users"`
+	// Since when there are more users than it allows. Null if there aren't.
+	OverLimitSince *time.Time `json:"overLimitSince,omitempty"`
+	// When the state becomes OVER_LIMIT, unless there are fewer users or more are allowed.
+	LocksAt *time.Time `json:"locksAt,omitempty"`
+	// Why it is invalid.
+	Problem *string `json:"problem,omitempty"`
+	// What a license is issued for. All servers of a cluster have the same one, and it never changes.
+	InstallationID string `json:"installationId"`
+}
+
+// What a license says.
+type LicenseTerms struct {
+	ID       string `json:"id"`
+	Customer string `json:"customer"`
+	Plan     string `json:"plan"`
+	// Nobody paid for it.
+	Trial bool `json:"trial"`
+	// Null if this version of Platrium doesn't know it.
+	Billing *LicenseBilling `json:"billing,omitempty"`
+	// Null means any number.
+	MaxUsers  *int      `json:"maxUsers,omitempty"`
+	IssuedAt  time.Time `json:"issuedAt"`
+	PaidUntil time.Time `json:"paidUntil"`
+	EndsAt    time.Time `json:"endsAt"`
 }
 
 type NewProvisioningToken struct {
@@ -137,4 +175,65 @@ type TenantStorage struct {
 	TenantName string                `json:"tenantName"`
 	Pool       string                `json:"pool"`
 	Move       *graphql1.StorageMove `json:"move,omitempty"`
+}
+
+// How a subscription follows the number of users.
+type LicenseBilling string
+
+const (
+	// Up to a number.
+	LicenseBillingFixed LicenseBilling = "FIXED"
+	// Any number, which is billed.
+	LicenseBillingGrowing LicenseBilling = "GROWING"
+	// Any number, which nobody counts.
+	LicenseBillingUnlimited LicenseBilling = "UNLIMITED"
+)
+
+var AllLicenseBilling = []LicenseBilling{
+	LicenseBillingFixed,
+	LicenseBillingGrowing,
+	LicenseBillingUnlimited,
+}
+
+func (e LicenseBilling) IsValid() bool {
+	switch e {
+	case LicenseBillingFixed, LicenseBillingGrowing, LicenseBillingUnlimited:
+		return true
+	}
+	return false
+}
+
+func (e LicenseBilling) String() string {
+	return string(e)
+}
+
+func (e *LicenseBilling) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = LicenseBilling(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid LicenseBilling", str)
+	}
+	return nil
+}
+
+func (e LicenseBilling) MarshalGQL(w io.Writer) {
+	_, _ = fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *LicenseBilling) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e LicenseBilling) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
 }

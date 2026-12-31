@@ -154,6 +154,28 @@ export type JobState =
   | 'RUNNING'
   | 'SUCCEEDED';
 
+/** How a subscription follows the number of users. */
+export type LicenseBilling =
+  /** Up to a number. */
+  | 'FIXED'
+  /** Any number, which is billed. */
+  | 'GROWING'
+  /** Any number, which nobody counts. */
+  | 'UNLIMITED';
+
+export type LicenseState =
+  | 'ACTIVE'
+  /** Nothing can be set up or changed any more. What is set up keeps working. */
+  | 'ENDED'
+  /** It isn't paid any more, but still works for some days. */
+  | 'ENDING'
+  /** The same as ENDED, because it was changed or isn't for this server. */
+  | 'INVALID'
+  /** There is no license. */
+  | 'NONE'
+  /** The same as ENDED, because there were more users than it allows for too long. */
+  | 'OVER_LIMIT';
+
 export type OidcConfigInput = {
   clientId: string;
   clientSecret: string;
@@ -583,6 +605,28 @@ export type DeleteAuditDestinationMutationVariables = Exact<{ [key: string]: nev
 
 
 export type DeleteAuditDestinationMutation = { deleteAuditDestination: boolean };
+
+export type LicenseQueryVariables = Exact<{ [key: string]: never; }>;
+
+
+export type LicenseQuery = { license: { state: LicenseState, users: number, overLimitSince: unknown, locksAt: unknown, problem: string | null, installationId: string, terms: { id: string, customer: string, plan: string, trial: boolean, billing: LicenseBilling | null, maxUsers: number | null, paidUntil: unknown, endsAt: unknown } | null } };
+
+export type EnterpriseAvailableQueryVariables = Exact<{ [key: string]: never; }>;
+
+
+export type EnterpriseAvailableQuery = { enterpriseAvailable: boolean };
+
+export type CreateLicenseRequestMutationVariables = Exact<{ [key: string]: never; }>;
+
+
+export type CreateLicenseRequestMutation = { createLicenseRequest: string };
+
+export type InstallLicenseMutationVariables = Exact<{
+  text: string;
+}>;
+
+
+export type InstallLicenseMutation = { installLicense: { state: LicenseState } };
 
 export type GetIsMultiTenantQueryVariables = Exact<{ [key: string]: never; }>;
 
@@ -1347,6 +1391,10 @@ export const SaveAuditDestinationDocument = {"kind":"Document","definitions":[{"
 export const SetAuditLogEnabledDocument = {"kind":"Document","definitions":[{"kind":"OperationDefinition","operation":"mutation","name":{"kind":"Name","value":"SetAuditLogEnabled"},"variableDefinitions":[{"kind":"VariableDefinition","variable":{"kind":"Variable","name":{"kind":"Name","value":"enabled"}},"type":{"kind":"NonNullType","type":{"kind":"NamedType","name":{"kind":"Name","value":"Boolean"}}}}],"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"setAuditLogEnabled"},"arguments":[{"kind":"Argument","name":{"kind":"Name","value":"enabled"},"value":{"kind":"Variable","name":{"kind":"Name","value":"enabled"}}}],"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"enabled"}}]}}]}}]} as unknown as DocumentNode<SetAuditLogEnabledMutation, SetAuditLogEnabledMutationVariables>;
 export const TestAuditLogDocument = {"kind":"Document","definitions":[{"kind":"OperationDefinition","operation":"mutation","name":{"kind":"Name","value":"TestAuditLog"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"testAuditLog"}}]}}]} as unknown as DocumentNode<TestAuditLogMutation, TestAuditLogMutationVariables>;
 export const DeleteAuditDestinationDocument = {"kind":"Document","definitions":[{"kind":"OperationDefinition","operation":"mutation","name":{"kind":"Name","value":"DeleteAuditDestination"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"deleteAuditDestination"}}]}}]} as unknown as DocumentNode<DeleteAuditDestinationMutation, DeleteAuditDestinationMutationVariables>;
+export const LicenseDocument = {"kind":"Document","definitions":[{"kind":"OperationDefinition","operation":"query","name":{"kind":"Name","value":"License"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"license"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"state"}},{"kind":"Field","name":{"kind":"Name","value":"users"}},{"kind":"Field","name":{"kind":"Name","value":"overLimitSince"}},{"kind":"Field","name":{"kind":"Name","value":"locksAt"}},{"kind":"Field","name":{"kind":"Name","value":"problem"}},{"kind":"Field","name":{"kind":"Name","value":"installationId"}},{"kind":"Field","name":{"kind":"Name","value":"terms"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"id"}},{"kind":"Field","name":{"kind":"Name","value":"customer"}},{"kind":"Field","name":{"kind":"Name","value":"plan"}},{"kind":"Field","name":{"kind":"Name","value":"trial"}},{"kind":"Field","name":{"kind":"Name","value":"billing"}},{"kind":"Field","name":{"kind":"Name","value":"maxUsers"}},{"kind":"Field","name":{"kind":"Name","value":"paidUntil"}},{"kind":"Field","name":{"kind":"Name","value":"endsAt"}}]}}]}}]}}]} as unknown as DocumentNode<LicenseQuery, LicenseQueryVariables>;
+export const EnterpriseAvailableDocument = {"kind":"Document","definitions":[{"kind":"OperationDefinition","operation":"query","name":{"kind":"Name","value":"EnterpriseAvailable"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"enterpriseAvailable"}}]}}]} as unknown as DocumentNode<EnterpriseAvailableQuery, EnterpriseAvailableQueryVariables>;
+export const CreateLicenseRequestDocument = {"kind":"Document","definitions":[{"kind":"OperationDefinition","operation":"mutation","name":{"kind":"Name","value":"CreateLicenseRequest"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"createLicenseRequest"}}]}}]} as unknown as DocumentNode<CreateLicenseRequestMutation, CreateLicenseRequestMutationVariables>;
+export const InstallLicenseDocument = {"kind":"Document","definitions":[{"kind":"OperationDefinition","operation":"mutation","name":{"kind":"Name","value":"InstallLicense"},"variableDefinitions":[{"kind":"VariableDefinition","variable":{"kind":"Variable","name":{"kind":"Name","value":"text"}},"type":{"kind":"NonNullType","type":{"kind":"NamedType","name":{"kind":"Name","value":"String"}}}}],"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"installLicense"},"arguments":[{"kind":"Argument","name":{"kind":"Name","value":"text"},"value":{"kind":"Variable","name":{"kind":"Name","value":"text"}}}],"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"state"}}]}}]}}]} as unknown as DocumentNode<InstallLicenseMutation, InstallLicenseMutationVariables>;
 export const GetIsMultiTenantDocument = {"kind":"Document","definitions":[{"kind":"OperationDefinition","operation":"query","name":{"kind":"Name","value":"GetIsMultiTenant"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"serverInfo"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"isMultiTenant"}}]}}]}}]} as unknown as DocumentNode<GetIsMultiTenantQuery, GetIsMultiTenantQueryVariables>;
 export const GetTenantAuthConfigDocument = {"kind":"Document","definitions":[{"kind":"OperationDefinition","operation":"query","name":{"kind":"Name","value":"GetTenantAuthConfig"},"variableDefinitions":[{"kind":"VariableDefinition","variable":{"kind":"Variable","name":{"kind":"Name","value":"alias"}},"type":{"kind":"NonNullType","type":{"kind":"NamedType","name":{"kind":"Name","value":"String"}}}}],"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"tenantAuthConfigByAlias"},"arguments":[{"kind":"Argument","name":{"kind":"Name","value":"alias"},"value":{"kind":"Variable","name":{"kind":"Name","value":"alias"}}}],"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"tenantId"}},{"kind":"Field","name":{"kind":"Name","value":"name"}},{"kind":"Field","name":{"kind":"Name","value":"alias"}},{"kind":"Field","name":{"kind":"Name","value":"defaultIdpId"}},{"kind":"Field","name":{"kind":"Name","value":"providers"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"id"}},{"kind":"Field","name":{"kind":"Name","value":"name"}},{"kind":"Field","name":{"kind":"Name","value":"type"}}]}}]}}]}}]} as unknown as DocumentNode<GetTenantAuthConfigQuery, GetTenantAuthConfigQueryVariables>;
 export const ProvisioningDocument = {"kind":"Document","definitions":[{"kind":"OperationDefinition","operation":"query","name":{"kind":"Name","value":"Provisioning"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"provisioning"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"url"}},{"kind":"Field","name":{"kind":"Name","value":"providers"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"id"}},{"kind":"Field","name":{"kind":"Name","value":"name"}},{"kind":"Field","name":{"kind":"Name","value":"enabled"}},{"kind":"Field","name":{"kind":"Name","value":"tokenPrefix"}},{"kind":"Field","name":{"kind":"Name","value":"tokenCreatedAt"}},{"kind":"Field","name":{"kind":"Name","value":"lastUsedAt"}},{"kind":"Field","name":{"kind":"Name","value":"userCount"}},{"kind":"Field","name":{"kind":"Name","value":"groupCount"}}]}}]}}]}}]} as unknown as DocumentNode<ProvisioningQuery, ProvisioningQueryVariables>;
