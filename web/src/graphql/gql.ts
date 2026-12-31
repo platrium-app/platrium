@@ -42,6 +42,10 @@ type Documents = {
     "\n  mutation SetAuditLogEnabled($enabled: Boolean!) {\n    setAuditLogEnabled(enabled: $enabled) {\n      enabled\n    }\n  }\n": typeof types.SetAuditLogEnabledDocument,
     "\n  mutation TestAuditLog {\n    testAuditLog\n  }\n": typeof types.TestAuditLogDocument,
     "\n  mutation DeleteAuditDestination {\n    deleteAuditDestination\n  }\n": typeof types.DeleteAuditDestinationDocument,
+    "\n  query License {\n    license {\n      state\n      users\n      overLimitSince\n      locksAt\n      problem\n      terms {\n        id\n        customer\n        plan\n        trial\n        billing\n        maxUsers\n        paidUntil\n        endsAt\n      }\n    }\n  }\n": typeof types.LicenseDocument,
+    "\n  query EnterpriseAvailable {\n    enterpriseAvailable\n  }\n": typeof types.EnterpriseAvailableDocument,
+    "\n  mutation CreateLicenseRequest {\n    createLicenseRequest\n  }\n": typeof types.CreateLicenseRequestDocument,
+    "\n  mutation InstallLicense($text: String!) {\n    installLicense(text: $text) {\n      state\n    }\n  }\n": typeof types.InstallLicenseDocument,
     "\n  query GetIsMultiTenant {\n    serverInfo {\n      isMultiTenant\n    }\n  }\n": typeof types.GetIsMultiTenantDocument,
     "\n  query GetTenantAuthConfig($alias: String!) {\n    tenantAuthConfigByAlias(alias: $alias) {\n      tenantId\n      name\n      alias\n      defaultIdpId\n      providers {\n        id\n        name\n        type\n      }\n    }\n  }\n": typeof types.GetTenantAuthConfigDocument,
     "\n  query Provisioning {\n    provisioning {\n      url\n      providers {\n        id\n        name\n        enabled\n        tokenPrefix\n        tokenCreatedAt\n        lastUsedAt\n        userCount\n        groupCount\n      }\n    }\n  }\n": typeof types.ProvisioningDocument,
@@ -173,6 +177,10 @@ const documents: Documents = {
     "\n  mutation SetAuditLogEnabled($enabled: Boolean!) {\n    setAuditLogEnabled(enabled: $enabled) {\n      enabled\n    }\n  }\n": types.SetAuditLogEnabledDocument,
     "\n  mutation TestAuditLog {\n    testAuditLog\n  }\n": types.TestAuditLogDocument,
     "\n  mutation DeleteAuditDestination {\n    deleteAuditDestination\n  }\n": types.DeleteAuditDestinationDocument,
+    "\n  query License {\n    license {\n      state\n      users\n      overLimitSince\n      locksAt\n      problem\n      terms {\n        id\n        customer\n        plan\n        trial\n        billing\n        maxUsers\n        paidUntil\n        endsAt\n      }\n    }\n  }\n": types.LicenseDocument,
+    "\n  query EnterpriseAvailable {\n    enterpriseAvailable\n  }\n": types.EnterpriseAvailableDocument,
+    "\n  mutation CreateLicenseRequest {\n    createLicenseRequest\n  }\n": types.CreateLicenseRequestDocument,
+    "\n  mutation InstallLicense($text: String!) {\n    installLicense(text: $text) {\n      state\n    }\n  }\n": types.InstallLicenseDocument,
     "\n  query GetIsMultiTenant {\n    serverInfo {\n      isMultiTenant\n    }\n  }\n": types.GetIsMultiTenantDocument,
     "\n  query GetTenantAuthConfig($alias: String!) {\n    tenantAuthConfigByAlias(alias: $alias) {\n      tenantId\n      name\n      alias\n      defaultIdpId\n      providers {\n        id\n        name\n        type\n      }\n    }\n  }\n": types.GetTenantAuthConfigDocument,
     "\n  query Provisioning {\n    provisioning {\n      url\n      providers {\n        id\n        name\n        enabled\n        tokenPrefix\n        tokenCreatedAt\n        lastUsedAt\n        userCount\n        groupCount\n      }\n    }\n  }\n": types.ProvisioningDocument,
@@ -402,6 +410,22 @@ export function graphql(source: "\n  mutation TestAuditLog {\n    testAuditLog\n
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
 export function graphql(source: "\n  mutation DeleteAuditDestination {\n    deleteAuditDestination\n  }\n"): (typeof documents)["\n  mutation DeleteAuditDestination {\n    deleteAuditDestination\n  }\n"];
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query License {\n    license {\n      state\n      users\n      overLimitSince\n      locksAt\n      problem\n      terms {\n        id\n        customer\n        plan\n        trial\n        billing\n        maxUsers\n        paidUntil\n        endsAt\n      }\n    }\n  }\n"): (typeof documents)["\n  query License {\n    license {\n      state\n      users\n      overLimitSince\n      locksAt\n      problem\n      terms {\n        id\n        customer\n        plan\n        trial\n        billing\n        maxUsers\n        paidUntil\n        endsAt\n      }\n    }\n  }\n"];
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query EnterpriseAvailable {\n    enterpriseAvailable\n  }\n"): (typeof documents)["\n  query EnterpriseAvailable {\n    enterpriseAvailable\n  }\n"];
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation CreateLicenseRequest {\n    createLicenseRequest\n  }\n"): (typeof documents)["\n  mutation CreateLicenseRequest {\n    createLicenseRequest\n  }\n"];
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation InstallLicense($text: String!) {\n    installLicense(text: $text) {\n      state\n    }\n  }\n"): (typeof documents)["\n  mutation InstallLicense($text: String!) {\n    installLicense(text: $text) {\n      state\n    }\n  }\n"];
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */

@@ -16,6 +16,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { errorMessage } from "@/lib/errors"
 import { formatDate } from "@/lib/format"
 import type { ConnectionFieldsProps } from "@/pages/admin/idp/connections/types"
+import { LicenseBanner } from "../license/LicenseBanner"
 import { enteredMetadata, type SamlMetadata, type SamlState } from "./saml"
 import { CHECK_SAML_METADATA } from "./samlQueries"
 
@@ -64,6 +65,7 @@ export function SamlFields({
 
   return (
     <div className="flex flex-col gap-6">
+      <LicenseBanner />
       <Section
         title="In your provider"
         description={

@@ -1,6 +1,7 @@
 import { lazy } from "react"
-import { Building2, RefreshCw, ScrollText } from "lucide-react"
+import { BadgeCheck, Building2, RefreshCw, ScrollText } from "lucide-react"
 import type { Edition } from "@/edition/types"
+import { licensed } from "./license/licensed"
 import { TenantLogin } from "./login/TenantLogin"
 import { samlConnection } from "./saml/saml"
 import { StorageActions } from "./storage/StorageActions"
@@ -18,7 +19,7 @@ const edition: Edition = {
       path: "/admin/provisioning",
       group: "Security",
       requires: "IDP_MANAGE",
-      view: lazy(() => import("./provisioning/AdminProvisioningView")),
+      view: licensed(lazy(() => import("./provisioning/AdminProvisioningView"))),
     },
     {
       id: "admin-tenants",
@@ -27,7 +28,7 @@ const edition: Edition = {
       path: "/admin/tenants",
       group: "Cluster Administration",
       requires: "TENANTS_MANAGE",
-      view: lazy(() => import("./tenants/AdminTenantsView")),
+      view: licensed(lazy(() => import("./tenants/AdminTenantsView"))),
     },
     {
       id: "admin-audit-log",
@@ -36,7 +37,16 @@ const edition: Edition = {
       path: "/admin/audit-log",
       group: "Security",
       requires: "AUDIT_MANAGE",
-      view: lazy(() => import("./audit/AdminAuditLogView")),
+      view: licensed(lazy(() => import("./audit/AdminAuditLogView"))),
+    },
+    {
+      id: "admin-license",
+      label: "License",
+      icon: BadgeCheck,
+      path: "/admin/license",
+      group: "Cluster Administration",
+      requires: "TENANTS_MANAGE",
+      view: lazy(() => import("./license/AdminLicenseView")),
     },
   ],
   StorageActions,

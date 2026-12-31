@@ -5,6 +5,7 @@ import { FormDialog } from "@/components/custom/FormDialog"
 import { OptionCards, type Option } from "@/components/custom/OptionCards"
 import { Button } from "@/components/ui/button"
 import type { DeduplicationScope } from "@/graphql/graphql"
+import { LicenseBanner } from "../license/LicenseBanner"
 import {
   DEDUPLICATION_SCOPE,
   SET_DEDUPLICATION_SCOPE,
@@ -68,6 +69,7 @@ function DeduplicationDialog({
     >
       {(saving) => (
         <>
+          <LicenseBanner />
           <OptionCards
             label="Who shares a copy"
             options={OPTIONS}
