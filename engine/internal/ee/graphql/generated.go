@@ -352,6 +352,7 @@ type ComplexityRoot struct {
 	}
 
 	License struct {
+		InstallationID func(childComplexity int) int
 		LocksAt        func(childComplexity int) int
 		OverLimitSince func(childComplexity int) int
 		Problem        func(childComplexity int) int
@@ -2201,6 +2202,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.JobArg.Type(childComplexity), true
 
+	case "License.installationId":
+		if e.ComplexityRoot.License.InstallationID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.License.InstallationID(childComplexity), true
 	case "License.locksAt":
 		if e.ComplexityRoot.License.LocksAt == nil {
 			break
@@ -6518,6 +6525,8 @@ type License {
   locksAt: DateTime
   "Why it is invalid."
   problem: String
+  "What a license is issued for. All servers of a cluster have the same one, and it never changes."
+  installationId: ID!
 }
 
 extend type Query {
@@ -7352,6 +7361,8 @@ func (ec *executionContext) childFields_License(ctx context.Context, field graph
 		return ec.fieldContext_License_locksAt(ctx, field)
 	case "problem":
 		return ec.fieldContext_License_problem(ctx, field)
+	case "installationId":
+		return ec.fieldContext_License_installationId(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type License", field.Name)
 }
@@ -15110,6 +15121,29 @@ func (ec *executionContext) _License_problem(ctx context.Context, field graphql.
 }
 func (ec *executionContext) fieldContext_License_problem(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("License", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _License_installationId(ctx context.Context, field graphql.CollectedField, obj *License) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_License_installationId(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.InstallationID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNID2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_License_installationId(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("License", field, false, false, errors.New("field of type ID does not have child fields"))
 }
 
 func (ec *executionContext) _LicenseTerms_id(ctx context.Context, field graphql.CollectedField, obj *LicenseTerms) (ret graphql.Marshaler) {
@@ -31952,6 +31986,11 @@ func (ec *executionContext) _License(ctx context.Context, sel ast.SelectionSet, 
 		case "problem":
 			out.Values[i] = ec._License_problem(ctx, field, obj)
 			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "installationId":
+			out.Values[i] = ec._License_installationId(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
 		default:

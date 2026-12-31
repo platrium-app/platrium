@@ -51,6 +51,8 @@ type License {
   locksAt: DateTime
   "Why it is invalid."
   problem: String
+  "What a license is issued for. All servers of a cluster have the same one, and it never changes."
+  installationId: ID!
 }
 
 extend type Query {

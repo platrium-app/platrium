@@ -42,7 +42,7 @@ type Documents = {
     "\n  mutation SetAuditLogEnabled($enabled: Boolean!) {\n    setAuditLogEnabled(enabled: $enabled) {\n      enabled\n    }\n  }\n": typeof types.SetAuditLogEnabledDocument,
     "\n  mutation TestAuditLog {\n    testAuditLog\n  }\n": typeof types.TestAuditLogDocument,
     "\n  mutation DeleteAuditDestination {\n    deleteAuditDestination\n  }\n": typeof types.DeleteAuditDestinationDocument,
-    "\n  query License {\n    license {\n      state\n      users\n      overLimitSince\n      locksAt\n      problem\n      terms {\n        id\n        customer\n        plan\n        trial\n        billing\n        maxUsers\n        paidUntil\n        endsAt\n      }\n    }\n  }\n": typeof types.LicenseDocument,
+    "\n  query License {\n    license {\n      state\n      users\n      overLimitSince\n      locksAt\n      problem\n      installationId\n      terms {\n        id\n        customer\n        plan\n        trial\n        billing\n        maxUsers\n        paidUntil\n        endsAt\n      }\n    }\n  }\n": typeof types.LicenseDocument,
     "\n  query EnterpriseAvailable {\n    enterpriseAvailable\n  }\n": typeof types.EnterpriseAvailableDocument,
     "\n  mutation CreateLicenseRequest {\n    createLicenseRequest\n  }\n": typeof types.CreateLicenseRequestDocument,
     "\n  mutation InstallLicense($text: String!) {\n    installLicense(text: $text) {\n      state\n    }\n  }\n": typeof types.InstallLicenseDocument,
@@ -177,7 +177,7 @@ const documents: Documents = {
     "\n  mutation SetAuditLogEnabled($enabled: Boolean!) {\n    setAuditLogEnabled(enabled: $enabled) {\n      enabled\n    }\n  }\n": types.SetAuditLogEnabledDocument,
     "\n  mutation TestAuditLog {\n    testAuditLog\n  }\n": types.TestAuditLogDocument,
     "\n  mutation DeleteAuditDestination {\n    deleteAuditDestination\n  }\n": types.DeleteAuditDestinationDocument,
-    "\n  query License {\n    license {\n      state\n      users\n      overLimitSince\n      locksAt\n      problem\n      terms {\n        id\n        customer\n        plan\n        trial\n        billing\n        maxUsers\n        paidUntil\n        endsAt\n      }\n    }\n  }\n": types.LicenseDocument,
+    "\n  query License {\n    license {\n      state\n      users\n      overLimitSince\n      locksAt\n      problem\n      installationId\n      terms {\n        id\n        customer\n        plan\n        trial\n        billing\n        maxUsers\n        paidUntil\n        endsAt\n      }\n    }\n  }\n": types.LicenseDocument,
     "\n  query EnterpriseAvailable {\n    enterpriseAvailable\n  }\n": types.EnterpriseAvailableDocument,
     "\n  mutation CreateLicenseRequest {\n    createLicenseRequest\n  }\n": types.CreateLicenseRequestDocument,
     "\n  mutation InstallLicense($text: String!) {\n    installLicense(text: $text) {\n      state\n    }\n  }\n": types.InstallLicenseDocument,
@@ -413,7 +413,7 @@ export function graphql(source: "\n  mutation DeleteAuditDestination {\n    dele
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
-export function graphql(source: "\n  query License {\n    license {\n      state\n      users\n      overLimitSince\n      locksAt\n      problem\n      terms {\n        id\n        customer\n        plan\n        trial\n        billing\n        maxUsers\n        paidUntil\n        endsAt\n      }\n    }\n  }\n"): (typeof documents)["\n  query License {\n    license {\n      state\n      users\n      overLimitSince\n      locksAt\n      problem\n      terms {\n        id\n        customer\n        plan\n        trial\n        billing\n        maxUsers\n        paidUntil\n        endsAt\n      }\n    }\n  }\n"];
+export function graphql(source: "\n  query License {\n    license {\n      state\n      users\n      overLimitSince\n      locksAt\n      problem\n      installationId\n      terms {\n        id\n        customer\n        plan\n        trial\n        billing\n        maxUsers\n        paidUntil\n        endsAt\n      }\n    }\n  }\n"): (typeof documents)["\n  query License {\n    license {\n      state\n      users\n      overLimitSince\n      locksAt\n      problem\n      installationId\n      terms {\n        id\n        customer\n        plan\n        trial\n        billing\n        maxUsers\n        paidUntil\n        endsAt\n      }\n    }\n  }\n"];
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */

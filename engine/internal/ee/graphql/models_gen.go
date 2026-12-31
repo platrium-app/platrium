@@ -73,6 +73,8 @@ type License struct {
 	LocksAt *time.Time `json:"locksAt,omitempty"`
 	// Why it is invalid.
 	Problem *string `json:"problem,omitempty"`
+	// What a license is issued for. All servers of a cluster have the same one, and it never changes.
+	InstallationID string `json:"installationId"`
 }
 
 // What a license says.

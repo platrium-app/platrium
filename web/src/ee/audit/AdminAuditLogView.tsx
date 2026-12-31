@@ -10,6 +10,7 @@ import { Spinner } from "@/components/ui/spinner"
 import { useSetBreadcrumbs } from "@/contexts/BreadcrumbContext"
 import { errorMessage } from "@/lib/errors"
 import { formatAgo, formatDateTime } from "@/lib/format"
+import { EnterpriseButton } from "../license/EnterpriseButton"
 import { Notice, Row } from "../Facts"
 import {
   AUDIT_LOG,
@@ -73,7 +74,11 @@ export default function AdminAuditLogView() {
           icon={ScrollText}
           title="Audit log not configured"
           description="Send a record of sign-ins, file activity and administrator actions to your log management or SIEM. Platrium doesn't keep a copy."
-          action={<Button onClick={() => setEditing(true)}>Set up</Button>}
+          action={
+            <EnterpriseButton onClick={() => setEditing(true)}>
+              Set up
+            </EnterpriseButton>
+          }
         />
       ) : (
         <PlaceholderView

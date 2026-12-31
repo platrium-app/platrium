@@ -63,16 +63,16 @@ func init() {
 	})
 }
 
-// licensed gives the server a license, as an administrator does.
-func (s *server) licensed() {
+// licensed gives the server a license, as an administrator does. want is what that records.
+func (s *server) licensed(want ...audit.Action) {
 	s.t.Helper()
 	request := s.mutate("createLicenseRequest")
-	s.mutate(fmt.Sprintf(`installLicense(text: %q) { state }`, licensingtest.Issue(s.t, request, nil)), audit.LicenseInstalled)
+	s.mutate(fmt.Sprintf(`installLicense(text: %q) { state }`, licensingtest.Issue(s.t, request, nil)), want...)
 }
 
 // edition does what only this edition offers.
 func (s *server) edition() {
-	s.licensed()
+	s.licensed(audit.LicenseInstalled)
 	id := s.mutate(fmt.Sprintf(`createTenant(input: {name: "Acme", alias: "acme", adminName: "Eve", adminEmail: "eve@example.com", adminPassword: %q}) { id }`,
 		s.secret("the first of eve")), audit.TenantCreated)
 	s.mutate(fmt.Sprintf(`updateTenant(id: %q, name: "Acme Inc", storageLimit: 1000000) { id }`, id), audit.TenantChanged, audit.TenantChanged) // for both organizations
@@ -201,7 +201,7 @@ func TestAuditLogAPI(t *testing.T) {
 	}
 	refused("mutation { testAuditLog }", "NOT_FOUND")
 	refused(save(siemToken), "no license")
-	s.licensed()
+	s.licensed() // nothing is recorded before there is a destination
 	refused(save("Bearer wrong"), "BAD_REQUEST")
 	do(save(siemToken))
 	if got := look(); !strings.Contains(got, "enabled:true") || !strings.Contains(got, "secretsSet:[secret]") || strings.Contains(got, siemToken) {
@@ -238,7 +238,7 @@ func TestProvisioningAPI(t *testing.T) {
 	s := newServer(t, false)
 	s.signIn()
 	s.take()
-	s.licensed()
+	s.licensed(audit.LicenseInstalled)
 	idp := s.DB.IdpProvider.Create().SetTenantID(s.DB.Tenant.Query().OnlyIDX(t.Context())).SetType("OIDC").SetName("Okta").SaveX(t.Context()).ID
 	token := func(want audit.Action) string {
 		t.Helper()
@@ -283,7 +283,7 @@ func TestSAML(t *testing.T) {
 	s := newServer(t, false)
 	s.signIn()
 	s.take()
-	s.licensed()
+	s.licensed(audit.LicenseInstalled)
 	idp := samltest.New(t)
 	data, errors := s.ask("{ newSamlProvider { id entityId acsUrl } }")
 	if errors != "" {
@@ -354,7 +354,7 @@ func TestLicenseAPI(t *testing.T) {
 	s := newServer(t, false)
 	s.signIn()
 	s.take()
-	const read = "{ enterpriseAvailable license { state users locksAt problem terms { customer trial billing maxUsers endsAt } } }"
+	const read = "{ enterpriseAvailable license { state users locksAt problem installationId terms { customer trial billing maxUsers endsAt } } }"
 	look := func(want ...string) {
 		t.Helper()
 		data, errors := s.ask(read)
@@ -366,7 +366,7 @@ func TestLicenseAPI(t *testing.T) {
 		}
 	}
 	const tenant = `mutation { createTenant(input: {name: "Acme", alias: "acme", adminName: "Eve", adminEmail: "eve@example.com", adminPassword: "the first of eve"}) { id } }`
-	look("enterpriseAvailable:false", "state:NONE", "terms:<nil>", "users:1")
+	look("enterpriseAvailable:false", "state:NONE", "terms:<nil>", "users:1", "installationId:"+s.Installation.ID)
 	if _, errors := s.ask(tenant); !strings.Contains(errors, "FORBIDDEN") || !strings.Contains(errors, "no license") {
 		t.Errorf("without a license: %s", errors)
 	}

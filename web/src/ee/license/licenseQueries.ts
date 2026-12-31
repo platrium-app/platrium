@@ -1,6 +1,9 @@
 import { graphql } from "@/graphql"
 import type { LicenseQuery } from "@/graphql/graphql"
 
+/** Where the License page is. */
+export const LICENSE_PATH = "/admin/license"
+
 export type License = LicenseQuery["license"]
 
 export const LICENSE = graphql(`
@@ -11,6 +14,7 @@ export const LICENSE = graphql(`
       overLimitSince
       locksAt
       problem
+      installationId
       terms {
         id
         customer

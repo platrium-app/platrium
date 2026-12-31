@@ -1,27 +1,15 @@
-import { useQuery } from "@apollo/client/react"
-import { BadgeCheck } from "lucide-react"
+import { KeyRound } from "lucide-react"
 import { Link, useLocation } from "react-router-dom"
 import { buttonVariants } from "@/components/ui/button"
-import { usePermissions } from "@/hooks/usePermissions"
 import { cn } from "@/lib/utils"
-import { ENTERPRISE_AVAILABLE, LICENSE } from "./licenseQueries"
-import { licenseNotice } from "./notice"
+import { LICENSE_PATH } from "./licenseQueries"
+import { useLicenseNotice } from "./notice"
 
 /** Says when Enterprise features are locked, or soon will be. Usually it shows nothing. */
 export function LicenseBanner({ className }: { className?: string }) {
-  const { can, loading } = usePermissions()
-  const mine = can("TENANTS_MANAGE")
+  const notice = useLicenseNotice()
   const { pathname } = useLocation()
-  const { data } = useQuery(LICENSE, { skip: !mine })
-  const { data: others } = useQuery(ENTERPRISE_AVAILABLE, {
-    skip: loading || mine,
-    fetchPolicy: "cache-and-network",
-  })
-  const text = mine
-    ? data && licenseNotice(data.license)
-    : others?.enterpriseAvailable === false &&
-      "This needs an Enterprise license. Ask whoever runs this server."
-  if (!text) return null
+  if (!notice) return null
 
   return (
     <div
@@ -31,14 +19,14 @@ export function LicenseBanner({ className }: { className?: string }) {
         className
       )}
     >
-      <BadgeCheck className="size-4 shrink-0" />
-      <p className="min-w-0 flex-1">{text}</p>
-      {mine && pathname !== "/admin/license" && (
+      <KeyRound className="size-4 shrink-0" />
+      <p className="min-w-0 flex-1">{notice.text}</p>
+      {notice.action && pathname !== LICENSE_PATH && (
         <Link
-          to="/admin/license"
+          to={LICENSE_PATH}
           className={buttonVariants({ variant: "outline", size: "sm" })}
         >
-          License
+          {notice.action}
         </Link>
       )}
     </div>

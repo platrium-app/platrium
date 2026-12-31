@@ -1,6 +1,6 @@
 import { useState } from "react"
 import { useMutation, useQuery } from "@apollo/client/react"
-import { BadgeCheck, CircleAlertIcon, ShieldCheck } from "lucide-react"
+import { CircleAlertIcon, KeyRound, ShieldCheck } from "lucide-react"
 import { PlaceholderView } from "@/components/custom/PlaceholderView"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -30,7 +30,7 @@ const STATES: Record<
 export default function AdminLicenseView() {
   useSetBreadcrumbs([
     { label: "Admin console", icon: ShieldCheck },
-    { label: "License", icon: BadgeCheck },
+    { label: "License", icon: KeyRound },
   ])
   const { data, error } = useQuery(LICENSE, {
     fetchPolicy: "cache-and-network",
@@ -56,7 +56,7 @@ export default function AdminLicenseView() {
   const { license } = data
   const none = license.state === "NONE"
   const install = (
-    <div className="flex flex-col gap-2">
+    <div className="flex flex-col gap-4">
       <Button
         className="self-center"
         variant={none ? "default" : "outline"}
@@ -69,11 +69,16 @@ export default function AdminLicenseView() {
         }
       >
         {requesting.loading && <Spinner />}
-        {none ? "Install a license" : "Replace license"}
+        {none ? "Add license" : "Replace license"}
       </Button>
       {requesting.error && (
         <p className="text-sm font-medium text-destructive">
           {errorMessage(requesting.error)}
+        </p>
+      )}
+      {none && (
+        <p className="text-xs text-muted-foreground">
+          Installation ID: <span className="select-all">{license.installationId}</span>
         </p>
       )}
     </div>
@@ -83,9 +88,9 @@ export default function AdminLicenseView() {
     <div className="flex h-full w-full flex-1 flex-col overflow-auto">
       {none ? (
         <PlaceholderView
-          icon={BadgeCheck}
-          title="No license"
-          description="Enterprise features need one. Everything else works."
+          icon={KeyRound}
+          title="Platrium Enterprise Edition"
+          description="This server has no license yet. Add one to use Enterprise features."
           action={install}
         />
       ) : (
@@ -130,6 +135,7 @@ function Facts({ license }: { license: License }) {
       )}
       {terms && <Row label="Works until">{formatDate(terms.endsAt)}</Row>}
       {terms && <Row label="License ID">{terms.id}</Row>}
+      <Row label="Installation ID">{license.installationId}</Row>
     </dl>
   )
 }

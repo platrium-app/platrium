@@ -54,7 +54,7 @@ const (
 )
 
 // ErrRequired means that something takes a license that the server doesn't have.
-var ErrRequired = fmt.Errorf("%w: this is an Enterprise feature", apperr.ErrForbidden)
+var ErrRequired = fmt.Errorf("%w: this feature is part of Platrium Enterprise Edition", apperr.ErrForbidden)
 
 // License is what the whole installation may use. Features ask it when an administrator sets
 // something up or changes it, and before a provider adds new people. They never ask for what
@@ -84,6 +84,8 @@ type Status struct {
 	OverLimitSince, LocksAt *time.Time
 	// Problem says why it is invalid.
 	Problem string
+	// Installation is the ID that licenses are issued for.
+	Installation string
 }
 
 // Allows says whether features can be set up.
@@ -109,7 +111,7 @@ func (l *License) Require(ctx context.Context, f Feature) error {
 		return fmt.Errorf("%w, and this server has more users than its license allows", ErrRequired)
 	}
 	if !includes(s.License.Plan, f) {
-		return fmt.Errorf("%w that isn't in the license of this server", ErrRequired)
+		return fmt.Errorf("%w, but not of the license of this server", ErrRequired)
 	}
 	return nil
 }
@@ -129,7 +131,7 @@ func includes(plan string, f Feature) bool {
 
 // Status reads the license and checks it.
 func (l *License) Status(ctx context.Context) (*Status, error) {
-	s := &Status{State: None}
+	s := &Status{State: None, Installation: l.installation}
 	var err error
 	if s.Users, err = l.db.User.Query().Where(user.DisabledAtIsNil()).Count(ctx); err != nil {
 		return nil, fmt.Errorf("failed to count users: %w", err)
@@ -168,7 +170,7 @@ func (l *License) limit(ctx context.Context, row *ent.License, s *Status) error 
 		change := row.Update().ClearOverLimitSince()
 		since = nil
 		if over {
-			now := l.now().UTC()
+			now := l.now().UTC().Truncate(time.Microsecond) // databases don't store more
 			since = &now
 			change = row.Update().SetOverLimitSince(now)
 		}

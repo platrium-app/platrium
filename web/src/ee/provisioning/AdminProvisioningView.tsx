@@ -3,6 +3,7 @@ import { useMutation, useQuery } from "@apollo/client/react"
 import {
   CircleAlertIcon,
   KeyRound,
+  LockOpen,
   MoreHorizontal,
   Power,
   RefreshCw,
@@ -24,6 +25,7 @@ import { Spinner } from "@/components/ui/spinner"
 import { useSetBreadcrumbs } from "@/contexts/BreadcrumbContext"
 import { formatAgo, formatDateTime } from "@/lib/format"
 import { cn } from "@/lib/utils"
+import { EnterpriseButton } from "../license/EnterpriseButton"
 import {
   DISABLE_PROVISIONING,
   PROVISIONING,
@@ -109,7 +111,7 @@ export default function AdminProvisioningView() {
             <div
               className={cn("flex min-w-0 items-center gap-3", COL.provider)}
             >
-              <KeyRound className="size-4 shrink-0 text-muted-foreground" />
+              <LockOpen className="size-4 shrink-0 text-muted-foreground" />
               <span className="truncate font-medium">{p.name}</span>
             </div>
             <div className={COL.status}>
@@ -162,14 +164,14 @@ export default function AdminProvisioningView() {
                   </DropdownMenuContent>
                 </DropdownMenu>
               ) : (
-                <Button
+                <EnterpriseButton
                   variant="outline"
                   size="sm"
                   aria-label={`Set up ${p.name}`}
                   onClick={() => setDialog({ kind: "token", provider: p })}
                 >
                   Set up
-                </Button>
+                </EnterpriseButton>
               )}
             </div>
           </div>

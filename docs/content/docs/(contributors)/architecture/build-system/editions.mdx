@@ -138,6 +138,8 @@ One license is for the whole installation, with all its servers and tenants. It 
 - **Time.** After `paid_until` a license still works until `ends_at`. A trial is a license like any other, where the two are the same.
 - **Users.** A license is `fixed`, `growing` or `unlimited`. Only a fixed one has a limit, which counts everybody who can sign in. More people can still join, but 30 days after somebody first sees that there are too many, nothing can be set up until there are fewer or the license allows more.
 
+The web app says the same thing about the license everywhere, from `useLicenseNotice` in `web/src/ee/license`. The pages in `featurePages` of `web/src/ee/index.tsx` all get its banner. An `EnterpriseButton` starts to set something up, and says why it can't while that is locked. The engine refuses in any case.
+
 `internal/ee/licensing/platrium-license` is the command that makes the keys and the licenses. Tests get a license from `licensingtest`, which has a root key of its own.
 
 ## What Both Editions Share

@@ -24,7 +24,7 @@ type env struct {
 }
 
 func newEnv(t *testing.T) *env {
-	e := &env{T: t, db: dbtest.New(t), clock: time.Now()}
+	e := &env{T: t, db: dbtest.New(t), clock: time.Now().Truncate(time.Second).Add(123456789)} // Linux has such clocks
 	e.tenant = e.db.Tenant.Create().SetAlias("home").SetName("Home").SaveX(t.Context()).ID
 	e.idp = e.db.IdpProvider.Create().SetTenantID(e.tenant).SetType("LOCAL").SetName("x").SaveX(t.Context()).ID
 	e.license = e.server("installation", "key")
@@ -123,7 +123,7 @@ func TestMoreUsersThanAllowed(t *testing.T) {
 	}
 	e.join("cy")
 	first := e.is(e.license, licensing.Active)
-	if first.Users != 3 || first.LocksAt == nil || first.LocksAt.Sub(e.clock).Round(time.Second) != 30*day {
+	if first.Users != 3 || first.LocksAt == nil || first.LocksAt.Sub(e.clock).Round(time.Millisecond) != 30*day {
 		t.Errorf("three of two: %+v", first)
 	}
 	e.clock = e.clock.Add(29 * day)

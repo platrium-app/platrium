@@ -25,9 +25,9 @@ export function InstallDialog({
   })
   return (
     <FormDialog
-      title="Install a license"
-      description="A license is issued for this server only."
-      submitLabel="Install"
+      title="Add license"
+      description="A license is issued for one installation, and works only there."
+      submitLabel="Add license"
       canSubmit={text.trim() !== ""}
       onSubmit={() => install({ variables: { text } })}
       onClose={onClose}

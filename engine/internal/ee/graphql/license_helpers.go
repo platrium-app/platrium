@@ -12,7 +12,7 @@ func mapLicense(s *licensing.Status, err error) (*License, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := &License{State: s.State, Users: s.Users, OverLimitSince: s.OverLimitSince, LocksAt: s.LocksAt}
+	out := &License{State: s.State, Users: s.Users, OverLimitSince: s.OverLimitSince, LocksAt: s.LocksAt, InstallationID: s.Installation}
 	if s.Problem != "" {
 		out.Problem = &s.Problem
 	}
