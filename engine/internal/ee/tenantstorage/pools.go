@@ -23,7 +23,7 @@ func (a *Admin) change(ctx context.Context, p authz.Principal) error {
 	if err := a.require(ctx, p); err != nil {
 		return err
 	}
-	return a.license.Require(licensing.StoragePools)
+	return a.license.Require(ctx, licensing.StoragePools)
 }
 
 func poolName(name string) (string, error) {

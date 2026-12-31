@@ -107,6 +107,9 @@ type IdpAuthHandoff struct {
 	EmailVerified bool
 	DisplayName   string `json:"display_name"`
 	AvatarURL     string `json:"avatar_url"`
+	// MayCreate says why nobody new gets an account at the moment, or nil. Without it, only
+	// the settings of the provider decide.
+	MayCreate func(context.Context) error `json:"-"`
 }
 
 // Sentinel errors for a sign-in that is refused. They apply to every protocol:

@@ -16,6 +16,7 @@ import (
 	"platrium/internal/audit"
 	"platrium/internal/auth"
 	"platrium/internal/authz"
+	"platrium/internal/ee/licensing"
 	"platrium/internal/identity"
 	"platrium/internal/infra/db/ent"
 	"platrium/internal/infra/db/ent/groupmember"
@@ -136,11 +137,15 @@ func (h users) Create(r *http.Request, sent scim.ResourceAttributes) (scim.Resou
 	if err != nil {
 		return scim.Resource{}, err
 	}
+	licensed := h.license.Require(ctx, licensing.Provisioning) // not in the transaction, which may have the only connection
 	var id string
 	err = h.serialized(ctx, func(tx *ent.Tx) error {
 		u, err := tx.User.Query().Where(user.TenantID(p.tenantID), user.IdpID(p.id), user.ExternalID(facts.externalID)).WithScim().Only(ctx)
 		switch {
 		case ent.IsNotFound(err):
+			if licensed != nil {
+				return licensed
+			}
 			if err := auth.ValidateJITRole(p.defaultRole); err != nil {
 				return err
 			}

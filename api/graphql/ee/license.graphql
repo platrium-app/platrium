@@ -1,0 +1,67 @@
+enum LicenseState {
+  "There is no license."
+  NONE
+  ACTIVE
+  "It isn't paid any more, but still works for some days."
+  ENDING
+  "Nothing can be set up or changed any more. What is set up keeps working."
+  ENDED
+  "The same as ENDED, because there were more users than it allows for too long."
+  OVER_LIMIT
+  "The same as ENDED, because it was changed or isn't for this server."
+  INVALID
+}
+
+"How a subscription follows the number of users."
+enum LicenseBilling {
+  "Up to a number."
+  FIXED
+  "Any number, which is billed."
+  GROWING
+  "Any number, which nobody counts."
+  UNLIMITED
+}
+
+"What a license says."
+type LicenseTerms {
+  id: ID!
+  customer: String!
+  plan: String!
+  "Nobody paid for it."
+  trial: Boolean!
+  "Null if this version of Platrium doesn't know it."
+  billing: LicenseBilling
+  "Null means any number."
+  maxUsers: Int
+  issuedAt: DateTime!
+  paidUntil: DateTime!
+  endsAt: DateTime!
+}
+
+"The license of the whole server, for all its organizations."
+type License {
+  state: LicenseState!
+  "Null if there is none, or if it is invalid."
+  terms: LicenseTerms
+  "How many people can sign in."
+  users: Int!
+  "Since when there are more users than it allows. Null if there aren't."
+  overLimitSince: DateTime
+  "When the state becomes OVER_LIMIT, unless there are fewer users or more are allowed."
+  locksAt: DateTime
+  "Why it is invalid."
+  problem: String
+}
+
+extend type Query {
+  license: License! @requires(permission: TENANTS_MANAGE)
+  "Whether Enterprise features can be set up and changed."
+  enterpriseAvailable: Boolean!
+}
+
+extend type Mutation {
+  "What a license is issued for. It is always the same, and has no secret in it."
+  createLicenseRequest: String! @requires(permission: TENANTS_MANAGE)
+  "Replaces the license, if the new one works."
+  installLicense(text: String!): License! @requires(permission: TENANTS_MANAGE)
+}

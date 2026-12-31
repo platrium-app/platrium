@@ -63,7 +63,7 @@ func (a *Admin) Create(ctx context.Context, p authz.Principal, id, name string, 
 	if err := a.require(ctx, p); err != nil {
 		return err
 	}
-	if err := a.license.Require(licensing.SAML); err != nil {
+	if err := a.license.Require(ctx, licensing.SAML); err != nil {
 		return err
 	}
 	return a.Store.Create(ctx, New{ID: id, TenantID: p.TenantID, Name: name, ProvisioningPolicy: policy, Source: from, Mapping: m})
@@ -73,7 +73,7 @@ func (a *Admin) Update(ctx context.Context, p authz.Principal, id string, from *
 	if err := a.require(ctx, p); err != nil {
 		return nil, err
 	}
-	if err := a.license.Require(licensing.SAML); err != nil {
+	if err := a.license.Require(ctx, licensing.SAML); err != nil {
 		return nil, err
 	}
 	if err := a.Store.Update(ctx, p.TenantID, id, from, m); err != nil {

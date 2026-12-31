@@ -113,7 +113,7 @@ func (a *Admin) CreateToken(ctx context.Context, p authz.Principal, id string) (
 	if err != nil {
 		return "", nil, err
 	}
-	if err := a.license.Require(licensing.Provisioning); err != nil {
+	if err := a.license.Require(ctx, licensing.Provisioning); err != nil {
 		return "", nil, err
 	}
 	token := secrets.NewToken(tokenPrefix)

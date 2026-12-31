@@ -48,6 +48,15 @@ models:
       GRAY: { value: platrium/internal/fsops.Gray }
   Tenant: { model: platrium/internal/ee/tenants.Tenant }
   CreateTenantInput: { model: platrium/internal/ee/tenants.New }
+  LicenseState:
+    model: platrium/internal/ee/licensing.State
+    enum_values:
+      NONE: { value: platrium/internal/ee/licensing.None }
+      ACTIVE: { value: platrium/internal/ee/licensing.Active }
+      ENDING: { value: platrium/internal/ee/licensing.Ending }
+      ENDED: { value: platrium/internal/ee/licensing.Ended }
+      OVER_LIMIT: { value: platrium/internal/ee/licensing.OverLimit }
+      INVALID: { value: platrium/internal/ee/licensing.Invalid }
   Map: { model: github.com/99designs/gqlgen/graphql.Map }
   JobArg: { model: platrium/internal/worker.Arg }
   JobArgType:

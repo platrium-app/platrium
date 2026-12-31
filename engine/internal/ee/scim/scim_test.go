@@ -22,6 +22,7 @@ import (
 	"platrium/internal/authz"
 	"platrium/internal/authz/sqlauthz"
 	"platrium/internal/ee/licensing"
+	"platrium/internal/ee/licensing/licensingtest"
 	"platrium/internal/fsops"
 	"platrium/internal/identity"
 	"platrium/internal/infra/db"
@@ -54,7 +55,8 @@ func newEnv(t *testing.T) *env {
 	users := identity.NewUserStore(d)
 	e := &env{t: t, db: d, az: sqlauthz.New(d), events: &audittest.Recorder{}}
 	e.fs = fsops.NewFSOps(d, nil, e.az)
-	e.admin = NewAdmin(d, users, auth.NewIdpStore(d), licensing.New(), "https://files.example.com/")
+	license := licensingtest.Licensed(t, d)
+	e.admin = NewAdmin(d, users, auth.NewIdpStore(d), license, "https://files.example.com/")
 	provisioner := orchestrator.NewUserOrchestrator(users, e.fs)
 
 	e.tenant = d.Tenant.Create().SetAlias("acme").SetName("Acme").SaveX(ctx).ID
@@ -65,7 +67,7 @@ func newEnv(t *testing.T) *env {
 	e.idp, e.other = idp("OIDC", "Okta"), idp("OIDC", "Entra")
 	e.boss = authz.Principal{TenantID: e.tenant, UserID: e.account(local, "boss", authz.TenantRoleSuperAdmin)}
 
-	server, err := NewServer(d, users, provisioner, e.az, "https://files.example.com/")
+	server, err := NewServer(d, users, provisioner, e.az, license, "https://files.example.com/")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -192,6 +194,28 @@ func TestOktaUsers(t *testing.T) {
 }
 
 // What Microsoft Entra sends, with its paths and its booleans in quotes.
+// Without a license, a provider adds nobody new. Those who are there still change and leave.
+func TestWithoutALicense(t *testing.T) {
+	e := newEnv(t)
+	const person = `{"schemas":["urn:ietf:params:scim:schemas:core:2.0:User"],"userName":"%[1]s@acme.com","externalId":"%[1]s","active":true}`
+	id := e.call("POST", "/Users", fmt.Sprintf(person, "ada"), 201)["id"].(string)
+	e.db.License.Update().SetText("").ExecX(t.Context())
+
+	if answer := e.call("POST", "/Users", fmt.Sprintf(person, "bo"), 403); !strings.Contains(fmt.Sprint(answer), "no license") {
+		t.Errorf("it says %v", answer)
+	}
+	e.call("PATCH", "/Users/"+id, `{"schemas":["urn:ietf:params:scim:api:messages:2.0:PatchOp"],"Operations":[{"op":"replace","value":{"active":false}}]}`, 200)
+	if e.user(id).DisabledAt == nil {
+		t.Error("the provider couldn't disable somebody")
+	}
+	if _, _, err := e.admin.CreateToken(t.Context(), e.boss, e.idp); !errors.Is(err, licensing.ErrRequired) {
+		t.Errorf("a new token: %v", err)
+	}
+	if _, err := e.admin.Disable(t.Context(), e.boss, e.idp); err != nil {
+		t.Errorf("switching it off: %v", err)
+	}
+}
+
 func TestEntraUsers(t *testing.T) {
 	e := newEnv(t)
 	const entra = `{"schemas":["urn:ietf:params:scim:schemas:core:2.0:User","urn:ietf:params:scim:schemas:extension:enterprise:2.0:User"],

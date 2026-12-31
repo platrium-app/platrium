@@ -68,7 +68,7 @@ func (a *Admin) change(ctx context.Context, p authz.Principal) error {
 	if err := a.require(ctx, p); err != nil {
 		return err
 	}
-	return a.license.Require(licensing.Tenants)
+	return a.license.Require(ctx, licensing.Tenants)
 }
 
 // List returns every organization, by name.

@@ -27,6 +27,7 @@ import (
 	"platrium/internal/audit"
 	"platrium/internal/auth"
 	"platrium/internal/auth/protocol/redirect"
+	"platrium/internal/ee/licensing"
 	"platrium/internal/infra/kvstore"
 	"platrium/internal/infra/telemetry"
 	"platrium/internal/secrets"
@@ -41,12 +42,13 @@ type SignIns struct {
 	sealer  *secrets.Sealer
 	used    used
 	manager auth.AuthManager
+	license *licensing.License
 }
 
 var _ auth.Protocol = (*SignIns)(nil)
 
-func NewSignIns(s *Store, sealer *secrets.Sealer, kv kvstore.KVStore, m auth.AuthManager) *SignIns {
-	return &SignIns{store: s, sealer: sealer, used: used{kv}, manager: m}
+func NewSignIns(s *Store, sealer *secrets.Sealer, kv kvstore.KVStore, m auth.AuthManager, l *licensing.License) *SignIns {
+	return &SignIns{store: s, sealer: sealer, used: used{kv}, manager: m, license: l}
 }
 
 // flow is a sign-in in progress.
@@ -160,6 +162,7 @@ func (s *SignIns) answer(w http.ResponseWriter, r *http.Request) {
 
 	c, handoff, returnTo, err := s.verify(r, idpID, state, sealed)
 	if err == nil {
+		handoff.MayCreate = func(ctx context.Context) error { return s.license.Require(ctx, licensing.SAML) }
 		result = redirect.SignIn(w, r, s.manager, *handoff, returnTo)
 		return
 	}

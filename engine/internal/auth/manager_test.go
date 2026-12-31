@@ -141,6 +141,23 @@ func TestNoAccountWhenJITIsOff(t *testing.T) {
 	}
 }
 
+func TestNobodyNewWhenTheProtocolSaysSo(t *testing.T) {
+	e, why := newMenv(t, jit), errors.New("not now")
+	refuse := func(h auth.IdpAuthHandoff) auth.IdpAuthHandoff {
+		h.MayCreate = func(context.Context) error { return why }
+		return h
+	}
+	if _, err := e.login(refuse(e.handoff("sub-1", "alice@acme.com"))); !errors.Is(err, auth.ErrNotProvisioned) || !errors.Is(err, why) || e.countUsers(t) != 0 {
+		t.Errorf("somebody new: %v", err)
+	}
+	if _, err := e.login(e.handoff("sub-1", "alice@acme.com")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.login(refuse(e.handoff("sub-1", "alice@acme.com"))); err != nil {
+		t.Errorf("somebody with an account: %v", err)
+	}
+}
+
 func TestExistingUserSignsInWhenJITIsOff(t *testing.T) {
 	e := newMenv(t, auth.ProvisioningPolicy{DefaultRole: "MEMBER"})
 	ctx := context.Background()
