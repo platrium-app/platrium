@@ -104,7 +104,7 @@ func (e *env) grant(itemID string, who user, expires ...time.Time) {
 		c := tx.Grant.Create().SetTenantID(it.TenantID).SetDriveID(it.DriveID).SetResourceID(itemID).
 			SetSubjectType("USER").SetSubjectID(who.UserID).SetCaps(int64(authz.CapView | authz.CapList))
 		if len(expires) > 0 {
-			c.SetExpiresAt(expires[0])
+			c.SetExpiresAt(expires[0].UTC())
 		}
 		return c.Exec(ctx)
 	}))
